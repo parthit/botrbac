@@ -1,6 +1,6 @@
 """The outgoing audit webhook: accepted Terminal rows, posted to the owner's URL.
 
-The owner sets an https URL on Terminal → Activity. Saving it makes a secret, shown
+The owner sets an https URL on Terminal → Agent activity. Saving it makes a secret, shown
 once. After each audit batch is stored, the rows it added are posted there as JSON,
 signed with HMAC-SHA256 over `<timestamp>.<body>`:
 
@@ -48,7 +48,7 @@ MAX_FAILURES = 5
 PAUSE = 15 * 60
 MAX_URL = 512
 # Stored sealed; the AAD is the event id for `command`, `<event id>:<name>` for others.
-SEALED = ("command", "task")
+SEALED = ("command", "task", "effects")
 _KEK_CONTEXT = b"botrbac terminal audit webhook v1"
 
 

@@ -14,7 +14,7 @@ from cryptography.exceptions import InvalidTag
 
 from scoped_drive_mcp import wake as wake_module
 from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.server import INSTRUCTIONS, WATCH_MAIL
+from scoped_drive_mcp.server import MAILBOX_INSTRUCTIONS, WATCH_MAIL
 from scoped_drive_mcp.store import MemoryStore
 from scoped_drive_mcp.wake import (
     TARGET_BOUND,
@@ -322,8 +322,7 @@ def test_claude_routine_scheme_only_targets_a_routine_fire_url() -> None:
 
 
 def test_anthropic_is_on_the_default_allowlist() -> None:
-    assert "api.anthropic.com" in WakeSettings().allowlist
-    assert "api2.cursor.sh" in WakeSettings().allowlist
+    assert {"api.anthropic.com", "api2.cursor.sh"} <= set(WakeSettings().allowlist)
 
 
 def test_saved_key_is_not_carried_to_a_different_host() -> None:
@@ -748,7 +747,7 @@ def test_test_wake_pings_the_hook_and_records_the_result() -> None:
     _hook(box, GROK, "grok", enabled=False)
     assert box.get_webhook(OWNER_EMAIL, GROK.grant_id)["last_wake"] is not None
     # A new URL starts afresh.
-    _hook(box, GROK, "grok2", sender_key="grok-key-5678")
+    box.set_webhook(OWNER_EMAIL, HOOK + "grok2", sender_key="grok-key-5678", app=GROK.grant_id)
     assert box.get_webhook(OWNER_EMAIL, GROK.grant_id)["last_wake"] is None
     box.test_webhook(OWNER_EMAIL, GROK.grant_id)
     # Removing the hook drops its history too.
@@ -795,7 +794,8 @@ def test_settings_page_puts_each_wakeup_on_its_assistant(world, memstore, oauth)
     assert login(owner).status_code == 303
     _grok(owner, "Grok Ada")
     page = owner.get("/connections").text
-    assert "Add a wake-up for Grok Ada" in page
+    assert 'Add a wake-up<span class="sr-only"> for Grok Ada</span>' in page
+    assert "docs/mailbox.md#set-it-up-in-each-app" in page
     grant = re.search(r'id="app-([^"]+)"', page).group(1)
 
     # A wake-up pasted without saying which assistant it starts is refused, not filed
@@ -843,9 +843,9 @@ def test_get_webhook_does_not_show_the_assistant_its_url_or_key(app) -> None:
 
 def test_watch_prompt_does_not_ask_for_a_pasted_url() -> None:
     assert "check_messages" in WATCH_MAIL
-    assert "Do not ask the human to paste a webhook URL" in WATCH_MAIL
-    assert "watch_mailbox" in INSTRUCTIONS
-    assert "Do not ask the human to paste a webhook URL" in INSTRUCTIONS
+    assert "Do not ask your human to paste a webhook URL" in WATCH_MAIL
+    assert "watch_mailbox" in MAILBOX_INSTRUCTIONS
+    assert "Do not ask your human to paste a webhook URL" in MAILBOX_INSTRUCTIONS
 
 
 def test_kek_must_be_32_bytes_of_base64() -> None:

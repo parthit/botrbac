@@ -10,23 +10,30 @@
   }
   var navBtn = document.querySelector(".nav-toggle");
   var nav = document.getElementById("site-nav");
+  // The number on the app's icon (a Home Screen or installed app): what the Inbox shows.
+  // It is kept for sw.js too, which adds one for each notification until a page is opened.
+  if (nav && nav.hasAttribute("data-inbox-count") && navigator.setAppBadge) {
+    var inboxCount = parseInt(nav.getAttribute("data-inbox-count"), 10) || 0;
+    // 0 takes the number away. A browser that does not allow it changes nothing here.
+    navigator.setAppBadge(inboxCount).catch(function () {});
+    if (window.caches) {
+      caches.open("badge").then(function (kept) {
+        return kept.put("/badge", new Response(String(inboxCount)));
+      }).catch(function () {});
+    }
+  }
   if (navBtn && nav) {
     // The phone menu is a fixed overlay: close it on Escape, on a click or tap outside it,
     // and when focus moves past it, so focus never sits on content hidden underneath.
     var setNav = function (open, returnFocus) {
       nav.classList.toggle("open", open);
       navBtn.setAttribute("aria-expanded", open ? "true" : "false");
-      // The phone menu shows the account section (Settings, Sign out) already open:
-      // Settings lives there now, and should not need a second tap.
-      var acct = nav.querySelector("details.account");
-      if (acct && open) acct.open = true;
       if (!open && returnFocus) navBtn.focus();
     };
     var navOpen = function () { return nav.classList.contains("open"); };
     navBtn.addEventListener("click", function () { setNav(!navOpen(), false); });
     document.addEventListener("keydown", function (event) {
       if (event.key !== "Escape" || !navOpen()) return;
-      // In the phone menu the account section is part of the menu: Escape closes both.
       setNav(false, true);
     });
     document.addEventListener("click", function (event) {
@@ -35,24 +42,6 @@
     nav.addEventListener("focusout", function (event) {
       var to = event.relatedTarget;
       if (navOpen() && to && !nav.contains(to) && to !== navBtn) setNav(false, false);
-    });
-  }
-
-  var account = document.querySelector("details.account");
-  if (account) {
-    // While the phone menu is open the account section stays open inside it (see setNav).
-    var inPhoneMenu = function () {
-      var siteNav = document.getElementById("site-nav");
-      return !!siteNav && siteNav.classList.contains("open");
-    };
-    document.addEventListener("click", function (event) {
-      if (account.open && !account.contains(event.target) && !inPhoneMenu()) account.open = false;
-    });
-    document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && account.open && !inPhoneMenu()) {
-        account.open = false;
-        account.querySelector("summary").focus();
-      }
     });
   }
 
@@ -128,7 +117,7 @@
 
   // The Terminal role page: tick boxes, the shell's programs and typed patterns are one
   // list. This keeps them in step: a tool a wider pattern already allows is marked, each
-  // group counts what it allows, and All / Read-only / None tick a whole group. Without
+  // group counts what it allows, and All / Look only / None tick a whole group. Without
   // JavaScript the page still saves; the server works out the same list.
   var editor = document.querySelector("form[data-role-editor]");
   if (editor) {
@@ -137,6 +126,8 @@
     var programs = editor.querySelector("#programs");
     var sum = editor.querySelector("#role-sum");
     var shellOpen = editor.querySelector("#shell-open");
+    var anything = editor.querySelector("#shell-anything");
+    var anyNames = anything ? anything.getAttribute("data-names").split(" ") : [];
     var toolBoxes = editor.querySelectorAll("input[data-tool]");
     var lines = function (text) {
       return (text || "").split(/\n/).map(function (l) { return l.trim(); }).filter(Boolean);
@@ -177,6 +168,15 @@
       (programs ? programs.value : "").split(/[,\s]+/).forEach(function (n) { if (n) names.push(n.replace(/^cmd\//, "")); });
       lines(area && area.value).forEach(function (p) { if (p.indexOf("cmd/") === 0) names.push(p.slice(4)); });
       if (shellOpen) shellOpen.hidden = names.length > 0;
+      if (anything) {
+        var free = names.filter(function (n, i) {
+          if (names.indexOf(n) !== i) return false;
+          if (n.slice(-1) === "*") return anyNames.some(function (k) { return k.indexOf(n.slice(0, -1)) === 0; });
+          return anyNames.indexOf(n.replace(/-?[0-9][0-9.]*$/, "")) !== -1 || anyNames.indexOf(n) !== -1;
+        });
+        anything.hidden = !free.length;
+        anything.querySelector("[data-which]").textContent = free.join(", ");
+      }
       if (sum) {
         var everything = lines(area && area.value).indexOf("*") !== -1;
         var text = everything ? "Allows every tool." : "Allows " + allowed + " of the " + toolBoxes.length + " tools listed.";
@@ -435,6 +435,13 @@
   function setAllowCount(n) {
     var count = document.querySelector('.tabs a[href="/files?tab=allowed"] .count');
     if (count) count.textContent = String(n);
+    // The "waiting to connect" banner (_waiting.html) follows too.
+    var waiting = document.getElementById("unfinished-connection");
+    if (!waiting) return;
+    Array.prototype.forEach.call(waiting.querySelectorAll("[data-waiting]"), function (part) {
+      part.hidden = (part.getAttribute("data-waiting") === "yes") !== n > 0;
+    });
+    waiting.querySelector("a.btn").classList.toggle("primary", n > 0);
   }
 
   // Tabs stay on one row and scroll sideways on a narrow screen; keep the current one in view.
@@ -953,9 +960,10 @@
         });
       });
     }
-    var done = requestId ? "/requests/" + requestId : next;
     return chain.then(function () {
-      window.location.assign(done);
+      // `next` is this page's own address, so showing the result is a reload.
+      if (requestId) window.location.assign("/requests/" + encodeURIComponent(requestId));
+      else window.location.reload();
     }).catch(function (err) {
       if (err && err.message === "shown") return;
       var note = document.getElementById("pick-error");
@@ -1324,8 +1332,8 @@
   });
 })();
 
-// Tick several items and act on them together (Files › Allowed, Files › From Google Drive,
-// Sharing › Shared by me; markup in _batch.html). Without JavaScript the bar is a plain
+// Tick several items and act on them together (Files, Allowed; Files, Google Drive;
+// Sharing, Shared by me; markup in _batch.html). Without JavaScript the bar is a plain
 // form that is always shown. Here it appears once something is ticked, each button counts
 // the ticked items it would change, and anything that takes access away asks first.
 (function () {
@@ -1433,25 +1441,35 @@
       var message = ask.replace("{n}", items(chosen.length)) + " " + list + ".";
       var note = button.getAttribute("data-batch-note");
       if (note) message += " " + note;
-      // An item inside a folder that stays on the list is still reachable. Say so, unless
-      // that folder is being removed in the same go.
+      // An item that is on the list itself and also inside a folder that stays on the list
+      // loses only its own entry, so it is still reachable. Say so, unless that folder is
+      // being removed in the same go. Where the bar keeps items out of their folder (Files),
+      // an item reached only through a folder is cut off, and a second go does the same
+      // for the ones named here.
       var warn = button.getAttribute("data-batch-warn");
       if (warn) {
         var attr = warn === "shared" ? "data-shared-by" : "data-covered-by";
+        var state = warn === "shared" ? "data-share" : "data-access";
+        var keepsOut = !!form.querySelector("input[name=keep_out]");
+        var again = warn === "shared" ? "Stop sharing" : "Remove";
         var going = chosen.map(function (b) { return b.getAttribute("data-name"); });
         var still = chosen.filter(function (b) {
           var folder = b.getAttribute(attr);
+          var row = b.closest("[data-row]");
+          if (keepsOut && row && row.getAttribute(state) !== "on") return false;
           return folder && going.indexOf(folder) === -1;
         });
         if (still.length === 1) {
           var f = still[0].getAttribute(attr);
           message += " “" + still[0].getAttribute("data-name") + "” will still be " +
             (warn === "shared" ? "readable" : "available") + " because “" + f + "” " +
-            (warn === "shared" ? "stays shared" : "stays allowed") + ". Include “" + f +
-            "” too to cut it off.";
+            (warn === "shared" ? "stays shared" : "stays allowed") + ". " +
+            (keepsOut ? "Choose " + again + " on it again to keep it out of “" + f + "”."
+              : "Include “" + f + "” too to cut it off.");
         } else if (still.length > 1) {
           message += " " + still.length + " of these will still be " +
-            (warn === "shared" ? "readable through folders that stay shared." : "available through folders that stay allowed.");
+            (warn === "shared" ? "readable through folders that stay shared." : "available through folders that stay allowed.") +
+            (keepsOut ? " Choose " + again + " on them again to keep them out." : "");
         }
       }
       form.setAttribute("data-confirm", message);
@@ -1658,10 +1676,10 @@
   // the home page must not see a skeleton of the Overview.
   if (!main || !window.URL || !document.getElementById("site-nav")) return;
   var WAIT = 120;
-  var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|activity$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
+  var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|keys\/[^/.]+$|activity$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
   var TITLES = {
     "/": "Overview", "/overview": "Overview", "/inbox": "Inbox", "/files": "Files", "/connections": "Connections",
-    "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity",
+    "/files?tab=vault": "Vault", "/activity?tab=mailbox": "Mailbox", "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity",
     "/settings": "Settings", "/admin": "People", "/terminal": "Terminal",
     "/terminal/roles": "Terminal roles", "/terminal/activity": "Terminal activity",
     "/device": "Connect a terminal"
@@ -1775,6 +1793,7 @@
       return [["text", 3], ["table", 5]];
     }
     if (p.indexOf("/shared/") === 0) return [["text", 1], ["rows", 7]];
+    if (p.indexOf("/keys/") === 0) return [["text", 2], ["h2", 1], ["table", 2], ["h2", 1], ["card", 3], ["h2", 1], ["table", 5]];
     if (p === "/activity") return [["text", 1], ["table", 9]];
     if (p === "/settings") return [["card", 3], ["card", 3], ["card", 2]];
     if (p === "/admin") return [["card", 2], ["table", 6]];
@@ -1796,9 +1815,11 @@
     nav.classList.remove("open");
     var toggle = document.querySelector(".nav-toggle");
     if (toggle) toggle.setAttribute("aria-expanded", "false");
-    var best = null;
-    Array.prototype.forEach.call(nav.querySelectorAll(":scope > a[href]"), function (a) {
-      var path = new URL(a.href).pathname;
+    var best = null, items = ":scope > a[href]";
+    Array.prototype.forEach.call(nav.querySelectorAll(items), function (a) {
+      var to = new URL(a.href), path = to.pathname;
+      // Vault and Mailbox have an address inside another page (?tab=).
+      if (to.search) { if (path === url.pathname && to.search === url.search) best = a; return; }
       var hit = path === "/" ? url.pathname === "/" : url.pathname.indexOf(path) === 0 ||
         (path === "/sharing" && url.pathname.indexOf("/shared/") === 0) ||
         (path === "/terminal" && url.pathname === "/device");
@@ -1806,7 +1827,7 @@
     });
     if (!best) return;
     savedNav = [];
-    Array.prototype.forEach.call(nav.querySelectorAll(":scope > a[href]"), function (a) {
+    Array.prototype.forEach.call(nav.querySelectorAll(items), function (a) {
       savedNav.push([a, a.className, a.getAttribute("aria-current")]);
       var on = a === best;
       a.classList.toggle("on", on);
@@ -1820,7 +1841,7 @@
     var samePage = url.pathname === location.pathname;
     var h1 = main.querySelector("h1");
     var tabs = main.querySelector("nav.tabs");
-    var title = TITLES[url.pathname];
+    var title = TITLES[url.pathname + url.search] || TITLES[url.pathname];
     // Parts that are the same whatever the page shows (the Sharing steps, the Inbox
     // heading and filter) stay as they are.
     var kept = samePage ? Array.prototype.slice.call(main.querySelectorAll("[data-skeleton-keep]")) : [];
@@ -2034,6 +2055,10 @@
       });
       if (!scroll) return;
       var target = id && document.getElementById(id);
+      // A link to something inside a fold opens the fold.
+      for (var fold = target; fold && fold !== root; fold = fold.parentNode) {
+        if (fold.tagName === "DETAILS") fold.open = true;
+      }
       // A tab keeps the page heading and the tabs in view; a deeper anchor scrolls to it.
       if (!target) window.scrollTo(0, 0);
       else target.scrollIntoView();
@@ -2041,6 +2066,13 @@
     window.addEventListener("hashchange", function () { show(true); });
     show(true);
     if (document.readyState !== "complete") window.addEventListener("load", function () { show(true); });
+  })();
+  // Hours: start with the reader's own time zone. The server checks whatever is sent.
+  (function () {
+    var zone = window.Intl && Intl.DateTimeFormat && Intl.DateTimeFormat().resolvedOptions().timeZone;
+    Array.prototype.forEach.call(document.querySelectorAll("input[data-local-zone]"), function (el) {
+      if (zone) el.value = zone;
+    });
   })();
   // An assistant's card saves itself: changing the access level or ticking a box posts the
   // form in the background and says so in a toast. If the server refuses, the card goes back
@@ -2050,7 +2082,7 @@
       if (!window.fetch || !window.FormData || !window.URLSearchParams || !window.__postForm) return;
       var actions = form.querySelector(".actions");
       if (actions) actions.hidden = true;
-      var note = form.querySelector(".autosave-note");
+      var note = document.querySelector(".autosave-note");
       if (note) note.hidden = false;
       form.setAttribute("data-autosave", "");
       function values() { return new URLSearchParams(new FormData(form)).toString(); }

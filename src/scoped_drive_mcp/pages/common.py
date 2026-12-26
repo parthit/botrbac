@@ -9,6 +9,7 @@ import logging
 import re
 import threading
 import time
+import unicodedata
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import copy_context
@@ -24,12 +25,24 @@ from ..drive_client import (  # noqa: F401
 )
 from ..drop_storage import PIECE_BYTES
 from ..grants import OWNER_FIELDS
+from ..policy import PayloadToolError
 from ..store import page_reads
 
 logger = logging.getLogger("scoped_drive_mcp.dashboard")
 
-# The dashboard's session cookie. A request without it has no session at all.
+# The dashboard's session cookie. A request without it has no session at all. Over HTTPS
+# it carries the `__Host-` prefix: the browser then keeps it only for this exact host,
+# Secure and with Path=/, so a sibling subdomain cannot set one for it (a planted session
+# would sign the person in as someone else). Plain-HTTP localhost cannot use the prefix.
 SESSION_COOKIE = "sdm_session"
+SECURE_SESSION_COOKIE = "__Host-sdm_session"
+SESSION_COOKIES = (SECURE_SESSION_COOKIE, SESSION_COOKIE)
+
+
+def session_cookie_name(secure: bool) -> str:
+    return SECURE_SESSION_COOKIE if secure else SESSION_COOKIE
+
+
 SESSION_MAX_AGE = 8 * 3600
 STATE_MAX_AGE = 600
 
@@ -380,9 +393,13 @@ def shared_href(view: str, source: str, owner: str, item_id: str | None = None) 
 
 def attachment_disposition(filename: str) -> str:
     """Content-Disposition for a download. The name was typed by another person."""
+    # Direction and invisible characters (category Cf) go too: "invoice\u202efdp.exe" shows
+    # as a PDF. So do line separators and anything else that is not a printable character.
     cleaned = (
         "".join(
-            ch for ch in filename if ord(ch) >= 32 and ord(ch) != 127 and ch not in '"\\/;'
+            ch
+            for ch in filename
+            if unicodedata.category(ch) not in ("Cc", "Cf", "Zl", "Zp", "Cs") and ch not in '"\\/;'
         ).strip()[:200]
         or "download"
     )
@@ -426,3 +443,11 @@ def describe_mime(mime: str) -> str:
     sub = mime.rsplit("/", 1)[-1]
     # Vendor types like "vnd.foo.bar-baz" mean nothing to a person and break narrow layouts.
     return sub if sub and len(sub) <= 16 and not sub.startswith(("vnd.", "x-")) else "File"
+
+
+def for_owner(exc: PayloadToolError, fallback: str) -> str:
+    """A service's refusal as the dashboard says it. The same text goes to assistants, where
+    it asks them to pass a step on; here the reader is the person who takes that step."""
+    text = str(exc.payload.get("message") or fallback)
+    text = re.sub(r"\bAsk (?:your human|them) to (\w)", lambda m: m[1].upper(), text)
+    return text.replace("for this person", "").replace("  ", " ").replace(" .", ".")

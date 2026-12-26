@@ -1,7 +1,7 @@
 """The Inbox: everything waiting for the person, gathered from the pages that own it.
 
 Nothing here decides anything. Each item points back to the page that already handles it
-(Requests, Sharing, Activity › Mailbox, Sharing › Shared with me), so the checks those pages
+(Requests, Sharing, Mailbox, Sharing › Shared with me), so the checks those pages
 make stay the only way to approve, decline or save. The Inbox adds one thing of its own:
 which items this person has read, kept on the server so it is the same on every device.
 
@@ -24,8 +24,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from .drive_client import FOLDER_MIME, SHORTCUT_MIME
-from .humanize import assistant_label, parse_ts, when
+from .humanize import parse_ts, requester_label, when
 
 # Where this person's read marks live (on their own per-person store).
 READ_KEY = "inbox:read"
@@ -88,6 +87,8 @@ def _clip(text: Any, limit: int) -> str:
 
 def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[InboxItem]:
     """Access requests from assistants (access.AccessRequest)."""
+    from .rendering import quoted_words, tool_label  # rendering imports the page helpers
+
     out: list[InboxItem] = []
     history = 0
     for r in requests:
@@ -96,7 +97,7 @@ def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[Inbo
             history += 1
             if history > HISTORY:
                 continue
-        who = assistant_label(r.token_name, apps)
+        who = requester_label(r, apps)
         source = "OneDrive" if r.is_onedrive else "Google Drive"
         thing = "a OneDrive item" if r.is_onedrive else "a file"
         # Only a name the service gave us is shown as the item's name. An assistant's
@@ -107,7 +108,7 @@ def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[Inbo
             quoted = f"“{r.file_name}”"
             item_fact: tuple[str, Any] = ("Item", f"{r.file_name} ({source})")
         elif described:
-            quoted = f"{thing} it describes as “{r.description}”"
+            quoted = f"{thing} it describes as {quoted_words(r.description)}"
             item_fact = ("The assistant says it is", f"{r.description} ({source})")
         else:
             quoted = "a OneDrive item" if r.is_onedrive else "an unnamed file"
@@ -116,8 +117,6 @@ def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[Inbo
             "pending": ("Waiting for you", "pending"),
             "approved": ("Approved", "ok"),
         }.get(r.status, ("Denied", "bad"))
-        from .rendering import tool_label  # rendering imports the page helpers
-
         # The same facts, in the same order, as on the request's own page.
         facts: list[tuple[str, Any]] = [
             ("Assistant", who),
@@ -140,8 +139,8 @@ def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[Inbo
             status=status,
             status_class=css,
             summary=(
-                "An assistant asked for something that is not on your list. Nothing is "
-                "shared until you approve."
+                "An assistant asked for something that was not on your Allowed list, "
+                "and was refused."
                 if pending
                 else "You decided this request."
             ),
@@ -150,31 +149,13 @@ def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[Inbo
             quote_label="In the assistant’s words (not checked by Bot RBAC)",
             who=who,
         )
-        # Same rule as the Requests page: one click approves only when the file was found
-        # in this person's own Drive, so Approve names exactly what it allows.
-        # A folder allows everything in it, now and later, and a shortcut is approved through
-        # what it points to: those go to the Requests page, which offers the choices.
         mime = getattr(r, "mime_type", None)
         if mime and not r.is_onedrive:
             facts.insert(2, ("Type", _type_label(mime)))
-        if (
-            pending
-            and r.file_id
-            and r.file_name
-            and not r.is_onedrive
-            and mime not in (FOLDER_MIME, SHORTCUT_MIME)
-        ):
+        # Same rule as the Requests page (AccessRequest.one_click).
+        if pending and r.one_click:
             item.request = r
-            allowed = (
-                "This allows only this one item, not the folder it is in."
-                if mime
-                # Filed before the type was kept: say what a folder would mean.
-                else "If it is a folder, everything in it is allowed too, now and later."
-            )
-            item.approve_confirm = (
-                f"Allow “{r.file_name}”? {allowed} It goes on your Allowed list, which every "
-                "assistant you connected can use."
-            )
+            item.approve_confirm = r.one_click_confirm
         out.append(item)
     return out
 
@@ -225,8 +206,76 @@ def peer_items(pending: Iterable[Any], decided: Iterable[Any]) -> list[InboxItem
     return out
 
 
+# What an assistant did to its own wake-up (bridge/webhooks.py), as title and status.
+_WAKE_DID = {
+    "set": ("set a wake-up", "Set"),
+    "cleared": ("removed its wake-up", "Removed"),
+    "paused": ("paused its wake-up", "Paused"),
+    "on": ("turned its wake-up on again", "On"),
+}
+
+
+def wake_items(
+    asks: Iterable[Mapping[str, Any]], notes: Iterable[Mapping[str, Any]]
+) -> list[InboxItem]:
+    """Wake-up changes: those that wait for this person, and those an assistant made
+    itself. Only the host is named: the rest of the address can be a secret."""
+    out: list[InboxItem] = []
+    for a in asks:
+        out.append(
+            InboxItem(
+                key=f"wake-ask:{a['id']}",
+                kind="wake",
+                title=f"{a['label']} wants a new wake-up address: {a['host']}",
+                kind_label="Wake-up · waiting for your approval",
+                at=str(a.get("at") or ""),
+                href="/activity?tab=mailbox#wake-asks",
+                href_label="Approve or decline",
+                waiting=True,
+                version="pending",
+                status="Waiting for you",
+                status_class="pending",
+                summary="A wake-up address is pinged when mail arrives for an assistant. "
+                "Nothing changes until you approve.",
+                facts=[
+                    ("Assistant", a["label"]),
+                    ("New address", a["host"]),
+                    ("Now", a.get("now_host") or "No wake-up"),
+                    ("Asked", when(a.get("at"))),
+                ],
+            )
+        )
+    for n in notes:
+        did, status = _WAKE_DID.get(str(n.get("what")), ("changed its wake-up", "Changed"))
+        who = str(n.get("label") or "An API token")
+        out.append(
+            InboxItem(
+                key=f"wake:{n.get('app')}",
+                kind="wake",
+                title=f"{who} {did}: {n.get('host')}",
+                kind_label="Wake-up · changed by an assistant",
+                at=str(n.get("at") or ""),
+                href="/connections#assistants",
+                href_label="Open in Connections",
+                fresh=True,
+                version=f"{n.get('what')} {n.get('at')}",
+                status=status,
+                summary="The assistant did this itself. This address is pinged when mail "
+                "arrives for it. If you did not expect it, remove the wake-up in Connections.",
+                facts=[
+                    ("Assistant", who),
+                    ("Address", str(n.get("host") or "")),
+                    ("When", when(n.get("at"))),
+                ],
+            )
+        )
+    return out
+
+
 def pairing_items(links: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
     """Pairings waiting for this person's approval (bridge list_links rows)."""
+    from .rendering import started_text  # rendering imports the page helpers
+
     out: list[InboxItem] = []
     for link in links:
         if link.get("status") != "pending_approval" or link.get("you_approved"):
@@ -253,7 +302,14 @@ def pairing_items(links: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
                 ),
                 facts=[
                     *([] if own else [("Person", peer)]),
-                    ("Invite", "Created by you" if link.get("created_by_you") else "Theirs"),
+                    ("Invite", started_text(link.get("made_by") or link.get("started_by")))
+                    if own or link.get("created_by_you")
+                    else ("Invite", "Theirs"),
+                    *(
+                        [("Your side", started_text(link.get("started_by")))]
+                        if own or not link.get("created_by_you")
+                        else []
+                    ),
                     ("Started", when(link.get("created_at"))),
                 ],
             )
@@ -326,7 +382,8 @@ def drop_items(drops: Iterable[Mapping[str, Any]], size: Any) -> list[InboxItem]
                 summary=(
                     "You saved this file to your Google Drive."
                     if saved
-                    else "Bot RBAC keeps it until it is deleted, unless you save it to your Drive."
+                    else "Bot RBAC keeps it until it is deleted, unless you save it to your Drive. "
+                    "Your assistants can’t see it unless you let them."
                 ),
                 facts=facts,
             )

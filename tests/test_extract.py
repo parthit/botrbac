@@ -7,6 +7,7 @@ Their timing limits guard against denial of service; do not loosen them.
 """
 
 import datetime
+import gc
 import io
 import json
 import struct
@@ -861,8 +862,15 @@ def test_pdf_deadline_is_checked_while_a_page_is_parsed(monkeypatch: pytest.Monk
     content = b"BT /F1 12 Tf 10 10 Td (x) Tj ET " + b"0 " * 900_000  # numbers, no operator
     data = _pdf_with_pages([content] * 3, b"<< /Font << /F1 3 0 R >> >>", [_FONT])
     monkeypatch.setattr("scoped_drive_mcp.extract_pdf._PDF_SECONDS", 0.2)
-    with _Timer() as timer, pytest.raises(ExtractError, match="too complex"):
-        extract(data, "pdf", char_limit=100_000)
+    # A full garbage collection walks everything the test run holds, thousands of tests:
+    # one inside the timed block took longer than the parser may.
+    gc.collect()
+    gc.freeze()
+    try:
+        with _Timer() as timer, pytest.raises(ExtractError, match="too complex"):
+            extract(data, "pdf", char_limit=100_000)
+    finally:
+        gc.unfreeze()
     assert timer.seconds < 0.45
 
 
@@ -1044,6 +1052,77 @@ def test_children_read_bytecode_compiled_once_and_write_none(tmp_path: Path) -> 
     assert Path(extract_worker._bytecode_dir).stat().st_mode & 0o077 == 0
     assert extract_isolated(minimal_pdf("still reads"), "pdf", char_limit=100).text
     assert sorted(folder.rglob("*")) == before
+
+
+def test_xlsx_formats_and_rich_runs_cost_more_than_plain_tags() -> None:
+    """A 70 KB stylesheet of 450k <xf> cost 4 s and 235 MB; 284k rich-text strings in a
+    90 KB file cost 8 s. openpyxl keeps an object per <xf>, <numFmt> and rich run."""
+    styles = (
+        f'<styleSheet xmlns="{SHEET}"><cellXfs>'
+        + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>' * 60_000
+        + "</cellXfs></styleSheet>"
+    )
+    data = _xlsx('<row r="1"><c t="inlineStr"><is><t>hi</t></is></c></row>', styles=styles)
+    with _Timer() as timer, pytest.raises(ExtractError, match="too large"):
+        extract(data, "xlsx", char_limit=1000)
+    assert timer.seconds < 2
+    run = '<r><rPr><b/><sz val="1"/></rPr><t>x</t></r>'
+    strings = f'<sst xmlns="{SHEET}">' + f"<si>{run}</si>" * 200_000 + "</sst>"
+    data = _xlsx('<row r="1"><c t="s"><v>0</v></c></row>', strings=strings)
+    with _Timer() as timer, pytest.raises(ExtractError, match="too large"):
+        extract(data, "xlsx", char_limit=1000)
+    assert timer.seconds < 5
+
+
+def test_an_ordinary_styled_workbook_with_rich_text_still_reads() -> None:
+    styles = (
+        f'<styleSheet xmlns="{SHEET}"><numFmts>'
+        + "".join(f'<numFmt numFmtId="{164 + i}" formatCode="0.0{i}"/>' for i in range(50))
+        + "</numFmts><cellXfs>"
+        + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>' * 500
+        + "</cellXfs></styleSheet>"
+    )
+    run = "<r><rPr><b/></rPr><t>bold</t></r><r><t> plain</t></r>"
+    strings = f'<sst xmlns="{SHEET}">' + f"<si>{run}</si>" * 2000 + "</sst>"
+    data = _xlsx('<row r="1"><c t="s"><v>0</v></c></row>', strings=strings, styles=styles)
+    assert extract(data, "xlsx", char_limit=1000).text == "bold plain"
+
+
+def test_in_process_extraction_shares_the_worker_slots(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With EXTRACT_ISOLATION off, parallel reads ran with no limit on the server's
+    own threads."""
+    monkeypatch.setattr(extract_worker, "WAIT_SECONDS", 0.3)
+    release = threading.Event()
+
+    def hold(who: str) -> None:
+        with extract_worker.in_process_slot(who):
+            release.wait(5)
+
+    threads = [threading.Thread(target=hold, args=(who,)) for who in ("user:a", "user:b")]
+    for thread in threads:
+        thread.start()
+    time.sleep(0.1)
+    try:
+        with (
+            pytest.raises(extract_worker.ExtractBusy, match="busy"),
+            extract_worker.in_process_slot("user:c"),
+        ):
+            pass
+        # A child cannot start either: the slots are the same.
+        with pytest.raises(extract_worker.ExtractBusy):
+            extract_isolated(b"x", "pdf", char_limit=10, caller="user:c")
+        with (
+            pytest.raises(extract_worker.ExtractBusy, match="another of your files"),
+            extract_worker.in_process_slot("user:a"),
+        ):
+            pass
+    finally:
+        release.set()
+        for thread in threads:
+            thread.join()
+    with extract_worker.in_process_slot("user:a"):
+        pass
+    assert extract_worker._running == 0 and not extract_worker._running_for
 
 
 # ---- sharing the child processes between callers ----

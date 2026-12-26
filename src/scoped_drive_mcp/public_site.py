@@ -102,6 +102,7 @@ PRIVATE_PREFIXES = (
     "/push/",
     "/roles/",
     "/activity",
+    "/keys",
     "/settings",
     "/admin",
     "/terminal",
@@ -139,8 +140,8 @@ AI_CRAWLERS = (
 )
 # lastmod in the sitemap for the pages not in SITE_PAGES. Move each when that page's text
 # changes: HOME_UPDATED for home.html, LEGAL_UPDATED for privacy.html and terms.html.
-HOME_UPDATED = dt.date(2026, 12, 7)
-LEGAL_UPDATED = dt.date(2026, 12, 7)
+HOME_UPDATED = dt.date(2026, 12, 21)
+LEGAL_UPDATED = dt.date(2026, 12, 21)
 
 
 def _site_base() -> str:

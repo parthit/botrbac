@@ -139,8 +139,8 @@ def test_each_grok_bot_sees_only_that_users_files(world, memstore, oauth) -> Non
     for secret in ("loose-doc", EVE_DOC, "Loose memo", EVE_DOC_NAME, "proj-notes"):
         assert secret not in text
     assert eve.get("/admin").status_code == 404
-    assert 'href="/admin"' in admin.get("/overview").text
-    assert 'href="/admin"' not in eve.get("/overview").text
+    assert 'href="/admin"' in admin.get("/settings").text
+    assert 'href="/admin"' not in eve.get("/settings").text
 
 
 def test_each_person_uses_their_own_sign_in(world, memstore, oauth) -> None:
@@ -292,5 +292,7 @@ def test_rate_limit_keys_keep_similar_addresses_apart() -> None:
 
     assert _key("x", "a+b@corp.example", 60, 0) != _key("x", "ab@corp.example", 60, 0)
     assert _key("x", "o'brien@corp.example", 60, 0) != _key("x", "obrien@corp.example", 60, 0)
-    assert _key("x", "ab@corp.example", 60, 0) == "rl:x:ab@corp.example:0"
+    # No key holds an address, so deleting an account does not reset its limits.
+    assert "corp.example" not in _key("x", "ab@corp.example", 60, 0)
+    assert _key("x", "g:abc", 60, 0) == "rl:x:g:abc:0"
     assert _key("x", "a" * 200, 60, 0) != _key("x", "a" * 201, 60, 0)

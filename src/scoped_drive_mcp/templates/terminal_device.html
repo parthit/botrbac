@@ -17,21 +17,21 @@
   <input type="hidden" name="code" value="{{ code }}">
   <label>Name <input type="text" name="name" maxlength="80" value="{{ found.hostname }}"></label>
   <fieldset class="roles">
-    <legend>Role</legend>
+    <legend>Tool role</legend>
     {% for r in roles %}
     <label class="role"><input type="radio" name="role_id" value="{{ r.id }}"{% if r.id == 'read-only' %} checked{% endif %}>
       <span><b>{{ r.name }}</b>{% if r.id == 'read-only' %} <span class="role-tag">Recommended</span>{% endif %}
-        {% if r.description %}<span class="muted">{{ r.description }}</span>{% elif not r.builtin %}{% set lines = summary(r.patterns) %}<span class="muted">{% if lines %}{{ lines[:3] | join("; ") }}{% if lines | length > 3 %}; and {{ lines | length - 3 }} more{% endif %}.{% else %}Blocks every tool.{% endif %}</span>{% endif %}</span></label>
+        {% if r.id == "read-only" and r.builtin %}<span class="muted">Allows only tools whose names say they read, get, list or search. A badly named tool could still change something.</span>{% elif r.id == "full" and r.builtin %}<span class="muted">Nothing is blocked. You can give this later, once you see what the agent needs.</span>{% elif r.description %}<span class="muted">{{ r.description }}</span>{% elif not r.builtin %}{% set lines = summary(r.patterns) %}<span class="muted">{% if lines %}{{ lines[:3] | join("; ") }}{% if lines | length > 3 %}; and {{ lines | length - 3 }} more{% endif %}.{% else %}Blocks every tool.{% endif %}</span>{% endif %}</span></label>
     {% endfor %}
     <p class="muted"><a href="/terminal/roles">Manage roles</a></p>
   </fieldset>
   <div class="consent-check">
-    <p><b>Did you start this login yourself, a moment ago?</b> If not, choose Refuse.</p>
+    <p><b>Did you start this login yourself, a moment ago?</b> If not, choose Deny.</p>
     <p class="small muted">It will only run the tools its role allows, and you can change or disconnect it at any time.</p>
   </div>
   <div class="actions">
     <button class="primary" type="submit">Approve</button>
-    <button type="submit" formaction="/device/deny">Refuse</button>
+    <button type="submit" formaction="/device/deny">Deny</button>
   </div>
 </form>
 {% else %}

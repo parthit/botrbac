@@ -257,65 +257,14 @@ header .nav-menu-link, #site-nav > .nav-menu-close { display: none; }
 }
 /* Line icons (_icons.html) take the text colour; in the menu they sit a little lighter. */
 .icon { flex: none; display: block; }
-#site-nav a .icon, .account-menu .icon { color: var(--ink3); }
-#site-nav a.on .icon, #site-nav a:hover .icon, .account-menu button:hover .icon { color: var(--ink); }
-/* Help, Settings and the account menu, kept together at the right of the bar. */
+#site-nav a .icon { color: var(--ink3); }
+#site-nav a.on .icon, #site-nav a:hover .icon { color: var(--ink); }
+/* Help and Settings, kept together at the right of the bar. */
 .nav-end { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 #site-nav a.nav-icon { width: 44px; padding: 0; justify-content: center; }
 .nav-icon-label {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap;
-}
-.account { position: relative; margin: 0 0 0 4px; border-top: 0; }
-.account summary {
-  list-style: none;
-  cursor: pointer;
-  border-radius: 999px;
-  padding: 4px;
-}
-.account summary::-webkit-details-marker { display: none; }
-.account summary:hover, .account[open] summary { background: var(--wash); color: inherit; }
-/* On Settings (now in this menu) the avatar marks where you are. */
-.account.on .avatar { background: var(--ink); color: var(--card); }
-.avatar {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  border: 1.5px solid var(--ink);
-  background: var(--card);
-  color: var(--ink);
-  font-weight: 600;
-  font-size: 14px;
-}
-.account-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  min-width: 240px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: var(--menu-shadow);
-}
-#site-nav .account-menu a { width: 100%; }
-.summary-email { display: none; }
-.account-menu form, .account-menu button { width: 100%; }
-.account-menu button { justify-content: flex-start; }
-.nav-user {
-  padding: 4px 10px 8px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 4px;
-  color: var(--ink2);
-  font-size: 14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 main {
   max-width: 1120px;
@@ -385,8 +334,8 @@ p { margin: 0 0 12px; }
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
-.stat a { font-weight: 600; font-size: 15px; padding: 12px 0; margin: -12px 0; }
-.stat a::after { content: " →"; }
+a.stat { color: inherit; text-decoration: none; }
+a.stat:hover { border-color: var(--ink3); color: inherit; }
 a { color: var(--accent); }
 a:hover { color: var(--ink); }
 form.inline { display: inline; margin: 0; }
@@ -426,6 +375,17 @@ button.danger:hover, .btn.danger:hover {
   border-color: var(--bad);
   filter: none;
 }
+/* The last step before something is taken away or deleted (the confirm dialog, Delete my
+   account): the button that does it is the heavy one, and Cancel is the outline. */
+button.danger.solid, dialog.confirm button.danger {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: var(--on-accent);
+}
+button.danger.solid:hover, dialog.confirm button.danger:hover {
+  background: color-mix(in srgb, var(--bad) 85%, var(--ink));
+  color: var(--on-accent);
+}
 /* The positive choice in a list of rows (Allow, Share): tinted, so it reads as the main
    action without a page of solid buttons. Solid .primary stays for one decision a page. */
 button.soft, .btn.soft {
@@ -437,7 +397,7 @@ button.soft:hover, .btn.soft:hover { background: var(--accent); border-color: va
 .btn.ghost { background: transparent; }
 .btn[aria-disabled="true"], button:disabled { opacity: 0.45; pointer-events: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-input[type="text"], input[type="search"], input[type="url"], input[type="password"], select {
+input[type="text"], input[type="email"], input[type="search"], input[type="url"], input[type="password"], #new-hours input:is([type="time"], [type="date"]), select {
   font: 400 16px/1.4 var(--font);
   padding: 0 12px;
   height: 42px;
@@ -617,7 +577,7 @@ table.cards th {
   white-space: nowrap;
 }
 /* A row heading (the label column of a key/value table) may wrap. */
-table.cards th[scope="row"] { white-space: normal; }
+table.cards th[scope="row"] { white-space: normal; padding: 14px 16px 14px 0; border-bottom: 1px solid var(--line); }
 table.cards tr:last-child td { border-bottom: 1px solid var(--line); }
 footer {
   max-width: 1120px;
@@ -777,8 +737,8 @@ footer .brand { color: var(--ink2); margin: 0; font-size: 15px; }
 details { margin-top: 12px; border-top: 1px solid var(--line); }
 details summary { cursor: pointer; font-weight: 600; padding: 14px 0; }
 details summary:hover { color: var(--accent); }
-dl { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 8px 16px; margin: 8px 0 0; }
-dt { color: var(--ink3); font: 500 13px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; padding-top: 4px; }
+dl { align-items: baseline; display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 8px 16px; margin: 8px 0 0; }
+dt { color: var(--ink3); font: 500 13px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
 dd { margin: 0; }
 .gsi-button {
   display: inline-flex;
@@ -838,11 +798,6 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   #site-nav a.nav-icon { width: 100%; justify-content: flex-start; padding: 0 10px; }
   #site-nav a.nav-icon .icon { width: 18px; height: 18px; }
   .nav-icon-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
-  .account { margin: 8px 0 0; border-top: 1px solid var(--line); padding-top: 8px; }
-  .account summary { display: flex; align-items: center; gap: 10px; padding: 4px 6px; color: var(--ink2); font-size: 14px; }
-  .summary-email { display: inline; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .account .nav-user { display: none; }
-  .account-menu { position: static; display: flex; box-shadow: none; border: 0; padding: 0; background: transparent; min-width: 0; }
   .trust { flex-direction: column; align-items: flex-start; text-align: left; max-width: 420px; }
   .trust li + li::before { display: none; }
 }
@@ -852,9 +807,8 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   button.dismiss { width: 44px; height: 44px; margin: -10px -12px -10px 0; }
   .gsi-button { line-height: 44px; }
   #site-nav a { height: 44px; }
-  .account summary { min-height: 44px; }
   footer a { min-height: 44px; }
-  input[type="text"], input[type="search"], input[type="url"], input[type="password"], select { height: 44px; }
+  input[type="text"], input[type="search"], input[type="url"], input[type="password"], #new-hours input:is([type="time"], [type="date"]), select { height: 44px; }
   /* Names that are links (file rows, table cells) get a taller hit area, same layout. */
   /* Vertical padding on an inline link grows its hit area without moving any line. */
   .file-name a, table.cards td a:not(.btn) { padding: 11px 0; }
@@ -894,6 +848,9 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   table.cards td:has(> code:only-child:empty) { display: none; }
   table.cards tr td:first-child { border-top: 0; }
   table.cards tr td, table.cards tr:last-child td { border-bottom: 0; }
+  /* A row whose label is its heading: the label sits on its own line, with one divider. */
+  table.cards th[scope="row"] { display: block; padding: 8px 0 0; border-bottom: 0; }
+  table.cards th[scope="row"] + td { border-top: 0; padding-top: 2px; justify-content: flex-start; text-align: left; }
   table.cards td::before {
     content: attr(data-label);
     color: var(--ink3);
@@ -1061,8 +1018,9 @@ fieldset.roles { padding-top: 0; }
 
 /* ---- Navigation restructure (Files · Requests · Sharing, Settings) -------------- */
 /* One row on wider screens; if it still does not fit it scrolls sideways. Phones wrap it
-   instead (below), so no tab is hidden off the edge. The base line is an inset shadow
-   because overflow would clip a tab border pulled over a real border. */
+   instead (below), so no tab is hidden off the edge. The row's base line is an inset shadow
+   because overflow would clip a tab border pulled over a real border; on phones each tab
+   draws it too (below). */
 .tabs {
   display: flex;
   gap: 4px;
@@ -1125,8 +1083,6 @@ table.cards td.when { white-space: nowrap; }
 details.disclosure-form { border-top: 0; margin-top: 4px; }
 details.disclosure-form > summary, details.how > summary { list-style: none; display: inline-flex; align-items: center; gap: 8px; }
 details.disclosure-form > summary::-webkit-details-marker, details.how > summary::-webkit-details-marker { display: none; }
-details.disclosure-form > summary::before, details.how > summary::before { content: "›"; display: inline-block; transition: transform 0.15s; font-weight: 600; }
-details[open].disclosure-form > summary::before, details[open].how > summary::before { transform: rotate(90deg); }
 details.how { border-top: 1px solid var(--line); margin-top: 0; }
 details.how > summary { padding: 0; }
 details.how > summary h2 { display: inline; margin: 0; }
@@ -1187,10 +1143,11 @@ button.dismiss:hover { background: color-mix(in srgb, currentColor 12%, transpar
 
 /* Overview: equal cards, every CTA on one baseline. */
 .grid.stats { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.stat a { margin: auto 0 -12px; }
 
 /* Files rows: SVG icons on the text's centre line, steady button widths. */
 .file-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+/* The name keeps its line beside the icon and wraps inside itself, however long it is. */
+.file-name > a, .file-name > .file-label { flex: 1 1 0; min-width: 0; }
 .file-name .file-path { flex-basis: 100%; padding-left: 28px; }
 svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 .icon-folder { color: var(--c-pick); }
@@ -1257,8 +1214,6 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 
 /* Hero: no lone word on the heading's last line; the definition right under the pitch. */
 .hero h1 { text-wrap: balance; }
-.hero .define { max-width: 640px; margin: 0 auto; text-align: left; font-size: 16px; line-height: 1.55; color: var(--ink2); }
-.hero .define b { color: var(--ink); font-weight: 600; }
 .hero .trust { margin-top: 28px; }
 /* The sign-in disclosure sits apart from the two trust points, as the caption of the buttons. */
 .hero .disclosure.short { max-width: 560px; margin: 32px auto 0; text-align: center; font-size: 14px; line-height: 1.5; color: var(--ink3); }
@@ -1303,7 +1258,7 @@ section > h2.section-title:first-child, .preview-text > h2.section-title { margi
 ol.steps { list-style: none; margin: 0; counter-reset: step; }
 ol.steps > li { counter-increment: step; }
 
-/* Dashboard preview: markup and CSS only, mirroring Files › Allowed and a request. */
+/* Dashboard preview: markup and CSS only, mirroring Allowed files and a request. */
 .preview { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px 56px; align-items: center; }
 .preview-text p { color: var(--ink2); font-size: 18px; max-width: 30em; margin: 0; }
 .mock { margin: 0; }
@@ -1343,7 +1298,6 @@ ol.steps > li { counter-increment: step; }
 .faq-item p { color: var(--ink2); margin: 0; }
 .more-link { margin: 16px 0 0; }
 .more-link a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
-.more-link a::after { content: "\00a0→"; }
 
 /* Closing call to action. */
 .closing { text-align: center; margin-top: 72px; padding: 48px 24px 44px; background: var(--card); border: 1.5px solid var(--ink); border-radius: 16px; box-shadow: var(--shadow); }
@@ -1360,7 +1314,6 @@ section.closing > h2:first-child { margin: 0 0 12px; }
   .faq-grid { grid-template-columns: minmax(0, 1fr); gap: 22px; }
 }
 @media (max-width: 520px) {
-  .hero .define { font-size: 15px; }
   .hero .disclosure.short { margin-top: 24px; text-align: left; }
   .hero .ctas { justify-content: flex-start; }
   .cost-note { text-align: left; }
@@ -1442,9 +1395,6 @@ form.role-form .feature-form legend { font-weight: 600; font-size: 14px; padding
   form.role-form > label { display: flex; white-space: nowrap; }
   form.role-form select { flex: 1 1 auto; width: auto; min-width: 0; max-width: 360px; }
 }
-/* Files: under an allowed folder the pill already says "Allowed via folder"; on one
-   column the same words beside the buttons only repeat it. */
-@media (max-width: 640px) { .file-actions .covered-note { display: none; } }
 /* Disconnect sits apart from Save, under a rule at the foot of the card. */
 .card-foot { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
 
@@ -1491,9 +1441,10 @@ form.searching input[type="search"] { border-color: var(--accent); }
   .grid.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .grid.stats .stat b { font-size: 40px; }
   .grid.stats .stat { gap: 6px; }
+  /* An odd last card takes the whole row instead of leaving a hole beside it. */
+  .grid.stats .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .grid.stats .stat { font-size: 15px; }
   .grid.stats .stat a { font-size: 14px; }
-  .grid.stats .stat a::after { content: "\00a0→"; }
   .copy-row input { font-size: 12px; }
 }
 
@@ -1540,11 +1491,12 @@ form.searching input[type="search"] { border-color: var(--accent); }
   .tabs a { padding: 0 8px; }
 }
 /* Phones: every tab stays in view. A row that does not fit wraps onto a second line
-   instead of scrolling a tab (often Allowed) off the edge. Each tab carries its own
-   base line, so a wrapped row is underlined too. */
+   instead of scrolling a tab (often Allowed) off the edge. Each tab also draws the base
+   line, so a wrapped row is underlined too. It is painted under the tab's own border,
+   level with the row's full-width line, so the two read as one. */
 @media (max-width: 720px) {
-  .tabs { flex-wrap: wrap; overflow-x: visible; box-shadow: none; row-gap: 0; }
-  .tabs a { box-shadow: inset 0 -1px 0 var(--line); }
+  .tabs { flex-wrap: wrap; overflow-x: visible; row-gap: 0; }
+  .tabs a { background: linear-gradient(var(--line), var(--line)) 0 100% / 100% 1px no-repeat border-box; }
 }
 
 /* ---- Tick several, act once (_batch.html) ---------------------------------------- */
@@ -1765,7 +1717,9 @@ textarea:focus-visible, input[type="number"]:focus-visible { outline: 2px solid 
 .term-programs { margin: 0 0 12px; }
 .term-advanced { margin: 0 0 8px; }
 .term-advanced[open] > summary { margin-bottom: 12px; }
-.term-save { position: sticky; bottom: 0; padding: 12px 0; background: var(--paper); border-top: 1px solid var(--line); z-index: 1; }
+.term-save { bottom: 0; margin: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); z-index: 1; }
+/* Sticky once the form is in use, so it never covers the first field. */
+form:focus-within > .term-save { position: sticky; }
 .term-unsaved { color: var(--warn); font-weight: 600; }
 .term-help p { margin: 0 0 6px; }
 .term-examples { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; }
@@ -1850,10 +1804,13 @@ p a:not([class]), span.muted a:not([class]) { padding-block: 10px; }
 .action-banner p { margin: 0; }
 /* Overview: the first-run checklist. */
 .setup-steps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 14px; }
-.setup-steps li { display: grid; grid-template-columns: 32px 1fr; gap: 12px; align-items: start; }
-.setup-steps li p { margin: 6px 0 0; }
+.setup-steps > li { display: grid; grid-template-columns: 32px 1fr; gap: 12px; align-items: start; }
+.setup-steps li p, .setup-steps li ul { margin: 6px 0 0; }
+.setup-steps li ul { padding-left: 1.2em; }
+.setup-steps + p { margin-top: 18px; }
+.setup-steps li form { margin-top: 12px; }
 .setup-steps .tick { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font: 600 14px/1 var(--font); background: var(--wash); color: var(--ink2); }
-.setup-steps li.done .tick { background: color-mix(in srgb, var(--ok) 16%, var(--card)); color: var(--ok); }
+.setup-steps > li.done .tick { background: color-mix(in srgb, var(--ok) 16%, var(--card)); color: var(--ok); }
 .setup-steps li.done b { color: var(--ink2); font-weight: 500; }
 /* Request page: each option is one full-width, 44px row. */
 fieldset.choices { border: 0; padding: 0; margin: 0 0 8px; display: grid; gap: 4px; }
@@ -1892,8 +1849,6 @@ details.exact > summary { cursor: pointer; min-height: 44px; display: inline-fle
 #next-step > h2 { margin-top: 0; }
 details.explain > summary, details.exact > summary { list-style: none; gap: 8px; }
 details.explain > summary::-webkit-details-marker, details.exact > summary::-webkit-details-marker { display: none; }
-details.explain > summary::before, details.exact > summary::before { content: "›"; display: inline-block; font-weight: 600; transition: transform 0.15s; }
-details[open].explain > summary::before, details[open].exact > summary::before { transform: rotate(90deg); }
 fieldset.features legend .muted { font-weight: 400; }
 
 /* Terminal activity as stories: one card per prompt, its steps in order. */
@@ -1960,8 +1915,6 @@ details.term-advanced { margin-top: 28px; border-top: 1px solid var(--line); }
 details.term-advanced > summary { padding: 0; }
 .term-advanced > summary { cursor: pointer; list-style: none; }
 .term-advanced > summary h2 { display: inline; font-size: 18px; }
-.term-advanced > summary::before { content: "›"; display: inline-block; margin-right: 8px; transition: transform 0.15s; font-weight: 600; }
-.term-advanced[open] > summary::before { transform: rotate(90deg); }
 .term-advanced section { margin-top: 18px; }
 .term-advanced h3 { font-size: 16px; margin: 0 0 6px; }
 @media (max-width: 640px) { .term-tech dl { grid-template-columns: 1fr; } .story { padding: 16px; } }
@@ -1981,8 +1934,6 @@ details.term-how-fold { border-top: 1px solid var(--line); }
 details.term-how-fold > summary { list-style: none; cursor: pointer; padding: 0; }
 details.term-how-fold > summary::-webkit-details-marker { display: none; }
 details.term-how-fold > summary h2 { display: inline; margin: 0; }
-details.term-how-fold > summary::before { content: "›"; display: inline-block; margin-right: 8px; transition: transform 0.15s; font-weight: 600; }
-details.term-how-fold[open] > summary::before { transform: rotate(90deg); }
 details.term-how-fold[open] > summary { margin-bottom: 10px; }
 .role-steps { margin: 8px 0 12px; padding-left: 1.4em; }
 .role-steps li { margin: 4px 0; }
@@ -1995,16 +1946,8 @@ ol.sharing-steps li { margin: 2px 0; }
 /* Inbox (inbox.html): a list beside the open item; on a phone, one at a time. */
 .inbox-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 0 0 12px; }
 .inbox-lead { margin: 0 0 20px; }
-.mode-note { margin: 0 0 20px; padding: 2px 0 2px 16px; border-left: 3px solid var(--line2); color: var(--ink2); max-width: 760px; }
-.mode-note b { color: var(--ink); }
 .inbox-pick p { margin: 0 0 6px; }
 .inbox-head h1 { margin: 0; }
-.inbox-filter { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line2); border-radius: 999px; }
-.inbox-filter a {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px;
-  border-radius: 999px; color: var(--ink2); text-decoration: none; font-weight: 600; font-size: 14px;
-}
-.inbox-filter a[aria-current="page"] { background: var(--ink); color: var(--card); }
 .inbox-n { font: 600 13px var(--mono); }
 .inbox-all { margin-left: auto; }
 .inbox { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
@@ -2057,7 +2000,6 @@ blockquote.inbox-quote { margin: 12px 0; }
 /* Phones: the Unread / All / Requests switch gets its own line under the title. */
 @media (max-width: 600px) {
   .inbox-head h1 { flex: 1 1 100%; }
-  .inbox-filter a { padding-inline: 14px; }
 }
 
 /* Settings → Notifications on this device */
@@ -2069,7 +2011,6 @@ blockquote.inbox-quote { margin: 12px 0; }
 .hero .disclosure.short { margin-top: 26px; }
 .hero .cost-note { margin: 10px 0 0; }
 .hero .trust { margin-top: 28px; }
-.hero .define { margin-top: 18px; }
 .hero .disclosure.exact { margin-top: 22px; }
 .hero .legal-links { margin: 14px auto 0; }
 /* The boundary: three short points side by side on wide screens. */
@@ -2115,7 +2056,6 @@ details.faq-item > p { padding: 0 0 16px; }
   .hero .ctas { margin: 12px 0 0; gap: 10px; }
   .hero .cost-note { margin-top: 10px; font-size: 13px; }
   .hero .trust { margin-top: 22px; font-size: 15.5px; line-height: 23px; gap: 6px; }
-  .hero .define { margin-top: 12px; }
   .hero .disclosure.exact { margin-top: 16px; }
   .hero .disclosure.exact > summary { padding: 10px 0; min-height: 44px; }
   .hero .legal-links { margin-top: 6px; font-size: 14px; text-align: left; }
@@ -2192,7 +2132,6 @@ details.faq-item > p { padding: 0 0 16px; }
 .guide-side a[aria-current="page"] { color: var(--ink); font-weight: 600; border-left-color: var(--accent); }
 .guide-side .guide-side-repo a { border-left: 0; padding-left: 0; text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; font-size: 14px; }
 .guide-crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 0; }
-.guide-crumbs li + li::before { content: "›"; color: var(--ink3); margin: 0 8px; }
 .guide-crumbs [aria-current] { color: var(--ink); }
 .guide-head { margin-bottom: 8px; }
 .guide-head h1 { font-size: clamp(36px, 4.6vw, 56px); }
@@ -2384,11 +2323,11 @@ button.is-busy::after, .btn.is-busy::after {
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 120ms; }
 }
 
-/* A long label on a narrow phone ("Allow Bot RBAC to access Google Drive") wraps inside
-   its card instead of pushing the page sideways. */
-.card form > button.primary { max-width: 100%; }
+/* A long label on a narrow phone ("Connect for reading only") wraps inside its card instead
+   of being cut off or pushing the page sideways. */
+.card form > button { max-width: 100%; }
 @media (max-width: 480px) {
-  .card form > button.primary { white-space: normal; height: auto; min-height: 44px; padding-block: 10px; line-height: 1.25; text-align: center; }
+  .card form > button { white-space: normal; height: auto; min-height: 44px; padding-block: 10px; line-height: 1.25; text-align: center; }
 }
 .pair-sides { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 6px; }
 .board { margin: 12px 0; }
@@ -2419,7 +2358,6 @@ form.role-form select { width: min(100%, 280px); }
 .settings-links a { font-weight: 600; margin-right: 6px; }
 /* Home hero: Google's button is the one main action; "See how it works" reads as a link. */
 .hero .btn.cta-more { border-color: transparent; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line2); }
-.hero .btn.cta-more::after { content: "→"; text-decoration: none; display: inline-block; }
 .hero .btn.cta-more:hover { background: transparent; text-decoration-color: currentColor; }
 .login-facts { max-width: 560px; margin: 8px auto 24px; padding: 0 0 0 1.2em; text-align: left; color: var(--ink2); font-size: 15.5px; line-height: 1.55; }
 .login-facts li { margin: 0 0 8px; }
@@ -2468,7 +2406,7 @@ table.cards th, .gtable thead th, .role-table thead th, dt, .crumbs, .inbox-meta
 }
 table.cards td::before { font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink2); }
 /* Page titles: confident, not shouting. */
-main > h1, main .inbox-head h1, .guide-head h1 { font-size: clamp(34px, 4vw, 48px); }
+main > h1, main .inbox-head h1, main .title-row h1, .guide-head h1 { font-size: clamp(34px, 4vw, 48px); }
 /* Every tick box and radio is at least 22px, beside its label. */
 input[type="checkbox"], input[type="radio"] { width: 24px; height: 24px; accent-color: var(--accent); flex: none; vertical-align: middle; }
 label.check, label.role { cursor: pointer; }
@@ -2491,16 +2429,21 @@ button.chip { background: transparent; cursor: pointer; }
 .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--card); }
 .chip[aria-pressed="true"] .muted { color: inherit; opacity: 0.75; }
 .file-filter { margin: 8px 0 4px; }
+.phone-only { display: none; }
+@media (max-width: 640px) { .phone-only { display: inline; } .wide-only { display: none; } }
 /* Phones: a row of filter chips scrolls sideways instead of wrapping one chip onto a line. */
 @media (max-width: 640px) {
   .activity-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
   .activity-filters::-webkit-scrollbar { display: none; }
   .activity-filters > * { flex: 0 0 auto; }
+  /* Files has three chips: wrapped, the last one is not hidden past the edge. */
+  .file-filter { flex-wrap: wrap; overflow-x: visible; margin-right: 0; padding-right: 0; gap: 6px; }
+  /* "Show" goes above them, so the chips have the whole width. */
+  .file-filter .filter-label { flex-basis: 100%; }
+  .file-filter .chip { font-size: 14px; }
 }
 details.card.advanced > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
 details.card.advanced > summary h3 { margin: 0; }
-details.card.advanced > summary::before { content: "›"; font-weight: 600; transition: transform .15s; }
-details.card.advanced[open] > summary::before { transform: rotate(90deg); }
 details.card.advanced > summary::-webkit-details-marker { display: none; }
 /* Desktop Files rows: tighter, with the two kinds of action side by side. */
 @media (min-width: 1101px) {
@@ -2511,8 +2454,6 @@ details.card.advanced > summary::-webkit-details-marker { display: none; }
   .file-actions:has(.act-line) { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; }
   .file-actions .act-line .act-who { min-width: 0; }
   .act-line button { min-width: 6.5rem; }
-  /* The pill on the same line already says it. */
-  .file-actions .covered-note { display: none; }
 }
 /* Files on a phone: Allow / Remove sits at the end of the item's row, compact, rather than
    a full-width line under every item. */
@@ -2523,24 +2464,16 @@ details.card.advanced > summary::-webkit-details-marker { display: none; }
   .file-actions:has(.act-line) { align-items: flex-end; }
   .file-actions .act-who { display: none; }
 }
-/* The picker help folds with the same › marker as every other fold. */
 .safari-note summary { list-style: none; }
 .safari-note summary::-webkit-details-marker { display: none; }
-.safari-note summary::before { content: "›"; display: inline-block; margin-right: 6px; font-weight: 600; transition: transform 0.15s; }
-.safari-note details[open] > summary::before { transform: rotate(90deg); }
 .req-unchecked { font-size: 14px; color: var(--ink3); }
 /* Inbox's Unread / All / Requests are the same underline tabs as every other page. */
 .inbox-head h1 { flex: 1 1 auto; }
 .inbox-head .inbox-all { order: 2; }
-.tabs.inbox-filter { order: 3; flex: 1 1 100%; display: flex; gap: 0; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
-.tabs.inbox-filter a { border-radius: 0; min-height: 44px; padding: 0 14px; background: transparent; color: var(--ink2); font-weight: 600; font-size: 15px; }
-.tabs.inbox-filter a[aria-current="page"] { background: transparent; color: var(--ink); border-bottom-color: var(--accent); }
+.tabs.inbox-filter { order: 3; flex: 1 1 100%; gap: 0; }
 @media (max-width: 600px) { .tabs.inbox-filter a { padding-inline: 12px; } }
-/* One fold marker everywhere: › that turns when open. */
 :is(details.term-tech, details.board) > summary { list-style: none; }
 :is(details.term-tech, details.board) > summary::-webkit-details-marker { display: none; }
-:is(details.term-tech, details.board) > summary::before { content: "›"; display: inline-block; margin-right: 8px; font-weight: 600; transition: transform 0.15s; }
-:is(details.term-tech, details.board)[open] > summary::before { transform: rotate(90deg); }
 details.term-tech > summary { font-size: 14px; }
 
 /* ---- Design pass 4: readable small print, bigger targets ----------------------------- */
@@ -2549,8 +2482,8 @@ details.term-tech > summary { font-size: 14px; }
 .small code, .hint code { font-size: 13px; }
 /* Text inside cards keeps a comfortable line length. */
 .card p, .card li, .card dd { max-width: 75ch; }
-/* "Waiting for you" chips: darker text on the tint. */
-.pill.pending { color: #8a2f12; }
+/* "Waiting for you" chips: darker text on the tint. Dark mode keeps the light accent. */
+@media (prefers-color-scheme: light) { .pill.pending { color: #8a2f12; } }
 /* Tick boxes in lists get a 44px hit area around a 24px box. */
 .batch-check, .stack label.check input, .role-form label.check input, label.check input { width: 24px; height: 24px; }
 /* Unsaved-changes state on an assistant card. */
@@ -2561,6 +2494,8 @@ details.term-tech > summary { font-size: 14px; }
 /* Eyebrow labels in the product read as words, not code. */
 main .eye:not(.hero .eye), .guide-toc .eye { font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; }
 /* Overview's four numbers: two by two on a tablet, never three and an orphan. */
+@media (min-width: 1061px) { .grid.stats:has(> .stat:nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (min-width: 721px) and (max-width: 1060px) { .grid.stats .stat:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 @media (min-width: 721px) and (max-width: 1060px) { .grid.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .reason.inbox-quote { border-left: 1px dashed var(--line2); margin: 12px 0; }
@@ -2588,7 +2523,7 @@ main .eye:not(.hero .eye), .guide-toc .eye { font-family: var(--font); font-size
 }
 .batch-hit { display: inline-grid; place-items: center; }
 /* Role page: "Test against past activity" and its result. */
-.term-test-ask { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+.term-test-ask { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .term-test-ask select { width: auto; min-width: 0; }
 .term-test-sum { font-size: 17px; }
 .term-test-head { margin: 20px 0 0; font-size: 16px; }
@@ -2596,3 +2531,115 @@ main .eye:not(.hero .eye), .guide-toc .eye { font-family: var(--font); font-size
 .term-test-table { overflow-x: auto; }
 .term-test-table table.cards { margin-bottom: 8px; }
 .term-test-table td code { overflow-wrap: anywhere; }
+
+/* Labelled rows that say what a decision opens: on a service's card before its Connect
+   button, and on an approval before its buttons. The label sits above its text so the rows
+   read the same in a narrow card. */
+dl.grant { display: block; margin: 12px 0 16px; }
+dl.grant dt { padding-top: 0; letter-spacing: 0; text-transform: none; font: 600 13px/1.3 var(--font); color: var(--ink3); margin: 12px 0 0; }
+dl.grant dt:first-child { margin-top: 0; }
+dl.grant dd { margin: 2px 0 0; font-size: 15px; line-height: 1.45; color: var(--ink2); }
+dl.outcome {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; align-items: baseline;
+  margin: 12px 0 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 15px;
+}
+dl.outcome dt { margin: 0; padding-top: 0; letter-spacing: 0; text-transform: none; font: 600 14px/1.5 var(--font); color: var(--ink3); }
+dl.outcome dd { margin: 0; line-height: 1.5; }
+dl.outcome:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+@media (max-width: 560px) { dl.outcome { grid-template-columns: minmax(0, 1fr); gap: 2px; } dl.outcome dd { margin-bottom: 8px; } }
+.grant-warning { margin-top: 0; }
+details.consent-more { margin: 8px 0 16px; }
+details.consent-more > summary { font-weight: 600; }
+details.consent-more > summary .muted { font-weight: 400; }
+
+/* Account pages: the way back above the title, and short lists inside a card. */
+.back { margin: 0 0 4px; font-size: 15px; }
+.plain-list { list-style: none; margin: 8px 0 14px; padding: 0; }
+.plain-list li { padding: 6px 0; border-top: 1px solid var(--line); }
+.plain-list li:first-child { border-top: 0; }
+form + p.small { margin-top: 10px; }
+
+.title-row h1 { margin: 0; }
+.title-row { margin: 0 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+
+details.card.advanced > summary h2 { margin: 0; }
+details.card.advanced[open] > summary { margin-bottom: 12px; }
+
+/* /connect: Drive alone, at reading width. */
+.connect-first { max-width: 640px; }
+
+/* Settings: one card per topic, its parts as rows between hairlines. */
+.set-rows { padding-block: 0; }
+.set-row { padding: 20px 0; }
+.set-row + .set-row { border-top: 1px solid var(--line); }
+.set-row > :last-child { margin-bottom: 0; }
+
+/* Phones: activity filters wrap, so no chip runs off the edge. */
+@media (max-width: 640px) {
+  .activity-filters { flex-wrap: wrap; overflow-x: visible; margin-right: 0; padding-right: 0; gap: 6px; }
+  .activity-filters .filter-label { flex-basis: 100%; }
+  .activity-filters .chip { font-size: 14px; padding: 0 12px; max-width: 100%; }
+}
+/* Allowed items as cards: the name with Remove beside it, and the rest on one small line. */
+@media (max-width: 900px) {
+  table.allowed-table, table.allowed-table tbody { display: block; }
+  table.allowed-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  table.allowed-table tbody tr { position: relative; display: block; min-height: 68px; margin-bottom: 8px; padding: 10px 122px 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  table.allowed-table:has(> thead th.pick) tbody tr { padding-left: 50px; }
+  table.allowed-table tbody td, table.allowed-table:has(> thead th.pick) td.pick + td { display: inline; border: 0; padding: 0; text-align: left; font-size: 14px; color: var(--ink2); }
+  table.allowed-table tbody td::before, table.allowed-table:has(> thead th.pick) td.pick + td::before { display: none; }
+  table.allowed-table tbody td[data-label="Name"], table.allowed-table:has(> thead th.pick) td.pick + td { display: block; margin-bottom: 2px; font-size: 16px; font-weight: 500; color: var(--ink); }
+  table.allowed-table tbody td:not([data-label="Name"], .pick, [data-label="Action"]) + td:not([data-label="Action"])::before { display: inline; content: "· "; font: inherit; color: var(--ink3); letter-spacing: 0; }
+  table.allowed-table td[data-label="Name"] a { padding: 6px 0; }
+  table.allowed-table tbody td[data-label="Action"] { position: absolute; right: 14px; top: 12px; display: block; max-width: 104px; }
+  table.allowed-table:has(> thead th.pick) td.pick { position: absolute; top: 14px; left: 14px; }
+  table.allowed-table .pill { padding: 1px 8px; }
+}
+p#extras { margin-top: 20px; }
+
+.nav-signout { margin: 0; }
+.nav-signout button { width: 44px; height: 44px; padding: 0; justify-content: center; border: 0; background: transparent; color: var(--ink2); }
+.nav-signout button:hover { background: var(--wash); color: var(--ink); }
+.nav-signout .icon { color: var(--ink3); }
+@media (max-width: 1100px) {
+  .nav-signout button { width: 100%; justify-content: flex-start; gap: 6px; padding: 0 10px; font-weight: 400; font-size: 15px; }
+  .nav-signout .icon { width: 18px; height: 18px; }
+}
+/* The phone menu scrolls when it is taller than the screen. */
+@media (max-width: 1100px) {
+  #site-nav { max-height: calc(100dvh - 64px); overflow-y: auto; }
+}
+/* On a wide screen the menu is words only; icons mark the rows on a phone. */
+@media (min-width: 1101px) {
+  #site-nav > a > .icon { display: none; }
+}
+
+/* A small heading between groups of extras (consent, assistant cards). */
+.features-group { margin: 14px 0 4px; color: var(--ink2); font-size: 14px; font-weight: 600; }
+.features-group:first-of-type { margin-top: 4px; }
+
+.consent-check + .warn { margin-top: 12px; }
+/* Under a centred headline the pitch is centred too; on a phone everything starts at the left. */
+@media (min-width: 900px) {
+  .hero .sub { text-align: center; text-wrap: pretty; }
+}
+.inbox-scope { flex-basis: 100%; margin: 0 0 4px; }
+.inbox-actions .row-decide { justify-content: flex-start; }
+
+/* Connect an assistant: one row per app, its button at the right. */
+#mcp-address p { margin: 0; }
+
+/* What an assistant may also use: every switch in view, two to a row where there is room. */
+.switches { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 24px; }
+.switches legend { padding: 0; }
+
+/* A form that a button opens (Rename, Edit list): the button is the summary. */
+details.disclosure-form > summary.btn { list-style: none; }
+details.disclosure-form[open] > summary.btn { margin-bottom: 12px; }
+
+/* Hours: a date is asked for only with "One day only". */
+#new-hours form:not(:has(option[value="once"]:checked)) .once-only { display: none; }
+#new-hours input[type="time"], #new-hours input[type="date"] { width: min(100%, 16rem); }
+/* Vault: where the key is sent matters only for a key used for API calls. */
+#vault-add form:not(:has(input[name="use"][value="api"]:checked)) .api-only { display: none; }
+.add-assistant { margin-top: 20px; }

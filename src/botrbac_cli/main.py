@@ -3,11 +3,15 @@
 import argparse
 import asyncio
 import contextlib
+import importlib
+import importlib.util
 import json
 import os
 import platform
+import shutil
 import socket
 import sqlite3
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -17,9 +21,14 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import __version__, policy, state
+from . import __version__, policy, runs, state, versions
 from .api import DEFAULT_SERVER, Api, ApiError, KeyChanged, NotLoggedIn, disconnected
-from .patterns import COMMAND_SERVER, normalize_server
+from .patterns import (
+    RESERVED_SERVERS,
+    chain_allows_command,
+    has_command_rules,
+    normalize_server,
+)
 from .queue import KEEP_SENT, AuditQueue
 from .sandbox import vm
 
@@ -29,6 +38,17 @@ def _api(_args: argparse.Namespace) -> Api:
     login` goes: honouring it here would send the saved tokens to whatever an agent
     sets it to."""
     return Api()
+
+
+def _port(value: str) -> int:
+    """A TCP port from the command line: a whole number from 1 to 65535."""
+    try:
+        port = int(value)
+    except ValueError:
+        port = 0
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a port: use a number from 1 to 65535")
+    return port
 
 
 def _say(*lines: str) -> None:
@@ -223,7 +243,33 @@ def _role_line(patterns: list[str], limit: int = 6) -> str:
         shown += ("; " if shown else "") + "shell runs only " + ", ".join(programs[:limit])
         if len(programs) > limit:
             shown += f", +{len(programs) - limit} more"
+        free = runs.open_ended(patterns)
+        if free:
+            shown += f" ({', '.join(free[:3])}{' …' if len(free) > 3 else ''} can run anything)"
     return shown
+
+
+def _roles_json(name: str | None, mine: dict[str, Any], roles: list[dict[str, Any]]) -> int:
+    """`botrbac roles --json`: every role with all its patterns, or the one named."""
+    session = policy.load_session(os.environ.get(policy.SESSION_ENV))
+    out = [
+        {
+            "id": role.get("id"),
+            "name": role.get("name"),
+            "patterns": list(role.get("patterns") or []),
+            "this_computer": role.get("id") == mine.get("id"),
+        }
+        for role in roles
+    ]
+    if name:
+        wanted = name.strip().lower()
+        out = [r for r in out if wanted in (str(r["name"] or "").lower(), str(r["id"]))]
+        if not out:
+            print(json.dumps({"error": "no_such_role", "name": name}))
+            return 1
+    narrowed = [n for n in (session or {}).get("role_names") or [] if n]
+    print(json.dumps({"role": mine.get("name"), "narrowed_to": narrowed, "roles": out}))
+    return 0
 
 
 def cmd_roles(args: argparse.Namespace) -> int:
@@ -240,6 +286,8 @@ def cmd_roles(args: argparse.Namespace) -> int:
     if not mine and not roles:
         print("No roles here yet. Run: botrbac sync")
         return 1
+    if getattr(args, "json", False):
+        return _roles_json(args.name, mine, roles)
     if args.name:
         wanted = args.name.strip().lower()
         found = next(
@@ -296,7 +344,16 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
 
 def cmd_log(args: argparse.Namespace) -> int:
-    for row in AuditQueue().recent(args.limit):
+    if getattr(args, "json", False):
+        # One JSON object a line (JSON Lines), newest first like the text form.
+        for row in AuditQueue().recent(args.limit):
+            print(json.dumps(row, default=str, sort_keys=True))
+        return 0
+    rows = AuditQueue().recent(args.limit)
+    if not rows:
+        # Stderr, so a script reading the rows still gets an empty stdout.
+        print("No tool calls recorded on this computer yet.", file=sys.stderr)
+    for row in rows:
         when = datetime.fromtimestamp(row["ts"]).strftime("%Y-%m-%d %H:%M:%S")
         decision = row["decision"]
         if decision == "prompt":
@@ -533,6 +590,65 @@ def _doctor_checks(lines: list[str]) -> list[dict[str, Any]]:
     return checks
 
 
+def _version_lines(creds: Any, cached: Any) -> list[str]:
+    """Whether botrbac here is an older release than the website this computer uses."""
+    site = cached["policy"].get("site_version") if creds and cached else None
+    if not versions.older(__version__, site):
+        return []
+    server = str(creds.get("server") or "")
+    return [
+        f"! botrbac {__version__} is older than {server}, which runs {site}: it can miss "
+        "security fixes",
+        f"    fix: run the install command from {server}/terminal again",
+    ]
+
+
+def _shell_lines() -> list[str]:
+    """What the role in force leaves open although it lists programs for the shell."""
+    try:
+        layers, _name, _why = policy.Enforcer().layers()
+    except (state.Damaged, OSError):
+        return []  # said elsewhere in the report
+    limited = [patterns for _layer, patterns in layers if has_command_rules(patterns)]
+    if not limited:
+        return []  # the shell may run any program, or none: nothing is promised
+    lines = []
+    # A program runs only when every role in force allows it: the tightest one counts.
+    free = min((runs.open_ended(patterns) for patterns in limited), key=len)
+    if free:
+        lines.append(
+            f"! this role limits the shell to listed programs, but allowing {', '.join(free)} "
+            "allows anything: they run whatever code or commands they are given"
+        )
+        lines.append(
+            "    see https://github.com/parthit/botrbac/blob/main/docs/terminal-reference.md"
+            "#programs-that-run-anything"
+        )
+    if all(chain_allows_command([patterns], "git") for patterns in limited) and not _safe_bare():
+        lines.append(
+            "! git here uses a bare repository it finds in any folder, with the programs its "
+            "config names: an agent can write one as ordinary files"
+        )
+        lines.append("    fix: git config --global safe.bareRepository explicit")
+    return lines
+
+
+def _safe_bare() -> bool:
+    """Whether git is told to use a bare repository only when it is named (or git is not
+    here to ask)."""
+    git = shutil.which("git")
+    if git is None:
+        return True
+    try:
+        answer = subprocess.run(  # noqa: S603 - git with fixed arguments
+            [git, "config", "--global", "--get", "safe.bareRepository"],
+            capture_output=True, text=True, timeout=5, check=False, cwd=Path.home(),
+        )  # fmt: skip
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return answer.stdout.strip() == "explicit"
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Exit code 0: nothing to fix. 1: a `fail` check, or an unguarded server."""
     from .coverage import unguarded
@@ -571,14 +687,24 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             say("    fix: botrbac sync (needs internet), then run doctor again")
     else:
         say("✗ no policy cached: every tool is blocked")
-        if creds:
-            say("    fix: botrbac sync (needs internet)")
+        first = "" if creds else "botrbac login, then "
+        say(f"    fix: {first}botrbac sync (needs internet)")
         problems += 1
+    for line in _version_lines(creds, cached):
+        say(line)
+    for line in _shell_lines():
+        say(line)
     servers = load_servers()
     say(f"✓ {len(servers)} server(s) behind the gateway" if servers else "! no servers yet")
-    from .hooks import hook_report
+    from .hooks import hook_report, launcher_lines
 
-    for agent, status in hook_report().items():
+    hooked = hook_report()
+    if hooked:
+        launcher, launcher_problems = launcher_lines()
+        for line in launcher:
+            say(line)
+        problems += launcher_problems
+    for agent, status in hooked.items():
         if status == "installed":
             say(f"✓ {agent} hook is installed")
             continue
@@ -589,6 +715,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     from .agents import doctor_report
 
     doctor_report(say)
+    from . import chrome
+
+    chrome_lines, chrome_problems = chrome.doctor_lines()
+    for line in chrome_lines:
+        say(line)
+    problems += chrome_problems
+    from . import tabguard
+
+    for line in tabguard.doctor_lines():
+        say(line)
     found = unguarded()
     for config, name in found:
         say(f"✗ {config.agent}: {name} in {config.path} is not behind botrbac")
@@ -603,6 +739,18 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         }
         print(json.dumps(report, ensure_ascii=False))
     return 1 if failed else 0
+
+
+def cmd_chrome_policy(args: argparse.Namespace) -> int:
+    from . import chrome
+
+    return chrome.run(args.browser, args.format, args.extension or [], args.out)
+
+
+def cmd_tab_guard(args: argparse.Namespace) -> int:
+    from . import tabguard
+
+    return tabguard.run(args)
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -686,15 +834,23 @@ def save_servers(servers: dict[str, Any]) -> None:
 def cmd_servers(args: argparse.Namespace) -> int:
     servers = load_servers()
     if args.action == "list":
+        if getattr(args, "json", False):
+            listed = [
+                {"name": name, **{k: spec[k] for k in ("url", "command", "args") if k in spec}}
+                for name, spec in sorted(servers.items())
+            ]
+            print(json.dumps({"servers": listed}))
+            return 0
+        if not servers:
+            print("No MCP servers yet. Add one: botrbac servers add NAME (see --help).")
         for name, spec in sorted(servers.items()):
             target = spec.get("url") or " ".join([spec.get("command", ""), *spec.get("args", [])])
             print(f"{name:<16} {target}")
         return 0
     name = normalize_server(args.name or "")
-    if args.action == "add" and name == COMMAND_SERVER:
-        print(
-            f"{name!r} is reserved for cmd/<program> patterns. Pick another name.", file=sys.stderr
-        )
+    if args.action == "add" and name in RESERVED_SERVERS:
+        kind = "cmd/<program> patterns" if name == "cmd" else "websites and Tab Guard"
+        print(f"{name!r} is reserved for {kind}. Pick another name.", file=sys.stderr)
         return 2
     if args.action == "remove":
         servers.pop(name, None)
@@ -714,8 +870,65 @@ def cmd_servers(args: argparse.Namespace) -> int:
     return 0
 
 
+# The one door from the CLI to the server package, opened by name when `serve` runs: a
+# CLI-only install has no server packages, and nothing else here may import them
+# (tests/test_repo_guards.py).
+_SERVE_MODULE = "scoped_drive_mcp.serve"
+# Packages only the `server` extra installs (the CLI's own requirements bring some of the
+# server's others along). Checked before anything runs, so a CLI-only install is told what
+# to install, not shown a traceback from half-way through starting.
+_SERVER_ONLY = ("itsdangerous", "jinja2", "googleapiclient", "psycopg", "upstash_redis")
+
+
+def _server_extra_hint(missing: str) -> str:
+    source = f"git+https://github.com/parthit/botrbac@v{__version__}"
+    return (
+        f"botrbac serve needs the server's packages, which this install does not have "
+        f"(missing: {missing}).\n"
+        "Install botrbac again with the `server` extra, from where you installed it. "
+        "From the repository:\n"
+        f'  uv tool install --force "botrbac[server] @ {source}"\n'
+        f'  pipx install --force "botrbac[server] @ {source}"'
+    )
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    """Run the website and MCP server here. The work is in scoped_drive_mcp.serve."""
+    if (args.push or args.cron) and not args.init:
+        print("--push and --cron go with --init.", file=sys.stderr)
+        return 2
+    if args.init and args.check:
+        print("--init and --check are separate steps: run --init, then --check.", file=sys.stderr)
+        return 2
+    absent = [name for name in _SERVER_ONLY if importlib.util.find_spec(name) is None]
+    if absent:
+        print(_server_extra_hint(", ".join(absent)), file=sys.stderr)
+        return 1
+    # Only the import: a module found missing once the server is running is some other
+    # fault, and "install the server extra" would be the wrong advice for it.
+    try:
+        serve = importlib.import_module(_SERVE_MODULE)
+    except ModuleNotFoundError as exc:
+        print(_server_extra_hint(exc.name or "a server package"), file=sys.stderr)
+        return 1
+    return int(
+        serve.main(
+            host=args.host,
+            port=args.port,
+            env_file=args.env_file,
+            do_init=args.init,
+            do_check=args.check,
+            push=args.push,
+            cron=args.cron,
+        )
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="botrbac", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="botrbac",
+        description=f"{__doc__} `botrbac serve` runs your own copy of the website and MCP server.",
+    )
     parser.add_argument("--version", action="version", version=f"botrbac {__version__}")
     parser.add_argument(
         "--home",
@@ -744,6 +957,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_status)
     p = sub.add_parser("roles", help="this computer's role and the roles --role can use")
     p.add_argument("name", nargs="?", help="show every pattern of one role")
+    p.add_argument("--json", action="store_true", help="print one JSON object instead of text")
     p.set_defaults(fn=cmd_roles)
     p = sub.add_parser("sync", help="send waiting audit rows and fetch the policy")
     p.add_argument(
@@ -752,6 +966,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_sync)
     p = sub.add_parser("log", help="recent tool calls on this computer")
     p.add_argument("-n", "--limit", type=int, default=20)
+    p.add_argument("--json", action="store_true", help="print one JSON object a line")
     p.set_defaults(fn=cmd_log)
     p = sub.add_parser(
         "verify", help="check this computer's audit record against the website's checkpoint"
@@ -790,6 +1005,57 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("doctor", help="check login, policy and unguarded servers")
     p.add_argument("--json", action="store_true", help="print one JSON object instead of text")
     p.set_defaults(fn=cmd_doctor)
+    p = sub.add_parser(
+        "chrome-policy",
+        help="print a Chrome policy limiting a browser extension to the role's site/ hosts",
+    )
+    p.add_argument("--browser", choices=["chrome", "chromium", "edge", "brave"], default="chrome")
+    p.add_argument(
+        "--format",
+        choices=["json", "mobileconfig", "reg"],
+        help="json (Linux), mobileconfig (macOS) or reg (Windows); default: this computer's",
+    )
+    p.add_argument(
+        "--extension",
+        action="append",
+        metavar="ID",
+        help="an extension id to limit (repeat for more; * is every extension). "
+        "Default: Claude in Chrome",
+    )
+    p.add_argument("--out", metavar="FILE", help="write the policy to FILE instead of printing it")
+    p.set_defaults(fn=cmd_chrome_policy)
+    p = sub.add_parser(
+        "tab-guard",
+        help="link the Tab Guard browser extension to this computer's role",
+        description="Link the Tab Guard browser extension to this computer's role.",
+    )
+    p.add_argument(
+        "action",
+        choices=["install", "remove", "path", "host"],
+        help="install: link the browser to botrbac and print the extension's folder; "
+        "remove: take the link away; path: print the extension's folder again; "
+        "host: the link itself, started by the browser (you do not run it)",
+    )
+    p.add_argument(
+        "--browser",
+        choices=["chrome", "chromium", "edge", "brave"],
+        default="chrome",
+        help="the browser to link (default: chrome)",
+    )
+    p.add_argument(
+        "--extension-id",
+        action="append",
+        metavar="ID",
+        help="the extension's id, if it is not the one this package ships (repeat for more)",
+    )
+    p.add_argument(
+        "--dir",
+        metavar="PROFILE",
+        help="a browser profile folder, for a browser started with --user-data-dir",
+    )
+    # Chrome starts the host with the extension's address, and on some systems a window id.
+    p.add_argument("origin", nargs="*", help=argparse.SUPPRESS)
+    p.set_defaults(fn=cmd_tab_guard)
     p = sub.add_parser("check", help="for an agent's pre-tool hook: allow or block one call")
     p.add_argument("--agent", required=True, help="the agent's name, e.g. claude-code")
     p.add_argument("--tool", help="the tool's name (default: read the hook's JSON on stdin)")
@@ -821,7 +1087,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--allow-unguarded",
         action="store_true",
-        help="check MCP tools that bypass the gateway instead of blocking them",
+        help="check MCP tools that bypass the gateway against the role, instead of blocking "
+        "them all (no check is switched off)",
     )
     p.set_defaults(fn=cmd_hooks)
     p = sub.add_parser(
@@ -839,7 +1106,36 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("action", choices=["list", "add", "remove"])
     p.add_argument("name", nargs="?")
     p.add_argument("--url", help="a streamable HTTP MCP server")
+    p.add_argument("--json", action="store_true", help="list: print one JSON object")
     p.set_defaults(fn=cmd_servers)
+    p = sub.add_parser(
+        "serve",
+        help="run the Bot RBAC website and MCP server on this computer (the server extra)",
+        description="Run your own copy of the Bot RBAC website and MCP server on this "
+        "computer. Needs the server's packages: install botrbac with the `server` extra.",
+        epilog="First time: botrbac serve --init, fill in the file it names, then botrbac serve.",
+    )
+    p.add_argument("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
+    p.add_argument("--port", type=_port, default=8000, help="port to listen on (default: 8000)")
+    p.add_argument(
+        "--env-file",
+        metavar="FILE",
+        help="read settings from this file (default: .env in this folder, when there is one); "
+        "a variable already set in the environment wins",
+    )
+    p.add_argument(
+        "--init",
+        action="store_true",
+        help="write a starter settings file with new secrets (existing values are kept) and stop",
+    )
+    p.add_argument("--check", action="store_true", help="say which settings are missing and stop")
+    p.add_argument(
+        "--push", action="store_true", help="with --init: also make keys for push notifications"
+    )
+    p.add_argument(
+        "--cron", action="store_true", help="with --init: also make CRON_SECRET (Vercel's cron)"
+    )
+    p.set_defaults(fn=cmd_serve)
     vm.add_parser(sub)
     return parser
 
@@ -851,7 +1147,11 @@ def main(argv: list[str] | None = None) -> int:
     if "--" in argv:
         cut = argv.index("--")
         argv, tail = argv[:cut], argv[cut + 1 :]
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    if not argv:
+        parser.print_help()
+        return 0
+    args = parser.parse_args(argv)
     args.command_line = tail
     try:
         if args.home:

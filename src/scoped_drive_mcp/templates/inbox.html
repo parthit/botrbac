@@ -58,7 +58,7 @@
 
   <section class="inbox-item" id="inbox-item" aria-label="Selected item">
     {% if chosen %}
-    <a class="inbox-back" href="{{ link('') }}">← Back to Inbox</a>
+    <a class="inbox-back" href="{{ link('') }}">Back to Inbox</a>
     <p class="inbox-meta"><span>{{ chosen.kind_label }}</span>{% if chosen.status %} {{ status_pill(chosen.status, chosen.status_class) }}{% endif %}</p>
     <h2>{{ chosen.title }}</h2>
     {% if chosen.summary %}<p class="muted">{{ chosen.summary }}</p>{% endif %}
@@ -75,6 +75,7 @@
     <div class="actions inbox-actions">
       {% set r = chosen.request %}
       {% if r %}
+      <p class="small inbox-scope">Approve opens this one item to every assistant you connected, not only {{ chosen.who }}. One limited to a file list needs it added there.</p>
       {{ quick_decide(r, chosen.who, "/inbox", chosen.approve_confirm) }}
       {% else %}
       <a class="btn{% if chosen.waiting %} primary{% endif %}" href="{{ chosen.href }}">{{ chosen.href_label }}</a>

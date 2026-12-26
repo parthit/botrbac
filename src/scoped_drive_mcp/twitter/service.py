@@ -1,7 +1,7 @@
 """X (Twitter) for assistants: what they may read, the read tools, and posting.
 
 X's scopes reach the whole account, so the limit assistants are held to is Bot RBAC's
-own allowlist (`TWITTER_ALLOWLIST_KEY`), chosen on Files → From X. It holds X
+own allowlist (`TWITTER_ALLOWLIST_KEY`), chosen on Files → X. It holds X
 **accounts** (by their numeric id, never their handle, which can change hands) and
 **lists**. Checked on every call:
 
@@ -29,7 +29,7 @@ follows, sends messages or deletes anything.
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ..auth import current_principal
@@ -37,6 +37,7 @@ from ..paging import read_reach, read_window, window
 from ..policy import PayloadToolError, may_call
 from ..scope import InvalidInputError
 from ..store import TWITTER_EPOCH_KEY, AllowEntry, Allowlist, KeyValueStore, TokenVault
+from ..store.records import SOURCE_FOLLOWS
 from ..untrusted import register, wrap
 from .client import (
     BY_HANDLE,
@@ -84,7 +85,7 @@ MAX_POSTS = 100
 QUERY_CHARS = 200
 # X's limit on a whole recent-search query (on the smaller API plans).
 SEARCH_QUERY_CHARS = 512
-# Accounts one "allow everyone you follow" (or "your followers") adds at most: one page
+# Accounts one sync of who you follow (or "allow your followers") adds at most: one page
 # from X, and one write each to the store.
 MAX_FOLLOWS_IMPORT = FOLLOWS_PAGE
 
@@ -232,12 +233,18 @@ def _user_entry(data: dict[str, Any]) -> AllowEntry | None:
 
 @dataclass(frozen=True)
 class FollowsImport:
-    """What allowing everyone the person follows (or their followers) did."""
+    """What syncing who the person follows (or allowing their followers) did."""
 
     added: int
     already: int
     # X had more accounts than MAX_FOLLOWS_IMPORT; the rest were not added.
     more: bool
+    # Accounts an earlier sync added that the person no longer follows.
+    removed: int = 0
+    # Accounts a sync had added that allowing followers now keeps.
+    kept: int = 0
+    # X gave the whole list. When it did not, nothing was removed.
+    whole: bool = True
 
 
 def _invalid(message: str) -> PayloadToolError:
@@ -263,6 +270,12 @@ def _balanced(query: str) -> bool:
             if depth < 0:
                 return False
     return depth == 0 and not quoted
+
+
+def _has_more(page: dict[str, Any]) -> bool:
+    """X has further results after this page."""
+    meta = page.get("meta")
+    return isinstance(meta, dict) and bool(meta.get("next_token"))
 
 
 class TwitterService:
@@ -349,9 +362,9 @@ class TwitterService:
         raise PayloadToolError(
             {
                 "error": "twitter_action_off",
-                "action": key,
+                "x_action": key,
                 "message": (
-                    f"The person has not allowed assistants to {action.verb} on X, so "
+                    f"Your human has not allowed assistants to {action.verb} on X, so "
                     "nothing was done. Don't try another way. If they want it, they turn "
                     f"on “{action.label}” at {self._files_url()}."
                 ),
@@ -364,7 +377,7 @@ class TwitterService:
         return f"{self.base_url}/connections#services" if self.base_url else "Connections"
 
     def _files_url(self) -> str:
-        return f"{self.base_url}/files?tab=twitter" if self.base_url else "Files → From X"
+        return f"{self.base_url}/files?tab=twitter" if self.base_url else "Files, X"
 
     def _not_connected(self) -> PayloadToolError:
         return PayloadToolError(
@@ -382,7 +395,7 @@ class TwitterService:
             {
                 "error": "twitter_reconnect",
                 "message": (
-                    "X no longer accepts this connection. Ask the person to choose Connect "
+                    "X no longer accepts this connection. Ask your human to choose Connect "
                     f"X again at {self._settings_url()}."
                 ),
             }
@@ -395,7 +408,7 @@ class TwitterService:
                 "source": what[:300],
                 "message": (
                     "That X account, list or post is not allowed for assistants, or does "
-                    f"not exist. The person can allow accounts and lists at "
+                    f"not exist. Your human can allow accounts and lists at "
                     f"{self._files_url()}. Call twitter_list_allowed to see what is allowed."
                 ),
             }
@@ -450,6 +463,7 @@ class TwitterService:
             raise PayloadToolError(
                 {
                     "error": "twitter_unavailable",
+                    "retryable": True,
                     "message": "X isn’t answering right now. Try again in a minute.",
                 }
             ) from None
@@ -704,15 +718,21 @@ class TwitterService:
             and (principal is None or may_call(principal, ACTION_TOOLS[a["key"]]))
             for a in self.action_states()
         }
+        note = (
+            "Use twitter_read_timeline with an id here for recent posts, "
+            "twitter_read_post for one post by an allowed account, or twitter_search. "
+            "'actions' says what your human lets you do on X; do only those."
+        )
+        if any(item["type"] == LIST for item in items):
+            note += (
+                " A list's timeline shows whoever its owner has put on it, which can change "
+                "after your human allowed it."
+            )
         return {
             "items": items,
             # What the person lets assistants do on X. A false one is refused.
             "actions": actions,
-            "note": (
-                "Use twitter_read_timeline with an id here for recent posts, "
-                "twitter_read_post for one post by an allowed account, or twitter_search. "
-                "'actions' says what the person lets you do on X; do only those."
-            ),
+            "note": note,
         }
 
     def read_timeline(self, source: str, max_results: int = 20) -> dict[str, Any]:
@@ -734,17 +754,23 @@ class TwitterService:
             except (TwitterNotFoundError, TwitterForbiddenError):
                 # Gone, suspended, protected or private now: the same as not allowed.
                 raise self._not_allowed(str(source)) from None
-            posts, content, truncated = self._posts(page, limit=limit)
+            posts, content, cut = self._posts(page, limit=limit)
             out = {
                 "source": entry.id,
                 "name": entry.name,
                 "type": kind,
                 "posts": posts[:limit],
-                "truncated": truncated,
+                "truncated": cut or _has_more(page),
                 "content": content,
             }
-            if truncated:
+            if cut:
                 out["note"] = self._cut_note(posts)
+            elif out["truncated"]:
+                out["note"] = "Older posts exist; there is no next page here. " + (
+                    f"Ask for more at once with max_results (up to {MAX_POSTS})."
+                    if limit < MAX_POSTS
+                    else "This is the most one call returns."
+                )
             return out
 
         return self._run(run)
@@ -846,10 +872,15 @@ class TwitterService:
                     raise _invalid("X could not read that query. Try a simpler one.") from None
                 raise
             # Checked again: only posts whose author is one of the allowed accounts.
-            posts, content, truncated = self._posts(
+            posts, content, cut = self._posts(
                 page, keep=lambda p: str(p.get("author_id") or "") in permitted, limit=limit
             )
-            out: dict[str, Any] = {"posts": posts[:limit], "content": content}
+            truncated = cut or _has_more(page)
+            out: dict[str, Any] = {
+                "posts": posts[:limit],
+                "truncated": truncated,
+                "content": content,
+            }
             notes = []
             if len(included) < len(allowed):
                 notes.append(
@@ -857,10 +888,14 @@ class TwitterService:
                     "search. Read the others with twitter_read_timeline."
                 )
             notes.append("X's recent search covers about the last seven days.")
+            if cut:
+                notes.append(self._cut_note(posts))
+            elif truncated:
+                notes.append(
+                    "More posts match, and there is no next page: narrow the query, or raise "
+                    "max_results."
+                )
             out["note"] = " ".join(notes)
-            if truncated:
-                out["truncated"] = True
-                out["note"] += " " + self._cut_note(posts)
             return out
 
         return self._run(run)
@@ -924,7 +959,7 @@ class TwitterService:
                         "message": (
                             "X didn’t give a clear answer, so the post may or may not "
                             "have been made. Read the account with twitter_read_timeline (if it "
-                            "is allowed), or ask the person to check, before trying "
+                            "is allowed), or ask your human to check, before trying "
                             "again."
                         ),
                     }
@@ -963,7 +998,7 @@ class TwitterService:
                     "error": "twitter_cannot_engage",
                     "message": (
                         f"Bot RBAC's X connection may not {action.verb}. Nothing was done. "
-                        "Tell the person: they choose Connect X again at "
+                        "Tell your human: they choose Connect X again at "
                         f"{self._settings_url()} and approve everything X's screen lists."
                     ),
                 }
@@ -998,6 +1033,7 @@ class TwitterService:
                 raise PayloadToolError(
                     {
                         "error": "twitter_unavailable",
+                        "retryable": True,
                         "message": (
                             "X didn’t give a clear answer, so it may or may not have been "
                             f"done. Doing it again changes nothing at X, so one more {key} "
@@ -1023,7 +1059,7 @@ class TwitterService:
                 "error": "twitter_cannot_post",
                 "message": (
                     "Bot RBAC's X connection can read but not post. Nothing was posted. "
-                    "Tell the person: they choose Connect X again at "
+                    "Tell your human: they choose Connect X again at "
                     f"{self._settings_url()} and approve posting on X's screen."
                 ),
             }
@@ -1037,7 +1073,7 @@ class TwitterService:
         record: dict[str, str] | None = None,
         allowed_ids: Callable[[], set[str]] | None = None,
     ) -> list[dict[str, Any]]:
-        """The connected account's own lists, for Files → From X.
+        """The connected account's own lists, for Files → X.
 
         A page that has the stored connection and the allowlist in hand passes them:
         `allowed_ids` is asked only once X has answered, so the page can read the list
@@ -1114,9 +1150,11 @@ class TwitterService:
         """Allow, as separate accounts, everyone the connected account follows
         (FOLLOWING) or everyone who follows it (FOLLOWERS), as X lists them now.
 
-        A copy, made once: an account followed later is not added by itself, and one
-        unfollowed later stays allowed until the person removes it. Accounts already
-        allowed are left as they are. At most MAX_FOLLOWS_IMPORT accounts."""
+        FOLLOWING is a sync: it also takes off the accounts an earlier sync added that
+        are no longer followed. It never takes off one the person allowed another way
+        (or one added before syncs were marked), and takes nothing off unless X gave the
+        whole list, so a cut or odd answer cannot remove anyone. FOLLOWERS only adds.
+        Nothing runs by itself. At most MAX_FOLLOWS_IMPORT accounts are read."""
         if which not in (FOLLOWING, FOLLOWERS):
             raise ValueError(which)
         record = self._vault().twitter()
@@ -1134,8 +1172,10 @@ class TwitterService:
                 }
             )
 
-        def run(api: TwitterApi) -> tuple[list[AllowEntry], bool]:
+        def run(api: TwitterApi) -> tuple[list[AllowEntry], bool, bool]:
+            """(accounts, X had more than the cap, X gave the whole list)."""
             found: dict[str, AllowEntry] = {}
+            whole = True
             token: str | None = None
             while len(found) < MAX_FOLLOWS_IMPORT:
                 try:
@@ -1143,29 +1183,65 @@ class TwitterService:
                         record["user_id"], which, MAX_FOLLOWS_IMPORT - len(found), token
                     )
                 except TwitterNotFoundError:
-                    # X answers an account that follows nobody with no data.
-                    return list(found.values()), False
+                    # Nobody to list, or X could not find the account: not proof that
+                    # everyone was unfollowed.
+                    return list(found.values()), False, False
                 data = page.get("data")
-                for item in data if isinstance(data, list) else []:
-                    entry = _user_entry(item) if isinstance(item, dict) else None
-                    if entry is not None and len(found) < MAX_FOLLOWS_IMPORT:
-                        found.setdefault(entry.id, entry)
                 meta = page.get("meta")
+                if not isinstance(data, list) or not data:
+                    # Nobody on this page counts only when X says so, with a count of 0.
+                    whole = whole and isinstance(meta, dict) and meta.get("result_count") == 0
+                    data = []
+                if page.get("errors"):
+                    whole = False
+                for item in data:
+                    entry = _user_entry(item) if isinstance(item, dict) else None
+                    if entry is None or len(found) >= MAX_FOLLOWS_IMPORT:
+                        whole = False
+                    else:
+                        found.setdefault(entry.id, entry)
                 nxt = meta.get("next_token") if isinstance(meta, dict) else None
                 token = nxt if isinstance(nxt, str) and nxt else None
                 if token is None:
-                    return list(found.values()), False
-            return list(found.values()), True
+                    return list(found.values()), False, whole
+            return list(found.values()), True, False
 
-        entries, more = self._run(run, record)
+        entries, more, whole = self._run(run, record)
         existing = self.allowlist.entries()
-        added = 0
+        added = kept = 0
         for entry in entries:
-            if entry.id in existing:
-                continue
-            self.allowlist.add(entry)
-            added += 1
-        return FollowsImport(added=added, already=len(entries) - added, more=more)
+            old = existing.get(entry.id)
+            if old is None:
+                source = SOURCE_FOLLOWS if which == FOLLOWING else None
+                self.allowlist.add(replace(entry, source=source))
+                added += 1
+            elif which == FOLLOWERS and self._still_synced(old):
+                # Now also chosen as a follower, so a later sync keeps it.
+                self.allowlist.add(replace(old, source=None))
+                kept += 1
+        removed = 0
+        if which == FOLLOWING and whole:
+            followed = {entry.id for entry in entries}
+            for entry_id, old in existing.items():
+                if entry_id not in followed and self._still_synced(old):
+                    self.allowlist.remove(entry_id)
+                    removed += 1
+        return FollowsImport(
+            added=added,
+            already=len(entries) - added,
+            more=more,
+            removed=removed,
+            kept=kept,
+            whole=whole,
+        )
+
+    def _still_synced(self, seen: AllowEntry) -> bool:
+        """Whether an entry a sync added is still one, read again just before changing it:
+        the person may have allowed it by handle, or removed it, since the list was read."""
+        if seen.source != SOURCE_FOLLOWS:
+            return False
+        now = self.allowlist.get(seen.id)
+        return now is not None and now.source == SOURCE_FOLLOWS
 
     def remove_accounts(self) -> int:
         """Take every account (not the lists) off the person's X allowlist."""

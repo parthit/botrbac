@@ -134,7 +134,7 @@ def test_a_tool_call_writes_one_tool_line_and_one_request_line(c, capsys) -> Non
         ("viewer", "trash_file", {"file_id": "notes-txt"}, "refused_role"),
         ("viewer", "read_file", {"file_id": "outside-file"}, "refused_allowlist"),
         ("viewer", "search_files", {"query": "q" * 201}, "invalid_input"),
-        ("viewer", "read_file", {}, "tool_error"),
+        ("viewer", "read_file", {}, "invalid_input"),
     ],
 )
 def test_outcome_classes(c, capsys, role, tool, arguments, outcome) -> None:

@@ -4,7 +4,7 @@ Two limits apply, both checked on every call:
 
 1. **Notion's own.** On Notion's consent screen the person picks which pages Bot RBAC's
    connection may see. Anything else answers 404 to this server.
-2. **Bot RBAC's allowlist** (`NOTION_ALLOWLIST_KEY`), chosen on Files → From Notion. An
+2. **Bot RBAC's allowlist** (`NOTION_ALLOWLIST_KEY`), chosen on Files → Notion. An
    assistant may read a page or database only when it is on that list, or sits under
    something on it (its parent chain reaches an allowed item). This is the same rule as a
    Drive file inside an allowed folder.
@@ -53,6 +53,7 @@ from .client import (
     TooManyBlocksError,
     block_line,
     blocks_from_text,
+    local_formulas,
     normalize_notion_id,
     option_names,
     parent_of,
@@ -83,7 +84,7 @@ SEARCH_LOOKUPS = 60
 SEARCH_SECONDS = 15.0
 # How far a search can be paged (tools: page_token); tools/notion.py stops its tokens here.
 MAX_SEARCH_OFFSET = 150
-# Pages one "From Notion" listing on the dashboard may page through.
+# Pages one Notion listing on the dashboard may page through.
 LIST_PAGES = 5
 
 # Limits on one new page (create_page). Notion's own are higher.
@@ -425,21 +426,22 @@ class NotionService:
             {
                 "error": "notion_reconnect",
                 "message": (
-                    "Notion no longer accepts this connection. Ask the person to choose "
+                    "Notion no longer accepts this connection. Ask your human to choose "
                     f"Connect Notion again at {self._settings_url()}."
                 ),
             }
         )
 
     def _not_allowed(self, page_id: str) -> PayloadToolError:
-        where = f"{self.base_url}/files?tab=notion" if self.base_url else "Files → From Notion"
+        where = f"{self.base_url}/files?tab=notion" if self.base_url else "Files, Notion"
         return PayloadToolError(
             {
                 "error": "not_allowed",
+                "service": "notion",
                 "page_id": page_id,
                 "message": (
                     "That Notion page is not allowed for assistants, or does not exist. "
-                    f"The person can allow it at {where}. Call notion_list_pages to see "
+                    f"Your human can allow it at {where}. Call notion_list_pages to see "
                     "what is allowed."
                 ),
             }
@@ -703,11 +705,11 @@ class NotionService:
             {
                 "error": "notion_cannot_create",
                 "message": (
-                    "Notion refused to create a page. Nothing was changed. Tell the person: "
+                    "Notion refused to create a page. Nothing was changed. Tell your human: "
                     "Bot RBAC's Notion connection can read but not add pages. Whoever set up "
                     "the connection in Notion (Developer connections, Capabilities) has to "
-                    "turn on 'Insert content', and then the person chooses Connect Notion "
-                    f"again at {self._settings_url()}. It also happens when the person's own "
+                    "turn on 'Insert content', and then your human chooses Connect Notion "
+                    f"again at {self._settings_url()}. It also happens when your human's own "
                     "Notion account can view that page but not edit it."
                 ),
             }
@@ -726,9 +728,10 @@ class NotionService:
         lines: list[str] = [f"# {title_of(page)}"]
         props = page.get("properties")
         if isinstance(props, dict):
+            local = self._page_local_formulas(api, page, props)
             for name, prop in props.items():
                 if isinstance(prop, dict) and prop.get("type") != "title":
-                    value = property_text(prop, access.mention_allowed)
+                    value = property_text(prop, access.mention_allowed, name in local)
                     if value:
                         lines.append(f"{name}: {value}")
         lines.append("")
@@ -736,6 +739,27 @@ class NotionService:
         size = [sum(len(x) + 1 for x in lines)]
         truncated = self._blocks(api, str(page["id"]), 0, lines, budget, size, access, cap)
         return "\n".join(lines), truncated
+
+    @staticmethod
+    def _page_local_formulas(
+        api: NotionApi, page: dict[str, Any], props: dict[str, Any]
+    ) -> frozenset[str]:
+        """The page's formula properties whose value its database's schema shows is
+        computed from the page alone. Asks Notion for the schema only when the page has a
+        formula; a schema that cannot be read hides them all."""
+        if not any(isinstance(p, dict) and p.get("type") == "formula" for p in props.values()):
+            return frozenset()
+        parent = page.get("parent")
+        db_id = parent.get("database_id") if isinstance(parent, dict) else None
+        if not isinstance(db_id, str) or not normalize_notion_id(db_id):
+            return frozenset()
+        try:
+            db = api.get_database(normalize_notion_id(db_id) or db_id)
+        except NotionUnauthorizedError:
+            raise
+        except NotionApiError:
+            return frozenset()
+        return local_formulas(db.get("properties") if isinstance(db, dict) else None)
 
     def _blocks(
         self,
@@ -809,6 +833,7 @@ class NotionService:
     ) -> tuple[str, bool]:
         cap = char_limit or self.max_chars
         lines = [f"# {title_of(db)} (database)", ""]
+        local = local_formulas(db.get("properties"))
         rows = 0
         cursor: str | None = None
         truncated = False
@@ -823,7 +848,7 @@ class NotionService:
                 if isinstance(props, dict):
                     for name, prop in props.items():
                         if isinstance(prop, dict) and prop.get("type") != "title":
-                            value = property_text(prop, access.mention_allowed)
+                            value = property_text(prop, access.mention_allowed, name in local)
                             if value:
                                 parts.append(f"{name}: {value}")
                 lines.append("; ".join(parts))
@@ -847,7 +872,7 @@ class NotionService:
         record: dict[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Top-level-ish pages and databases Notion lets this connection see, for the
-        dashboard's From Notion list. Each has id, title, type and whether it is allowed.
+        dashboard's Notion list. Each has id, title, type and whether it is allowed.
 
         A page that has the person's allowlist and stored connection in hand passes them:
         `allowed_ids` is asked only once Notion has answered, so the page can read the

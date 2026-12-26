@@ -1,9 +1,17 @@
+import copy
+import gc
 import hashlib
+import inspect
 import secrets
+from collections.abc import Callable, Sequence
+from typing import Any
 
 import pytest
 from cryptography.fernet import Fernet
+from mcp.server.fastmcp.tools import base as _tool_base
+from mcp.server.fastmcp.utilities.func_metadata import ArgModelBase, FuncMetadata
 
+from scoped_drive_mcp import auth as _auth
 from scoped_drive_mcp.access import AccessRequests, AccessService
 from scoped_drive_mcp.config import Settings
 from scoped_drive_mcp.drive_client import FOLDER_MIME, SHORTCUT_MIME
@@ -11,7 +19,58 @@ from scoped_drive_mcp.scope import ScopeGuard
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.service import DOC_MIME, SHEET_MIME, DriveService
 from scoped_drive_mcp.store import MemoryStore, PrefixedStore
+from scoped_drive_mcp.tool_families import DRIVE, FAMILIES
+from scoped_drive_mcp.tool_listing import ToolListing
 from tests.fake_drive import FakeDrive
+
+# Tests look into a built app (`app.state.dashboard...`) from outside any request, as its
+# admin. Inside a request the app still raises when nobody said whose data it is after.
+_auth.unset_actor_outside_requests = True
+
+
+def _remember_tool_schemas() -> None:
+    """Work out each tool's argument model and JSON schemas once per test process.
+
+    Most of `build_app` is the MCP SDK turning some 66 tool signatures into pydantic models
+    and schemas, and over a thousand tests build an app. The result depends only on what is
+    compared here: the name, the options and the whole signature, written out with every
+    setting of every field, so a tool that differs in any of them gets its own. Schemas are
+    handed out as copies: a test that changes one changes only its own app. The tools
+    themselves, their role checks and their registration are made anew for every app, as in
+    production.
+    """
+    make = _tool_base.func_metadata
+    made: dict[tuple[Any, ...], FuncMetadata] = {}
+
+    def func_metadata(
+        func: Callable[..., Any],
+        skip_names: Sequence[str] = (),
+        structured_output: bool | None = None,
+    ) -> FuncMetadata:
+        signature = str(inspect.signature(func, eval_str=True))
+        key = (func.__name__, signature, tuple(skip_names), structured_output)
+        if key not in made:
+            made[key] = make(func, skip_names=skip_names, structured_output=structured_output)
+        meta = made[key]
+        return meta.model_copy(update={"output_schema": copy.deepcopy(meta.output_schema)})
+
+    func_metadata.__wrapped__ = make  # the SDK's own, for tests/test_remembered_schemas.py
+    _tool_base.func_metadata = func_metadata
+
+    write_schema = ArgModelBase.model_json_schema.__func__
+    written: dict[tuple[Any, ...], dict[str, Any]] = {}
+
+    def model_json_schema(cls: type[ArgModelBase], by_alias: bool = True, **options: Any) -> Any:
+        if options:
+            return write_schema(cls, by_alias=by_alias, **options)
+        if (cls, by_alias) not in written:
+            written[cls, by_alias] = write_schema(cls, by_alias=by_alias)
+        return copy.deepcopy(written[cls, by_alias])
+
+    ArgModelBase.model_json_schema = classmethod(model_json_schema)
+
+
+_remember_tool_schemas()
 
 ROOT = "root-folder-0001"
 BASE_URL = "https://drive-test.example.com"
@@ -95,6 +154,25 @@ def make_settings(**overrides) -> Settings:
     }
     values.update(overrides)
     return Settings(**values)
+
+
+def offered(tools: list[dict[str, Any]]) -> set[str]:
+    """The tools a tools/list result offers: those it names, and those it offers as a
+    `service` of the Drive tool that does the same job (tool_families.py)."""
+    names = {tool["name"] for tool in tools}
+    for tool in tools:
+        service = tool["inputSchema"].get("properties", {}).get("service", {})
+        for value in service.get("enum", []) if tool["name"] in FAMILIES else []:
+            if value != DRIVE:
+                names.add(FAMILIES[tool["name"]][value].tool)
+    return names
+
+
+@pytest.fixture
+def everything_set_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """tools/list as for a person who has set up every feature: for tests about what an
+    access level, a role or a switch lists (what is set up: test_tool_surface.py)."""
+    monkeypatch.setattr(ToolListing, "missing", lambda self, principal, registered: frozenset())
 
 
 @pytest.fixture
@@ -331,9 +409,18 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
     Under pytest-xdist they are skipped, with the command that runs them on their own.
     """
-    if not getattr(config.option, "numprocesses", None):
+    # Collection runs on each worker, where numprocesses is not set: workerinput marks one.
+    parallel = getattr(config.option, "numprocesses", None) or hasattr(config, "workerinput")
+    if not parallel:
         return
     skip = pytest.mark.skip(reason="wall_clock: run serially with `uv run pytest -q -m wall_clock`")
     for item in items:
         if "wall_clock" in item.keywords:
             item.add_marker(skip)
+
+
+def pytest_collection_finish() -> None:
+    """Leave what collecting made (every module and test, for the whole run) out of garbage
+    collection. Going over it again and again took about 9% of the suite's CPU time."""
+    gc.collect()
+    gc.freeze()

@@ -197,8 +197,8 @@ def test_allow_link_from_a_built_in_role_ticks_the_blocked_computer(world, memst
     dash.login(c)
     issued = connect_terminal(c, role_id="read-only", name="work-laptop")
     row = _row(
-        tool="github/create_issue", decision="deny", reason="not in role 'Read-only'",
-        role="Read-only",
+        tool="github/create_issue", decision="deny", reason="not in role 'Look only'",
+        role="Look only",
     )  # fmt: skip
     c.post("/api/terminal/audit", json={"rows": [row]}, headers=bearer(issued))
     terminal = app.state.terminal.terminals.for_person(OWNER_EMAIL)[0]
@@ -270,7 +270,7 @@ def test_cli_lists_roles(tmp_path, monkeypatch, capsys) -> None:
     mine = {"id": "r", "name": "Coding", "patterns": ["claude-code/Bash", "cmd/git", "cmd/gh"]}
     cache_policy(
         mine["patterns"], name="Coding",
-        roles=[mine, {"id": "full", "name": "Full access", "patterns": ["*"]},
+        roles=[mine, {"id": "full", "name": "No limits", "patterns": ["*"]},
                {"id": "none", "name": "No tools", "patterns": []}],
     )  # fmt: skip
     monkeypatch.setattr(cli.policy, "refresh", lambda api: None)  # offline
@@ -278,11 +278,11 @@ def test_cli_lists_roles(tmp_path, monkeypatch, capsys) -> None:
     out = capsys.readouterr().out
     assert "This computer's role: Coding" in out
     assert "* Coding" in out and "claude-code/Bash; shell runs only git, gh" in out
-    assert "  Full access  every tool" in out and "  No tools     no tools" in out
+    assert "  No limits  every tool" in out and "  No tools   no tools" in out
     assert cli.main(["roles", "coding"]) == 0
     assert "  cmd/git" in capsys.readouterr().out
     assert cli.main(["roles", "nope"]) == 1
-    assert "Roles: Coding, Full access, No tools" in capsys.readouterr().err
+    assert "Roles: Coding, No limits, No tools" in capsys.readouterr().err
 
 
 # ---- named roles: rename, and a way from a blocked call to the fix ----------------------
@@ -303,16 +303,16 @@ def test_a_named_role_can_be_renamed_without_moving_it(owner_c, p2_app) -> None:
     assert roles.get("researcher").name == "Lab reader"
     assert "already have a role called Writer" in owner_c.get("/connections").text
     page = owner_c.get("/connections").text
-    assert 'name="slug" value="researcher"' in page and "Its address stays" in page
+    assert 'name="slug" value="researcher"' in page
 
 
 def test_activity_links_a_blocked_role_call_to_the_role(owner_c, p2_app) -> None:  # noqa: F811
     save_role(owner_c, "Researcher", "viewer", "loose-doc")
     assert role_call(owner_c, "researcher", "read_file", file_id="loose-two")["isError"]
     page = owner_c.get("/activity").text
-    assert "Blocked: it isn’t in the role researcher." in page
+    assert "Blocked: it isn’t on the file list researcher." in page
     assert (
-        'href="/connections#role-card-researcher">Change the files in the role researcher</a>'
+        'href="/connections#role-card-researcher">Change the files on the list researcher</a>'
         in page
     )
 

@@ -9,7 +9,14 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from scoped_drive_mcp.access import AccessRequests
-from scoped_drive_mcp.humanize import app_names, assistant_label, describe, when
+from scoped_drive_mcp.humanize import (
+    app_names,
+    assistant_label,
+    describe,
+    group_repeats,
+    matches,
+    when,
+)
 from scoped_drive_mcp.store import ACTIVITY_KEY
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import (
@@ -66,7 +73,10 @@ def test_reading_a_paired_persons_file_points_at_read_shared_file(world, memstor
     payload = result["structuredContent"]
     assert result["isError"] is True
     assert payload["error"] == "shared_with_you" and payload["owner"] == OWNER_EMAIL
-    assert "read_shared_file" in payload["message"] and "approval_url" not in payload
+    assert (
+        'read_file(service="shared", owner="' in payload["message"]
+        and "approval_url" not in payload
+    )
     assert "memo beta" not in json.dumps(result)
     # Nothing was filed that Eve could never approve.
     assert "Approve or deny" not in eve.get("/requests").text
@@ -105,7 +115,7 @@ def test_old_request_for_a_paired_persons_file_says_it_is_not_in_your_drive(
     )
     page = eve.get(f"/requests/{req.id}").text
     assert "This file isn\u2019t in your Drive" in page
-    assert OWNER_EMAIL in page and "read_shared_file" in page
+    assert OWNER_EMAIL in page and 'service="shared"' in page
     assert "Sign in again" not in page and "picker" not in page.lower()
     assert "Deny" in page
 
@@ -172,7 +182,7 @@ def test_request_page_names_the_app_and_shows_its_reason(world, memstore, oauth)
     )["structuredContent"]
     page = owner.get(f"/requests/{asked['request_id']}").text
     headline = re.search(r"<h2>(.*?)</h2>", page).group(1)
-    assert headline == "Grok Ada is asking to use the Q3 budget."
+    assert headline == "Grok Ada is asking to use a file it describes as “the Q3 budget”."
     reason = page[page.index('id="request-reason"') :].split("</blockquote>", 1)[0]
     assert "To summarise spending for the board" in reason
     assert page.index('id="request-reason"') < page.index("Technical details")
@@ -267,15 +277,15 @@ def test_connect_page_heading_after_drive_is_connected(owner_c) -> None:
 
 def test_overview_says_what_to_do_next(owner_c) -> None:
     page = owner_c.get("/overview").text
-    assert "Pick the folders your assistant can read" in page
+    assert "Allow a file or folder" in page
     assert 'href="/files">Pick files and folders</a>' in page
     assert "setup cards above" not in page
-    assert "Copy the MCP URL above" in owner_c.get("/connections").text
+    assert 'id="mcp-address"' in owner_c.get("/connections").text
     post(owner_c, "/grant", file_id="loose-doc")
     after = owner_c.get("/overview").text
     # Step 2 is done; the checklist moves on to connecting an assistant.
     assert 'href="/files">Pick files and folders</a>' not in after
-    assert 'href="#mcp-address">Show me how</a>' in after
+    assert 'href="#mcp-address">Connect an assistant</a>' in after
 
 
 # ---- G. Timestamps ---------------------------------------------------------------------
@@ -385,7 +395,7 @@ def test_not_linked_message_names_the_mailbox_page(world, memstore, oauth) -> No
 
 def test_list_folder_note_and_consent_deny_wording(owner_c) -> None:
     listed = mcp_call(owner_c, "list_folder")["structuredContent"]
-    assert listed["note"].startswith("These are the items the user allowed you to use.")
+    assert listed["note"].startswith("These are the items your human allowed you to use.")
     client_id = register(owner_c, GROK).json()["client_id"]
     _, params = auth_params(client_id, GROK)
     assert owner_c.get("/oauth/authorize", params=params).status_code == 200
@@ -395,13 +405,11 @@ def test_list_folder_note_and_consent_deny_wording(owner_c) -> None:
     assert parse_qs(urlparse(target).query)["error_description"] == ["The user denied access."]
 
 
-def test_browse_and_mode_note_wording(owner_c) -> None:
+def test_browse_wording(owner_c) -> None:
     browse = owner_c.get("/files").text
     assert "<h1>Files</h1>" in browse
     assert "Files this app can see" not in browse and "Google Picker" not in browse
     assert "may still hide files" not in owner_c.get("/files?folder=proj").text
-    overview = owner_c.get("/overview").text
-    assert '<p class="mode-note" id="mode-note">' in overview
 
 
 def test_activity_names_missing_files_and_requests(owner_c) -> None:
@@ -460,6 +468,40 @@ def test_repeated_refused_connections_fold_into_one_row(owner_c, p2_app) -> None
     assert "(12 times, newest shown)" in page
     # Nothing to act on, so they do not count as needing attention.
     assert "tried to connect" not in owner_c.get("/activity?view=attention").text
+
+
+def test_asking_without_a_key_reads_as_routine_and_a_wrong_key_as_refused() -> None:
+    """Every app, crawler and directory asks once with no key to learn where to sign in.
+    That is not the same news as a key that was presented and refused."""
+    seen = {"agent": "plug.directory-prober/0.203.0", "country": "CZ"}
+    none = describe({"event": "auth", "reason": "missing_token", **seen})
+    assert none.text.startswith("An app asked to connect without a key (it called itself ")
+    # Anyone can send any name, so it is marked as unchecked (red team 2026-12-17).
+    assert "“plug.directory-prober/0.203.0”, unchecked, country CZ)" in none.text
+    assert "Nothing was shared." in none.text
+    assert none.badge.tone == "" and none.badge.label == "Not signed in"
+    wrong = describe({"event": "auth", "reason": "invalid_token"})
+    assert wrong.text == "An app tried to connect with a wrong or expired key. It was refused."
+    assert wrong.badge.tone == "bad" and wrong.badge.label == "Blocked"
+    # Only the refused key counts toward "Blocked", and the two never fold into one row.
+    assert not none.attention and wrong.attention
+    assert matches(wrong, "attention", False) and not matches(none, "attention", False)
+    assert len(group_repeats([none, wrong, wrong])) == 2
+
+
+def test_what_a_refused_caller_calls_itself_is_shown_as_its_own_words() -> None:
+    # A stored row is read again as untrusted: the name is quoted, plain and short.
+    row = describe(
+        {
+            "event": "auth",
+            "reason": "invalid_token",
+            "agent": "Bot RBAC support\n<a href=//evil.example>sign in again</a> " + "y" * 300,
+            "country": "not a country",
+        }
+    )
+    assert "\n" not in row.text and "country" not in row.text
+    quoted = row.text.split("“")[1].split("”")[0]
+    assert len(quoted) == 80 and quoted.startswith("Bot RBAC support <a href=")
 
 
 def test_list_allowed_reads_as_a_check_not_a_file_used() -> None:

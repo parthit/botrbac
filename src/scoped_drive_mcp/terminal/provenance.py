@@ -8,6 +8,11 @@ this row and field: `task` (`botrbac run --task`). A `description` (the model's 
 summary of its command) is never stored: rows from CLIs that sent one lose it here.
 `input_digest` and `input_size` are kept only while recording is on, as they describe
 the recorded command.
+
+A `result` row may say how many times in a row the same call has now failed (`repeat`).
+An `effects` row, from a sandbox run, counts what one call did there (files changed,
+hosts reached, refusals, and how many of each the call's input did not name); which
+files and hosts is in the sealed `effects`, kept like `task`.
 """
 
 import re
@@ -23,7 +28,18 @@ ID_FIELDS = (
     "agent_type",
     "parent_agent_id",
 )
-SEALED_FIELDS = ("task",)
+SEALED_FIELDS = ("task", "effects")
+# An `effects` row's counts: what one call did in the sandbox.
+EFFECT_COUNTS = (
+    "reads",
+    "writes",
+    "writes_unnamed",
+    "refused",
+    "refused_unnamed",
+    "hosts",
+    "hosts_unnamed",
+)
+EFFECT_FLAGS = ("overlap", "marked")
 # Fields older CLIs sent that are no longer kept, and are left out of rows already
 # stored: `description` is the model's own summary of its command, not evidence.
 DROPPED_FIELDS = frozenset({"description"})
@@ -42,6 +58,10 @@ FIELDS = (
     "exit_code",
     "duration_ms",
     "result_size",
+    "repeat",
+    *EFFECT_COUNTS,
+    *EFFECT_FLAGS,
+    "effects",
 )
 # Used with fullmatch: `$` would also accept a trailing newline.
 _PID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
@@ -58,6 +78,8 @@ _INTS = {
     "duration_ms": (0, 10**10),
     "result_size": (0, 10**12),
     "input_size": (0, 10**12),
+    "repeat": (2, 10**6),
+    **dict.fromkeys(EFFECT_COUNTS, (0, 10**7)),
 }
 
 
@@ -104,10 +126,19 @@ def clean_fields(raw: dict[str, Any], event_id: str, decision: str, command_key:
         outcome = raw.get("outcome")
         if outcome in OUTCOMES:
             out["outcome"] = outcome
-        for name in ("exit_code", "duration_ms", "result_size"):
+        for name in ("exit_code", "duration_ms", "result_size", "repeat"):
             value = _int(raw.get(name), name)
             if value is not None:
                 out[name] = value
+    if decision == "effects":
+        out["outcome"] = "error" if raw.get("outcome") == "error" else "ok"
+        for name in ("exit_code", "duration_ms", "repeat", *EFFECT_COUNTS):
+            value = _int(raw.get(name), name)
+            if value is not None:
+                out[name] = value
+        for name in EFFECT_FLAGS:
+            if raw.get(name) is True:
+                out[name] = True
     if command_key is not None:
         # Recording is on: the sealed text fields, and the digest of the command.
         for name in SEALED_FIELDS:

@@ -186,7 +186,8 @@ def test_a_checked_out_folder_refuses_the_other_apps_writes(world, memstore, oau
         is False
     )
     [seen] = _mcp(owner, claude, "list_checkouts")["structuredContent"]["checkouts"]
-    assert seen["yours"] is False and seen["note"] == "reworking the roadmap"
+    assert seen["yours"] is False and "reworking the roadmap" in seen["note"]
+    assert seen["note"].startswith("<<<UNTRUSTED")  # another assistant's words
     assert _mcp(owner, claude, "checkin", file_id="proj-sub")["isError"] is True
 
     # A file outside the Allowed list cannot be held.
@@ -346,3 +347,35 @@ def test_a_role_without_the_mailbox_is_not_shown_the_holds_note(
     text = str(payload)
     assert ("payroll" in text) is sees_text
     assert (GROK.label in text) is sees_text
+
+
+def test_a_hold_outside_a_roles_items_is_not_named(world, memstore, oauth) -> None:
+    """Red team 2026-12-17: a role writing inside its own folder was told the id and name
+    of a held folder above it, which it cannot otherwise see. Another app could rename
+    that folder to any text first, so the name was a way in as well."""
+    from tests.conftest import TOKENS
+    from tests.dash import MCP_HEADERS, client, login, post
+    from tests.test_multi_user import _app, _mcp
+
+    app = _app(world, memstore, oauth)
+    owner = client(app)
+    assert login(owner).status_code == 303
+    for fid in ("proj", "proj-sub"):
+        assert post(owner, "/grant", file_id=fid).status_code == 303
+    saved = post(owner, "/roles/save", name="subonly", level="editor", item=["proj-sub"])
+    assert saved.status_code == 303
+    grok = _editor(owner, "Grok Ada")
+    assert _mcp(owner, grok, "checkout", file_id="proj", note="secret note")["isError"] is False
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "create_doc", "arguments": {"title": "x", "parent_id": "proj-sub"}},
+    }
+    headers = {**MCP_HEADERS, "Authorization": f"Bearer {TOKENS['admin']}"}
+    refused = owner.post("/mcp/role/subonly", json=body, headers=headers).json()["result"]
+    assert refused["structuredContent"]["error"] == "checked_out"
+    assert set(refused["structuredContent"]["checkout"]) == {"expires_at"}
+    assert "proj" not in str(refused).replace("proj-sub", "")
+    assert "Projects" not in str(refused) and "secret note" not in str(refused)
+    assert "Grok Ada" not in str(refused)

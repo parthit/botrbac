@@ -1,5 +1,6 @@
 """Releases: the distribution's name and version, the installer's PyPI and git paths, moving
-an install off the old package name, and the workflows that publish (docs/releasing.md)."""
+an install off the old package name, and the workflows that publish
+(docs/maintainers/releasing.md)."""
 
 import json
 import os
@@ -62,14 +63,14 @@ def test_the_version_is_the_same_everywhere_it_lives() -> None:
     # The newest release in the changelog is this version, unless work on the next has begun.
     changelog = (REPO / "CHANGELOG.md").read_text()
     released = re.findall(r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$", changelog, re.MULTILINE)
-    assert released and released[0] == version, "see docs/releasing.md, step 2 and 3"
+    assert released and released[0] == version, "see docs/maintainers/releasing.md, step 2 and 3"
     assert release.problems(f"v{version}") == []
 
 
 def test_the_mcp_registry_entry_matches_the_release() -> None:
     """server.json is what the official MCP Registry lists; publish it with each release."""
     entry = json.loads((REPO / "server.json").read_text())
-    assert entry["version"] == _project()["version"], "docs/releasing.md, step 2"
+    assert entry["version"] == _project()["version"], "docs/maintainers/releasing.md, step 2"
     assert entry["name"] == "io.github.parthit/botrbac"
     assert len(entry["description"]) <= 100  # the registry's limit
     assert entry["remotes"] == [{"type": "streamable-http", "url": "https://botrbac.com/mcp"}]
@@ -118,9 +119,35 @@ def test_release_notes_are_one_version_s_section() -> None:
     assert release.main(["notes", "7.7.7"]) == 1
 
 
+_METADATA = """\
+Metadata-Version: 2.4
+Name: botrbac
+Version: 0.2.0
+Requires-Python: >=3.12
+Requires-Dist: cryptography>=50.0.2
+Requires-Dist: httpx>=0.27
+Requires-Dist: mcp<2,>=1.30
+Provides-Extra: server
+Requires-Dist: psycopg[binary]<4,>=3.2; extra == 'server'
+Requires-Dist: uvicorn>=0.32; extra == 'server'
+Provides-Extra: vm
+Requires-Dist: mfusepy<4,>=3.2; extra == 'vm'
+Description-Content-Type: text/markdown
+
+# Bot RBAC
+
+[Terminal](https://github.com/parthit/botrbac/blob/v0.2.0/docs/terminal.md), [below](#install)
+
+## Install
+
+    pip install "botrbac[server]"
+"""
+
+
 def _wheel(path: Path, extra: dict[str, str] | None = None, skip: str = "") -> Path:
     info = "botrbac-0.2.0.dist-info"
     files = dict.fromkeys(release.WHEEL_NEEDS, "")
+    files[f"{info}/METADATA"] = _METADATA
     files[f"{info}/licenses/LICENSE"] = "MIT"
     files[f"{info}/entry_points.txt"] = "[console_scripts]\nbotrbac = botrbac_cli.main:main\n"
     files.update(extra or {})
@@ -157,6 +184,33 @@ def test_the_wheel_check_refuses_what_should_not_ship(tmp_path) -> None:
     assert "not botrbac-0.2.0-py3-none-any.whl" in release.wheel_problems(old_name, "0.2.0")[0]
 
 
+def test_the_wheel_check_reads_what_an_install_pulls_in_and_what_pypi_shows(tmp_path) -> None:
+    name, info = "botrbac-0.2.0-py3-none-any.whl", "botrbac-0.2.0.dist-info/METADATA"
+
+    def problems(old: str, new: str) -> list[str]:
+        assert old in _METADATA
+        return release.wheel_problems(
+            _wheel(tmp_path / name, {info: _METADATA.replace(old, new)}), "0.2.0"
+        )
+
+    # A server package among the plain requirements: every `pip install botrbac` gets it.
+    (found,) = problems("Requires-Dist: uvicorn>=0.32; extra == 'server'", "Requires-Dist: pypdf")
+    assert "would install ['cryptography', 'httpx', 'mcp', 'pypdf']" in found
+    (found,) = problems("Provides-Extra: vm\n", "")
+    assert found == "the extras are ['server'], not ['server', 'vm']"
+    assert problems(">=3.12\n", ">=3.12,<3.13\n") == ["Requires-Python is not >=3.12"]
+    assert problems("## Install", "## Setup") == [
+        "the description has no Install section (hatch_build.py)"
+    ]
+    (found,) = problems("[below](#install)", "[docs](docs/terminal.md) [below](#install)")
+    assert found.endswith("only works in the repository: ](docs/terminal.md)")
+    (found,) = problems("# Bot RBAC\n", '# Bot RBAC\n<img src="docs/images/files.png">\n')
+    assert 'only works in the repository: src="' in found
+    assert release.wheel_problems(_wheel(tmp_path / name, skip=info), "0.2.0") == [
+        f"missing: {info}"
+    ]
+
+
 # ---- PyPI is strictly opt-in -----------------------------------------------------------
 #
 # Until the project's own release is on PyPI, the name `botrbac` there is whoever
@@ -169,7 +223,12 @@ def test_the_flag_is_off_by_default_and_read_from_the_environment(monkeypatch) -
     assert make_settings().terminal_install_from_pypi is False
     monkeypatch.setenv("TERMINAL_INSTALL_FROM_PYPI", "true")
     assert Settings().terminal_install_from_pypi is True
-    for path in (".env.example", "docs/self-hosting.md", "docs/releasing.md", "docs/terminal.md"):
+    for path in (
+        ".env.example",
+        "docs/settings.md",
+        "docs/maintainers/releasing.md",
+        "docs/terminal-reference.md",
+    ):
         assert "TERMINAL_INSTALL_FROM_PYPI" in (REPO / path).read_text(), path
 
 
@@ -242,19 +301,31 @@ def test_the_site_serves_pypi_only_when_its_setting_says_so(world, memstore, oau
 
 
 # A line that tells someone to install the unpinned name from PyPI.
-_BARE_PYPI = re.compile(r"(?:uv tool|pipx|pip3?|uvx)\s+install\s+(?:-\S+\s+)*botrbac(?![\w=./@-])")
+# The name may carry an extra and quotes (`"botrbac[server]"`); followed by `@ git+…` it is
+# an install from the repository, which is what the docs give until the name is ours.
+_BARE_PYPI = re.compile(
+    r"(?:uv tool|pipx|pip3?|uvx)\s+install\s+(?:-\S+\s+)*[\"']?botrbac(?:\[[\w,-]+\])?"
+    r"(?![\w=./@\[-]|\s*@)"
+)
 
 
-_PINNED_PYPI = re.compile(r"(?:uv tool|pipx|pip3?)\s+install\s+(?:-\S+\s+)*botrbac==")
+_PINNED_PYPI = re.compile(
+    r"(?:uv tool|pipx|pip3?)\s+install\s+(?:-\S+\s+)*[\"']?botrbac(?:\[[\w,-]+\])?=="
+)
 
 
 def test_no_document_tells_anyone_to_install_from_pypi_while_the_flag_defaults_to_off() -> None:
-    """docs/releasing.md ("After the first release") says when this guard may change."""
+    """docs/maintainers/releasing.md ("After the first release") says when this guard may change."""
     assert Settings.model_fields["terminal_install_from_pypi"].default is False
     assert _BARE_PYPI.search("then run `uv tool install botrbac`.")
     assert _BARE_PYPI.search("pipx install --force botrbac")
     assert not _BARE_PYPI.search("uv tool install botrbac==0.2.0")
     assert not _BARE_PYPI.search(f"uv tool install git+{DEFAULT_SOURCE_REPO}")
+    assert _BARE_PYPI.search('pip install "botrbac[server]"')
+    assert _BARE_PYPI.search("uv tool install botrbac[server]")
+    assert _PINNED_PYPI.search('pipx install "botrbac[server]==0.3.0"')
+    from_git = f'uv tool install --force "botrbac[server] @ git+{DEFAULT_SOURCE_REPO}@v0.3.0"'
+    assert not _BARE_PYPI.search(from_git) and not _PINNED_PYPI.search(from_git)
     files = [REPO / "README.md", REPO / "llms.txt", REPO / "SECURITY.md", REPO / "CONTRIBUTING.md"]
     files += sorted((REPO / "docs").rglob("*.md"))
     files += sorted(
@@ -267,14 +338,18 @@ def test_no_document_tells_anyone_to_install_from_pypi_while_the_flag_defaults_t
             if _BARE_PYPI.search(line) or _PINNED_PYPI.search(line):
                 found.append(f"{path.relative_to(REPO)}:{number}: {line.strip()[:90]}")
     # The runbook's own post-publish check, run by the maintainer who just published.
-    found = [f for f in found if not (f.startswith("docs/releasing.md") and "uvx" in f)]
+    found = [f for f in found if not (f.startswith("docs/maintainers/releasing.md") and "uvx" in f)]
     assert found == []
     readme = (REPO / "README.md").read_text()
     for badge in ("img.shields.io/pypi", "pypi.org/project", "codeql.yml/badge", "scorecard.dev"):
-        assert badge not in readme, f"{badge}: add it after its first green run (docs/releasing.md)"
-    # The changelog does not say the package is published.
+        assert badge not in readme, (
+            f"{badge}: add it after its first green run (docs/maintainers/releasing.md)"
+        )
+    # 0.3.0 was the first release on PyPI, and its notes were written before it was there.
+    assert "Nothing has been published yet" in release.changelog_section("0.3.0")[1]
+    # This version's notes give no PyPI install either, while the flag is off.
     section = release.changelog_section(_project()["version"])[1]
-    assert "Nothing has been published yet" in section
+    assert section
     assert not _BARE_PYPI.search(section) and "Published as" not in section
 
 
@@ -550,8 +625,11 @@ def test_an_agent_cannot_uninstall_botrbac_under_either_name(command) -> None:
         f"uv tool install --upgrade --force {GIT}",
     ],
 )
-def test_installing_or_upgrading_botrbac_is_not_refused(command) -> None:
-    assert refusal("Bash", {"command": command}) is None
+def test_installing_or_upgrading_botrbac_from_an_agent_is_refused(command) -> None:
+    # Putting botrbac in again replaces the code the hook runs (an install from another
+    # source, or `--force` over the command): the person does that, not the agent.
+    why = refusal("Bash", {"command": command})
+    assert why and "reinstall botrbac" in why
 
 
 # ---- the guides ------------------------------------------------------------------------
@@ -579,8 +657,9 @@ def test_the_guides_never_send_anyone_to_uninstall_the_old_package_by_hand() -> 
     assert "Do not uninstall it" in guide and "/terminal/install.sh | sh -s --" in guide
     assert "uv tool uninstall scoped-drive-mcp" not in guide
     terminal = (REPO / "docs" / "terminal.md").read_text()
-    assert "on its own deletes the `botrbac` command" in terminal
-    assert "uv tool uninstall scoped-drive-mcp &&" not in terminal
+    reference = (REPO / "docs" / "terminal-reference.md").read_text()
+    assert "on its own deletes the `botrbac` command" in reference
+    assert "uv tool uninstall scoped-drive-mcp &&" not in terminal + reference
     assert "Remove the program: `uv tool uninstall botrbac`" in terminal
     for path in ("docs/terminal.md", "docs/terminal-agent-setup.md", "CONTRIBUTING.md"):
         assert "the package is named `scoped-drive-mcp`" not in (REPO / path).read_text(), path
@@ -666,7 +745,7 @@ def test_every_checkout_drops_its_credentials() -> None:
         )
 
 
-@pytest.mark.parametrize("name", ["release.yml", "codeql.yml", "scorecard.yml"])
+@pytest.mark.parametrize("name", ["release.yml", "mcp-registry.yml", "codeql.yml", "scorecard.yml"])
 def test_new_workflows_grant_nothing_to_write_at_the_top(name) -> None:
     text = (WORKFLOWS / name).read_text()
     top = re.search(r"^permissions: (.*)$", text, re.MULTILINE)
@@ -679,11 +758,12 @@ def test_the_release_workflow_publishes_only_a_checked_tag_without_a_token() -> 
     text = (WORKFLOWS / "release.yml").read_text()
     assert re.search(r'^on:\n  push:\n    tags: \["v\*"\]\n\n', text, re.MULTILINE)
     jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:    .*\n|\n)+)", text.split("\njobs:\n")[1], re.M))
-    assert list(jobs) == ["verify", "checks", "build", "provenance", "publish", "github-release"]
+    order = ["verify", "checks", "build", "provenance", "publish", "github-release", "mcp-registry"]
+    assert list(jobs) == order
     assert 'scripts/release.py check "$GITHUB_REF_NAME"' in jobs["verify"]
     assert "uses: ./.github/workflows/ci.yml" in jobs["checks"]
     assert "workflow_call:" in (WORKFLOWS / "ci.yml").read_text()
-    for step in ("uv build", "twine==", "scripts/release.py wheel", "botrbac --version"):
+    for step in ("uv build", "twine==", "scripts/release.py wheel", "run: scripts/smoke-install"):
         assert step in jobs["build"], step
     # Nothing is published unless the checks and the build both passed.
     assert "needs: [checks, build]" in jobs["provenance"]
@@ -705,17 +785,32 @@ def test_the_release_workflow_publishes_only_a_checked_tag_without_a_token() -> 
         "provenance": ["attestations", "id-token"],
         "publish": ["id-token"],
         "github-release": ["contents"],
+        "mcp-registry": ["id-token"],
     }
+    # The registry entry comes last: a release never waits for it.
+    assert "needs: [verify, github-release]" in jobs["mcp-registry"]
+    assert "uses: ./.github/workflows/mcp-registry.yml" in jobs["mcp-registry"]
+
+
+def test_the_registry_workflow_publishes_only_a_released_version() -> None:
+    text = (WORKFLOWS / "mcp-registry.yml").read_text()
+    assert "\non:\n  workflow_call:\n  workflow_dispatch:\n\n" in text
+    assert "github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')" in text
+    assert re.findall(r"^ +([a-z-]+): write$", text, re.M) == ["id-token"]
+    # In this order: the tag exists, the download is the one we pinned, then sign in and publish.
+    steps = ["git ls-remote --exit-code --tags", "sha256sum --check", "login github-oidc"]
+    assert [text.index(step) for step in steps] == sorted(text.index(step) for step in steps)
+    assert re.search(r"PUBLISHER_SHA256: [0-9a-f]{64}\n", text)
 
 
 def test_the_runbook_names_the_real_check_names_and_publisher() -> None:
-    runbook = (REPO / "docs" / "releasing.md").read_text()
+    runbook = (REPO / "docs" / "maintainers" / "releasing.md").read_text()
     ci = (WORKFLOWS / "ci.yml").read_text()
     required = re.findall(r'\{"context": "([^"]+)"\}', runbook)
     assert required[:2] == ["Lint and test", "Dependency audit"]
     for name in required[:2]:
         assert f"    name: {name}\n" in ci, (
-            f"ci.yml has no job named {name!r}; fix docs/releasing.md"
+            f"ci.yml has no job named {name!r}; fix docs/maintainers/releasing.md"
         )
     codeql = (WORKFLOWS / "codeql.yml").read_text()
     assert "name: Analyze (${{ matrix.language }})" in codeql

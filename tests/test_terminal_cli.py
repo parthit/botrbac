@@ -28,6 +28,7 @@ from tests.terminal_helpers import (
     cache_policy,
     cli_api,
     http_client,
+    log_in_offline,
     stub_upstream,
     terminal_app,
 )
@@ -60,7 +61,7 @@ def _hook(tool: str) -> str:
 @pytest.fixture
 def logged_in(world, memstore, oauth, monkeypatch, capsys):
     """Runs `botrbac login` against the app; the person approves the code on the website
-    (as Read-only) while the command waits. Returns (app, browser, online switch)."""
+    (as Look only) while the command waits. Returns (app, browser, online switch)."""
     from botrbac_cli import main as cli
 
     app = terminal_app(world, memstore, oauth)
@@ -83,7 +84,7 @@ def logged_in(world, memstore, oauth, monkeypatch, capsys):
 
     monkeypatch.setattr(cli.time, "sleep", approve_on_second_wait)
     assert main(["login", "--server", BASE_URL]) == 0
-    assert capsys.readouterr().out.strip().endswith(f"Logged in as {OWNER_EMAIL}, role Read-only")
+    assert capsys.readouterr().out.strip().endswith(f"Logged in as {OWNER_EMAIL}, role Look only")
     assert state.read_json("credentials.json")["policy_key"]  # signed policies from now on
     return app, browser, online
 
@@ -97,7 +98,7 @@ def test_terminal_journey_end_to_end(logged_in, capsys) -> None:
     # The hook: Claude Code's own tools.
     assert check("claude-code", _hook("Read"), None, False)[0]
     allowed, reason = check("claude-code", _hook("Write"), None, False)
-    assert not allowed and "Read-only" in reason
+    assert not allowed and "Look only" in reason
 
     # The gateway, as an MCP client sees it.
     gw = Gateway(policy.Enforcer(), AuditQueue())
@@ -133,13 +134,13 @@ def test_terminal_journey_end_to_end(logged_in, capsys) -> None:
 
     assert main(["status"]) == 0
     out = capsys.readouterr().out
-    assert f"Account:  {OWNER_EMAIL}" in out and "Role:     Read-only" in out
+    assert f"Account:  {OWNER_EMAIL}" in out and "Role:     Look only" in out
     assert "online" in out and "Waiting:  0 audit rows" in out
     assert main(["status", "--json"]) == 0
     # The last line: the in-process server's own log lines share this stdout.
     status = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert status["logged_in"] is True and status["account"] == OWNER_EMAIL
-    assert status["role"] == "Read-only" and status["online"] is True
+    assert status["role"] == "Look only" and status["online"] is True
     assert status["waiting"] == 0 and isinstance(status["patterns"], list)
     assert main(["log"]) == 0
     log = capsys.readouterr().out
@@ -165,7 +166,7 @@ def test_offline_refresh_and_disconnect_end_to_end(logged_in) -> None:
     # Offline: rows wait, the cached policy still applies.
     online["on"] = False
     for tool in ("github/get_issue", "github/list_issues"):
-        queue.add(decision="allow", tool=tool, agent="claude-code", role="Read-only")
+        queue.add(decision="allow", tool=tool, agent="claude-code", role="Look only")
     result = sync(api, queue)
     assert result["waiting"] == 2 and "error" in result
     assert enforcer.decide("github/get_issue").allowed
@@ -438,6 +439,7 @@ async def test_gateway_syncs_in_the_background(monkeypatch) -> None:
 @pytest.mark.anyio
 async def test_gateway_over_stdio(botrbac_home) -> None:
     """The real `botrbac gateway` process, as an agent starts it."""
+    log_in_offline()
     cache_policy(["github/get_*"])
     state.write_json("config.json", {"servers": UPSTREAM})
     params = StdioServerParameters(

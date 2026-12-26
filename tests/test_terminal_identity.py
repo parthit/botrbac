@@ -249,7 +249,7 @@ def test_delegation_fields_come_from_the_server(site) -> None:
     current = app.state.terminal.policy_for(terminal)["version"]
     # A computer claiming another role or policy cannot change what the site records.
     assert row["grant"] == {
-        "role": "Full access",
+        "role": "No limits",
         "policy_version": current,
         "reported_role": "Coder",
         "reported_policy_version": "abc123",

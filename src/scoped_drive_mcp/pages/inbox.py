@@ -18,6 +18,7 @@ from ..inbox import (
     pairing_items,
     peer_items,
     request_items,
+    wake_items,
 )
 from .kit import FormHandler, Handler, Kit
 from .settings import group_conversations
@@ -53,6 +54,9 @@ def inbox_pages(kit: Kit) -> InboxPages:
             groups.append(peer_items(*peer_requests.inbox(email)))
         if ctx.mailbox is not None:
             groups.append(pairing_items(ctx.mailbox.list_links(email)["links"]))
+            groups.append(
+                wake_items(ctx.mailbox.webhook_asks(email), ctx.mailbox.webhook_notes(email))
+            )
             groups.append(mail_items(group_conversations(ctx.mailbox.owner_messages(email))))
         if ctx.drops is not None:
             groups.append(drop_items(ctx.drops.received(DROPS_LISTED), human_size))

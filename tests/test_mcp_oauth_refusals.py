@@ -25,6 +25,7 @@ from scoped_drive_mcp.mcp_oauth import (
     MAX_ACCESS_TOKENS,
     MAX_BODY,
     MAX_REDIRECTS,
+    UNKNOWN_CLIENT,
     AuthorizeError,
     AuthorizeRequest,
     McpOAuth,
@@ -271,7 +272,7 @@ def test_a_client_id_is_good_only_as_issued_and_only_under_the_same_key() -> Non
     ):
         assert o.client(forged) is None, forged
     assert server(client_key=b"another-key-of-32-bytes-or-more!").client(client_id) is None
-    with pytest.raises(AuthorizeError, match="Unknown client"):
+    with pytest.raises(AuthorizeError, match="add it again"):
         pending(server(client_key=b"z" * 32), client_id)
 
 
@@ -344,8 +345,8 @@ def test_an_older_client_record_is_read_and_a_very_long_unsigned_id_is_not_looke
 @pytest.mark.parametrize(
     ("changes", "error", "said"),
     [
-        ({"client_id": None}, "invalid_request", "Unknown client."),
-        ({"client_id": "nobody"}, "invalid_request", "Unknown client."),
+        ({"client_id": None}, "invalid_request", UNKNOWN_CLIENT),
+        ({"client_id": "nobody"}, "invalid_request", UNKNOWN_CLIENT),
         ({"redirect_uri": None}, "invalid_request", "That redirect URL is not allowed."),
         ({"redirect_uri": "https://evil.example/cb"}, "invalid_request", "not allowed"),
         ({"redirect_uri": GROK + "#frag"}, "invalid_request", "not allowed"),
@@ -447,7 +448,7 @@ def test_parameters_given_as_a_plain_mapping_are_held_to_the_same_rules() -> Non
     assert o.parse_authorize(params).requested_scope == "drive"
     with pytest.raises(AuthorizeError, match="Missing or invalid state"):
         o.parse_authorize({**params, "state": ["a"]})
-    with pytest.raises(AuthorizeError, match="Unknown client"):
+    with pytest.raises(AuthorizeError, match="add it again"):
         o.parse_authorize({**params, "client_id": None})
 
 
@@ -885,8 +886,13 @@ def test_switches_that_are_missing_or_unreadable_turn_every_part_off() -> None:
         "x_write": True,
         "gmail": False,
         "gmail_drafts": False,
+        "keys": False,
+        "vault": False,
+        "vault_save": False,
         "attachments_send": False,
         "attachments_read": False,
+        "teamwork": True,
+        "teamwork_ticked": False,
     }
     everything = None
     for record in ("{not json", "[]", None):
@@ -909,8 +915,13 @@ def test_switches_that_are_missing_or_unreadable_turn_every_part_off() -> None:
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "keys": False,
+        "vault": False,
+        "vault_save": False,
         "attachments_send": False,
         "attachments_read": False,
+        "teamwork": True,
+        "teamwork_ticked": False,
     }
     assert not any(o.features_of("no-such-grant-id").values())
     assert not any(o.features_of("../etc").values())
@@ -929,8 +940,13 @@ def test_an_app_from_before_the_switches_has_them_all_as_they_were() -> None:
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "keys": False,
+        "vault": False,
+        "vault_save": False,
         "attachments_send": False,
         "attachments_read": False,
+        "teamwork": True,
+        "teamwork_ticked": False,
     }
 
 

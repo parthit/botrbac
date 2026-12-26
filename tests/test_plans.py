@@ -446,6 +446,47 @@ def test_a_plan_deleted_meanwhile_is_not_brought_back() -> None:
     assert box.store.get(f"bridge:plan:{link_id}:{plan_id}") is None
 
 
+def test_the_dashboard_cancel_of_a_plan_deleted_meanwhile_says_nothing_was_cancelled() -> None:
+    box = _box()
+    link_id = self_pair(box)
+    plan_id = _start(box)["plan_id"]
+    key = f"bridge:plan:{link_id}:{plan_id}"
+    real_get = box.store.get
+    calls = {"n": 0}
+
+    def get(name: str):
+        # Cancel plan reads the plan, then it is deleted before the save.
+        if name == key:
+            calls["n"] += 1
+            if calls["n"] == 2:
+                box._purge_plans(link_id)
+        return real_get(name)
+
+    box.store.get = get  # type: ignore[method-assign]
+    assert box.owner_cancel_plan(ME, link_id, plan_id) is False
+    box.store.get = real_get  # type: ignore[method-assign]
+    assert calls["n"] == 2 and box.store.get(key) is None
+
+
+def test_the_dashboard_cancel_keeps_a_step_finished_at_the_same_moment() -> None:
+    clock = Clock()
+    store = _OtherServerFirst(clock)
+    one = Mailbox(store, clock=clock)
+    two = Mailbox(store, clock=clock)
+    link_id = self_pair(one)
+    plan_id = _start(one)["plan_id"]
+
+    def claude_on_the_other_server() -> None:
+        with as_assistant(CLAUDE):
+            two.update_step(ME, plan_id, 1, "done", result="numbers")
+
+    store.meanwhile = claude_on_the_other_server
+    assert one.owner_cancel_plan(ME, link_id, plan_id) is True
+    with as_assistant(GROK):
+        seen = one.get_plan(ME, plan_id)
+    assert seen["state"] == "cancelled" and seen["steps"][0]["state"] == "done"
+
+
 def test_a_hand_off_treated_as_me_carries_only_the_sender_s_own_text() -> None:
     """Audit 2026-12-11: with "Treat as me" on for Grok -> Claude, a hand-off Grok sent
     quoted plan and step titles Claude had written, unwrapped, as Claude's human's words."""

@@ -186,6 +186,41 @@ def test_refusals_that_approval_cannot_fix_file_no_request(c, p2_app) -> None:
     assert requests_of(p2_app).recent() == []
 
 
+def test_offering_a_folder_names_what_was_denied_inside_it(c, p2_app, world) -> None:
+    def ask(file_id: str) -> str:
+        payload = mcp_call(c, "read_file", file_id=file_id)["structuredContent"]
+        return str(payload["approval_url"].removeprefix(BASE_URL))
+
+    first = ask("priv-secret")
+    page = c.get(first).text
+    assert "Everything in it, now and later." in page and 'id="denied-inside"' not in page
+    post(c, f"{first}/deny")
+    world.add("priv-other", "other.txt", "text/plain", ["priv"], owner=OWNER_EMAIL)
+    page = c.get(ask("priv-other")).text
+    assert "payroll.txt”, which you denied before." in page
+
+
+def test_a_request_says_when_an_allowed_folder_already_opens_its_file(c, p2_app) -> None:
+    payload = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]
+    path = payload["approval_url"].removeprefix(BASE_URL)
+    assert 'id="request-open"' not in c.get(path).text
+    post(c, "/grant", file_id="priv")
+    assert not mcp_call(c, "read_file", file_id="priv-secret").get("isError")
+    assert 'id="request-open"' in c.get(path).text
+    # Denying closes nothing that a folder opens, and says so.
+    post(c, f"{path}/deny")
+    assert "assistants can still open this" in c.get(path).text
+    assert not mcp_call(c, "read_file", file_id="priv-secret").get("isError")
+
+
+def test_allowing_a_folder_on_files_names_what_was_denied_inside_it(c) -> None:
+    payload = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]
+    post(c, payload["approval_url"].removeprefix(BASE_URL) + "/deny")
+    post(c, "/grant", file_id="priv")
+    page = c.get("/files?tab=allowed").text
+    assert "payroll.txt”, which you denied before." in page
+
+
 def test_approve_item_then_retry_then_revoke(c, p2_app, world) -> None:
     payload = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]
     path = payload["approval_url"].removeprefix(BASE_URL)
@@ -464,3 +499,31 @@ def test_waiting_list_is_capped_like_the_history(memstore) -> None:
         requests.create(tool="request_access", token_name="t", reason=None, description=f"item {n}")
     assert len(memstore.lrange(PENDING_INDEX, 0, -1)) == INDEX_MAX
     assert requests.pending_count() == INDEX_MAX
+
+
+def test_request_page_says_reconnect_when_google_ended_the_connection(
+    c, p2_app, monkeypatch
+) -> None:
+    """Reloading never brings an ended connection back, so the page must not suggest it."""
+    from google.auth.exceptions import RefreshError
+
+    from tests.fake_drive import FakeDrive
+
+    rid = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]["request_id"]
+
+    def ended(self, *args, **kwargs):
+        raise RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr(FakeDrive, "get_file", ended)
+    page = c.get(f"/requests/{rid}")
+    assert page.status_code == 200
+    assert 'id="drive-ended"' in page.text and "/connections#services" in page.text
+    assert "Reload the page to try again" not in page.text
+    assert "invalid_grant" not in page.text
+
+    def busy(self, *args, **kwargs):
+        raise RefreshError("Internal Error", retryable=True)
+
+    monkeypatch.setattr(FakeDrive, "get_file", busy)
+    page = c.get(f"/requests/{rid}")
+    assert 'id="drive-ended"' not in page.text and "Reload the page to try again" in page.text

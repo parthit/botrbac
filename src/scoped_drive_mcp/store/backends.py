@@ -7,7 +7,9 @@ because its settings (`PG_IDLE_SECONDS` and the rest) are looked up here.
 """
 
 import contextlib
+import ipaddress
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -185,6 +187,50 @@ PG_SWEEP_BATCH = 5000
 PG_SWEEP_INLINE = 500
 
 
+def _is_local_host(host: str) -> bool:
+    """A Unix socket (a path, or an abstract one starting with @) or a loopback address."""
+    if not host or host.startswith(("/", "@")) or host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def _default_sslmode(url: str) -> dict[str, Any]:
+    """`{"sslmode": "require"}` when `url` names no sslmode and reaches another computer.
+
+    libpq's own default, `prefer`, falls back to plain text when the server (or anyone in
+    the path) says it has no TLS, so the password and every record would cross the
+    network in the clear. A URL that names an sslmode, or a PGSSLMODE in the environment,
+    is left alone, and so is a Unix socket or loopback address, where TLS adds nothing.
+    """
+    if os.environ.get("PGSSLMODE"):
+        return {}
+    try:
+        from psycopg.conninfo import conninfo_to_dict
+
+        params = conninfo_to_dict(url)
+    except Exception:
+        # psycopg reports a URL it cannot read when it connects; its text is not repeated
+        # here because it can contain the password.
+        return {}
+    if params.get("sslmode"):
+        return {}
+    # hostaddr wins over host when libpq connects; with neither, PGHOST(ADDR) or a socket.
+    where = (
+        params.get("hostaddr")
+        or params.get("host")
+        or os.environ.get("PGHOSTADDR")
+        or os.environ.get("PGHOST")
+        or ""
+    )
+    hosts = str(where).split(",")
+    if all(_is_local_host(host.strip()) for host in hosts):
+        return {}
+    return {"sslmode": "require"}
+
+
 class PostgresStore:
     """Postgres as a key-value store.
 
@@ -198,6 +244,7 @@ class PostgresStore:
 
     def __init__(self, url: str):
         self._url = url
+        self._ssl = _default_sslmode(url)
         self._ready = False
         self._lock = threading.Lock()
         self._idle: list[tuple[Any, float]] = []  # (connection, last used), newest last
@@ -214,7 +261,7 @@ class PostgresStore:
         # Neon’s pooled URL is PgBouncer in transaction mode, which rejects
         # psycopg’s automatic prepared statements.
         conn = psycopg.connect(
-            self._url, autocommit=True, connect_timeout=5, prepare_threshold=None
+            self._url, autocommit=True, connect_timeout=5, prepare_threshold=None, **self._ssl
         )
         try:
             self._ensure(conn)
@@ -664,6 +711,24 @@ class PostgresStore:
                     )
 
         self._run(write)
+
+    def scan_keys(self, prefix: str, kind: str | None = None) -> list[str]:
+        tables = {
+            "string": "SELECT key FROM sdm_kv WHERE starts_with(key, %s) "
+            "AND (expires_at IS NULL OR expires_at > NOW())",
+            "hash": "SELECT DISTINCT key FROM sdm_hash WHERE starts_with(key, %s)",
+            "list": "SELECT DISTINCT key FROM sdm_list WHERE starts_with(key, %s)",
+        }
+        wanted = [kind] if kind is not None else list(tables)
+
+        def read(conn: Any) -> list[str]:
+            found: dict[str, None] = {}
+            for name in wanted:
+                rows = conn.execute(tables[name], (prefix,)).fetchall()
+                found.update(dict.fromkeys(str(row[0]) for row in rows))
+            return list(found)
+
+        return list(self._read(read))
 
     def read_many(self, reads: list[Read]) -> list[str | None]:
         if not reads:

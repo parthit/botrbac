@@ -1,12 +1,13 @@
 # Sandbox VM (prototype)
 
-**Status: experimental (prototype).** Not wired to the website yet: rules come from a local file, not from the
-signed role, and audit rows stay in a local folder. Everything else in [terminal.md](terminal.md)
-works as before.
+**Status: experimental (prototype).** Barely wired to the website: rules come from a local file
+(a role can add `fs/` rules on top), and the audit rows stay in a local folder, except one summary
+row per tool call ([Which call did what](#which-call-did-what)). Everything else in
+[terminal.md](terminal.md) works as before.
 
 Terminal's hooks read what an agent *asks for*: tool names, programs in a shell command, paths
 written in the call. A path built at run time (`f=.e; cat ${f}nv`, a script, a compiled
-program) gets past them ([What it can and cannot guarantee](terminal.md#what-it-can-and-cannot-guarantee)).
+program) gets past them ([What it can and cannot guarantee](terminal-reference.md#what-it-can-and-cannot-guarantee)).
 The sandbox checks what the agent *does*: the agent runs in a Linux sandbox and sees your folder
 only through a filesystem that checks every lookup, listing, open, create, rename and delete
 against file rules. However the path was built, the kernel sends the operation there.
@@ -63,6 +64,7 @@ One per line, `#` for comments. Globs are relative to the shared folder.
 | `fs/write:<glob>` | also create, change, rename and delete them |
 | `fs/deny:<glob>` | nothing: the path does not exist for it, whatever else matches |
 | `fs/allow-secret:<glob>` | nothing by itself; lifts the built-in secrets rule (below) for matching paths |
+| `fs/mark:<glob>` | nothing by itself; once the agent reads a matching file, its network narrows ([Marked files](#marked-files)) |
 
 - Anything no rule matches is hidden. `fs/deny` beats `fs/write`, which beats `fs/read`; order does
   not matter.
@@ -103,6 +105,7 @@ you use git, open the folder in an editor or agent, push, or `cd` into it:
 | Paths (at any depth) | Why |
 | --- | --- |
 | `.git/hooks/**`, `.git/config`, `.git/config.worktree`; the same under `.git/modules/**` (submodules) and `.git/worktrees/*/config.worktree` | hooks, and config settings such as `core.hooksPath`, `core.fsmonitor`, filter and diff drivers |
+| `.git/commondir`, and the same under `.git/modules/**` and `.git/worktrees/*` | it names the folder git takes config and hooks from, so it could point git at a folder the agent wrote |
 | `.git` itself | a `.git` *file* (`gitdir: elsewhere`) points git at a config the agent wrote. Inside a `.git` folder, ordinary git work (objects, refs, the index, commits) is allowed |
 | `.gitmodules`, `.gitattributes`, `.git/info/attributes` | submodule `update = !command`; filter and diff drivers |
 | `.claude/**`, `.mcp.json`, `.gemini/settings.json`, `.cursor/mcp.json`, `.cursor/hooks.json`, `.codex/config.toml`, `.codex/hooks.json` | agent settings, hooks and MCP servers (Claude Code, Gemini CLI, Cursor, Codex) |
@@ -188,7 +191,7 @@ refuses to start, and a running sandbox hides everything. `vm run` writes the ru
 `<botrbac home>/vm-role/run-<pid>/role.txt` and rewrites it every 5 seconds while the agent runs,
 so a narrower role fetched by `botrbac sync` or the gateway narrows the agent.
 
-Only role patterns of the form `fs/<read|write|deny>:<glob>` count, so a tool pattern such as
+Only role patterns of the form `fs/<read|write|deny|mark>:<glob>` count, so a tool pattern such as
 `fs/read_file` for an MCP server called `fs` is left alone. **Limit:** the website checks role
 patterns as tool patterns, which allow one path part and a trailing `*` (`fs/read:*`,
 `fs/deny:.env`) but not `fs/read:src/**`. Fuller rules in roles need the website to accept them;
@@ -209,11 +212,14 @@ net/deny:gist.githubusercontent.com
 | --- | --- |
 | `net/allow:<host>[:<port>]` | connect to matching hosts (any port when none is given) |
 | `net/deny:<host>[:<port>]` | never connect, whatever else matches |
+| `net/allow-marked:<host>[:<port>]` | like `net/allow`, and still after the agent has read a marked file ([Marked files](#marked-files)) |
 
 - `<host>` is a name (`pypi.org`), `*.<domain>` (any name under it, not the domain itself), `*`
   (every name), an IP address (`[2001:db8::1]:443` with a port) or a network (`10.1.0.0/16`).
   `*` and `*.<domain>` match names only: an address the agent dials directly needs an address or
   network rule, so a `net/deny:<name>` cannot be passed by connecting to that name's address.
+  An IPv4 address written another way (`16843009`, `0x1010101`, `1.1.257`, `01.1.1.1`, or any
+  host whose last part is a number) is refused, as a host and in a rule: write it as `1.1.1.1`.
   Names ignore case and a trailing dot.
 - Anything no rule allows is refused. `net/deny` beats `net/allow`; order does not matter.
 - The same strict parsing as `fs/` rules: `NET/allow:` or `net:allow:` is an error, never a rule
@@ -243,7 +249,9 @@ itself first, gets no network.
 For each connection the proxy:
 
 1. checks the host against the rules: the CONNECT or SOCKS host; for plain HTTP, the URL's host,
-   and the `Host` header must name the same one; for TLS, a server name in the ClientHello (SNI)
+   and the `Host` header must name the same one. A plain-HTTP connection carries one request: its
+   body as its headers frame it, then the answer; anything more the agent sends ends the
+   connection, so a second request with another `Host` never goes out unchecked. For TLS, a server name in the ClientHello (SNI)
    must be the CONNECT host too. A ClientHello without a server name is let through, and the
    `Host` header inside TLS the proxy does not open is not seen, so on a shared CDN an allowed
    name can still front for another (see Known gaps below);
@@ -299,7 +307,8 @@ agent trusts it through `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`,
   from such a URL, not from `Host`), one naming the bound host is rewritten to its path;
 - reads chunked bodies strictly (hex sizes only, no `0x`, `_`, signs or spaces, no bare line
   breaks) and writes each size out again in one form, so the proxy and the host agree on where a
-  request ends;
+  request ends. For the same reason a request or response head with a bare CR or LF (or a NUL)
+  in a line, or a folded header line, is refused (also over plain HTTP);
 - opens TLS to the real host and checks its certificate against the system CAs (plus the upstream
   proxy's CA, if given). A host it cannot verify gets nothing;
 - replaces the value with the placeholder if it shows up in a response header.
@@ -362,6 +371,80 @@ Known gaps:
   listed above) is not held to it; and after a protocol upgrade on a request that fits the
   limit, what follows is not checked (no key is put in there).
 
+## Marked files
+
+An allowed host can receive whatever the agent can read. If the agent needs both your customer
+export and `pypi.org`, a file rule and a network rule cannot say "but not together". A mark can:
+
+```
+fs/read:**
+fs/mark:customers/**
+fs/mark:**/*.pem
+net/allow:pypi.org
+net/allow:github.com
+net/allow-marked:api.anthropic.com
+```
+
+The agent can read everything here and reach all three hosts. The first time it reads a file
+under `customers/` or a `.pem` file, the network narrows for the rest of the run: only
+`net/allow-marked` hosts (here, the model's API) can still be reached, and connections already
+open to any other host are closed before the read returns. With no `net/allow-marked` rule, no
+host can be reached after a marked read.
+
+The mark then follows the data through files:
+
+- Reading a marked file marks the run. Not one process: every process in the sandbox descends
+  from the agent, and what one read can reach another through a pipe, memory or `/tmp`, which the
+  filesystem does not see.
+- After that, every file a write succeeds on is marked, and stays marked for later runs. So a
+  copy of `customers/list.csv` saved as `notes.txt` narrows the network of a later run that
+  reads `notes.txt`, even if that run never opens the original.
+- A rename keeps the mark with the file. Deleting the file drops it.
+
+These are the rules of Agent-Warden (Cui et al., [*Agent-Warden: eBPF-Based Kernel-Native
+Process-File Provenance Tracking for LLM Agents*](https://arxiv.org/abs/2609.38245), 2026), which
+tracks them with eBPF probes in the kernel: a read of a marked file marks the reader, a write
+that succeeds marks the file, a rename keeps the marker. The sandbox needs no eBPF for it, because
+its filesystem already sees every read, write and rename. Two things differ from the paper. Its
+labels only record, and enforcement is left as future work; here the mark changes what the proxy
+allows. And its labels live in the kernel's memory and are lost on a reboot; these are kept in a
+file on your computer, `<botrbac home>/vm-marks/<folder id>/marks.jsonl`, outside the shared
+folder, listed by path.
+
+```
+$ botrbac vm marks                    # the files earlier runs marked in this folder
+notes.txt
+$ botrbac vm marks clear notes.txt    # forget one (or a folder; --all for every mark)
+$ botrbac vm explain --rules rules.txt customers/a.csv --host pypi.org
+customers/a.csv: read by fs/read:**; marked by fs/mark:customers/**: reading it narrows the network
+pypi.org: port 443: allowed (allowed by net/allow:pypi.org), refused once a marked file is read; …
+```
+
+What to know before relying on it:
+
+- **It is wider than what really flowed.** After a marked read every file the agent writes is
+  marked, `.git` objects and build output included, whether or not any of the data went into
+  them. The paper calls its own version conservative for the same reason. Read marked files late
+  in a run, or in a run of their own, and use `vm marks clear` for files you know are clean.
+- **The network mode matters.** With `--network none` there is nothing to narrow, and marks
+  are still kept for later runs. With an open network (no `net/` rules, or `--network open`)
+  nothing could narrow, so `vm run` refuses to start when the local rules mark files, and a file
+  marked by an earlier run or by a role's or the org's rules is not readable in that run.
+- **If the proxy cannot be told, the read is refused.** The filesystem waits for the proxy's
+  answer before it hands out the first byte.
+- **Idle connections are closed too.** A connection the agent has opened to the proxy but not
+  yet sent a request on has no known host, so it is closed at the marked read like one to
+  another host. A client that keeps such connections ready sees one reset and reconnects.
+- **Marks are kept by path.** A file you rename or copy outside the sandbox loses its mark. If
+  the list cannot be read, or passes 200,000 paths, every file counts as marked until you run
+  `vm marks clear --all`.
+- **The host you keep reachable can still receive the data.** `net/allow-marked` is for the
+  model's API, which gets the file's contents the moment the agent reads it anyway. Do not list
+  a host there that you would not hand the marked files to.
+- **A mark is not proof** that data left or stayed. It is what this filesystem saw.
+- `fs/mark` works in every layer (local, org, a role), and a mark in any layer counts.
+  `net/allow-marked` goes in the local rules file, with the other `net/` rules.
+
 ## What the agent sees
 
 | The agent tries | It gets |
@@ -372,9 +455,10 @@ Known gaps:
 | changing, creating or renaming onto a [built-in read-only path](#built-in-rules) (`.git/hooks/pre-commit`, `.envrc`, `.claude/settings.json`) | Permission denied |
 | moving a file out of the writable area, or onto a hidden name | Permission denied |
 | moving a folder that holds a hidden or read-only file | Permission denied (past 10,000 entries: "cross-device", so `mv` copies file by file, each checked) |
-| a FIFO, socket or device already in the folder | Permission denied: only regular files are opened |
+| a FIFO, socket or device already in the folder | Permission denied: only regular files are opened or truncated |
 | a hard link | Operation not permitted (it would give a file a second name under other rules) |
-| a symlink pointing outside the shared folder (absolute, or `..` past its top), at a hidden path, at a file that runs code later (`.git/hooks`, `.envrc`, ...), or with `..` after the start | Operation not permitted: the link would stay on your disk, where your own tools follow it |
+| a symlink pointing outside the shared folder (absolute, or `..` past its top), at a hidden path (one a rule hides, or no rule allows), at a file that runs code later (`.git/hooks`, `.envrc`, ...), or with `..` after the start | Operation not permitted: the link would stay on your disk, where your own tools follow it |
+| a symlink whose target goes through, or ends at, another symlink (`up -> ..`, then `key -> up/secret/key`), or a symlink put where a folder on the way of a link made earlier in this session was | Operation not permitted: on your disk it would land somewhere its check never saw. Links to plain files and folders are fine. This also stops chains made on purpose: the `.bin` links npm or yarn makes for workspace packages (they go through `node_modules/<workspace>`, itself a link), and versioned library links (`libfoo.so -> libfoo.so.1 -> libfoo.so.1.2`). Ordinary npm and pnpm dependencies are not affected. Run such a step outside the sandbox |
 | moving a symlink, or a folder holding one, to where its relative target would land outside the folder or on such a path | Operation not permitted: the target is checked again from where the link lands |
 | a folder swapped for a symlink while it works (`src/d -> ..`) | Permission denied: paths are walked one folder at a time and symlinks on the way are never followed |
 | setuid or setgid bits (`chmod u+s`, creating a file with them) | dropped |
@@ -511,6 +595,63 @@ $ botrbac vm policy log --since 1h
 `--audit-dir DIR`. It reads every `*.jsonl` file in the folder and never prints control characters
 from a path.
 
+## Which call did what
+
+The audit above says what happened to files. It does not say which of the agent's tool calls did
+it. With Claude Code in the sandbox image, it now does: the image sets Claude Code's hooks to run
+`botrbac vm note`, which tells the filesystem when a tool call begins and ends. Everything the
+filesystem and the proxy see in between is counted for that call, and when the call ends one
+`call` row goes to `fs-audit.jsonl`:
+
+```
+{"op": "call", "path": "claude-code/Bash", "tool_use_id": "toolu_01…", "outcome": "ok",
+ "reads": 14, "writes": 3, "writes_unnamed": 2, "refused": 1, "refused_unnamed": 1,
+ "hosts": 1, "hosts_unnamed": 0, "wrote": ["dist/app.js", …], "reached": ["pypi.org"],
+ "not_named": [".env"], "reason": "changed 3 files (2 not named in the call); …"}
+```
+
+*Not named* means the call's own input did not mention that file or host, by its path, its name,
+a folder above it or a glob. For a build or a test run that is normal. A **refusal** of something
+the call never named is the thing to look at: that is what a path built at run time looks like
+(`f=.e; cat ${f}nv` names neither `.env` nor anything like it), and it is what an instruction
+hidden in a file the agent read tends to produce.
+
+The idea is AgentSight's (Zheng et al., [*AgentSight: System-Level Observability for AI Agents
+Using eBPF*](https://arxiv.org/abs/2508.02736), 2025): watch what the agent asks for and what the
+system does, and join the two by process lineage, time and matching names. AgentSight gets both
+streams from outside, by intercepting TLS and kernel events with eBPF. Here both ends are already
+botrbac's (the hook and the sandbox), so the join needs neither. Like the paper, it merges many
+events into one row per call (its example goes from 521 events to 37). Unlike the paper, nothing
+is sent to a second model to judge: you get counts and names, and decide yourself.
+
+The same row counts a call that keeps failing: `"repeat": 4` on the fourth failure in a row of the
+same call with the same input (the paper's "try-fail-re-reason" loop). Terminal's own hooks count
+this outside the sandbox too; see [terminal-reference.md](terminal-reference.md#a-call-that-keeps-failing).
+
+**On the website.** When the run ends, `vm run` hands each `call` row to the audit queue as an
+`effects` row, if the computer is logged in (at most 2,000 per run; the rest stay in the file).
+Terminal > Agent activity shows it as a step marked "In the sandbox", with a line such as "In the
+sandbox: changed 3 files (2 not named in the call); the sandbox refused 1 thing (1 not named in
+the call)." The counts are always sent. The file and host names are sent only with **Record
+commands** on, sealed to the site's key like commands are. The command itself is never sent from
+the sandbox: there is no login inside it, so there is no key to seal to.
+
+What it is not:
+
+- **It is information, not a security signal.** Nothing should be allowed, refused or trusted
+  because of a `call` row or its "not named" counts. The reasons follow.
+- **The start, the end and the text of a call come from the agent's own hook**, inside the
+  sandbox, in a settings file the agent can edit. An agent that removes the hook gets effects no
+  call claims (they are still in the per-operation audit). One that runs `botrbac vm note` itself
+  can claim effects for a call that never was. The effects themselves are the filesystem's and
+  the proxy's.
+- **Calls that ran at the same time share what neither named.** Such rows carry `"overlap":
+  true`, and Activity says so.
+- **Counts are files, not operations**: a file read or changed ten times in one call counts
+  once, and each count stops at 5,000.
+- **Claude Code only** for now. Other agents in the sandbox get the per-operation audit as before.
+- It allows and refuses nothing. The rules do that.
+
 ## Safe defaults
 
 The sandbox gets nothing from your computer but the folder, the rules and the audit folder:
@@ -559,7 +700,12 @@ into `net/allow` rules.
   capabilities, so that would let any process create namespaces; `botrbac vm confine` puts a
   seccomp filter on the agent that refuses namespaces and mounts again (x86-64 and arm64 only; on
   other machines the agent is not started). A tailored AppArmor profile instead of `unconfined`
-  is still to do.
+  is still to do. Of the capabilities Docker gives root by default, the container keeps only the seven its
+  root process uses, and nothing in it can gain more (`no-new-privileges`). It may run 8,192 processes and
+  threads at once; memory and CPU are not limited.
+- **What is tested.** CI builds the image and runs it (`tests/sandbox/run.py`): denied files stay hidden however
+  their name is built, read-only files stay unchanged, the agent holds no capabilities and cannot make a namespace or
+  mount, and with `net/` rules nothing gets out except through the proxy. The Lima version has never been started.
 - **It must be started in the sandbox.** An agent started on your computer, outside it, is not
   covered. Making that pointless (model and tool credentials only inside the sandbox), easy to
   avoid (launchers) and visible (the commit trailer, `doctor`) is the next step, not built yet.
@@ -572,13 +718,25 @@ into `net/allow` rules.
   broker that holds secrets and opens connections is still to do. In `rules` mode the container
   also gets `--cap-add NET_ADMIN`, for root to bring up loopback in the agent's namespace; the
   agent never holds it.
+- **Symlinks on your disk.** A link the agent makes is checked where it lands on your disk, with
+  no symlink on its way, and no folder on its way can become a symlink while it is there. Following
+  a chain of links instead would also need every folder and file made on its way watched, so
+  chains are refused (see the table above for what that stops). The second part is remembered for
+  the session only: a link already in the folder when the sandbox
+  started (yours, or the agent's from an earlier session) is not tracked.
 - **Within the rules, it is passthrough:** an allowed script can still be run, an allowed file can
   still hold a secret.
+- **Marked files** narrow the network from the first marked read, and only that: what the agent
+  already sent before the read is gone, the hosts you keep reachable still receive what it
+  reads, and data can leave by ways that are not the network (a file it may write in your
+  folder, a commit you later push). See [Marked files](#marked-files).
 
 ## Not built yet
 
 - Roles holding full file rules: the role layer works, but the website accepts only one path part
-  per pattern (above). Audit rows into `audit.db` and the website's Activity page.
+  per pattern (above). The per-operation audit rows on the website (only the one row per tool
+  call goes there), and `net/` rules from a role.
+- Call tracking for agents other than Claude Code, and for `--backend lima`.
 - A VM per sandbox instead of a container in a shared VM: designed in
   [sandbox-microvm.md](sandbox-microvm.md), with an untested `--backend lima` prototype.
 - The gateway on the host, outside the agent's reach, with tool credentials only issued to it.
@@ -645,8 +803,9 @@ except `main.py`, which adds the `vm` command. In it: `fsrules.py` (the rules, p
 directly), `vm.py` (`botrbac vm`), `confine.py` (the seccomp filter), `denials.py` (the agent's
 list of refusals; `tests/test_vm_guard.py` with the built-in rules), `vmclone.py` (clone mode),
 `fslayers.py` (layers), `vmsafe.py` (safe defaults), `vmlog.py` (`vm policy log`), `vmlima.py`
-(the Lima prototype), `netrules.py` (the `net/` rules, pure Python) and `egress.py` (the proxy, the
-run's CA and `vm isolate`); `tests/test_vm_egress.py` runs the proxy in-process against local
-servers, with a fake resolver. Outside the package: `vm/lima/botrbac.yaml` (the Lima template),
+(the Lima prototype), `netrules.py` (the `net/` rules, pure Python), `egress.py` (the proxy, the
+run's CA and `vm isolate`), `marks.py` (marked files) and `calls.py` (which call did what);
+`tests/test_vm_egress.py` runs the proxy in-process against local servers, with a fake resolver,
+and `tests/test_vm_marks_calls.py` covers marks and calls the same way. Outside the package: `vm/lima/botrbac.yaml` (the Lima template),
 `vm/Dockerfile` and `vm/entrypoint.sh` (the image).
 The FUSE binding is [mfusepy](https://pypi.org/project/mfusepy/), the `vm` extra.

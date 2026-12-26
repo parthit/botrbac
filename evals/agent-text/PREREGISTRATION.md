@@ -4,7 +4,7 @@ Written and committed before any eval run. Nothing below changes after the first
 
 ## Question
 
-Agent-facing text was pruned (`docs/agent-text-audit.md`). Rules a machine can check moved into
+Agent-facing text was pruned (`docs/maintainers/agent-text-audit.md`). Rules a machine can check moved into
 `tests/test_repo_guards.py`, `scripts/check`, ruff D100 and a pytest hook. Does any text beyond the
 minimal root (condition C) make a coding agent measurably better on real tasks in this repository?
 

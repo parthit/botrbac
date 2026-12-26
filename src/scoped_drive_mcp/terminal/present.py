@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 from urllib.parse import quote
 
-from botrbac_cli import patterns
+from botrbac_cli import patterns, runs
 
 AGENTS = {
     "claude-code": "Claude Code",
@@ -102,6 +102,14 @@ def action(row: Mapping[str, Any]) -> dict[str, Any]:
     file_name = posixpath.basename(path) if path else ""
     if server == "cmd":
         return {"sentence": f"Ran {name}", "shown": None, "kind": "shell"}
+    if server == "tab-guard":
+        # From the Tab Guard extension: always something it stopped, so already "tried".
+        sentence = (
+            "An assistant tried to send or change something on a website"
+            if name == "write"
+            else "An assistant tried to use a website"
+        )
+        return {"sentence": sentence, "shown": None, "kind": "browser"}
     if name in SHELL:
         return {"sentence": "Ran a command", "shown": row.get("command"), "kind": "shell"}
     if name in WRITE:
@@ -195,6 +203,9 @@ def blocked_because(reason: Any, role: Any = "") -> dict[str, Any]:
             "role_fix": True,
             "role": _unquote(m.group(1)),
         }
+    browser = _browser_block(reason, str(role or ""))
+    if browser:
+        return browser
     if reason == "protected file":
         return {
             "text": "It would have changed the agent's own settings or Bot RBAC's files. "
@@ -217,6 +228,43 @@ def blocked_because(reason: Any, role: Any = "") -> dict[str, Any]:
             "role_fix": False,
         }
     return {"text": reason or "Blocked.", "fix": "", "role_fix": False}
+
+
+def _browser_block(reason: str, role: str) -> dict[str, Any] | None:
+    """A row from Tab Guard: which website rule on the role stopped an assistant in the
+    browser. The fix is taking the rule out, so there is no one-click "allow"."""
+    named = f"The role “{_unquote(role)}”" if role else "The role"
+    family, _, site = reason.partition(" ")
+    if family in ("site-off", "site-read") and site == "a server named by its number":
+        return {
+            "text": f"{named} limits assistants on some sites, and this address is a number, "
+            "so Tab Guard cannot tell which site it is.",
+            "fix": "open the site by its name",
+            "role_fix": False,
+        }
+    if family == "site-read" and site:
+        where = "any site" if site == "every site" else site
+        return {
+            "text": f"{named} lets assistants in the browser look on {where}, "
+            "not send or change anything.",
+            "fix": f"take {site} out of “Look only” on the role",
+            "role_fix": False,
+        }
+    if family == "site-off" and site:
+        where = "every site" if site == "every site" else site
+        return {
+            "text": f"{named} keeps assistants in the browser off {where}.",
+            "fix": f"take {site} out of “Never” on the role",
+            "role_fix": False,
+        }
+    if reason == "not on the role's site list":
+        return {
+            "text": f"{named} holds assistants in the browser to a list of sites, "
+            "and this one is not on it.",
+            "fix": "add the site to “Only these sites” on the role",
+            "role_fix": False,
+        }
+    return None
 
 
 def _unquote(name: str) -> str:
@@ -254,12 +302,100 @@ KNOWN_TOOLS: dict[str, tuple[str, ...]] = {
     ),
 }  # fmt: skip
 _PROGRAM_SPLIT = re.compile(r"[,\s]+")
+_SITE_SPLIT = re.compile(r"[,\n]+")
 
 
 def program_patterns(text: str) -> list[str]:
     """`git gh, npm` (the Shell programs box) as `cmd/` patterns. `cmd/git` is taken too."""
     names = [n.removeprefix("cmd/") for n in _PROGRAM_SPLIT.split(text.strip()) if n]
     return [f"cmd/{n}" for n in names if n]
+
+
+# The role page's website boxes: (form field, pattern family).
+SITE_BOXES = (("sites_off", "site-off"), ("sites_read", "site-read"), ("sites_only", "site"))
+
+
+def site_patterns(text: str, family: str) -> list[str]:
+    """`chase.com, bank.example` (a websites box) as that family's patterns. A pasted
+    address (`https://chase.com/login`) is cut to its host; `site-off/chase.com` is taken too."""
+    out = []
+    # One site a line (or between commas): "not a site" stays one entry, and is refused
+    # whole, instead of becoming the hosts "not" and "a".
+    for word in filter(None, (w.strip() for w in _SITE_SPLIT.split(text.strip()))):
+        host = word.removeprefix(family + "/")
+        host = host.split("://", 1)[-1].split("/", 1)[0] if "://" in host else host
+        if host:
+            out.append(f"{family}/{host}")
+    return out
+
+
+def browser_patterns(form: Any) -> list[str]:
+    """Every website pattern the role form's Browser part sends."""
+    out: list[str] = []
+    for field, family in SITE_BOXES:
+        out += site_patterns(str(form.get(field) or "")[:8000], family)
+    if form.get("read_all"):
+        out.append("site-read/*")
+    return out
+
+
+# The website boxes as the page labels them, for messages about what was typed there.
+SITE_LABELS = {
+    "sites_off": "Never on these sites",
+    "sites_read": "Look only on these sites",
+    "sites_only": "Only on these sites",
+}
+
+
+def _refused(values: Iterable[str]) -> list[str]:
+    out = []
+    for value in values:
+        try:
+            patterns.validate(value)
+        except patterns.PatternError:
+            out.append(value)
+    return out
+
+
+def _quoted(words: list[str]) -> str:
+    shown = ", ".join(f"“{w[:60]}”" for w in words[:5])
+    return shown + (" and others" if len(words) > 5 else "")
+
+
+def box_problem(form: Any, part: str) -> str | None:
+    """What is wrong with a Programs or website box, in the words the page uses, or None.
+
+    The patterns.validate rules decide, and validate_all still runs; the Programs box also
+    refuses an option such as `-rf`, the sign that a whole command was typed there.
+    """
+    if part == "programs":
+        typed = program_patterns(str(form.get("programs") or "")[:4000])
+        # An option (`-rf`) is a valid pattern but never a program: it means a whole
+        # command was typed here, which this box cannot hold.
+        bad = [p.removeprefix("cmd/") for p in _refused(typed)]
+        bad += [p.removeprefix("cmd/") for p in typed if p.startswith("cmd/-")]
+        if not bad:
+            return None
+        verb = "is not a program name" if len(bad) == 1 else "are not program names"
+        return (
+            f"Programs: {_quoted(bad)} {verb}. Type the programs' names only, such as git npm, "
+            "separated by spaces, not a whole command with its options or paths."
+        )
+    for field, family in SITE_BOXES:
+        typed = site_patterns(str(form.get(field) or "")[:8000], family)
+        bad = [p.removeprefix(family + "/") for p in _refused(typed)]
+        if bad:
+            verb = "is not a site name" if len(bad) == 1 else "are not site names"
+            wild = next((b for b in bad if b.startswith("*.")), "")
+            hint = (
+                f" For {wild}, type {wild[2:]}: it already covers every subdomain." if wild else ""
+            )
+            return (
+                f"{SITE_LABELS[field]}: {_quoted(bad)} {verb}. Type one host name a line, such "
+                "as chase.com, which covers its subdomains too; a pasted address is cut to its "
+                f"host.{hint}"
+            )
+    return None
 
 
 def role_editor(
@@ -311,7 +447,17 @@ def role_editor(
             }
         )
     left = [p for p in dict.fromkeys(chosen) if p not in boxes]
+    sites = {field: "" for field, _family in SITE_BOXES}
+    for field, family in SITE_BOXES:
+        mine = [p for p in left if p.startswith(family + "/") and p != "site-read/*"]
+        sites[field] = "\n".join(p[len(family) + 1 :] for p in mine)
+        left = [p for p in left if p not in mine]
+    read_all = "site-read/*" in left
+    left = [p for p in left if p != "site-read/*"]
     return {
+        **sites,
+        "read_all": read_all,
+        "browser": bool(read_all or any(sites.values())),
         "groups": groups,
         "programs": [
             {"id": f"cmd/{n}", "name": n, "checked": f"cmd/{n}" in chosen} for n in programs
@@ -319,6 +465,8 @@ def role_editor(
         "more_programs": " ".join(p.removeprefix("cmd/") for p in left if p.startswith("cmd/")),
         "patterns": "\n".join(p for p in left if not p.startswith("cmd/")),
         "everything": "*" in chosen,
+        "runs_anything": runs.open_ended(chosen),
+        "runs_anything_names": " ".join(runs.names()),
     }
 
 
@@ -326,10 +474,13 @@ def role_summary(patterns: Iterable[str]) -> list[str]:
     """A custom role's patterns as short plain lines, for the Roles page."""
     shell: list[str] = []
     lines: list[str] = []
+    sites: dict[str, list[str]] = {"site": [], "site-off": [], "site-read": []}
     for p in patterns:
         server, _, name = p.partition("/")
         if p == "*":
             lines.append("Everything")
+        elif server in sites:
+            sites[server].append("every site" if name == "*" else name)
         elif server == "cmd":
             shell.append(name)
         elif name == "*":
@@ -352,6 +503,12 @@ def role_summary(patterns: Iterable[str]) -> list[str]:
             merged.append(line)
     if shell:
         merged.append("Shell programs: " + ", ".join(shell))
+    if sites["site"]:
+        merged.append("Assistants in the browser, only on: " + ", ".join(sites["site"]))
+    if sites["site-off"]:
+        merged.append("Assistants in the browser, never on: " + ", ".join(sites["site-off"]))
+    if sites["site-read"]:
+        merged.append("Assistants in the browser, look only on: " + ", ".join(sites["site-read"]))
     return merged
 
 
@@ -371,20 +528,113 @@ def outcome(result: Mapping[str, Any] | None) -> str:
     return f"Finished in {took}" if took else "Finished"
 
 
+def _count(n: Any, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+_EFFECT_LISTS = (
+    ("wrote", "Changed"),
+    ("reached", "Reached"),
+    ("refused_paths", "Refused files"),
+    ("refused_hosts", "Refused hosts"),
+    ("not_named", "Not named in the call"),
+)
+
+
+def effects(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """What a call did in the sandbox, from its `effects` row: a sentence, whether
+    anything in it deserves a second look, and (with Record commands on) the names.
+
+    "Not named" means the call's own input did not mention that file or host. That is
+    normal for a build or a test run, and worth a look when the thing not named was
+    refused."""
+    if not row:
+        return None
+
+    def n(name: str) -> int:
+        value = row.get(name)
+        return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+    parts = []
+    if n("writes"):
+        text = "changed " + _count(n("writes"), "file")
+        if n("writes_unnamed"):
+            text += f" ({n('writes_unnamed')} not named in the call)"
+        parts.append(text)
+    if n("reads"):
+        parts.append("read " + _count(n("reads"), "file"))
+    if n("hosts"):
+        text = "reached " + _count(n("hosts"), "host")
+        if n("hosts_unnamed"):
+            text += f" ({n('hosts_unnamed')} not named)"
+        parts.append(text)
+    if n("refused"):
+        text = "the sandbox refused " + _count(n("refused"), "thing")
+        if n("refused_unnamed"):
+            text += f" ({n('refused_unnamed')} not named in the call)"
+        parts.append(text)
+    notes = []
+    if row.get("marked") is True:
+        notes.append("It read a marked file, so its network was narrowed.")
+    if row.get("overlap") is True:
+        notes.append("Other calls ran at the same time, so some of this may be theirs.")
+    names: list[dict[str, Any]] = []
+    try:
+        listed = json.loads(str(row.get("effects") or "{}"))
+    except ValueError:
+        listed = {}
+    if isinstance(listed, dict):
+        for key, label in _EFFECT_LISTS:
+            found = listed.get(key)
+            if isinstance(found, list):
+                items = [str(x)[:300] for x in found[:20] if isinstance(x, str)]
+                if items:
+                    names.append({"label": label, "items": items})
+    text = "; ".join(parts)
+    return {
+        "text": "In the sandbox: " + (text or "no file or network effects") + ".",
+        "flag": bool(n("refused_unnamed")),
+        "notes": notes,
+        "names": names,
+        "unreadable": bool(row.get("effects_unreadable")),
+    }
+
+
+def repeated(count: Any) -> str:
+    """ "The same call failed 4 times in a row." for a count worth saying."""
+    if isinstance(count, bool) or not isinstance(count, int) or count < 2:
+        return ""
+    return f"The same call failed {count} times in a row."
+
+
 def is_helper(row: Mapping[str, Any]) -> bool:
     """A subagent's row: it has its own agent id and names a parent or a kind. An agent
     id alone is not enough, as some agents id their main loop too."""
     return bool(row.get("agent_id")) and bool(row.get("parent_agent_id") or row.get("agent_type"))
 
 
-def _step(row: Mapping[str, Any], results: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+def _step(
+    row: Mapping[str, Any],
+    results: Mapping[str, Mapping[str, Any]],
+    sandbox: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
     item = dict(row)
     item["action"] = action(row)
-    result = results.get(str(row.get("tool_use_id") or ""))
+    call_id = str(row.get("tool_use_id") or "")
+    result = results.get(call_id)
+    did = (sandbox or {}).get(call_id)
+    if row.get("decision") == "effects":
+        # A call made inside the sandbox, where no hook of ours checked it: the row is
+        # both the step and how it ended.
+        result, did = row, row
+        item["in_sandbox"] = True
     if result is not None:
         item["outcome"] = outcome(result)
         item["failed"] = result.get("outcome") == "error"
         item["ended"] = result.get("ts")
+        item["repeated"] = repeated(result.get("repeat"))
+    if did is not None:
+        item["did"] = effects(did)
     decision = row.get("decision")
     if decision in ("deny", "error"):
         item["action"] = {**item["action"], "sentence": tried(item["action"]["sentence"])}
@@ -522,13 +772,22 @@ def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     results = {
         r["tool_use_id"]: r for r in rows if r.get("decision") == "result" and r.get("tool_use_id")
     }
+    # What a call did in the sandbox goes on the call's own step when the call is here
+    # too; otherwise the effects row is the step.
+    called = {r.get("tool_use_id") for r in rows if r.get("decision") in ("allow", "deny", "error")}
+    sandbox = {
+        r["tool_use_id"]: r
+        for r in rows
+        if r.get("decision") == "effects" and r.get("tool_use_id") in called
+    }
     steps: list[tuple[Mapping[str, Any], dict[str, Any] | None]] = []
     helpers: dict[str, dict[str, Any]] = {}
     for row in rows:
-        if row.get("decision") in ("result", "session", "prompt"):
+        folded = row.get("decision") == "effects" and row.get("tool_use_id") in sandbox
+        if folded or row.get("decision") in ("result", "session", "prompt"):
             steps.append((row, None))
             continue
-        made = _step(row, results)
+        made = _step(row, results, sandbox)
         steps.append((row, made))
         if is_helper(row):
             aid = str(row["agent_id"])
@@ -638,7 +897,9 @@ def tools_in(rows: Iterable[Mapping[str, Any]]) -> list[str]:
     found: dict[str, None] = {}
     for row in rows:
         tool = str(row.get("tool") or "")
-        if row.get("decision") in ("allow", "deny", "error") and "/" in tool:
+        # Tab Guard's rows are not tools a role can tick.
+        calls = row.get("decision") in ("allow", "deny", "error")
+        if calls and "/" in tool and not tool.startswith("tab-guard/"):
             found[tool] = None
         m = _PROGRAMS.match(str(row.get("reason") or ""))
         if row.get("decision") == "deny" and m:

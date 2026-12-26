@@ -14,10 +14,12 @@ The dashboard session cookie is not read here.
 import hashlib
 import hmac
 import json
+import os
 import re
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import partial
 
 import anyio
 import anyio.to_thread
@@ -25,6 +27,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .audit import audit_auth_failure
 from .config import Role, TokenEntry
+from .hours import ANY_TIME, Hours
 
 # `/mcp/role/<slug>` (agent_roles.py): the route parameter and what a slug looks like.
 ROLE_PATH_PARAM = "agent_role"
@@ -56,15 +59,45 @@ class Principal:
     role_attachments: frozenset[str] = frozenset()
     # OAuth only: tools of the parts the owner switched off for this app (policy.FEATURES).
     tools_off: frozenset[str] = frozenset()
+    # OAuth only: when the owner lets this app use what it has (hours.py).
+    hours: Hours = ANY_TIME
     # WAG only (wag.py): which agent of a trusted issuer made this call, as the issuer
     # names it. For the activity log; never used to decide what the call may do.
     workload: str | None = None
 
 
 current_principal: ContextVar[Principal | None] = ContextVar("current_principal", default=None)
-# Which tenant's allowlist, vault and Drive client the current call uses.
-# Unset means the admin's legacy keys (single-tenant tests and /health).
+# Which tenant's allowlist, vault and Drive client the current call uses. Every way in
+# sets it: the bearer check below (an API token acts as OWNER_EMAIL) and `owner_only` on
+# the dashboard. In a running app, a store read or Drive call with nobody set raises
+# NoActorError: code that forgot to say whose data it wants gets nobody's, not the admin's.
 current_actor: ContextVar[str | None] = ContextVar("current_actor", default=None)
+
+
+class NoActorError(RuntimeError):
+    """Per-person data was asked for and `current_actor` does not say whose."""
+
+    def __init__(self) -> None:
+        super().__init__("no account is set for this call (current_actor is unset)")
+
+
+# Tests look into a built app from outside any request, as its admin, and set this
+# (tests/conftest.py). Inside a request a missing actor raises even then.
+unset_actor_outside_requests = False
+
+
+def require_actor() -> str:
+    """The account this call is for. Raises NoActorError when nobody said."""
+    actor = current_actor.get()
+    if actor:
+        return actor
+    from .observability import current_request_id
+
+    if unset_actor_outside_requests and not current_request_id():
+        return ""
+    raise NoActorError
+
+
 # While another person's assistant (or that person on the dashboard) reads the actor's
 # Sharing list: that reader's email. It decides which shared items they may see.
 current_guest: ContextVar[str | None] = ContextVar("current_guest", default=None)
@@ -151,11 +184,7 @@ class BearerAuthMiddleware:
             await self.app(scope, receive, send)
             return
 
-        header: str | None = None
-        for key, value in scope.get("headers", []):
-            if key.lower() == b"authorization":
-                header = value.decode("latin-1")
-                break
+        header = _header(scope, b"authorization")
 
         token = extract_token(header)
         principal = verify_token(token, self.tokens) if token else None
@@ -167,8 +196,19 @@ class BearerAuthMiddleware:
             # The refusal's Activity row is a store round trip too: off the loop, so a
             # run of bad tokens cannot hold up the requests of people who are signed in.
             # Shielded, so the row is kept when the caller has already gone away.
+            # Who the caller says it is goes with it, so "who was this?" has an answer.
+            agent = _header(scope, b"user-agent")
+            country = _header(scope, b"x-vercel-ip-country") if os.environ.get("VERCEL") else None
             with anyio.CancelScope(shield=True):
-                await anyio.to_thread.run_sync(audit_auth_failure, reason, scope.get("path", ""))
+                await anyio.to_thread.run_sync(
+                    partial(
+                        audit_auth_failure,
+                        reason,
+                        scope.get("path", ""),
+                        agent=agent,
+                        country=country,
+                    )
+                )
             await _unauthorized(send, reason, self._metadata_for(scope))
             return
         # Pre-shared API tokens are the admin's legacy bearer. OAuth already set email.
@@ -184,6 +224,14 @@ class BearerAuthMiddleware:
         finally:
             current_actor.reset(reset_actor)
             current_principal.reset(reset)
+
+
+def _header(scope: Scope, name: bytes) -> str | None:
+    """The first header called `name` (lower case), or None when the caller sent none."""
+    for key, value in scope.get("headers", []):
+        if key.lower() == name:
+            return bytes(value).decode("latin-1")
+    return None
 
 
 def role_metadata_url(resource_metadata: str, slug: str | None) -> str:

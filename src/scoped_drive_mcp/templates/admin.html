@@ -44,29 +44,66 @@
 {% set bound_people = people | selectattr("bound") | list %}
 <section class="card" id="account-ids">
   <h2>Google accounts</h2>
-  <p>Each address stays tied to the Google account that first signed in with it. Reset one only if the address really moved to a new Google account.</p>
-  <details class="disclosure-form" id="reset-what"><summary>What a reset does</summary>
-  <p class="muted">If an address later belongs to a different Google account, sign-in is refused. A reset signs that address out everywhere and disconnects its assistants, its terminals and its Google Drive, Notion and OneDrive connections. <b>The next Google account to sign in with it then takes over what is still stored for it</b> (allowed files, sharing, pairings, activity) and connects its own services.</p>
-  </details>
+  <p>Each address stays tied to the Google account that first signed in with it. Reset an address when it moved to a new Google account, or when its person leaves: a reset ends everything they have connected here and deletes what is stored for them.</p>
+  <p class="muted"><b>Someone leaving?</b> First take their address out of <code>ALLOWED_EMAILS</code> and redeploy, so nobody can sign in with it again, then reset it here. <a href="{{ site.repo_url }}/blob/main/docs/teams.md#remove-a-person" rel="noopener">How to remove a person</a>. People can also delete their own data, under Settings.</p>
+  <div id="reset-what">
+  <dl class="outcome">
+    <dt>Ended</dt><dd>Its sign-ins, its assistants and terminals, and its Google Drive, Notion, OneDrive, X and Gmail connections.</dd>
+    <dt>Deleted</dt><dd>Everything stored for it: allowed files, sharing, pairings, requests, Mailbox, Vault, API keys, held files, activity and settings.</dd>
+    <dt>Not touched</dt><dd>Files in Google Drive, Notion and OneDrive.</dd>
+    <dt>Next sign-in</dt><dd>Whichever Google account signs in with the address next is tied to it and starts with nothing.</dd>
+  </dl>
+  <p class="muted">An address can move to a different Google account, and sign-in is then refused until you reset it. Keep the records only when you are sure it is the same person.</p>
+  </div>
   {% set unbound_people = people | rejectattr("bound") | list %}
   {% if unbound_people %}
   <p id="unbound-accounts"><b>Not tied yet</b> (no sign-in since this was introduced): {% for person in unbound_people %}{{ person.email }}{% if not loop.last %}, {% endif %}{% endfor %}. Whichever Google account signs in first with one of these addresses is the one it is tied to, so ask these people to sign in soon.</p>
   {% endif %}
   {% if bound_people %}
-  <form class="stack" method="post" action="/admin/reset-account" data-confirm="Reset this address? It is signed out and its assistants, terminals and connected services are disconnected. The next Google account to sign in with it takes over what is still stored for it.">
+  <form class="stack" method="post" action="/admin/reset-account" data-confirm="Reset this address? It is signed out and disconnected, and what is stored for it is deleted unless you chose to keep it. This cannot be undone.">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Address
       <select name="email" required>
         {% for person in bound_people %}<option value="{{ person.email }}">{{ person.email }}</option>{% endfor %}
       </select>
     </label>
-    <label class="check"><input type="checkbox" name="confirm" value="yes" required> I know this address now belongs to a different Google account</label>
-    <div class="actions"><button class="danger" type="submit">Reset Google account</button></div>
+    <label class="check"><input type="checkbox" name="keep" value="yes"> <span>Keep what is stored <span class="muted hint">only if the same person moved to a new Google account: whoever signs in next gets their Vault and API keys</span></span></label>
+    <label class="check"><input type="checkbox" name="confirm" value="yes" required> End this address’s sessions and connections, and delete what is stored for it unless kept above</label>
+    <div class="actions"><button class="danger" type="submit">Reset address</button></div>
   </form>
   {% else %}
   <p class="muted">No address is tied to a Google account yet. Each one is tied the next time its person signs in.</p>
   {% endif %}
 </section>
+<section class="card" id="notice">
+  <h2>Notice to everyone</h2>
+  <p>A short message for when something is wrong or planned. It shows on every signed-in person’s Overview and on the public <a href="/status">status page</a>, so do not put anything private in it.</p>
+  {% if notice %}<p>Up now, posted {{ notice.at | when }}: “{{ notice.text }}”</p>{% endif %}
+  <form class="stack" method="post" action="/admin/notice">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Message
+      <textarea name="text" rows="3" maxlength="{{ notice_max }}" placeholder="Google Drive calls are failing. We are looking into it.">{{ notice.text if notice }}</textarea>
+    </label>
+    <div class="actions">
+      <button class="primary" type="submit">{{ "Update notice" if notice else "Post notice" }}</button>
+      {% if notice %}<button type="submit" name="clear" value="yes" formnovalidate>Take it down</button>{% endif %}
+    </div>
+  </form>
+</section>
+{% if rotation %}
+<section class="card" id="key-change">
+  <h2>Encryption key change</h2>
+  {% if rotation.clean %}
+  <p>Everything stored now uses the current <code>ENCRYPTION_KEY</code>. Remove <code>ENCRYPTION_KEY_PREVIOUS</code> from the server’s settings and redeploy. Files held for people for up to {{ rotation.hold_hours }} hours may still need the old key, so wait that long first if any were sent lately.</p>
+  {% else %}
+  <p><code>ENCRYPTION_KEY_PREVIOUS</code> is set, so records written with an old key still open. Re-encrypt them with the current key here; the daily clean-up also does it. Run it until this says it is finished, then remove the old key.</p>
+  {% endif %}
+  <form method="post" action="/admin/re-encrypt">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">{{ "Check again" if rotation.clean else "Re-encrypt now" }}</button>
+  </form>
+</section>
+{% endif %}
 <section class="card">
   <h2>Old full-Drive connections</h2>
   {% if legacy %}
@@ -88,7 +125,7 @@
   <table class="cards">
     <tbody>
       <tr><th scope="row">Tool calls</th><td>{{ calls.total }}</td></tr>
-      <tr><th scope="row">Refused</th><td>{{ calls.refusals.role }} by role, {{ calls.refusals.allowlist }} outside the allowed list, {{ calls.refusals.other }} other</td></tr>
+      <tr><th scope="row">Refused</th><td>{{ calls.refusals.role }} by access level, {{ calls.refusals.allowlist }} outside the allowed list, {{ calls.refusals.other }} other</td></tr>
       <tr><th scope="row">Rate limited</th><td>{{ calls.rate_limited }}</td></tr>
       <tr><th scope="row">Failed on this server</th><td>{{ calls.errors }}</td></tr>
       <tr><th scope="row">Failed at Google, Notion, Microsoft or X</th><td>{{ calls.upstream_failures }}</td></tr>
@@ -107,7 +144,7 @@
   {% if signing.required %}
   <p>Allowlist, app and pairing records are signed, and an unsigned one is ignored (the default).</p>
   {% else %}
-  <p><code>REQUIRE_SIGNED_RECORDS=0</code> is set, so records saved before signing existed are still accepted. Sign them all here: it signs whatever is stored now, so look over Allowed, Sharing and your connected apps first. When it reports that every record is signed, remove <code>REQUIRE_SIGNED_RECORDS</code> so an unsigned record is ignored again.</p>
+  <p><code>REQUIRE_SIGNED_RECORDS=0</code> is set, so records saved before signing existed are still accepted. Sign them all here: it signs whatever is stored now, so look over Allowed, Sharing and the connected assistants first. When it reports that every record is signed, remove <code>REQUIRE_SIGNED_RECORDS</code> so an unsigned record is ignored again.</p>
   <form method="post" action="/admin/sign-records">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit">Sign existing records</button>

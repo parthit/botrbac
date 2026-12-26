@@ -4,6 +4,8 @@ Rules sit in the same rules file as the `fs/` rules, one per line:
 
 - `net/allow:<host>[:<port>]`  the agent may connect to matching hosts (any port when none is given)
 - `net/deny:<host>[:<port>]`   never, whatever else matches
+- `net/allow-marked:<host>[:<port>]`  like `net/allow`, and still reachable after the agent has
+  read a marked file (`fs/mark`, `marks.py`); from then on every other host is refused
 
 `<host>` is a name (`api.github.com`), a name under a domain (`*.github.com`: any name that ends in
 `.github.com`, not `github.com` itself), `*` (every name, but no address), an IP address (`[::1]`
@@ -20,11 +22,14 @@ Pure Python: `egress` enforces these rules on every connection.
 
 import ipaddress
 import re
+import socket
 from collections.abc import Iterable
 from dataclasses import dataclass
 
 PREFIX = "net/"
-KINDS = ("allow", "deny")
+KINDS = ("allow", "deny", "allow-marked")
+_ALLOWS = ("allow", "allow-marked")
+MARKED_ONLY = "a marked file was read: only net/allow-marked hosts are reachable now"
 # Anything that looks like it was meant as a network rule (`NET/allow:`, `net:allow`) must parse.
 _LOOKS_LIKE_RULE = re.compile(r"(?i)^net\s*[/:\\]")
 _LABEL = re.compile(r"^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$")
@@ -80,6 +85,26 @@ def parse_ip(text: str) -> IPAddress | None:
     if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
         return addr.ipv4_mapped
     return addr
+
+
+# The last label of a host the way URL parsers and the C resolver read an IPv4 address: a
+# decimal, octal (leading 0) or hex (0x) number. `16843009`, `0x1010101`, `1.1.257` and
+# `01.1.1.1` all mean 1.1.1.1 to getaddrinfo, which turns them into that address without asking
+# DNS, so they must not pass as names (audit 2026-12-17). No top-level domain is all digits.
+_NUMERIC_LABEL = re.compile(r"^(?:0x[0-9a-f]*|[0-9]+)$")
+
+
+def numeric_address(host: str) -> bool:
+    """Is `host` (normalized) an IPv4 address written in a form other than a.b.c.d?"""
+    if parse_ip(host) is not None:
+        return False
+    if _NUMERIC_LABEL.match(host.rsplit(".", 1)[-1]):
+        return True
+    try:
+        socket.inet_aton(host)
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def valid_name(name: str) -> bool:
@@ -153,7 +178,7 @@ class NetRule:
         if self.network is not None:
             addr = parse_ip(host)
             return addr is not None and addr in self.network
-        if parse_ip(host) is not None:
+        if parse_ip(host) is not None or numeric_address(host):
             # `*` and `*.domain` name hosts, not addresses: an address needs an address or
             # network rule, so `net/deny:<name>` cannot be passed by dialling its address.
             return False
@@ -178,7 +203,10 @@ class Decision:
 def parse_rule(line: str) -> NetRule:
     kind, sep, target = line[len(PREFIX) :].partition(":")
     if not sep or kind not in KINDS:
-        raise RuleError(f"{line!r}: use net/allow:<host>[:<port>] or net/deny:<host>[:<port>]")
+        raise RuleError(
+            f"{line!r}: use net/allow:<host>[:<port>], net/deny:<host>[:<port>] "
+            "or net/allow-marked:<host>[:<port>]"
+        )
     if not target.strip():
         raise RuleError(f"{line!r}: a network rule needs a host, e.g. net/allow:api.github.com")
     raw_host, port = split_host_port(target)
@@ -192,6 +220,8 @@ def parse_rule(line: str) -> NetRule:
     addr = parse_ip(host)
     if addr is not None:
         return NetRule(kind, "", port, ipaddress.ip_network(addr))
+    if numeric_address(host):
+        raise RuleError(f"{line!r}: write an IP address as four numbers, e.g. 1.2.3.4")
     if host == "*":
         return NetRule(kind, "*", port)
     name = host[2:] if host.startswith("*.") else host
@@ -234,17 +264,27 @@ class NetRules:
     def from_text(cls, text: str) -> "NetRules":
         return cls.parse(text.splitlines(), strict=True)
 
-    def decide(self, host: str, port: int) -> Decision:
-        """May the agent connect to `host:port`, by name (or address literal)?"""
+    def decide(self, host: str, port: int, marked: bool = False) -> Decision:
+        """May the agent connect to `host:port`, by name (or address literal)? `marked`: the
+        agent has read a marked file, so only `net/allow-marked` rules allow anything."""
         try:
             name = normalize_host(host)
         except RuleError:
             return Decision(False, "not a host name")
+        if numeric_address(name):
+            return Decision(
+                False, "an IPv4 address in a short, hex or octal form: write it as 1.2.3.4"
+            )
         if parse_ip(name) is None and not valid_name(name):
             return Decision(False, "not a host name")
         for rule in self.rules:
             if rule.kind == "deny" and rule.matches_name(name, port):
                 return Decision(False, f"denied by {rule.text}")
+        for rule in self.rules:
+            if rule.kind == "allow-marked" and rule.matches_name(name, port):
+                return Decision(True, f"allowed by {rule.text}")
+        if marked:
+            return Decision(False, MARKED_ONLY)
         for rule in self.rules:
             if rule.kind == "allow" and rule.matches_name(name, port):
                 return Decision(True, f"allowed by {rule.text}")
@@ -262,18 +302,27 @@ class NetRules:
         if is_public(addr):
             return Decision(True, "public address")
         for rule in self.rules:
-            if rule.kind == "allow" and rule.matches_addr(addr, port):
+            if rule.kind in _ALLOWS and rule.matches_addr(addr, port):
                 return Decision(True, f"{addr} allowed by {rule.text}")
         return Decision(False, f"{addr} is not a public address (no net/allow rule names it)")
 
-    def explain(self, target: str) -> str:
+    def explain(self, target: str, marks: bool = False) -> str:
+        """`marks`: the file rules mark something, so also say what holds after such a read."""
         host, port = split_host_port(target)
         ports = [port] if port else [443, 80]
         parts = []
         for p in ports:
             d = self.decide(host, p)
             word = "allowed" if d.allowed else "refused"
-            parts.append(f"port {p}: {word} ({d.reason})")
+            text = f"port {p}: {word} ({d.reason})"
+            if marks and d.allowed:
+                still = self.decide(host, p, marked=True).allowed
+                text += (
+                    ", and still after a marked file is read"
+                    if still
+                    else (", refused once a marked file is read")
+                )
+            parts.append(text)
         addr = parse_ip(normalize_host(host))
         if addr is not None:
             d = self.check_address(addr, ports[0])

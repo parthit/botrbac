@@ -292,7 +292,7 @@ def test_activity_names_the_role(owner_c, p2_app) -> None:
     assert "agent_role" not in plain
     assert (allowed["agent_role"], allowed["decision"]) == ("researcher", "allow")
     assert (denied["agent_role"], denied["decision"]) == ("researcher", "deny")
-    assert "(role researcher)" in owner_c.get("/activity").text
+    assert "(file list researcher)" in owner_c.get("/activity").text
 
 
 # ---- a connection is bound to the role it signed in through -----------------
@@ -380,6 +380,23 @@ def test_a_deleted_role_cuts_off_its_connection(owner_c) -> None:
     assert status_at(owner_c, "/mcp", token)[0] == 401
 
 
+def test_a_deleted_role_also_ends_an_approval_not_yet_exchanged(owner_c) -> None:
+    """Red team 2026-12-17: role delete ended only the listed connections. An approval
+    whose app had not yet exchanged its code was not listed, so the app could exchange it
+    afterwards and reach a later role that took the same name, unapproved."""
+    save_role(owner_c, "Researcher", "viewer", "loose-doc")
+    resource = ROLE_RESOURCE + "researcher"
+    client_id = register(owner_c, GROK).json()["client_id"]
+    verifier, params = auth_params(client_id, GROK, resource=resource)
+    assert owner_c.get("/oauth/authorize", params=params).status_code == 200
+    allowed = post(owner_c, "/oauth/authorize", decision="allow", role="admin")
+    code = code_from(posted_redirect(owner_c, allowed))
+    assert post(owner_c, "/roles/delete", slug="researcher").status_code == 303
+    assert exchange(owner_c, client_id, code, verifier, GROK, resource=resource).status_code == 400
+    save_role(owner_c, "Researcher", "editor", "proj")
+    # Nothing was issued, so nothing reaches the new role.
+
+
 def test_a_role_connection_refreshes_only_for_its_address(owner_c) -> None:
     save_role(owner_c, "Researcher", "viewer", "loose-doc")
     client_id, tokens = role_connect(owner_c, "researcher")
@@ -444,7 +461,7 @@ def test_consent_names_the_role_and_refuses_one_you_do_not_have(owner_c) -> None
     assert "Researcher" in page.text and "Use your Mailbox" not in page.text
     _v, params = auth_params(client_id, GROK, resource=ROLE_RESOURCE + "nobody")
     missing = owner_c.get("/oauth/authorize", params=params)
-    assert missing.status_code == 404 and "no role named" in missing.text
+    assert missing.status_code == 404 and "no file list named" in missing.text
     _v, params = auth_params(client_id, GROK, resource=ROLE_RESOURCE + "Bad_Slug")
     bad = owner_c.get("/oauth/authorize", params=params)
     assert bad.status_code == 303 and "invalid_target" in bad.headers["location"]
@@ -477,7 +494,7 @@ def test_list_allowed_through_a_role_shows_only_the_roles_files(owner_c) -> None
     assert roots == listed
     assert "proj" not in str(seen) and "loose-two" not in str(seen)
     # A role cannot call request_access, so the note does not send it there.
-    assert "request_access" not in seen["note"] and "Roles" in seen["note"]
+    assert "request_access" not in seen["note"] and "File lists" in seen["note"]
 
 
 def test_list_allowed_roots_are_the_first_of_what_list_folder_shows(owner_c, world) -> None:
@@ -502,13 +519,8 @@ def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c, p2_app) -> N
     assert created.status_code == 303
     assert created.headers["location"].endswith("/connections#role-card-researcher")
     page = owner_c.get("/connections").text
-    # The steps, the role's own address in each client's instructions, and no user yet.
-    assert 'id="roles-steps"' in page
-    assert 'id="connect-role-researcher" open' in page
-    assert "/mcp/role/researcher" in page
-    # OAUTH_LOOPBACK_CALLBACK is off here, so Claude Code's own sign-in would be refused.
-    assert "claude mcp add --web drive-researcher" in page
-    assert "--callback-port" not in page
+    # The role's own address to copy, and no user yet.
+    assert f'data-copy="{RESOURCE}/role/researcher"' in page
     assert "No assistant uses this list yet" in page
 
     role_connect(owner_c, "researcher", role="viewer")
@@ -517,9 +529,6 @@ def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c, p2_app) -> N
     assert f'Used by <a href="#app-{grant.id}">{grant.client_name}</a>' in page
     # Connected through a role, so it is not told to move onto one.
     assert "Not limited to a role" not in page
-    # Once something uses it, the steps fold away.
-    assert 'id="connect-role-researcher" open' not in page
-    assert 'id="connect-role-researcher"' in page
 
 
 def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
@@ -531,8 +540,8 @@ def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
     code = code_from(posted_redirect(owner_c, allowed))
     assert exchange(owner_c, client_id, code, verifier, GROK, resource=RESOURCE).status_code == 200
     page = owner_c.get("/connections").text
-    assert "Not limited to a file list" in page
-    assert "can’t be moved onto one" in page
+    assert "Give one assistant only some of your allowed files" in page
+    assert "If the assistant also has the main address" in page
 
 
 def test_role_page_ids_never_match_a_role_card(owner_c) -> None:
@@ -552,13 +561,7 @@ def test_claude_code_recipe_needs_the_loopback_callback(owner_c, monkeypatch) ->
     OAUTH_LOOPBACK_CALLBACK on, is accepted, so the command must pin that port."""
     from scoped_drive_mcp.dashboard import _env
 
-    role = {"name": "Researcher", "level": "viewer", "item": "loose-doc", "new": "1"}
-    saved = post(owner_c, "/roles/save", **role)
-    assert saved
     monkeypatch.setitem(_env.globals["site"], "claude_code", True)
-    page = owner_c.get("/connections").text
-    assert "claude mcp add --transport http --callback-port 8787 drive-researcher" in page
-    assert "--web drive-researcher" not in page
     assert "--callback-port 8787 botrbac" in owner_c.get("/docs/connect").text
     assert "--callback-port 8787 drive-researcher" in owner_c.get("/docs/roles").text
     monkeypatch.setitem(_env.globals["site"], "claude_code", False)

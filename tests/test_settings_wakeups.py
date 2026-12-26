@@ -53,7 +53,7 @@ def test_each_card_says_which_assistants_it_talks_to(world, memstore, oauth) -> 
     app, owner, ids = _setup(world, memstore, oauth)
     box = app.state.mailbox
     page = owner.get("/connections").text
-    assert "No one yet" in _card(page, ids["Claude"])
+    assert "Pair it with another assistant" in _card(page, ids["Claude"])
 
     with as_assistant(Assistant(ids["Claude"], "Claude")):
         created = box.request_link(OWNER_EMAIL)
@@ -81,7 +81,7 @@ def test_a_wakeup_is_offered_only_to_assistants_without_one(world, memstore, oau
             sender_key="k-1234",
         )
     claude = _card(owner.get("/connections").text, ids["Claude"])
-    assert "Give this wake-up to another assistant" in claude
+    assert "Give to another assistant" in claude
     move = claude[claude.index('id="move-to-') :]
     move = move[: move.index("</select>")]
     assert ids["Grok"] in move and ids["Cursor"] not in move

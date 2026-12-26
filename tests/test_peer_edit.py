@@ -8,6 +8,7 @@ from scoped_drive_mcp import external
 from scoped_drive_mcp.store import EXTERNAL_ALLOWLIST_KEY, KEY_PREFIX
 from tests.conftest import EVE, OWNER_EMAIL, unsealed
 from tests.dash import client, csrf, login, mcp_call, post
+from tests.fences import plain
 from tests.test_external_sharing import _error, _pair
 from tests.test_mcp_oauth import DONE, auth_params, code_from, exchange, posted_redirect, register
 from tests.test_multi_user import CAROL, _app, _grok, _mcp
@@ -181,7 +182,7 @@ def test_peer_written_files_are_untrusted_wherever_the_owner_meets_them(setup) -
     read = mcp_call(owner, "read_file", file_id=new_id)["structuredContent"]
     assert read["content_trust"] == "untrusted_peer"
     assert read["written_by"] == EVE
-    assert read["content"].startswith(external.SHARED_START)
+    assert plain(read["content"]).startswith(external.SHARED_START)
     listed = mcp_call(owner, "list_folder", folder_id="proj")["structuredContent"]
     row = next(f for f in listed["files"] if f["id"] == new_id)
     assert row["written_by"] == EVE and row["content_trust"] == "untrusted_peer"

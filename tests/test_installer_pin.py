@@ -214,8 +214,7 @@ def test_a_fork_serves_its_own_repository_server_and_version(world, memstore, oa
     assert f'class="nav-github" href="{FORK}"' in home and "parthit/botrbac" not in home
     dash.login(c)
     page = c.get("/terminal").text
-    assert f"uv tool install git+{FORK}@{SHA}" in page
-    assert f"pipx install git+{FORK}@{SHA}" in page
+    assert f"{BASE_URL}/terminal/install.sh" in page and 'href="/terminal/setup.md"' in page
     # The page's own `site` value used to hide the header and footer links' one.
     assert f'<a href="{FORK}" rel="noopener">GitHub</a>' in page
     assert "parthit/botrbac" not in page

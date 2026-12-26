@@ -1,5 +1,6 @@
 """Sharing an item with specific people, and until a date (the Sharing list's audience)."""
 
+import base64
 import json
 
 import pytest
@@ -79,6 +80,29 @@ def _active_link(box, peer: str) -> str:
         for link in box.list_links(OWNER_EMAIL)["links"]
         if link.get("peer_email") == peer and link["status"] == "active"
     )
+
+
+def test_a_long_shared_file_downloads_a_part_at_a_time(three, world, monkeypatch) -> None:
+    _app_, owner, (eve, token), carol = three
+    monkeypatch.setattr("scoped_drive_mcp.service.DOWNLOAD_BYTE_CAP", 100)
+    data = bytes(range(250))
+    world.add(
+        "big-bin", "big.bin", "application/octet-stream", ["owner-root"], data, owner=OWNER_EMAIL
+    )
+    assert post(owner, "/sharing/add", file_id="big-bin").status_code == 303
+    got, args = b"", {}
+    for _ in range(3):
+        out = _mcp(eve, token, "download_file", owner=OWNER_EMAIL, file_id="big-bin", **args)
+        part = out["structuredContent"]
+        got += base64.b64decode(part["content_base64"])
+        args = {"byte_offset": part.get("next_byte_offset")}
+    assert got == data and part["truncated"] is False
+    # Sharing is checked again for each part.
+    assert _audience(owner, "big-bin", "people", [CAROL]).status_code == 303
+    late = _mcp(
+        eve, token, "download_shared_file", owner=OWNER_EMAIL, file_id="big-bin", byte_offset=100
+    )
+    assert _error(late)["error"] == "not_shared"
 
 
 def test_an_item_shared_with_one_person_is_invisible_to_the_other(three, memstore) -> None:

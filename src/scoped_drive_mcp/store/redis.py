@@ -135,7 +135,11 @@ class RedisStore:
     def __init__(self, url: str, token: str):
         from upstash_redis import Redis
 
-        self._redis = Redis(url=url, token=token, allow_telemetry=False, rest_retries=1)
+        # No retries: the client retries after any error, including a timeout after the
+        # server already ran the command, and a second SET NX, GETDEL or EVAL then reports
+        # the wrong outcome (a refresh token's "used" claim read as reuse, a counter
+        # bumped twice). Better one failed request than a wrong answer.
+        self._redis = Redis(url=url, token=token, allow_telemetry=False, rest_retries=0)
 
     def get(self, key: str) -> str | None:
         value = self._redis.get(key)
@@ -205,6 +209,17 @@ class RedisStore:
     def replace_list(self, key: str, items: list[str]) -> None:
         """Replace a list in one Redis script so two copies cannot interleave item by item."""
         self._redis.eval(_REPLACE_LIST_SCRIPT, keys=[key], args=list(items))
+
+    def scan_keys(self, prefix: str, kind: str | None = None) -> list[str]:
+        # Characters that mean something in a Redis pattern stand for themselves.
+        pattern = "".join("\\" + ch if ch in "*?[]\\" else ch for ch in prefix) + "*"
+        found: dict[str, None] = {}  # SCAN may name a key twice
+        cursor: int | str = 0
+        while True:
+            cursor, keys = self._redis.scan(int(cursor), match=pattern, count=1000, type=kind)
+            found.update(dict.fromkeys(str(key) for key in keys or []))
+            if str(cursor) == "0":
+                return list(found)
 
     def read_many(self, reads: list[Read]) -> list[str | None]:
         if not reads:

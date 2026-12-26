@@ -25,6 +25,12 @@ UserPromptSubmit writes a `prompt` row (the prompt sealed, with Record commands 
 PostToolUse and PostToolUseFailure a `result` row (outcome, exit code, sizes; never the
 result). Those always exit 0 and print nothing. Any other event is a PreToolUse check.
 Rows also carry the agent's own ids, the cwd and its git checkout (provenance.py).
+
+A result also counts how many times in a row the same call has now failed (repeats.py);
+with "Stop repeats" on, a call that has already failed that often is blocked here.
+
+A check that takes too long is a block, too (deadline.py): most agents let a call through
+when its hook runs out of the time they give it.
 """
 
 import json
@@ -33,9 +39,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import agents, handoff, policy, provenance, state
+from . import agents, deadline, handoff, policy, provenance, repeats, state
 from .coverage import GATEWAY_NAME, is_gateway, known_configs, servers_in
-from .patterns import COMMAND_SERVER, normalize_server, safe_tool
+from .patterns import RESERVED_SERVERS, normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
 from .sealing import describe
@@ -66,9 +72,9 @@ def _server_part(name: str) -> str:
     """A server or agent name as the first half of a tool id. `cmd` is reserved for
     `cmd/<program>` patterns, so an MCP server (or agent) called `cmd` is checked as
     `cmd-upstream/…`, the name the gateway gives it too (coverage._free_name): its tools
-    can never match a `cmd/` pattern."""
+    can never match a `cmd/` pattern. `site` (`site/<host>`) is reserved the same way."""
     server = normalize_server(name)
-    return f"{server}-upstream" if server == COMMAND_SERVER else server
+    return f"{server}-upstream" if server in RESERVED_SERVERS else server
 
 
 def _as_agents_name_it(server: str) -> str:
@@ -186,7 +192,16 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
     )
     by_command = decision.allowed and runs_command and enforcer.limits_commands()
     if by_command:
-        decision = _decide_command(enforcer, payload, decision.role)
+        decision = _decide_command(enforcer, payload, decision.role, _folder(tool_input, cwd))
+    if decision.allowed:
+        stuck = _stuck(tool_id, row)
+        if stuck:
+            _record(decision="deny", reason=stuck, role=decision.role, **row)
+            return False, (
+                f"Blocked by Bot RBAC: {stuck}, so it is not run again unchanged. Read the "
+                "error it gave, then change the call or do something else first. If it "
+                "cannot work, tell the person."
+            )
     _record(
         decision="allow" if decision.allowed else "deny",
         reason=decision.reason,
@@ -196,6 +211,19 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
     if decision.allowed:
         return True, "ok"
     return False, policy.blocked_text(tool_id, decision, _wanted(decision))
+
+
+def _stuck(tool_id: str, row: dict[str, Any]) -> str:
+    """Why this call is a repeat that "Stop repeats" refuses, or "". Never raises: a
+    count that cannot be read stops nothing."""
+    try:
+        limit = policy.repeat_limit()
+        if not limit:
+            return ""
+        failed = repeats.failures(repeats.key(row), repeats.digest(tool_id, row.get("command")))
+    except Exception:  # noqa: BLE001
+        return ""
+    return f"this same call has failed {failed} times in a row" if failed >= limit else ""
 
 
 def _wanted(decision: policy.Decision) -> str | None:
@@ -233,10 +261,42 @@ def observe(agent: str, payload: Any, event: str) -> None:
     if not tool_id:
         return  # the gateway records its own tools' results
     row = provenance.result_row(name, tool_id, payload, RESULT_EVENTS[event])
+    try:
+        count = repeats.finished(
+            repeats.key(row), _call_digest(agent, payload), row.get("outcome") == "error"
+        )
+    except Exception:  # noqa: BLE001 - the result row matters more than the count
+        count = 0
+    if count >= repeats.SHOWN_FROM:
+        row["repeat"] = count
     _record(**row, **extra)
 
 
-def _decide_command(enforcer: policy.Enforcer, payload: Any, role: str) -> policy.Decision:
+def _call_digest(agent: str, payload: Any) -> str:
+    """The digest the check before this call took, worked out again from its result: the
+    same tool id and the same text of its input."""
+    normal = agents.normalize(agent, payload)
+    tool = tool_name(normal)
+    cwd = normal.get("cwd") if isinstance(normal, dict) else None
+    tool_id, _bypass = classify(agent, tool, cwd if isinstance(cwd, str) else None)
+    tool_input = normal.get("tool_input") if isinstance(normal, dict) else None
+    return repeats.digest(tool_id, _what_ran(agent, tool, normal, tool_input))
+
+
+def _folder(tool_input: Any, cwd: Any) -> Path:
+    """The folder a shell call runs in: the call's own (`workdir`, Codex and Gemini CLI),
+    else the agent's, else this process's."""
+    base = Path(cwd) if isinstance(cwd, str) and cwd else Path.cwd()
+    for key in ("workdir", "cwd", "directory", "dir_path"):
+        given = tool_input.get(key) if isinstance(tool_input, dict) else None
+        if isinstance(given, str) and given:
+            return base / given
+    return base
+
+
+def _decide_command(
+    enforcer: policy.Enforcer, payload: Any, role: str, folder: Path
+) -> policy.Decision:
     """The shell tool is allowed; now every program in its command must be. Anything
     that cannot be read is blocked. The reason names programs, never the command."""
     command = command_text(payload)
@@ -246,7 +306,7 @@ def _decide_command(enforcer: policy.Enforcer, payload: Any, role: str) -> polic
             False, "botrbac could not find the shell command", role, **unreadable
         )
     try:
-        found = programs(command)
+        found = programs(command, folder)
     except CommandError as exc:
         return policy.Decision(False, str(exc), role, **unreadable)
     decision = enforcer.decide_programs(found)
@@ -265,6 +325,12 @@ def _record(**row: Any) -> None:
 
 
 _UNREADABLE = object()
+_TOO_SLOW = (
+    f"Blocked by Bot RBAC: the check did not finish in {deadline.SECONDS:.0f} seconds, so the "
+    "call was not allowed. Try again; if the call is very long, split it up or write the file "
+    "with the file tool. If it keeps happening, the disk is slow or full: tell the person, who "
+    "can run botrbac doctor."
+)
 
 
 def _observe_quietly(agent: str, payload: Any, event: str) -> int:
@@ -277,37 +343,49 @@ def _observe_quietly(agent: str, payload: Any, event: str) -> int:
     return 0
 
 
+def _answer(agent: str, fmt: str, allowed: bool, reason: str) -> tuple[str, str, int]:
+    """(what goes on stdout, on stderr, the exit code), as this agent reads an answer."""
+    if fmt == "json":
+        decision = {"decision": "allow" if allowed else "deny", "reason": reason}
+        return json.dumps(decision) + "\n", "", 0
+    answer = agents.response(agent, allowed, reason)  # Cursor reads JSON, not the exit code
+    if answer is not None:
+        return answer + "\n", "", 0
+    return ("", "", 0) if allowed else ("", reason + "\n", 2)
+
+
 def run(agent: str, tool: str | None, block_unguarded: bool, fmt: str) -> int:
-    """Any unexpected error blocks the call. Claude Code only blocks on exit code 2: an
-    uncaught exception (exit 1) would let the tool run."""
+    """Any unexpected error blocks the call, and so does running out of time. Claude Code
+    only blocks on exit code 2: an uncaught exception (exit 1) would let the tool run."""
+    event = ""
     try:
-        # All of it: a large Write or Edit carries the whole file in tool_input.
-        raw = "" if tool is not None else sys.stdin.read()
-        payload: Any = None
-        if tool is None:
-            try:
-                payload = json.loads(raw) if raw.strip() else {}
-            except ValueError:
-                payload = _UNREADABLE
-            event = provenance.event_name(payload)
-            if event in PROMPT_EVENTS or event in RESULT_EVENTS:
-                return _observe_quietly(agent, payload, event)
-        if payload is _UNREADABLE:
-            allowed, reason = False, "botrbac could not read the tool call"
-        else:
-            allowed, reason = _check(agent, payload, tool, block_unguarded)
+        with deadline.limit(lambda: _answer(agent, fmt, False, _TOO_SLOW)):
+            # All of it: a large Write or Edit carries the whole file in tool_input.
+            raw = "" if tool is not None else sys.stdin.read()
+            payload: Any = None
+            if tool is None:
+                try:
+                    payload = json.loads(raw) if raw.strip() else {}
+                except ValueError:
+                    payload = _UNREADABLE
+                event = provenance.event_name(payload)
+                if event in PROMPT_EVENTS or event in RESULT_EVENTS:
+                    return _observe_quietly(agent, payload, event)
+            if payload is _UNREADABLE:
+                allowed, reason = False, "botrbac could not read the tool call"
+            else:
+                allowed, reason = _check(agent, payload, tool, block_unguarded)
+    except deadline.OutOfTime:
+        if event in PROMPT_EVENTS or event in RESULT_EVENTS:
+            return 0
+        allowed, reason = False, _TOO_SLOW
     except state.Damaged as exc:  # one of botrbac's files: name it and the fix
         allowed, reason = False, f"Blocked by Bot RBAC: {exc}"
     except Exception as exc:  # noqa: BLE001 - fail closed
         allowed, reason = False, f"Blocked by Bot RBAC: the check failed ({type(exc).__name__})"
-    if fmt == "json":
-        print(json.dumps({"decision": "allow" if allowed else "deny", "reason": reason}))
-        return 0
-    answer = agents.response(agent, allowed, reason)  # Cursor reads JSON, not the exit code
-    if answer is not None:
-        print(answer)
-        return 0
-    if not allowed:
-        print(reason, file=sys.stderr)
-        return 2
-    return 0
+    out, err, code = _answer(agent, fmt, allowed, reason)
+    if out:
+        print(out, end="")
+    if err:
+        print(err, end="", file=sys.stderr)
+    return code

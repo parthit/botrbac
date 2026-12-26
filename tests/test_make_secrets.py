@@ -118,3 +118,52 @@ def test_push_writes_a_vapid_pair_once_and_never_half_of_one(tmp_path, capsys) -
     _load().main(["--push", "--write-env", str(env)])
     assert _env(env)["VAPID_PRIVATE_KEY"] == ""
     assert "VAPID_PRIVATE_KEY: kept" in capsys.readouterr().out
+
+
+def test_write_env_refuses_a_link_and_leaves_its_target_alone(tmp_path) -> None:
+    """Red-team S4: a planted `.env -> ~/.ssh/config` must not be chmod-ed or get secrets."""
+    import pytest
+
+    from scoped_drive_mcp.envfile import write_env
+
+    victim = tmp_path / "ssh_config"
+    victim.write_text("Host example\n")
+    victim.chmod(0o644)
+    env = tmp_path / ".env"
+    env.symlink_to(victim)
+    with pytest.raises(ValueError, match="symbolic link"):
+        write_env(env, {"SESSION_SECRET": "s3cret"})
+    assert victim.read_text() == "Host example\n" and victim.stat().st_mode & 0o777 == 0o644
+    dangling = tmp_path / "other.env"
+    dangling.symlink_to(tmp_path / "nowhere")
+    with pytest.raises(ValueError, match="symbolic link"):
+        write_env(dangling, {"SESSION_SECRET": "s3cret"})
+    assert not (tmp_path / "nowhere").exists()
+
+
+def test_write_env_refuses_a_file_that_belongs_to_someone_else(tmp_path, monkeypatch) -> None:
+    import os
+
+    import pytest
+
+    from scoped_drive_mcp.envfile import write_env
+
+    if not hasattr(os, "getuid"):
+        pytest.skip("no file owners here")
+    env = tmp_path / ".env"
+    env.write_text("SESSION_SECRET=\n")
+    env.chmod(0o644)
+    monkeypatch.setattr(os, "getuid", lambda: env.stat().st_uid + 1)
+    with pytest.raises(ValueError, match="belongs to another user"):
+        write_env(env, {"SESSION_SECRET": "s3cret"})
+    assert env.read_text() == "SESSION_SECRET=\n" and env.stat().st_mode & 0o777 == 0o644
+
+
+def test_write_env_refuses_something_that_is_not_a_file(tmp_path) -> None:
+    import pytest
+
+    from scoped_drive_mcp.envfile import write_env
+
+    (tmp_path / ".env").mkdir()
+    with pytest.raises(ValueError, match="not a regular file"):
+        write_env(tmp_path / ".env", {"SESSION_SECRET": "s3cret"})

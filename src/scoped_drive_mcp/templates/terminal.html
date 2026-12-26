@@ -12,16 +12,15 @@
 {% set prompt = "Set up Bot RBAC Terminal for me by following " ~ site_url ~ "/terminal/setup.md" %}
 <section class="card term-setup" id="setup" aria-labelledby="setup-title">
   <h2 id="setup-title">{% if first %}Connect your first computer{% else %}Connect another computer{% endif %}</h2>
-  <p class="muted">Pick one way. Either way you approve one code on this site. A new computer starts as Read-only; give it a wider role here once it shows up.</p>
+  <p class="muted">Pick one way, then approve the code here. A new computer starts as Look only.</p>
   <div class="term-ways">
     <div class="term-way" id="way-agent">
-      <h3><span class="term-badge" aria-hidden="true">A</span> Easiest: paste into your agent</h3>
-      <p class="small">Claude Code, Cursor, Codex or Gemini CLI sets everything up for you, following <a href="/terminal/setup.md">these instructions</a>.</p>
+      <h3>Paste into your agent</h3>
+      <p class="small">Claude Code, Cursor, Codex or Gemini CLI does the rest.</p>
       {{ copy_line("agent-prompt", prompt, "Agent prompt") }}
     </div>
     <div class="term-way" id="way-terminal">
-      <h3><span class="term-badge" aria-hidden="true">B</span> Or paste into your terminal</h3>
-      <p class="small">Installs <code>botrbac</code>, connects this computer and adds Bot RBAC to your agent.</p>
+      <h3>Or paste into your terminal</h3>
       <div class="term-agent-pick" data-agent-pick hidden>
         <label for="pick-agent" class="small">Agent</label>
         <select id="pick-agent" data-target="cmd-install-all">
@@ -29,97 +28,29 @@
         </select>
       </div>
       {{ copy_line("cmd-install-all", install_cmds["claude-code"], "Install for Claude Code") }}
-      <details class="how term-more" data-nojs-only>
-        <summary>Cursor, Codex or Gemini CLI</summary>
+      <div data-nojs-only>
         {% for a, label in agents if a != "claude-code" %}
         <p class="small"><b>{{ label }}</b></p>
         {{ copy_line("cmd-install-" ~ a, install_cmds[a], "Install for " ~ label) }}
         {% endfor %}
-      </details>
-      <p class="muted small">With Claude Code, its own shell and file edits follow the role too. <a href="/terminal/install.sh">Read the script</a> before you run it.</p>
+      </div>
+      <p class="muted small"><a href="/terminal/install.sh">Read the script</a> before you run it. In Codex, run <code>/hooks</code> once to trust the new hook.</p>
     </div>
   </div>
 
-  <details class="how term-more" id="other-ways">
-  <summary>Other ways and options</summary>
-  <details class="how term-more" id="manual">
-    <summary>Do each step yourself</summary>
-    <ol class="term-steps">
-      <li>
-        <b>Install</b>
-        {{ copy_line("cmd-install", "uv tool install " ~ install_source, "Install") }}
-        <p class="muted small">No uv? <code>pipx install {{ install_source }}</code> works too.</p>
-      </li>
-      <li>
-        <b>Log in</b>
-        {{ copy_line("cmd-login", login_cmd, "Log in") }}
-        <p class="muted small">Open the link it prints and approve the code on this site.</p>
-      </li>
-      <li>
-        <b>Add Bot RBAC to your agent</b>
-        {{ copy_line("cmd-add", "claude mcp add --scope user botrbac -- botrbac --home ~/.config/botrbac gateway && botrbac hooks install claude-code --user --allow-unguarded", "Add to Claude Code") }}
-        <p class="muted small">That is for Claude Code: it adds the gateway, and a hook so Claude's shell and file edits follow the role too. Restart the agent so it loads the new server.</p>
-        <details class="how term-more">
-          <summary>Using another agent?</summary>
-          <p class="small"><code>botrbac add-gateway --agent cursor</code> (or <code>codex</code>, <code>gemini</code>) adds it to that agent's file and keeps a backup. Or add it by hand, keeping the servers already there:</p>
-          <p class="small"><b>Cursor</b> <span class="muted">· <code>~/.cursor/mcp.json</code>, inside <code>mcpServers</code></span></p>
-          <pre class="snippet">"botrbac": { "command": "botrbac", "args": ["gateway", "--agent", "cursor"] }</pre>
-          <p class="small"><b>Gemini CLI</b> <span class="muted">· <code>~/.gemini/settings.json</code>, inside <code>mcpServers</code></span></p>
-          <pre class="snippet">"botrbac": { "command": "botrbac", "args": ["gateway", "--agent", "gemini"] }</pre>
-          <p class="small"><b>Codex</b> <span class="muted">· <code>~/.codex/config.toml</code></span></p>
-          <pre class="snippet">[mcp_servers.botrbac]
-command = "botrbac"
-args = ["gateway", "--agent", "codex"]</pre>
-        </details>
-      </li>
-    </ol>
-  </details>
-
-  <details class="how term-more" id="more-options">
-    <summary>More options</summary>
-    <dl class="term-options">
-      <dt>Put an MCP server behind Bot RBAC</dt>
-      <dd>So that server's tools follow the role. <code>botrbac servers add github -- npx -y @modelcontextprotocol/server-github</code>, or <code>botrbac servers add notes --url https://…/mcp</code>.</dd>
-      <dt>Move every server in a config file</dt>
-      <dd>When an agent already has several MCP servers. <code>botrbac wrap claude-code</code> (or <code>cursor</code>, <code>gemini</code>, <code>codex</code>) moves them all and keeps a backup; add <code>--dry-run</code> to see the changes first.</dd>
-      <dt>Check the agent's own tools</dt>
-      <dd>The one-line setup already does this for Claude Code, so shell commands and file edits follow the role (including <code>cmd/gh</code>-style patterns). To turn it off: <code>botrbac hooks remove claude-code --user</code>.</dd>
-      <dt>A narrower role for one run</dt>
-      <dd>When one session should do less than the computer's role. Add <code>eval "$(botrbac shell-init)"</code> to your shell's startup file, then <code>claude --botrbac --role reviewer</code>.</dd>
-      <dt>Check the setup</dt>
-      <dd><code>botrbac doctor</code> lists anything that still goes around Bot RBAC.</dd>
-    </dl>
-  </details>
-  </details>
+  <p class="small" id="other-ways"><a href="/terminal/setup.md">Every step and option, written out</a></p>
 </section>
 {%- endmacro %}
 {% block content %}
 <h1>Terminal</h1>
 {{ terminal_tabs('terminals') }}
-<p class="muted lead">For coding agents on your computer, such as Claude Code, Codex, Cursor or Gemini CLI: choose which tools they may use. Only use AI in a browser or app? You can skip this page.</p>
+<p class="muted lead">Choose which tools and commands the coding agents on your computer may use.</p>
 
-{#- With no computer yet, the way to connect one comes first; how it works folds below. -#}
 {% if not terminals %}{{ setup_card(true) }}{% endif %}
-<details class="card term-how term-how-fold" id="how-it-works">
-  <summary><h2 id="how-title">How it works</h2></summary>
-  <p class="small term-flow" aria-hidden="true"><code>your agent</code> → <code>botrbac on your computer</code> → checks the role → runs the tool, or blocks it</p>
-  <ol class="term-how-steps">
-    <li><b>Connect a computer.</b> <span class="muted">This puts <code>botrbac</code> between the AI agents on it and their tools: MCP servers, and with Claude Code also its shell and file edits.</span></li>
-    <li><b>Give the computer a role.</b> <span class="muted">A role is a list of tools that are allowed; everything else is blocked. Pick it in the <b>Role</b> column of <b>Your terminals</b> and press <b>Change</b>. That is the only place a role gets tied to a computer.</span></li>
-    <li><b>Adjust from Activity.</b> <span class="muted">When an agent is blocked, <a href="/terminal/activity">Activity</a> says what it tried, why it was stopped, and how to allow it if it should have been.</span></li>
-  </ol>
-  <p class="small term-goal"><b>Where you want to end up:</b> each computer on a role that fits the work you do there (not Full access), and every agent and tool server going through Bot RBAC. <a href="/terminal/roles/new">Make a role</a> from a starter, or keep the built-ins:</p>
-  <ul class="small term-goal-list">
-    <li><b>Read-only</b>: agents can look but not change anything. Every new computer starts here.</li>
-    <li><b>Full access</b>: nothing is blocked; the checks are switched off, but calls are still logged.</li>
-    <li><b>No tools</b>: blocks everything, to pause a computer.</li>
-  </ul>
-  <p class="muted small term-note">Bot RBAC only controls tool calls that go through it. It stops an agent from going around your rules; it cannot stop someone who owns the computer from removing it. <a href="/docs/terminal">Full guide</a></p>
-</details>
 
 {% if not terminals %}
 <h2>Your terminals</h2>
-<p class="muted" id="no-terminals">No terminals yet. Once a computer is connected it shows up here, and you can give it a <a href="/terminal/roles">role</a>.</p>
+<p class="muted" id="no-terminals">No terminals yet.</p>
 {% else %}
 <h2>Your terminals</h2>
 <table class="cards term-table" id="terminals">
@@ -130,7 +61,7 @@ args = ["gateway", "--agent", "codex"]</pre>
     <td data-label="Name"><div class="term-name"><b>{{ t.name }}</b>
       <span class="muted small">{{ t.hostname }}{% if t.os %} · {{ t.os }}{% endif %}{% if t.version %} · botrbac {{ t.version }}{% endif %}</span>
       {% set ch = chains.get(t.id) if chains else none %}
-      {{ terminal_health(t, ch, unhooked, agent_name) }}</div></td>
+      {{ terminal_health(t, ch, unhooked, agent_name, outdated(t)) }}</div></td>
     <td data-label="Role">
       <form class="term-form" method="post" action="/terminal/t/{{ t.id }}/role" data-role-pick>
         <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -170,4 +101,5 @@ args = ["gateway", "--agent", "codex"]</pre>
 </table>
 {{ setup_card(false) }}
 {% endif %}
+<p class="muted small" id="term-limits">Bot RBAC controls only the tool calls that go through it, and some checks have limits. <a href="/docs/terminal">Guide</a></p>
 {% endblock %}

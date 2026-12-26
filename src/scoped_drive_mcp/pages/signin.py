@@ -58,7 +58,6 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
     settings = kit.settings
     oauth = kit.oauth
     serializer = kit.serializer
-    session_user = kit.session_user
     signed_in_user = kit.signed_in_user
     render = kit.render
     flash = kit.flash
@@ -130,9 +129,12 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
             request,
             "login.html",
             next=next_url,
+            for_terminal=next_url.startswith(("/device", "/terminal")),
             purpose=purpose,
             purpose_hint=hint,
-            signed_out=request.query_params.get("signed_out") == "1",
+            signed_out={"1": "here", "all": "all"}.get(
+                request.query_params.get("signed_out") or ""
+            ),
         )
 
     def supplied_login_hint(request: Request) -> str | None:
@@ -155,7 +157,7 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
     async def auth_callback(request: Request) -> Response:
         params = request.query_params
         if params.get("error"):
-            return oauth_cancelled(request, params)
+            return await oauth_cancelled(request, params)
         try:
             data = serializer.loads(params.get("state", ""), max_age=STATE_MAX_AGE)
         except BadSignature:
@@ -293,7 +295,18 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
             )
         return render(request, "error.html", 403, message=message)
 
-    def oauth_cancelled(request: Request, params: Any) -> Response:
+    async def oauth_cancelled(request: Request, params: Any) -> Response:
+        """Google's answer without a code, handled as the person who is signed in: the
+        callback runs outside owner_only, and what it notes belongs in their Activity."""
+        signed_in = await signed_in_user(request)
+        reset = current_actor.set(signed_in) if signed_in else None
+        try:
+            return _oauth_cancelled(request, params, signed_in)
+        finally:
+            if reset is not None:
+                current_actor.reset(reset)
+
+    def _oauth_cancelled(request: Request, params: Any, signed_in: str | None) -> Response:
         """Google sent the person back without a code (they chose Cancel, or Google
         refused). Say which step it was and offer to try that step again."""
         flow = None
@@ -306,7 +319,7 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
             flow = data.get("flow")
             connection = get_connection(str(data.get("connection") or ""))
         request.session.pop("oauth_nonce", None)
-        if flow == "pick" and isinstance(data, dict) and session_user(request):
+        if flow == "pick" and isinstance(data, dict) and signed_in:
             # Back to the page the picker was opened from; nothing was picked or changed.
             if params.get("error") == "access_denied":
                 flash(
@@ -327,7 +340,7 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
             return RedirectResponse(pick_return(data), status_code=303)
         next_url = safe_next(request.session.get("oauth_next"))
         cancelled = params.get("error") == "access_denied"
-        if flow == "connect" and session_user(request):
+        if flow == "connect" and signed_in:
             name = connection.name if connection else "Google Drive"
             retry = "/connect" + (f"?{urlencode({'next': next_url})}" if next_url != "/" else "")
             return render(

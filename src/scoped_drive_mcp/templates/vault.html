@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block title %}Vault{% endblock %}
+{% block content %}
+<h1>Vault</h1>
+<p class="muted lead" id="vault-lead">Encrypted. Assistants with <b>Vault</b> on under <a href="/connections#assistants">Connections</a> see names and descriptions, and get a value only when they ask for it.</p>
+<p class="warn small" id="vault-caution"><b>A value an assistant reads is in that assistant’s hands.</b> Store keys you can replace.</p>
+
+<div class="card" id="vault-add">
+  <h2>Add an item</h2>
+  <form class="stack" method="post" action="/vault/add" enctype="multipart/form-data" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Name
+      <input type="text" name="name" required maxlength="{{ max_name }}" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" placeholder="STRIPE_TEST_KEY" autocapitalize="off" spellcheck="false" aria-describedby="vault-name-help">
+    </label>
+    <p class="muted small" id="vault-name-help">Letters, digits, dots, dashes, underscores.</p>
+    <label>Description
+      <input type="text" name="description" maxlength="{{ max_description }}" placeholder="Test-mode key for the billing sandbox. Read only." aria-describedby="vault-description-help">
+    </label>
+    <p class="muted small" id="vault-description-help">Assistants see this, so leave the secret out.</p>
+    <label>Value
+      <textarea name="value" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    </label>
+    <label>Or a file <span class="muted">(up to {{ max_kb }} KB)</span>
+      <input type="file" name="file">
+    </label>
+    {% if keys_offered %}
+    <fieldset id="vault-use">
+      <legend>Assistants can</legend>
+      <label class="check"><input type="radio" name="use" value="read" checked> <span>Read it</span></label>
+      <label class="check"><input type="radio" name="use" value="api"> <span>Use it for API calls, never read it <span class="muted hint">needs <b>Keys</b> on for the assistant; can’t be changed later</span></span></label>
+    </fieldset>
+    <div class="api-only">
+    <label>Base URL
+      <input type="url" name="base_url" maxlength="1024" placeholder="https://api.example.com/v1" aria-describedby="vault-base-help">
+    </label>
+    <p class="muted small" id="vault-base-help">The key is sent only here and to paths below it. Starts with read calls only, {{ default_cap }} a day.</p>
+    <label>Sent as
+      <select name="auth">
+        {% for a in auth_choices %}<option value="{{ a }}">{% if a == 'bearer' %}Authorization: Bearer (most APIs){% else %}{{ a }} header{% endif %}</option>{% endfor %}
+      </select>
+    </label>
+    </div>
+    {% endif %}
+    <fieldset id="vault-who">
+      <legend>Who can {{ 'use' if keys_offered else 'read' }} it</legend>
+      <label class="check"><input type="radio" name="who" value="all" checked> <span>Every assistant with Vault{{ ' or Keys' if keys_offered }} on</span></label>
+      <label class="check"><input type="radio" name="who" value="chosen"> <span>Only these</span></label>
+      {% for a in apps %}
+      <label class="check"><input type="checkbox" name="reader" value="{{ a.id }}"> <span>{{ a.name }}</span></label>
+      {% endfor %}
+    </fieldset>
+    <label>Keep it for
+      <select name="keep_for">
+        <option value="">Until I delete it</option>
+        <option value="1h">1 hour</option>
+        <option value="1d">1 day</option>
+        <option value="7d">7 days</option>
+        <option value="30d">30 days</option>
+      </select>
+    </label>
+    <label>Reads allowed <span class="muted">(empty: no limit)</span>
+      <input type="number" name="max_reads" min="1" max="{{ max_reads }}" inputmode="numeric" aria-describedby="vault-reads-help">
+    </label>
+    <p class="muted small" id="vault-reads-help">The value is erased when either runs out. At most {{ reads_per_hour }} reads an hour.</p>
+    <div class="actions"><button class="primary" type="submit">Save item</button></div>
+  </form>
+</div>
+
+<h2>Items <span class="count neutral">{{ rows | length }}</span></h2>
+{% if rows %}
+<table class="cards" id="vault-items">
+  <thead><tr><th>Item</th><th>Value</th><th>Reads</th><th>Status</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  {% set i = r.item %}
+  <tr id="vault-{{ i.id }}">
+    <td data-label="Item"><b>{{ i.name }}</b>{% if i.description %}<div class="muted small">{{ i.description }}</div>{% endif %}{% if i.saved_by %}<div class="muted small">Saved by {{ i.saved_by }}</div>{% endif %}{% if i.api %}<div class="muted small" data-api>API key for <code>https://{{ i.api.host }}{{ i.api.base }}</code> · used for calls, never read</div><div class="muted small" data-readers>{% if r.reader_names is none %}Usable by every assistant with Keys on{% elif r.reader_names %}Usable only by {{ r.reader_names | join(", ") }}{% else %}No assistant can use it{% endif %}</div>{% if r.users and r.state == 'on' and not r.users.using and r.users.could %}<div class="small" data-keys-off>No assistant can use it yet: Keys is off. Tick <b>Keys</b> for {% for a in r.users.could %}<a href="/connections#features-{{ a.id }}">{{ a.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}{% else %}<div class="muted small" data-readers>{% if r.reader_names is none %}Readable by every assistant with Vault on{% elif r.reader_names %}Readable only by {{ r.reader_names | join(", ") }}{% else %}No assistant can read it{% endif %}</div>{% endif %}</td>
+    <td data-label="Value" class="muted">{% if r.state == 'erased' %}Erased{% else %}Hidden · {% if i.kind == 'file' %}file {{ i.filename }}, {% endif %}{{ i.size }} bytes · version {{ i.version }}<div class="small">saved {{ i.updated_at | when }}</div>{% endif %}</td>
+    <td data-label="Reads" class="muted">{% if i.api %}Never read{% if r.key %}<div class="small">{{ r.calls_today }} of {{ r.key.daily_cap }} calls today</div>{% endif %}{% else %}{{ i.reads }}{% if i.reads_left is not none and r.state != 'erased' %} · {{ i.reads_left }} left{% endif %}{% if i.last_read_at %}<div class="small">last {{ i.last_read_at | when }} by {{ i.last_read_by }}</div>{% endif %}{% endif %}</td>
+    <td data-label="Status">{% if r.state == 'on' %}<span class="pill ok"><span aria-hidden="true">✓</span> Available</span>{% elif r.state == 'paused' %}<span class="pill">Paused</span>{% else %}<span class="pill bad">{{ r.erased_why or r.state_words }}</span>{% endif %}{% if i.expires_at and r.state in ('on', 'paused') %}<div class="muted small">ends {{ i.expires_at | when }}</div>{% endif %}</td>
+    <td data-label="Action">
+      {% if r.key %}<a href="/keys/{{ i.id }}">Limits and endpoints{% if r.asked %} <span class="count">{{ r.asked }}</span>{% endif %}<span class="sr-only"> of {{ i.name }}</span></a>{% endif %}
+      {% if r.state in ('on', 'paused') %}
+      <form class="inline" method="post" action="/vault/{{ i.id }}/{{ 'resume' if r.state == 'paused' else 'pause' }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="soft" type="submit">{{ 'Resume' if r.state == 'paused' else 'Pause' }}<span class="sr-only"> {{ i.name }}</span></button>
+      </form>
+      {% endif %}
+      <form class="inline" method="post" action="/vault/{{ i.id }}/delete" data-confirm="Delete {{ i.name }} and its value? Assistants can no longer {{ 'use it, and its endpoints and notes are deleted' if i.api else 'read it' }}. This can’t be undone." data-confirm-action="Delete">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="danger" type="submit">Delete<span class="sr-only"> {{ i.name }}</span></button>
+      </form>
+      <details class="disclosure-form"><summary class="btn">Who can {{ 'use' if i.api else 'read' }}<span class="sr-only"> {{ i.name }}</span></summary>
+        <form class="stack" method="post" action="/vault/{{ i.id }}/readers">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label class="check"><input type="radio" name="who" value="all"{% if i.readers is none %} checked{% endif %}> <span>Every assistant with {{ 'Keys' if i.api else 'Vault' }} on</span></label>
+          <label class="check"><input type="radio" name="who" value="chosen"{% if i.readers is not none %} checked{% endif %}> <span>Only these assistants{{ '' if i.api else ' and computers' }}</span></label>
+          {# A computer reads items; it has no way to use a key that is never read. #}
+          {% for a in apps if not (i.api and a.computer) %}
+          <label class="check"><input type="checkbox" name="reader" value="{{ a.id }}"{% if i.readers is not none and a.id in i.readers %} checked{% endif %}> <span>{{ a.name }}</span></label>
+          {% else %}
+          <p class="muted small">No assistant or computer is connected yet.</p>
+          {% endfor %}
+          {% for a in r.agents %}
+          <label class="check"><input type="checkbox" name="reader" value="{{ a.id }}" checked> <span>{{ a.name }}</span></label>
+          {% endfor %}
+          <div class="actions"><button type="submit">Save who can {{ 'use' if i.api else 'read' }}</button></div>
+        </form>
+      </details>
+      <details class="disclosure-form"><summary class="btn">New value<span class="sr-only"> for {{ i.name }}</span></summary>
+        <form class="stack" method="post" action="/vault/{{ i.id }}/replace" enctype="multipart/form-data" autocomplete="off">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label>Value
+            <textarea name="value" rows="2" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+          </label>
+          {% if not i.api %}
+          <label>Or a file
+            <input type="file" name="file">
+          </label>
+          {% endif %}
+          <label>Keep it for
+            <select name="keep_for">
+              <option value="">Until I delete it</option>
+              <option value="1h">1 hour</option>
+              <option value="1d">1 day</option>
+              <option value="7d">7 days</option>
+              <option value="30d">30 days</option>
+            </select>
+          </label>
+          {% if not i.api %}
+          <label>Reads allowed <span class="muted">(empty: no limit)</span>
+            <input type="number" name="max_reads" min="1" max="{{ max_reads }}" inputmode="numeric">
+          </label>
+          {% endif %}
+          <div class="actions"><button type="submit">Save new value</button></div>
+        </form>
+        <form class="stack" method="post" action="/vault/{{ i.id }}/describe">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label>Description
+            <input type="text" name="description" maxlength="{{ max_description }}" value="{{ i.description }}">
+          </label>
+          <div class="actions"><button type="submit">Save description</button></div>
+        </form>
+      </details>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted" id="vault-empty">Nothing is stored yet. Add an item above.</p>
+{% endif %}
+
+<h2 id="vault-log">Requests for values</h2>
+{% if log %}
+<table class="cards">
+  <thead><tr><th>When</th><th>Assistant</th><th>Item</th><th>What happened</th><th>Its reason</th></tr></thead>
+  <tbody>
+  {% for l in log %}
+  <tr>
+    <td data-label="When" class="muted">{{ l.ts | when }}</td>
+    <td data-label="Assistant">{{ l.who }}</td>
+    <td data-label="Item">{{ l.name }}{% if l.version %} <span class="muted small">version {{ l.version }}</span>{% endif %}</td>
+    <td data-label="What happened">{% if l.decision == 'allow' %}<span class="pill ok">Read it</span>{% elif l.decision == 'save' %}<span class="pill">Saved it</span>{% else %}<span class="pill bad">{{ l.outcome }}</span>{% endif %}</td>
+    <td data-label="Its reason" class="muted">{{ l.why }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted small">The newest 100. The reason is the assistant’s own words, not checked.</p>
+{% else %}
+<p class="muted" id="vault-log-empty">No assistant has asked for a value yet.</p>
+{% endif %}
+{% endblock %}

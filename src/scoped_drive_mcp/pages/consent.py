@@ -6,6 +6,7 @@ import hmac
 import html
 import logging
 import secrets
+import time
 from dataclasses import dataclass
 from urllib.parse import urlencode, urlsplit
 
@@ -14,11 +15,34 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from ..audit import audit_owner
 from ..auth import current_actor
-from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE, SCOPE, AuthorizeError, QueryMapping
-from ..policy import FEATURES, feature_default
+from ..mcp_oauth import (
+    APP_ROLES,
+    DEFAULT_APP_ROLE,
+    SCOPE,
+    UNKNOWN_CLIENT,
+    AuthorizeError,
+    QueryMapping,
+)
+from ..policy import FEATURES, chosen_features, feature_default, switches_off
 from .kit import FormHandler, Handler, Kit
 
 logger = logging.getLogger(__name__)
+
+
+# How long Files offers the way back to a connection that waits for a first file.
+UNFINISHED_SECONDS = 30 * 60
+
+
+def unfinished_connection(request: Request) -> dict[str, str] | None:
+    """The approval page this person left to pick a first file: its assistant's name and
+    its address. The page checks the whole request again when it opens."""
+    raw = request.session.get("mcp_auth")
+    if not isinstance(raw, dict) or not raw.get("name"):
+        return None
+    if time.time() - int(raw.get("at") or 0) > UNFINISHED_SECONDS:
+        return None
+    asked = {k: v for k, v in raw.items() if v and k not in ("consent_id", "name", "at")}
+    return {"name": str(raw["name"]), "href": f"/oauth/authorize?{urlencode(asked)}"}
 
 
 @dataclass(frozen=True)
@@ -54,6 +78,34 @@ def consent_pages(kit: Kit) -> ConsentPages:
                     return _parked_redirect(request, target)
                 return RedirectResponse(target, status_code=303)
         status = 403 if exc.error == "access_denied" else 400
+        if exc.description == UNKNOWN_CLIENT:
+            return render(
+                request,
+                "error.html",
+                status,
+                title="This assistant needs to be added again",
+                message=exc.description,
+                actions=[
+                    {"href": "/docs/connect", "label": "How to add an assistant", "primary": True},
+                    {"href": "/", "label": "Back to home"},
+                ],
+            )
+        if "redirect URL" in exc.description:
+            return render(
+                request,
+                "error.html",
+                status,
+                title="This assistant can’t connect",
+                message=(
+                    "It asked to be sent back to an address this server does not accept, so "
+                    "nothing was connected. If you know this assistant, remove Bot RBAC from it "
+                    "and add it again. If a link brought you here, close this page."
+                ),
+                actions=[
+                    {"href": "/docs/connect", "label": "Assistants that work", "primary": True},
+                    {"href": "/", "label": "Back to home"},
+                ],
+            )
         return render(request, "error.html", status, message=exc.description)
 
     def _parked_redirect(request: Request, url: str) -> Response:
@@ -70,7 +122,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
             "<!doctype html><html><head><meta charset=utf-8>"
             f'<meta http-equiv="refresh" content="0;url={safe}">'
             "<title>Returning to the app</title></head><body>"
-            "<p>Returning to the app.</p>"
+            "<p>Returning to the assistant.</p>"
             f'<p><a href="{safe}">Continue</a></p>'
             "</body></html>"
         )
@@ -84,14 +136,17 @@ def consent_pages(kit: Kit) -> ConsentPages:
         except AuthorizeError as exc:
             return _oauth_error(request, exc)
         signed_in = await signed_in_user(request)
-        if request.session.get("owner") and not signed_in:
+        owner = request.session.get("owner")
+        if isinstance(owner, str) and owner and not kit.settings.sign_in_allowed(owner):
             return render(
                 request,
                 "error.html",
                 403,
-                message="This Google account is not allowed to connect apps.",
+                message="This Google account is not allowed to connect assistants.",
             )
         if not signed_in:
+            # Also a browser whose session ran out: signing in again brings it back here
+            # with what the app asked for.
             target = request.url.path
             if request.url.query:
                 target += "?" + request.url.query
@@ -115,8 +170,8 @@ def consent_pages(kit: Kit) -> ConsentPages:
                         request,
                         "error.html",
                         404,
-                        message=f"You have no role named “{role_slug}”. Make it in Settings, "
-                        "under Roles, then connect again.",
+                        message=f"You have no file list named “{role_slug}”. Make it in "
+                        "Connections, under File lists, then connect again.",
                     )
             # Every extra starts unticked unless it only reads what someone already shares
             # with this person: least access by default. Messaging the person's other
@@ -131,15 +186,26 @@ def consent_pages(kit: Kit) -> ConsentPages:
                     # Only the box's starting state depends on this: leave it unticked.
                     logger.exception("shared with me lookup failed on the consent page")
                     shared_default = False
-            # X starts ticked when the person has connected it; posting, liking and
-            # reposting for this app always start unticked: a deliberate choice per app.
+            # X starts unticked like Gmail, Keys and the Vault, also when it is connected:
+            # each app gets it only by choice. This is a new connection's starting point;
+            # what an existing one was given is stored on its grant and stays.
             x_on = ctx.twitter is not None and agent_role is None
             x_write_on = x_on and (ctx.twitter_post or ctx.twitter_engage)
-            x_default = x_on and (await blocking(ctx.twitter_record)) is not None
             # Gmail always starts unticked: reading mail is a deliberate choice per app.
             gmail_on = agent_role is None and await blocking(ctx.gmail_offered)
+            keys_on = agent_role is None and ctx.keys is not None
+            # The Vault always starts unticked too: stored secrets are chosen per app.
+            vault_on = agent_role is None and ctx.item_vault is not None
             consent_id = secrets.token_urlsafe(16)
+            platform = ctx.mcp_oauth.platform(pending.redirect_uri)
             request.session["mcp_auth"] = {**pending.to_dict(), "consent_id": consent_id}
+            # Nothing allowed yet: the page offers to pick a file first, and Files then
+            # offers the way back here (unfinished_connection). Only for a while: the
+            # assistant does not wait for ever.
+            list_empty = agent_role is None and await blocking(ctx.nothing_allowed)
+            if list_empty:
+                request.session["mcp_auth"]["name"] = platform.label
+                request.session["mcp_auth"]["at"] = int(time.time())
             await remember_pending(request)
             return_host = urlsplit(pending.redirect_uri).hostname or pending.redirect_uri
             here = request.url.path + ("?" + request.url.query if request.url.query else "")
@@ -147,16 +213,18 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 request,
                 "consent.html",
                 focused=True,
+                allowed_now=await blocking(ctx.allowed_names) if agent_role is None else None,
                 client_name=pending.client_name,
                 # Named by where the approval goes, which the allow list vouches for, not
                 # by the name the app chose for itself.
-                platform=ctx.mcp_oauth.platform(pending.redirect_uri),
+                platform=platform,
                 scope=SCOPE,
                 requested_scope=pending.requested_scope,
                 return_host=return_host,
                 consent_id=consent_id,
                 switch_next=here,
                 agent_role=agent_role,
+                list_empty=list_empty,
                 role_shared=(
                     len(await blocking(ctx.agent_roles.shared))
                     if agent_role is not None and ctx.agent_roles is not None
@@ -171,8 +239,9 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 shared_default=shared_default,
                 x_on=x_on,
                 x_write_on=x_write_on,
-                x_default=x_default,
                 gmail_on=gmail_on,
+                keys_on=keys_on,
+                vault_on=vault_on,
                 features_shown=",".join(
                     name
                     for name, shown in (
@@ -182,6 +251,9 @@ def consent_pages(kit: Kit) -> ConsentPages:
                         ("x_write", x_write_on),
                         ("gmail", gmail_on),
                         ("gmail_drafts", gmail_on),
+                        ("keys", keys_on),
+                        ("vault", vault_on),
+                        ("vault_save", vault_on),
                     )
                     if shown
                 ),
@@ -201,7 +273,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 request,
                 "error.html",
                 400,
-                message="This approval expired. Start the connection again from the app.",
+                message="This approval expired. Start the connection again from the assistant.",
             )
         expected = str(raw.get("consent_id") or "")
         if not expected or not hmac.compare_digest(
@@ -214,7 +286,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 400,
                 message=(
                     "A newer connection request replaced this page, so nothing was approved. "
-                    "Use the newest page, or start the connection again from the app."
+                    "Use the newest page, or start the connection again from the assistant."
                 ),
             )
         try:
@@ -230,22 +302,16 @@ def consent_pages(kit: Kit) -> ConsentPages:
             else:
                 role = form.get("role") or DEFAULT_APP_ROLE
                 if role not in APP_ROLES:
-                    raise AuthorizeError("invalid_request", "Choose what this app may do.")
+                    raise AuthorizeError("invalid_request", "Choose what this assistant may do.")
                 # An unticked box is absent from the form: that part is off for this app.
                 # Only a page that showed the boxes says so (features_shown); a page loaded
                 # before they existed leaves every part on, as it promised.
-                shown = set((form.get("features_shown") or "").split(","))
-                features = {
-                    name: form.get(f"feature_{name}") == "on"
-                    if name in shown
-                    else feature_default(name)
-                    for name in FEATURES
-                }
+                features = chosen_features(form, {n: feature_default(n) for n in FEATURES})
                 audit_owner(
                     "oauth_approve",
                     client=pending.client_name,
                     role=role,
-                    off=",".join(n for n, on in features.items() if not on) or "-",
+                    off=switches_off(features),
                 )
                 target = ctx.mcp_oauth.approve(
                     str(request.session.get("owner")), pending, role, features
@@ -265,7 +331,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 request,
                 "error.html",
                 400,
-                message="This return link expired. Start the connection again from the app.",
+                message="This return link expired. Start the connection again from the assistant.",
             )
         return _completion_page(url)
 

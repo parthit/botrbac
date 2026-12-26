@@ -26,9 +26,9 @@
 {%- elif anchor == "what-is-mcp" -%}
 <p>The protocol is described at <a href="https://modelcontextprotocol.io" rel="noopener">modelcontextprotocol.io</a>. Assistants sign in to Bot RBAC with OAuth, so they get a Bot RBAC token, never your Google password or Google token.</p>
 {%- elif anchor == "notion-onedrive" -%}
-<p>Notion is read only by default. OneDrive connections whose role allows editing can add and change files inside allowed folders, never delete, move or share them. <a href="/docs/security#services">How each service is protected</a>.</p>
+<p>Notion is read only by default. Assistants set to Read and edit can add and change files inside allowed folders, never delete, move or share them. <a href="/docs/security#services">How each service is protected</a>.</p>
 {%- elif anchor == "coding-agents" -%}
-<p>New computers start on a Read-only role. You can narrow one run further with <code>claude --botrbac --role reviewer</code>, and its subagents get the same role. <a href="/docs/terminal">Read the Terminal guide</a>.</p>
+<p>New computers start on a Look only role. You can narrow one run further with <code>claude --botrbac --role reviewer</code>, and its subagents get the same role. <a href="/docs/terminal">Read the Terminal guide</a>.</p>
 {%- elif anchor == "prompt-injection" -%}
 <p>This risk is listed as prompt injection in the <a href="https://genai.owasp.org/llm-top-10/" rel="noopener">OWASP Top 10 for LLM Applications</a>. <a href="/docs/security#injection">What Bot RBAC does about it</a>.</p>
 {%- endif -%}

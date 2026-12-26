@@ -39,10 +39,26 @@ def verify_batch(
 ) -> bool:
     """True for a good signature, False for an unsigned batch from a terminal with no
     key. Raises SignatureRejected for anything else."""
+    return verify_request(
+        store, public_key, terminal_id, cli_identity.AUDIT_PATH, headers, body, now
+    )
+
+
+def verify_request(
+    store: Any,
+    public_key: str | None,
+    terminal_id: str,
+    path: str,
+    headers: Mapping[str, str],
+    body: bytes,
+    now: float,
+) -> bool:
+    """A POST to `path`, signed by the terminal's own key and not seen before. False
+    for a terminal with no key; raises SignatureRejected for anything else."""
     if not public_key:
         return False
     try:
-        nonce = cli_identity.verify(public_key, "POST", cli_identity.AUDIT_PATH, body, headers, now)
+        nonce = cli_identity.verify(public_key, "POST", path, body, headers, now)
     except cli_identity.SignatureError as exc:
         raise SignatureRejected(exc.code) from None
     key = NONCE_KEY.format(terminal_id=terminal_id, nonce=nonce)

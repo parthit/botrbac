@@ -1,0 +1,14 @@
+{#- Adding an assistant, on Overview and Connections: one link, the same for every app.
+    Where each app takes it, and Claude Code's command, are in the guide. -#}
+{% macro connect_assistant(address, another=False) -%}
+<div class="card" id="mcp-address">
+  <h3>Connect {{ "another" if another else "an" }} assistant</h3>
+  <p class="muted">Paste this link into Claude, ChatGPT or any assistant that takes a custom connector (MCP), then approve it here.</p>
+  <div class="copy-row">
+    <label class="sr-only" for="mcp-url">Your MCP link</label>
+    <input id="mcp-url" type="text" readonly value="{{ address }}">
+    <button type="button" class="primary" data-copy="{{ address }}">Copy link</button>
+  </div>
+  <p class="small"><a href="/docs/connect#clients">Where do I paste it?</a></p>
+</div>
+{%- endmacro %}

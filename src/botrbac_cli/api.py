@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from . import __version__, identity, state
+from . import __version__, identity, state, versions
 
 # What `botrbac login` connects to without --server or BOTRBAC_SERVER.
 DEFAULT_SERVER = "https://botrbac.com"
@@ -167,7 +167,10 @@ class Api:
     ) -> dict[str, Any]:
         """`sign`: the exact body to send, signed with this terminal's key."""
         for attempt in (0, 1):
-            headers = {"Authorization": f"Bearer {self._token(force_refresh=attempt == 1)}"}
+            headers = {
+                "Authorization": f"Bearer {self._token(force_refresh=attempt == 1)}",
+                versions.HEADER: __version__,
+            }
             if sign is not None:
                 headers["Content-Type"] = "application/json"
                 headers.update(identity.sign_request(method, path, sign))
@@ -189,6 +192,17 @@ class Api:
     def send_audit(self, body: dict[str, Any]) -> dict[str, Any]:
         content = json.dumps(body, separators=(",", ":")).encode()
         return self._call("POST", identity.AUDIT_PATH, sign=content)
+
+    def vault_list(self, agent: str = "") -> dict[str, Any]:
+        """Names and descriptions of the Vault items this computer may read. No values."""
+        content = json.dumps({"agent": agent}, separators=(",", ":")).encode()
+        return self._call("POST", identity.VAULT_LIST_PATH, sign=content)
+
+    def vault_read(self, item_id: str, reason: str, agent: str = "") -> dict[str, Any]:
+        """One item's value, or {"error", "message"} when it is refused."""
+        body = {"item_id": item_id, "reason": reason, "agent": agent}
+        content = json.dumps(body, separators=(",", ":")).encode()
+        return self._call("POST", identity.VAULT_READ_PATH, sign=content)
 
     def checkpoint(self) -> dict[str, Any]:
         """The website's signed checkpoint of this terminal's chain (chain.py)."""

@@ -14,9 +14,15 @@ from pathlib import Path
 import pytest
 
 from scoped_drive_mcp.pages.common import warm
-from scoped_drive_mcp.store import PrefixedStore, SignedStore, page_reads
+from scoped_drive_mcp.store import (
+    ONEDRIVE_EPOCH_KEY,
+    PrefixedStore,
+    SignedStore,
+    TokenVault,
+    page_reads,
+)
 from scoped_drive_mcp.store.wrappers import tenant_prefix
-from tests.conftest import OWNER_EMAIL, make_settings
+from tests.conftest import ENCRYPTION_KEY, OWNER_EMAIL, make_settings
 from tests.dash import client, csrf, login, post
 from tests.test_mcp_oauth import INIT, LIST, bearer, call_tool, connect
 from tests.test_round_trips import TripCounter
@@ -333,14 +339,16 @@ def connected(p2_app, memstore):
 
 
 # Round trips for one page of a person with one folder allowed and one app connected.
-# Before page_reads: 16, 12, 17, 16, 10 and 15.
+# Before page_reads: 16, 12, 17, 16, 10 and 15. One of them, on every page, is the
+# account's rate limit, counted beside the others. /files reads whether the Vault holds
+# anything beside the rest, to show its tab or fold it under Extras.
 PAGE_TRIPS = {
-    "/overview": 13,
-    "/files": 9,
-    "/connections": 12,
-    "/activity": 13,
-    "/sharing": 8,
-    "/inbox": 12,
+    "/overview": 16,
+    "/files": 11,
+    "/connections": 13,
+    "/activity": 14,
+    "/sharing": 9,
+    "/inbox": 13,
 }
 
 
@@ -465,3 +473,18 @@ def test_the_bundle_keeps_the_one_google_api_description_it_reads() -> None:
     assert all(p.startswith("**/googleapiclient/") for p in docs), folder
     source = (ROOT / "src/scoped_drive_mcp/drive_client.py").read_text()
     assert 'build("drive", "v3"' in source
+
+
+def test_a_page_renewing_a_connection_sees_that_it_was_just_ended(memstore) -> None:
+    vault = TokenVault(PrefixedStore(memstore), ENCRYPTION_KEY)
+    vault.set_onedrive("old", "r1", OWNER_EMAIL, time.time() + 60)
+    with page_reads.page_reads():
+        epoch = vault.connection_epoch(ONEDRIVE_EPOCH_KEY)
+        # Disconnected in another request, which this page has not seen.
+        other = threading.Thread(
+            target=TokenVault(PrefixedStore(memstore), ENCRYPTION_KEY).clear_onedrive
+        )
+        other.start()
+        other.join()
+        assert not vault.set_onedrive("new", "r2", OWNER_EMAIL, time.time() + 60, epoch=epoch)
+    assert vault.onedrive() is None

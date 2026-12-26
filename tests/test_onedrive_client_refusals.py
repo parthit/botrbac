@@ -350,6 +350,39 @@ def test_a_download_follows_graphs_redirect_without_the_token_and_is_cut_at_the_
     assert to_cdn.url.host == "download.example.net" and "authorization" not in to_cdn.headers
 
 
+def ranged(answer: httpx.Response) -> tuple[HttpOneDriveApi, list[httpx.Request]]:
+    return graph(
+        serving(
+            graph_microsoft_com=httpx.Response(302, headers={"location": CDN}),
+            download_example_net=answer,
+        )
+    )
+
+
+def test_a_later_part_of_a_download_asks_for_its_range() -> None:
+    headers = {"content-range": "bytes 10-99/100"}
+    api, seen = ranged(httpx.Response(206, headers=headers, content=b"abcdef"))
+    assert api.download(ITEM, 4, start=10) == b"abcd"
+    assert "range" not in seen[0].headers and seen[1].headers["range"] == "bytes=10-"
+
+
+def test_a_part_past_the_end_is_empty_and_a_wrong_range_is_refused() -> None:
+    api, _ = ranged(httpx.Response(416))
+    assert api.download(ITEM, 4, start=10) == b""
+    headers = {"content-range": "bytes 0-99/100"}
+    api, _ = ranged(httpx.Response(206, headers=headers, content=b"abcdef"))
+    assert api_error(lambda: api.download(ITEM, 4, start=10)).code == "wrong_range"
+
+
+def test_a_host_that_ignores_the_range_still_gives_the_right_part(monkeypatch) -> None:
+    api, _ = ranged(httpx.Response(200, content=b"0123456789"))
+    assert api.download(ITEM, 3, start=4) == b"456"
+    assert api.download(ITEM, 3, start=40) == b""
+    # It reads and drops only so much to get there.
+    monkeypatch.setattr("scoped_drive_mcp.onedrive.client.MAX_SKIP", 3)
+    assert api_error(lambda: api.download(ITEM, 3, start=4)).code == "no_ranges"
+
+
 def test_a_download_graph_serves_itself_is_cut_at_the_limit_too() -> None:
     api, _ = graph(always(200, content=b"x" * 1000))
     assert api.download(ITEM, 10) == b"x" * 10
@@ -431,6 +464,33 @@ def test_names_onedrive_would_refuse_or_reinterpret_are_refused_here(name: Any) 
     with pytest.raises(ValueError) as raised:
         validate_item_name(name, "new_name")
     assert str(raised.value).startswith("new_name ")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "invoice\u202efdp.exe",  # right-to-left override: shows as invoiceexe.pdf
+        "a\u2066b\u2069",  # isolates
+        "a\u200bb",  # zero-width space
+        "a\ufeffb",  # zero-width no-break space
+        "a\u00adb",  # soft hyphen
+        "reports\u2215q3.docx",  # division slash
+        "reports\uff0fq3.docx",  # fullwidth solidus
+        "reports\u2044q3.docx",  # fraction slash
+        "reports\uff3cq3.docx",  # fullwidth reverse solidus
+    ],
+)
+def test_names_that_would_mislead_the_person_are_refused(name: str) -> None:
+    with pytest.raises(ValueError, match="invisible formatting"):
+        validate_item_name(name, "name")
+
+
+def test_joiners_in_emoji_and_scripts_are_kept() -> None:
+    assert (
+        validate_item_name("\U0001f469\u200d\U0001f4bb notes") == "\U0001f469\u200d\U0001f4bb notes"
+    )
+    assert validate_item_name("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.txt")
+    assert validate_item_name("Résumé – 2026.pdf") == "Résumé – 2026.pdf"
 
 
 def test_an_ordinary_name_is_accepted_trimmed() -> None:

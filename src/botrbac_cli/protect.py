@@ -25,10 +25,15 @@ import re
 import shlex
 import shutil
 import sys
+import sysconfig
+import tarfile
+import tempfile
+import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
-from . import state
+from . import envvars, state
+from .gitcmd import git_command, git_config_writes, is_git_folder
 
 # Codex's, Gemini CLI's and Cursor's files that hold botrbac's hook or gateway.
 OTHER_AGENT_FILES = (
@@ -39,6 +44,18 @@ OTHER_AGENT_FILES = (
     ".cursor/mcp.json",
 )
 
+# Claude Code's project MCP servers: a server added there starts, unchecked, the next time
+# the agent starts. Protected like settings.json, in the project and in home.
+MCP_FILE = ".mcp.json"
+# Folders whose files steer an agent: a skill can carry shell lines that run when it
+# loads, an agent definition sets its own tools, a plugin brings hooks and MCP servers.
+# Changing them is refused; reading them is not.
+EXTENSION_FOLDERS = (
+    (".claude", "skills"), (".claude", "agents"), (".claude", "commands"),
+    (".claude", "hooks"), (".claude", "plugins"), (".codex", "skills"),
+    (".gemini", "commands"),
+)  # fmt: skip
+
 # Tools that only read. They may look at protected files, but not at the login.
 READ_TOOLS = frozenset(
     {"Read", "Grep", "Glob", "LS", "NotebookRead", "read_file", "read_many_files",
@@ -47,7 +64,20 @@ READ_TOOLS = frozenset(
 _READ_PREFIXES = ("read", "get", "list", "search", "find", "view", "glob", "grep", "stat")
 # A name that starts like a read but also says it writes (`get_and_write`) is not one.
 _WRITE_WORDS = ("write", "edit", "update", "create", "delete", "remove", "move", "rename",
-                "set", "put", "save", "patch", "append", "replace")  # fmt: skip
+                "set", "put", "save", "patch", "append", "replace", "overwrite", "exec", "shell",
+                "eval", "spawn", "invoke", "send", "upload", "insert", "install", "kill",
+                "truncate", "modify", "trash", "deploy", "publish", "submit", "cmd", "command",
+                "script")  # fmt: skip
+# Whole words only: `view_run` runs something, `list_runs` and `get_callers` do not.
+_WRITE_EXACT = frozenset({"run", "call", "do"})
+# The same said without a break between the words (`listoverwrite`). Only words that
+# do not sit inside an ordinary name (`set` is in `dataset`, `script` in `description`).
+_WRITE_INSIDE = ("overwrite", "delete", "remove", "execute", "upload", "write")
+# `list_and_overwrite`: a name that says it does a second thing is a read only if that
+# thing is one too.
+_JOINERS = frozenset({"and", "or", "then"})
+_READ_SECOND = ("filter", "sort", "count", "show", "print", "summar", "format", "parse",
+                "compare", "check", "valid", "display")  # fmt: skip
 
 
 def _variants(path: Path) -> set[str]:
@@ -69,13 +99,18 @@ def markers() -> tuple[set[str], set[str]]:
         ".claude/settings.json",
         ".claude/settings.local.json",
         ".claude.json",
+        MCP_FILE,
         # The other agents' hook files (agents.HOOK_FILES), and the ones that list the
         # gateway or can switch hooks off.
         *OTHER_AGENT_FILES,
         # botrbac's own folder, under its default name and wherever BOTRBAC_HOME puts it.
         ".config/botrbac",
+        # What lets Chrome start `botrbac tab-guard host` for the Tab Guard extension: an
+        # agent that rewrote it could point the extension at a program with no rules.
+        "nativemessaginghosts/com.botrbac.tab_guard.json",
     }
     protected |= _variants(home / ".claude" / "settings.json")
+    protected |= _variants(home / MCP_FILE)
     for name in OTHER_AGENT_FILES:
         protected |= _variants(home / name)
     protected |= _variants(state.home())
@@ -106,6 +141,8 @@ def _targets(cwd: Path) -> tuple[list[Path], list[Path]]:
         home / ".claude" / "settings.json",
         home / ".claude" / "settings.local.json",
         home / ".claude.json",
+        home / MCP_FILE,
+        cwd / MCP_FILE,
         cwd / ".claude" / "settings.json",
         cwd / ".claude" / "settings.local.json",
         *(base / name for base in (home, cwd) for name in OTHER_AGENT_FILES),
@@ -163,7 +200,7 @@ _VALUE_OPTIONS = frozenset(
 # Logging in again (to another server or account) or out changes whose role applies
 # here: only the person does that. `botrbac [global options] login`, any spelling.
 # Words may be split by spaces, quotes or commas (`pty.spawn(['botrbac','login'])`).
-_LOGIN_COMMAND = re.compile(r"\bbotrbac(?:_cli)?\b[^;&|\n]*?\b(?:login|logout)\b")
+_LOGIN_COMMAND = (r"\bbotrbac(?:_cli)?\b", r"\b(?:login|logout)\b")
 _SEARCH_TOOLS = frozenset({"Grep", "search_file_content", "grep", "grep_search"})
 # Read tools that only give names back (`Glob`, `LS`, `list_directory`): they may look
 # at a folder that holds the login. Every other read tool gives file contents back, and
@@ -177,35 +214,573 @@ _TEXT_KEYS = frozenset({"pattern", "query", "regex", "regexp", "content", "text"
 # `pip uninstall -y botrbac`, `python -m pip uninstall …`, `pipx uninstall …`. Both names
 # stay: the distribution is `botrbac` from 0.2.0, and installs made before that are still
 # listed as `scoped-drive-mcp`.
-_UNINSTALL_COMMAND = re.compile(
-    r"\b(?:pip[\d.]*|pipx|uv|conda|mamba|micromamba)\b[^;&|\n]*?\b(?:uninstall|remove)\b"
-    r"[^;&|\n]*?\b(?:botrbac|scoped[-_.]drive[-_.]mcp)\b"
-)
+_INSTALLERS = r"\b(?:pip[\d.]*|pipx|uv|conda|mamba|micromamba)\b"
+_OURS = r"\b(?:botrbac|scoped[-_.]drive[-_.]mcp)\b"
+_UNINSTALL_COMMAND = (_INSTALLERS, r"\b(?:uninstall|remove)\b", _OURS)
 # The forms that name no package and take every tool out: `pipx uninstall-all`,
 # `uv tool uninstall --all`.
-_UNINSTALL_ALL = re.compile(
-    r"\b(?:pipx|uv)\b[^;&|\n]*?(?:\buninstall-all\b|\buninstall\b[^;&|\n]*?(?<!\S)--all\b)"
+_UNINSTALL_ALL = (r"\b(?:pipx|uv)\b", r"\buninstall-all\b")
+_UNINSTALL_EACH = (r"\b(?:pipx|uv)\b", r"\buninstall\b", r"(?<!\S)--all\b")
+# Putting botrbac in again is refused too: `--force` or a reinstall can put any program
+# where the hook's command points (`uv tool install --force <other package>` replaces
+# `~/.local/bin/botrbac`), and an install from elsewhere is not the code the person chose.
+# `pip install -U botrbac`, `uv tool install --force git+…/botrbac`, `pipx reinstall …`.
+_REINSTALL_COMMAND = (
+    _INSTALLERS,
+    r"\b(?:install|reinstall|upgrade|sync|add|inject|runpip|update)\b",
+    _OURS,
 )
+# The forms that name no package: `uv tool install --force X` and `pipx install --force X`
+# replace a command another tool installed (`botrbac`), and the `-all` and `--all` forms
+# reinstall every tool.
+_ALL_TOOLS = r"\b(?:upgrade-all|reinstall-all)\b"
+_REPLACES = (r"\b(?:install|upgrade)\b", r"(?<!\S)(?:--force|-f|--reinstall|--all)(?!\S)")
+_REINSTALL_ANY = (
+    (r"\bpipx\b", _ALL_TOOLS),
+    (r"\buv\b", r"\btool\b", _ALL_TOOLS),
+    (r"\bpipx\b", *_REPLACES),
+    (r"\buv\b", r"\btool\b", *_REPLACES),
+)
+# What each of these does, and the parts a command line must hold in that order. Read by
+# _says, one command at a time: as one pattern joined by `.*?` they took a time that grew
+# with the cube of the command's length, and a hook that runs out of time lets a call through.
+_COMMANDS: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...] = (
+    ("botrbac login", (_LOGIN_COMMAND,)),
+    ("uninstall botrbac", (_UNINSTALL_COMMAND, _UNINSTALL_ALL, _UNINSTALL_EACH)),
+    ("reinstall botrbac", (_REINSTALL_COMMAND,)),
+    # Named for what it is: the command may have nothing to do with botrbac.
+    ("a forced or all-tools install, which can replace the botrbac program", _REINSTALL_ANY),
+)
+_PARTS = {part: re.compile(part) for _, forms in _COMMANDS for parts in forms for part in parts}
+
+
+def _says(text: str) -> str | None:
+    """Which of _COMMANDS a text holds, or None. The parts of each are looked for left to
+    right within one command (between `;`, `&`, `|` and line ends), each once: the first
+    place a part is found leaves the most room for the rest."""
+    for what, forms in _COMMANDS:
+        for parts in forms:
+            if not all(_PARTS[part].search(text) for part in parts):
+                continue
+            for command in _COMMAND_END.split(text):
+                at = 0
+                for part in parts:
+                    match = _PARTS[part].search(command, at)
+                    if match is None:
+                        break
+                    at = match.end()
+                else:
+                    return what
+    return None
+
+
+_COMMAND_END = re.compile(r"[;&|\n]")
 _REMOVE_COMMANDS = frozenset({"rm", "rmdir", "mv", "unlink", "shred", "trash", "trash-put"})
-_COPY_COMMANDS = frozenset({"cp", "rsync", "scp", "ln", "install"})
+_COPY_COMMANDS = frozenset({"cp", "rsync", "scp", "ln", "link", "install"})
+# Commands that make a link to their sources: a link to a protected folder (made earlier
+# in the same command, so the path does not exist yet when the hook reads it) would let a
+# later word write through it (`ln -s ~/.claude x && cp evil x/settings.json`).
+_LINK_COMMANDS = frozenset({"ln", "link"})
+# Shell startup files and git's config: the shell runs a startup file before the command
+# the hook checked (Codex runs `bash -lc`, Claude Code reads ~/.bashrc or ~/.zshrc when a
+# session starts), and git runs programs its config names (`core.fsmonitor`, `core.pager`,
+# hooks) on an allowed `git status`. Changing them is refused; reading them is not.
+STARTUP_FILES = (
+    ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc",
+    ".zshenv", ".zprofile", ".zlogin", ".zlogout", ".config/fish/config.fish",
+    ".config/fish/conf.d", ".config/fish/functions", ".bashrc.d", ".bash_aliases",
+    ".config/gh/config.yml", ".local/share/gh/extensions", ".gitconfig",
+    ".config/git/config", ".ssh/config", ".ssh/rc",
+)  # fmt: skip
+_ZSH_FILES = (".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout")
+_CUSTOMIZE = frozenset({"sitecustomize", "usercustomize"})
 # Copy commands whose -t names the destination folder (rsync's -t keeps times).
 _TARGET_COMMANDS = frozenset({"cp", "ln", "install"})
 _PREFIX_COMMANDS = frozenset(
     {"sudo", "doas", "command", "builtin", "env", "nice", "nohup", "time", "exec"}
 )  # fmt: skip
+# Shell words that come before a command inside a loop or a test: `do rm x` runs rm.
+_KEYWORDS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "{"})
+# Commands that write, remove or change the files they are given.
+_WRITE_COMMANDS = frozenset(
+    {"tee", "truncate", "dd", "chmod", "chown", "chgrp", "sponge"}
+    | _REMOVE_COMMANDS
+    | _COPY_COMMANDS
+)
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "ash"})
 _FIND_ACTIONS = ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fls")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_GLOB = re.compile(r"[*?\[]")
+# Stands for text only known when the command runs (`$X`, `$(…)`): any text, also a
+# leading dot. A private-use character, so it is never a path's own.
+_ANY = "\ue000"
+# Starts a word that is only such text (`$X`, `"$(cat f)"`, `~/$X`): nothing in the
+# command says what it names. The text as written follows it.
+_UNPLACED = "\ue001"
+_GLOB = re.compile(r"[*?\[\ue000]")
+# Words read from a call. A command line with more is refused: what came after them would go
+# unread (`echo a a a … ; rm ~/.bashrc`). The text a heredoc holds is not counted, see
+# _without_heredocs. Words of other text (a file's content) after the first few are left.
 _MAX_WORDS = 400
+_MAX_SHELL_WORDS = 20_000
+_MAX_SHELL_TEXT = 200_000
+_MAX_COPIES = 100
+_MAX_GLOBS = 300
+_HEREDOC_START = 8000
+# `$(…)`, `bash -c` and `eval` inside each other: deeper than this is refused too.
+_MAX_DEPTH = 6
 
-# (word, folder it is relative to, "look" | "sweep" | "remove" | "change"). A sweep
-# only looks, but reads every file under the folder it names.
+# (word, folder it is relative to, "look" | "sweep" | "remove" | "change" | "run" |
+# "source" | "link"). A sweep only looks, but reads every file under the folder it names.
+# Four more carry a refusal, not a path: "refuse" (the word says what), "names", "long" and
+# "unplaced".
+# "run" (the program word), "source" (`. FILE`) and "link" (a link's source) count as a
+# change everywhere except where noted.
 Word = tuple[str, Path, str]
 
 
-def _tokens(command: str) -> list[str]:
-    """Shell words, quotes removed (`'sett''ings'` is `settings`), operators apart."""
+# Brace expansion: the shell turns `settings.jso{n,}` into `settings.json settings.jso`
+# before it runs anything, so a path spelled with braces is checked as each name it
+# becomes. A word that would become more names than this is not expanded: a shell
+# command that holds one is refused (see "names" in refusal).
+_BRACE_NAMES = 1024
+_BRACE_WORD = 4096
+_BRACE_DEPTH = 32
+# Text read past `$(`, `${` and backticks that are never closed: each is read to the end of
+# the command, so many of them are counted together, and too many are refused like braces.
+_UNCLOSED = 2_000_000
+_SEQUENCE = re.compile(
+    r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?|([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d+))?"
+)
+
+
+class _TooManyNames(Exception):
+    """A brace expansion with more names than _BRACE_NAMES."""
+
+
+def _sequence(body: str) -> list[str] | None:
+    """`1..5`, `01..10..2`, `a..e`: the names a sequence stands for, None if it is not one."""
+    match = _SEQUENCE.fullmatch(body)
+    if match is None:
+        return None
+    numbers = match[1] is not None
+    first, last = (int(match[1]), int(match[2])) if numbers else (ord(match[4]), ord(match[5]))
+    step = abs(int(match[3 if numbers else 6] or 1)) or 1
+    if abs(last - first) // step + 1 > _BRACE_NAMES:
+        raise _TooManyNames
+    values = range(first, last + 1, step) if first <= last else range(first, last - 1, -step)
+    if not numbers:
+        return [chr(v) for v in values]
+    padded = any(len(t.lstrip("-")) > 1 and t.lstrip("-")[0] == "0" for t in (match[1], match[2]))
+    width = max(len(match[1]), len(match[2])) if padded else 0
+    return [f"{v:0{width}d}" for v in values]
+
+
+def _brace_pairs(text: str, live: str) -> dict[int, tuple[int, list[int]]]:
+    """Each `{` the shell reads that is closed: (where its `}` is, the commas between)."""
+    out: dict[int, tuple[int, list[int]]] = {}
+    opened: list[tuple[int, list[int]]] = []
+    for at, char in enumerate(text):
+        if live[at] != "1":
+            continue
+        if char == "{":
+            opened.append((at, []))
+        elif char == "}" and opened:
+            start, commas = opened.pop()
+            if commas and len(opened) > _BRACE_DEPTH:
+                raise _TooManyNames
+            out[start] = (at, commas)
+        elif char == "," and opened:
+            opened[-1][1].append(at)
+    return out
+
+
+def _braces(text: str, live: str) -> list[str]:
+    """The words one shell word becomes by brace expansion, in the shell's order.
+    `live` marks, character by character, what the shell still reads ("1") and what is
+    quoted or escaped ("0"). `{a}`, `{}` and `${x}` stay as written, as in the shell."""
+    pairs = _brace_pairs(text, live)
+    start = 0
+    while True:
+        start = text.find("{", start)
+        if start < 0:
+            return [text]
+        variable = start > 0 and text[start - 1] == "$" and live[start - 1] == "1"
+        if live[start] != "1" or variable:
+            start += 1
+            continue
+        close, commas = pairs.get(start, (-1, []))
+        if close < 0:
+            start += 1
+            continue
+        if commas:
+            edges = [start, *commas, close]
+            middles = []
+            for a, b in zip(edges, edges[1:], strict=False):
+                middles += _braces(text[a + 1 : b], live[a + 1 : b])
+                if len(middles) > _BRACE_NAMES:
+                    raise _TooManyNames
+        else:
+            whole = "0" not in live[start:close]
+            sequence = _sequence(text[start + 1 : close]) if whole else None
+            if sequence is None:
+                start += 1
+                continue
+            middles = sequence
+        ends = _braces(text[close + 1 :], live[close + 1 :])
+        if len(middles) * len(ends) > _BRACE_NAMES:
+            raise _TooManyNames
+        return [text[:start] + middle + end for middle in middles for end in ends]
+
+
+def _spellings(word: str) -> list[str]:
+    """What a word could become by brace expansion, wherever its quotes were: for text
+    another shell may read later (`bash -lc '…'`). The word itself when that is too many."""
+    if "{" not in word or len(word) > _BRACE_WORD:
+        return [word]
+    try:
+        return _braces(word, "1" * len(word))
+    except (_TooManyNames, RecursionError):
+        return [word]
+
+
+_ANSI_ESCAPE = re.compile(
+    r"\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})|c(.)|(.))",
+    re.DOTALL,
+)
+_ANSI_LETTERS = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n",
+                 "r": "\r", "t": "\t", "v": "\v"}  # fmt: skip
+
+
+def _ansi_text(body: str) -> str:
+    """What bash makes of the inside of `$'…'`: `\\x63` and `\\143` are `c`."""
+
+    def one(match: re.Match[str]) -> str:
+        hexa, short, long, octal, control, other = match.groups()
+        try:
+            if hexa or short or long:
+                return chr(int(hexa or short or long, 16))
+            if octal:
+                return chr(int(octal, 8) & 0xFF)
+            if control:
+                return chr(ord(control.upper()) ^ 0x40)
+        except (ValueError, OverflowError):
+            return ""
+        return _ANSI_LETTERS.get(other, other)  # \\' \\" \\\\ \\? are the character itself
+
+    return _ANSI_ESCAPE.sub(one, body).split("\0", 1)[0]
+
+
+def _ansi(command: str) -> str:
+    """The command with `$'…'` written as the plain quoted text it stands for
+    (`botrba$'\\x63'` is `botrbac`) and `$"…"` as `"…"`. Only where the shell reads
+    them: not inside other quotes."""
+    if "$'" not in command and '$"' not in command:
+        return command
+    out: list[str] = []
+    at, size = 0, len(command)
+    while at < size:
+        char = command[at]
+        if char == "\\" and at + 1 < size:
+            out.append(command[at : at + 2])
+            at += 2
+        elif char == "'":
+            end = command.find("'", at + 1)
+            end = size - 1 if end < 0 else end
+            out.append(command[at : end + 1])
+            at = end + 1
+        elif char == '"':
+            end = at + 1
+            while end < size and command[end] != '"':
+                end += 2 if command[end] == "\\" else 1
+            out.append(command[at : end + 1])
+            at = end + 1
+        elif char == "$" and command[at + 1 : at + 2] == '"':
+            at += 1  # $"…" is "…" (a translated string)
+        elif char == "$" and command[at + 1 : at + 2] == "'":
+            end = at + 2
+            while end < size and command[end] != "'":
+                end += 2 if command[end] == "\\" else 1
+            if end >= size:
+                out.append(command[at:])  # never closed: as written
+                break
+            out.append(shlex.quote(_ansi_text(command[at + 2 : end])) or "''")
+            at = end + 1
+        else:
+            out.append(char)
+            at += 1
+    return "".join(out)
+
+
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_DECLARING = frozenset({"export", "declare", "typeset", "local", "readonly"})
+_RUNTIME_TEXT = re.compile(r"[$`\ue000\ue001]")
+# Variables the shell itself changes while a command runs: never read from botrbac's
+# own environment.
+_SHELL_SET = frozenset(
+    {"HOME", "PWD", "OLDPWD", "RANDOM", "SRANDOM", "SECONDS", "EPOCHSECONDS", "LINENO", "_",
+     "REPLY", "BASHPID", "OPTARG", "OPTIND", "PIPESTATUS", "FUNCNAME", "IFS"}
+)  # fmt: skip
+# `$(mktemp)` makes a new file under the temporary folder: never one that exists.
+_MKTEMP = re.compile(r"\$\(\s*mktemp(\s+-[dq]+)*\s*\)|`\s*mktemp(\s+-[dq]+)*\s*`")
+
+
+class _Known(NamedTuple):
+    """What the command itself says about its variables."""
+
+    # Set once, to fixed text (`X=c`).
+    values: dict[str, str]
+    # A loop's variable and the fixed words it goes through (`for f in a b`).
+    lists: dict[str, list[str]]
+    # Named in any other way: set twice, added to, read into, set from run-time text.
+    # Only a variable the command never touches is read from botrbac's own environment.
+    touched: frozenset[str]
+
+
+_NOTHING_KNOWN = _Known({}, {}, frozenset())
+
+
+def _assigned(tokens: list[str]) -> _Known:
+    """Variables the command itself sets to fixed text, once (`X=c; tee ~/.bashr$X`),
+    and loop variables over fixed words (`for f in a b; do rm "$f"; done`).
+    Not one set only for a program (`X=c tee …`), set twice, added to, handed to a
+    builtin by name (`read X`), or set from text only known when the command runs.
+    Where in the command it is set does not count: in `tee f$X; X=c` the first `$X` is
+    read as `c` although the shell has not set it yet, which only checks more."""
+    values: dict[str, set[str]] = {}
+    lists: dict[str, list[list[str]]] = {}
+    unknown: set[str] = set()
+    segments: list[list[str]] = [[]]
+    for tok in tokens:
+        if tok and set(tok) <= set(";&|()"):
+            segments.append([])
+        else:
+            segments[-1].append(tok)
+    for seg in segments:
+        loop = len(seg) >= 3 and seg[0] == "for" and seg[2] == "in"
+        if loop and _NAME.fullmatch(seg[1]):
+            if any(_RUNTIME_TEXT.search(w) for w in seg[3:]):
+                unknown.add(seg[1])
+            else:
+                lists.setdefault(seg[1], []).append(seg[3:])
+            continue
+        sets = [t for t in seg if _ASSIGNMENT.match(t)]
+        declares = bool(seg) and seg[0] in _DECLARING
+        alone = all(_ASSIGNMENT.match(t) for t in seg)
+        for tok in seg:
+            start = _NAME.match(tok)
+            if start and (start.end() == len(tok) or tok[start.end()] in "+["):
+                unknown.add(start[0])  # `read X`, `X+=c`, `X[0]=c`, `for X; do`
+        for tok in sets:
+            name, _, value = tok.partition("=")
+            if (alone or declares) and not _RUNTIME_TEXT.search(value):
+                values.setdefault(name, set()).add(value)
+            else:
+                unknown.add(name)
+    unknown |= {n for n in values if n in lists}
+    unknown |= {n for n, v in values.items() if len(v) > 1}
+    unknown |= {n for n, v in lists.items() if len(v) > 1}
+    return _Known(
+        {n: next(iter(v)) for n, v in values.items() if n not in unknown},
+        {n: v[0] for n, v in lists.items() if n not in unknown},
+        frozenset(unknown | set(values) | set(lists)),
+    )
+
+
+def _runtime(command: str, at: int) -> tuple[int, str | None]:
+    """A `$…` or backtick expansion that starts at `at`: (where it ends, the variable's
+    name when it is a plain `$NAME` or `${NAME}`). (at, None) when there is none."""
+    size = len(command)
+    if command[at] == "`":
+        end = at + 1
+        while end < size and command[end] != "`":
+            end += 2 if command[end] == "\\" else 1
+        return (end + 1, None) if end < size else (at, None)
+    after = command[at + 1 : at + 2]
+    if after in ("(", "{"):
+        close = ")" if after == "(" else "}"
+        depth, end = 0, at + 1
+        while end < size:
+            if command[end] == "\\":
+                end += 2
+                continue
+            if command[end] == after:
+                depth += 1
+            elif command[end] == close:
+                depth -= 1
+                if depth == 0:
+                    inner = command[at + 2 : end]
+                    plain = after == "{" and _NAME.fullmatch(inner)
+                    return end + 1, inner if plain else None
+            end += 1
+        return at, None
+    name = _NAME.match(command, at + 1)
+    if name is not None:
+        return name.end(), name[0]
+    if after and (after.isdigit() or after in "@*#?$!-"):
+        return at + 2, None
+    return at, None
+
+
+def _expanded(command: str, known: _Known | None = None, depth: int = 0) -> tuple[str, bool]:
+    """(the command with each word's brace expansion written out, whether a word had
+    too many names to write out). Quotes stay in place: only braces the shell reads
+    are expanded, and a quoted script (`bash -c '…'`) is expanded when it is read.
+    `$'…'` quoting is written as plain quotes first (_ansi).
+
+    With `known` (what the command says about its variables, see _assigned), what the
+    shell fills in when the command runs is written out too:
+    - a variable the command sets to fixed text, or one it never touches that botrbac's
+      own environment has, as its value; a loop's variable alone in a word as the
+      words it goes through; `$(mktemp)` as a file in the temporary folder;
+    - anything else (`$X`, `${X:-c}`, `$(…)`, backticks) as _ANY, which matches any
+      text, in a word that also has text of its own (`~/.bashr$X` reads as `~/.bashr*`);
+    - a word that is only such text (`$X`, `"$(cat f)"`, `~/$X`) as _UNPLACED and the
+      text as written: nothing in the command says what it names.
+    The command inside `$(…)` or backticks is added at the end, to be read as a
+    command of its own."""
+    command = _ansi(command)
+    dynamic = known is not None and ("$" in command or "`" in command)
+    if "{" not in command and not dynamic:
+        return command, False
+    out: list[str] = []
+    word: list[str] = []
+    live: list[str] = []
+    filled: list[tuple[str, str | None]] = []  # each _ANY in this word: its text, its name
+    inner: list[str] = []  # the commands inside $(…) and backticks
+    quote = ""  # the quote we are inside: ' or "
+    many = False
+    names = 0
+    unclosed = 0  # characters read past a `$(` or backtick that is never closed
+    safe_mktemp = "TMPDIR" not in command
+    temporary = str(Path(tempfile.gettempdir()) / "tmp.made-by-mktemp")
+
+    def flush() -> None:
+        nonlocal many, names
+        if not word:
+            return
+        text = "".join(word)
+        marks = "".join(live)
+        bare = re.sub(r"['\"\\]", "", text)
+        if filled and bare == _ANY and known and filled[0][1] in known.lists:
+            # A loop's variable alone: each word it goes through.
+            out.append(" ".join(shlex.quote(v) for v in known.lists[filled[0][1] or ""]))
+            word.clear()
+            live.clear()
+            filled.clear()
+            return
+        if filled and not bare.startswith("-") and not re.sub(rf"[{_ANY}~./\s]", "", bare):
+            # Only run-time text: as written, marked.
+            parts = text.split(_ANY)
+            texts = [f[0] for f in filled]
+            written = "".join(a + b for a, b in zip(parts, [*texts, ""], strict=True))
+            text = _UNPLACED + shlex.quote(written)
+            marks = "0" * len(text)
+        spelled = [text]
+        if "{" in text and len(text) > _BRACE_WORD:
+            # Too long to write out. With a brace the shell reads it could still become
+            # a protected name next to a long one (`{~/.claude/settings.json,xxxx…}`).
+            many = many or any(
+                marks[at] == "1" and (text[at - 1 : at] != "$" or marks[at - 1 : at] != "1")
+                for at in range(len(text))
+                if text[at] == "{"
+            )
+        elif "{" in text:
+            try:
+                spelled = _braces(text, marks)
+            except (_TooManyNames, RecursionError):  # braces nested too deep to follow
+                many = True
+            if len(spelled) > 1:
+                names += len(spelled)  # only what braces made: a long command is fine
+        out.append(" ".join(spelled))
+        word.clear()
+        live.clear()
+        filled.clear()
+
+    def value_of(name: str | None, written: str) -> str | None:
+        """The fixed text this expansion stands for, None when only the shell knows."""
+        if known is None:
+            return None
+        if name is None:
+            return temporary if safe_mktemp and _MKTEMP.fullmatch(written) else None
+        if name in known.values:
+            return known.values[name]
+        if name not in known.touched and name not in _SHELL_SET and name not in known.lists:
+            return os.environ.get(name)
+        return None
+
+    at = 0
+    while at < len(command):
+        char = command[at]
+        if char == "\\" and quote != "'" and at + 1 < len(command):
+            word += [char, command[at + 1]]
+            live += ["0", "0"]
+            at += 2
+            continue
+        if dynamic and quote != "'" and char in "$`":
+            end, name = _runtime(command, at)
+            if end == at and (char == "`" or command[at + 1 : at + 2] in ("(", "{")):
+                unclosed += len(command) - at
+                if unclosed > _UNCLOSED:
+                    return command, True
+            if end > at and name != "HOME":
+                written = command[at:end]
+                value = value_of(name, written)
+                if value is None:
+                    word.append(_ANY)
+                    live.append("0")
+                    filled.append((written, name))
+                    if written.startswith("$(") and not written.startswith("$(("):
+                        inner.append(written[2:-1])
+                    elif written.startswith("`"):
+                        inner.append(written[1:-1])
+                else:
+                    if quote:
+                        pieces = [re.sub(r'([\\"$`])', r"\\\1", value)]
+                    else:
+                        # Outside quotes the shell splits the value into words
+                        # (`X="x ~/.bashrc"; tee $X` writes two files).
+                        pieces = [shlex.quote(p) for p in value.split()]
+                        if value[:1].isspace():
+                            pieces.insert(0, "")
+                        if value[-1:].isspace():
+                            pieces.append("")
+                    for index, piece in enumerate(pieces):
+                        if index:
+                            flush()
+                            out.append(" ")
+                        word += list(piece)
+                        live += ["0"] * len(piece)
+                at = end
+                continue
+        if quote:
+            if char == quote:
+                quote = ""
+            word.append(char)
+            live.append("0")
+        elif char in "'\"":
+            quote = char
+            word.append(char)
+            live.append("0")
+        elif char in " \t\n;&|()<>":
+            flush()
+            out.append(char)
+        else:
+            word.append("?" if dynamic and char in (_ANY, _UNPLACED) else char)
+            live.append("1")
+        at += 1
+    flush()
+    if many or names > _BRACE_NAMES * 4 or len(inner) > _MAX_WORDS:
+        return command, True
+    if inner and depth >= _MAX_DEPTH:
+        return command, True
+    for script in inner:
+        text, more = _expanded(script, known, depth + 1)
+        many = many or more
+        out.append(" ; " + text)
+    return "".join(out), many
+
+
+def _lex(command: str) -> list[str]:
     try:
         lex = shlex.shlex(command.replace("\n", ";"), posix=True, punctuation_chars=";&|()<>")
         lex.whitespace_split = True
@@ -213,6 +788,12 @@ def _tokens(command: str) -> list[str]:
         return list(lex)
     except ValueError:  # unbalanced quotes: the raw words
         return command.split()
+
+
+def _tokens(command: str) -> list[str]:
+    """Shell words, braces expanded (`a{b,c}` is `ab ac`), quotes removed (`'sett''ings'`
+    is `settings`), operators apart."""
+    return _lex(_expanded(command)[0])
 
 
 def _paths(name: str, rest: list[str]) -> list[str]:
@@ -256,22 +837,57 @@ def _recursive(name: str, args: list[str]) -> bool:
     return False
 
 
-def _shell_words(command: str, base: Path, depth: int = 0) -> list[Word]:
+def _command_args(seg: list[str]) -> list[str]:
+    """A command's words without the assignments and wrappers before its program."""
+    args = list(seg)
+    while args and (
+        _ASSIGNMENT.match(args[0]) or args[0] in _PREFIX_COMMANDS or args[0] in _KEYWORDS
+    ):
+        args.pop(0)
+    return args
+
+
+def _changes_anything(args: list[str]) -> bool:
+    """Whether a command may write files: anything but the look commands (_LOOK_COMMANDS,
+    `mkdir` and `touch` not counted), or a `>` redirect."""
+    name = os.path.basename(args[0]) if args else ""
+    looks = name in _LOOK_COMMANDS and name not in ("mkdir", "touch")
+    return bool(args) and (not looks or any(t in (">", ">>") for t in args))
+
+
+def _shell_words(
+    command: str,
+    base: Path,
+    depth: int = 0,
+    copies: list["Copy"] | None = None,
+    alone: bool = True,
+) -> list[Word]:
     """The words of a command line, each with the folder it resolves against (following
-    `cd DIR` through the line) and what its command does."""
+    `cd DIR` through the line) and what its command does. Copies that spill a folder's
+    or an archive's contents somewhere go in `copies` (_copy). `alone`: no other command
+    in the line could change what they copy before they run."""
     segments: list[list[str]] = [[]]
-    for tok in _tokens(command)[: _MAX_WORDS * 4]:
+    # Twice: once to see which variables the command sets, then with those filled in.
+    text, many = _expanded(command, _assigned(_lex(_expanded(command, _NOTHING_KNOWN)[0])))
+    tokens = _lex(text)
+    if len(tokens) > _MAX_SHELL_WORDS * 2:
+        return [("", base, "long")]
+    for tok in tokens:
         if tok and set(tok) <= set(";&|()"):
             segments.append([])
         else:
             segments[-1].append(tok)
-    out: list[Word] = []
-    for seg in segments:
-        args = list(seg)
-        while args and (_ASSIGNMENT.match(args[0]) or args[0] in _PREFIX_COMMANDS):
-            args.pop(0)
+    # A brace expansion too large to write out: nothing below can say what it names.
+    out: list[Word] = [("", base, "names")] if many else []
+    changes = [_changes_anything(_command_args(seg)) for seg in segments]
+    # Commands after a copy run after it, unless a pipe or `&` runs them alongside it.
+    together = any(t in ("|", "&", "|&") for t in tokens)
+    for index, seg in enumerate(segments):
+        args = _command_args(seg)
         if not args:
             continue
+        others = changes[:index] + (changes[index + 1 :] if together else [])
+        segment_alone = alone and not any(others)
         name = os.path.basename(args[0])
         rest = args[1:]
         if name in ("cd", "pushd"):
@@ -281,10 +897,23 @@ def _shell_words(command: str, base: Path, depth: int = 0) -> list[Word]:
             else:
                 found = _resolved(target, base)
                 base = found if found is not None else base
-        if depth < 3 and name in _SHELLS and "-c" in rest[:-1]:
-            out += _shell_words(rest[rest.index("-c") + 1], base, depth + 1)
-        elif depth < 3 and name == "eval":
-            out += _shell_words(" ".join(rest), base, depth + 1)
+        script = None
+        if name in _SHELLS and "-c" in rest[:-1]:
+            script = rest[rest.index("-c") + 1]
+        elif name == "eval" and rest:
+            script = " ".join(rest)
+        if script is not None and depth >= _MAX_DEPTH:
+            out.append(("", base, "names"))
+        elif script is not None:
+            out += _shell_words(script, base, depth + 1, copies, segment_alone)
+        if copies is not None:
+            copies += _copy(name, args, base, segment_alone)
+        out += [(w, base, "change") for w in _decompressed(name, args)]
+        if name == "git":
+            command_at = git_command(rest)
+            if command_at is not None and rest[command_at] == "config":
+                # A setting that names a program goes into .git/config or ~/.gitconfig.
+                out += [(w, base, "refuse") for w in git_config_writes(rest[command_at + 1 :])]
         git_grep = name == "git" and "grep" in rest
         sweep = name in _SWEEP_COMMANDS or _recursive(name, args) or git_grep
         if sweep and not any(_exists(a, base) for a in _paths(name, rest)):
@@ -297,23 +926,508 @@ def _shell_words(command: str, base: Path, depth: int = 0) -> list[Word]:
             kind = "look"
         else:
             kind = "change"
+        if kind == "change" and name in ("source", "."):
+            kind = "source"  # runs the file, does not change it (`. ~/.bashrc`)
+        plain = [i for i, a in enumerate(args) if i and not a.startswith("-")]
         last = max((i for i, a in enumerate(args) if not a.startswith("-")), default=0)
         # `cp -t DIR src…` (also install and ln): the destination comes first.
         dest, targets = _target_dir(args) if name in _TARGET_COMMANDS else (None, [])
         if dest is not None or targets:
             last = len(args)  # every other word is a source
+        elif _links(name, args) and len(plain) == 1:
+            last = len(args)  # `ln -s ~/.claude`: the link goes in the working folder
         out += [(t, base, "change") for t in targets if t]
         for i, word in enumerate(args):
             # A commit message names paths without touching them, and a copy changes
             # only where it goes (`cp -r ~/.claude backup` is fine, `cp x ~/.claude` not).
+            # A link's source is the exception: what is written through the link lands
+            # there.
             message = name == "git" and i > 0 and args[i - 1] in ("-m", "--message")
             source = name in _COPY_COMMANDS and i < last and i != dest
-            out.append((word, base, "look" if message or source else kind))
+            if source and _links(name, args):
+                what = "link"
+            elif message or source:
+                what = "look"
+            elif i == 0 and kind == "change":
+                what = "run"  # the program itself: running it is not changing it
+            else:
+                what = kind
+            # `dd of=FILE`, `--output=FILE`, `--link-dest=DIR`: the value is a path too.
+            name_part, eq, value = word.partition("=")
+            value = value if eq and (word.startswith("-") or name_part.isalpha()) else ""
+            # A write to a name only the shell knows (`tee $X`, `> "$(cat f)"`,
+            # `dd of=$X`): nothing says it is not a protected file.
+            nameless = word.startswith(_UNPLACED) or (
+                _ANY in value and not re.sub(rf"[{_ANY}~./]", "", value)
+            )
+            redirected = i > 0 and ">" in args[i - 1] and set(args[i - 1]) <= set("<>&|")
+            writes = name in _WRITE_COMMANDS or (
+                name in ("sed", "perl") and any(re.match(r"-[a-zA-Z]*i", a) for a in rest)
+            )
+            if nameless and (redirected or (writes and i > 0 and what in ("change", "remove"))):
+                out.append((word.lstrip(_UNPLACED).replace(_ANY, "$…"), base, "unplaced"))
+            if not nameless or not value:
+                out.append((word, base, what))
+            if value and not nameless:
+                out.append((value, base, what))
+            if what == "change" and "=" not in word:
+                out += [(w, base, what) for w in _attached(word)]
             if sweep and i > 0:
                 out.append((word, base, "sweep"))
-        if len(out) > _MAX_WORDS:
+        if len(out) > _MAX_SHELL_WORDS or len(copies or ()) > _MAX_COPIES:
+            return [("", base, "long")]
+    return out
+
+
+def _attached(word: str) -> list[str]:
+    """The file names a short option may carry in its own word (`sort -o.git/config`,
+    `curl -so~/.bashrc`): what is left after each letter that could be the option."""
+    letters = re.match(r"-([A-Za-z]{1,6})", word)
+    if letters is None or not re.search(r"[./]", word):
+        return []
+    return [w for i in range(2, letters.end() + 1) if (w := word[i:])]
+
+
+_HEREDOC = re.compile(
+    r"<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|\"([A-Za-z_]\w*)\"|([A-Za-z_]\w*))(?=[\s;|&>)]|$)"
+)
+# Quoting and arithmetic where `<<` may not start a heredoc, or that _without_heredocs would
+# have to follow to know: then nothing is left out.
+_HARD_TO_READ = re.compile(r"<<<|\(\(|\$\[|\$'|\$\"|\\")
+_STARTS_A_SHELL = re.compile(
+    r"\b(?:" + "|".join(sorted(_SHELLS)) + r"|eval|source|ssh|su|xargs|parallel|at|batch)\b"
+    r"|(?:^|[\s;&|(])\.(?=\s)",
+    re.MULTILINE,
+)
+
+
+_QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+
+
+def _without_heredocs(command: str) -> str:
+    """A long command without the text of its heredocs (`cat > a.py <<'EOF' …`), which is a
+    file's content, not commands. Only where that is certain: the line that starts the
+    heredoc holds nothing but plain words and simple quotes, its text runs no `$(…)`, and
+    no program in the rest would run the text. Otherwise the command as it is."""
+    lines = command.split("\n")
+    out: list[str] = []
+    at = 0
+    while at < len(lines):
+        line = lines[at]
+        at += 1
+        out.append(line)
+        if "<<" not in line:
+            left_open = _QUOTED.sub("", line)
+            if "'" in left_open or '"' in left_open or "`" in line or "$(" in line:
+                return command  # a quote may be open over the lines that follow
+            if left_open != line and ("\\" in line or "${" in line):
+                return command
+            continue
+        if _HARD_TO_READ.search(line) or "`" in line or "$" in line or "#" in line:
+            return command
+        bare = _QUOTED.sub(lambda m: "q" * len(m[0]), line)
+        starts = [m.start() for m in _HEREDOC.finditer(line) if bare[m.start()] == "<"]
+        match = _HEREDOC.match(line, starts[0]) if len(starts) == 1 else None
+        if match is None or bare.count("<<") != 1 or "'" in bare or '"' in bare:
+            return command
+        quoted = match[2] or match[3]
+        body = at
+        while at < len(lines):
+            text = lines[at].lstrip("\t") if match[1] else lines[at]
+            at += 1
+            if text == (quoted or match[4]):
+                break
+        else:
+            return command
+        if not quoted and re.search(r"\$\(|`", "\n".join(lines[body:at])):
+            return command
+    left = "\n".join(out)
+    return command if _STARTS_A_SHELL.search(left) else left
+
+
+# ---- copies that spill a folder's or an archive's contents somewhere ------------------
+
+
+class Copy(NamedTuple):
+    """One copy: where it writes (`dest`), what (`sources`: words, or the archive's path),
+    and how. `contents`: what is inside each source lands in `dest` (`cp -rT`, `cp -r
+    src/.`, `rsync src/`, an archive); otherwise each source lands as `dest/<its name>`.
+    `archive`: the sources are archives (`""` in sources: stdin, or one botrbac cannot
+    list). `strip`: tar's --strip-components. `deletes`: rsync --delete."""
+
+    dest: Path
+    base: Path
+    sources: list[str]
+    contents: bool
+    archive: bool = False
+    strip: int = 0
+    deletes: bool = False
+    alone: bool = True
+
+
+# Copy commands' options that take the next word as their value (so it is not a path).
+_RSYNC_VALUES = frozenset(
+    {"-e", "--rsh", "-f", "--filter", "--exclude", "--include", "--files-from",
+     "--exclude-from", "--include-from", "-T", "--temp-dir", "--partial-dir", "--log-file",
+     "--chmod", "--chown", "--rsync-path", "--password-file", "--port", "--compare-dest",
+     "--copy-dest", "--link-dest", "--backup-dir", "--suffix", "--out-format", "-B",
+     "--block-size", "-M", "--remote-option", "--max-size", "--min-size", "--timeout",
+     "--bwlimit", "--usermap", "--groupmap", "--iconv", "--max-delete"}
+)  # fmt: skip
+_CP_VALUES = frozenset({"-S", "--suffix"})
+# tar's short options that take a value (the rest of the word, or the next word).
+_TAR_VALUES = "fCbTXKNgVLHI"
+_ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".gz", ".xz", ".bz2", ".zst", ".lzma", ".lz", ".Z")
+_DECOMPRESSORS = frozenset(
+    {"gunzip", "unxz", "bunzip2", "unzstd", "unlzma", "lunzip", "uncompress"}
+)
+_COMPRESSORS = frozenset({"gzip", "xz", "bzip2", "zstd", "lzma", "lzip", "pigz"})
+_MAX_NAMES = 20_000
+
+
+def _plain_words(args: list[str], values: frozenset[str]) -> list[str]:
+    """A command's words that are not options or option values."""
+    out, skip = [], False
+    for a in args[1:]:
+        if skip:
+            skip = False
+        elif a in values:
+            skip = True
+        elif not a.startswith("-") or a == "-":
+            out.append(a)
+    return out
+
+
+def _flag(args: list[str], letter: str, *long: str) -> bool:
+    return any(a in long or (a[:1] == "-" and a[1:2] != "-" and letter in a[1:]) for a in args[1:])
+
+
+def _copy(name: str, args: list[str], base: Path, alone: bool) -> list[Copy]:
+    """The copies a command makes into a folder that already exists (see Copy)."""
+
+    def into(text: str | None) -> Path | None:
+        found = _resolved(text, base) if text else None
+        return found if found is not None and found.is_dir() else None
+
+    makes_folders = name == "install" and _flag(args, "d", "--directory")  # `install -d DIR`
+    if name in ("cp", "install") and not _links(name, args) and not makes_folders:
+        dest_index, inline = _target_dir(args)
+        plain = _plain_words(args, _CP_VALUES if name == "cp" else frozenset({"-m", "-o", "-g"}))
+        no_target = name == "cp" and _flag(args, "T", "--no-target-directory")
+        if dest_index is not None or inline:
+            dest_text = inline[-1] if inline else args[dest_index or 0]
+            sources = [w for w in plain if w != dest_text]
+        elif len(plain) >= 2:
+            dest_text, sources = plain[-1], plain[:-1]
+        else:
+            return []
+        dest = _resolved(dest_text, base) if no_target else into(dest_text)
+        if dest is None:
+            return []
+        dots = [w for w in sources if os.path.basename(w.rstrip("/")) in (".", "")]
+        out = []
+        if no_target or dots:
+            out.append(Copy(dest, base, sources if no_target else dots, True, alone=alone))
+        rest = [w for w in sources if w not in dots]
+        if rest and not no_target:
+            out.append(Copy(dest, base, rest, False, alone=alone))
+        return out
+    if name == "rsync":
+        words = _plain_words(args, _RSYNC_VALUES)
+        if len(words) < 2 or _remote(words[-1]):
+            return []
+        dest = into(words[-1])
+        if dest is None:
+            return []
+        deletes = any(a.startswith("--del") for a in args[1:])
+        sources = words[:-1]
+        spill = [w for w in sources if w.endswith("/") or w.endswith("/.") or w == "."]
+        out = [Copy(dest, base, spill or sources, bool(spill), deletes=deletes, alone=alone)]
+        if spill and len(spill) < len(sources):
+            out.append(Copy(dest, base, [w for w in sources if w not in spill], False, alone=alone))
+        return out
+    if name in ("tar", "bsdtar", "gtar"):
+        return _tar(args, base, alone, into)
+    if name == "unzip":
+        return _unzip(args, base, alone, into)
+    if name in ("7z", "7za", "7zz", "7zr"):
+        plain = _plain_words(args, frozenset())
+        if not plain or plain[0] not in ("x", "e"):
+            return []
+        out_dir = next((a[2:] for a in args[1:] if a.startswith("-o")), None)
+        dest = into(out_dir) if out_dir else base
+        return [Copy(dest, base, [""], True, archive=True, alone=alone)] if dest else []
+    if name == "ditto":
+        plain = _plain_words(args, frozenset({"--arch", "--bom"}))
+        dest = into(plain[-1]) if len(plain) >= 2 else None
+        if dest is None:
+            return []
+        if _flag(args, "x"):
+            return [Copy(dest, base, [""], True, archive=True, alone=alone)]
+        return [Copy(dest, base, plain[:-1], True, alone=alone)]
+    if name == "cpio":
+        if _flag(args, "p", "--pass-through"):
+            plain = _plain_words(args, frozenset({"-D", "--directory"}))
+            dest = into(plain[0]) if plain else None
+        elif _flag(args, "i", "--extract"):
+            values = [args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-D", "--directory")]
+            dest = into(values[-1]) if values else base
+        else:
+            return []
+        return [Copy(dest, base, [""], True, archive=True, alone=alone)] if dest else []
+    return []
+
+
+def _remote(word: str) -> bool:
+    """`host:path` or `rsync://…`: a place on another computer."""
+    head = word.split("/", 1)[0]
+    return ":" in head or word.startswith("rsync://")
+
+
+def _tar(args: list[str], base: Path, alone: bool, into: Any) -> list[Copy]:
+    """`tar -x`: the archive, and the folders it extracts into (-C, or the working folder)."""
+    extract, archive, folders, strip = False, None, [], 0
+    renames = False
+    words = args[1:]
+    i = 0
+    # Old style: the first word is a run of letters without a dash (`tar xzf a.tgz`).
+    if words and not words[0].startswith("-"):
+        words = ["-" + words[0], *words[1:]]
+    while i < len(words):
+        word = words[i]
+        i += 1
+        if word.startswith("--"):
+            option, eq, value = word[2:].partition("=")
+            if option in ("extract", "get"):
+                extract = True
+            elif option in ("file", "directory", "strip-components") and not eq:
+                value = words[i] if i < len(words) else ""
+                i += 1
+            if option == "file":
+                archive = value
+            elif option == "directory":
+                folders.append(value)
+            elif option == "strip-components":
+                strip = int(value) if value.isdigit() else 99
+            elif option in ("transform", "xform", "absolute-names"):
+                renames = True
+            continue
+        if not word.startswith("-") or word == "-":
+            continue
+        letters = word[1:]
+        for k, letter in enumerate(letters):
+            if letter == "x":
+                extract = True
+            elif letter == "P" or letter == "s":
+                renames = True
+            if letter in _TAR_VALUES:
+                value = letters[k + 1 :]
+                if not value:
+                    value = words[i] if i < len(words) else ""
+                    i += 1
+                if letter == "f":
+                    archive = value
+                elif letter == "C":
+                    folders.append(value)
+                break
+    if not extract:
+        return []
+    source = "" if renames or archive in (None, "-") or _remote(archive or "") else archive
+    dests = [into(f) for f in folders] if folders else [base]
+    return [
+        Copy(d, base, [source or ""], True, archive=True, strip=strip, alone=alone)
+        for d in dests
+        if d is not None
+    ]
+
+
+def _unzip(args: list[str], base: Path, alone: bool, into: Any) -> list[Copy]:
+    """`unzip FILE [-d DIR]`: the archive, and the folder it extracts into."""
+    archive, folder, junk, only_reads = None, None, False, False
+    i = 1
+    while i < len(args):
+        word = args[i]
+        i += 1
+        if word == "-x":
+            break  # the rest names members to leave out
+        if word.startswith("-d"):
+            folder = word[2:] or (args[i] if i < len(args) else "")
+            i += 0 if word[2:] else 1
+        elif word in ("-P", "-I", "-O"):
+            i += 1
+        elif word.startswith("-"):
+            junk = junk or "j" in word[1:]
+            # -l, -v and -Z list, -t tests, -p and -c print: nothing is written.
+            only_reads = only_reads or bool(set(word[1:]) & set("lvZtpc"))
+        elif archive is None:
+            archive = word
+    if archive is None or only_reads:
+        return []
+    dest = into(folder) if folder else base
+    if dest is None:
+        return []
+    return [Copy(dest, base, [archive], True, archive=True, strip=-1 if junk else 0, alone=alone)]
+
+
+def _decompressed(name: str, args: list[str]) -> list[str]:
+    """The files `gunzip x.gz` (or `gzip -d`, `xz -d` …) writes: each name without its
+    suffix (`~/.bashrc.gz` writes `~/.bashrc`)."""
+    decompress = name in _DECOMPRESSORS or (
+        name in _COMPRESSORS and _flag(args, "d", "--decompress", "--uncompress")
+    )
+    if not decompress or _flag(args, "c", "--stdout", "--to-stdout"):
+        return []
+    out = []
+    for word in _plain_words(args, frozenset()):
+        for suffix in _ARCHIVE_SUFFIXES:
+            if word.endswith(suffix) and len(word) > len(suffix):
+                out.append(word[: -len(suffix)] + (".tar" if suffix == ".tgz" else ""))
+                break
+    return out
+
+
+def _names(folder: Path) -> list[str] | None:
+    """Every name under a folder, relative to it, symlinks not followed. None when there
+    are more than _MAX_NAMES or the folder cannot be read."""
+    out: list[str] = []
+    try:
+        for root, dirs, files in os.walk(folder, onerror=_raise):
+            rel = os.path.relpath(root, folder)
+            for entry in (*dirs, *files):
+                out.append(entry if rel == "." else os.path.join(rel, entry))
+            if len(out) > _MAX_NAMES:
+                return None
+    except OSError:
+        return None
+    return out
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def _archive_names(path: Path, strip: int) -> list[str] | None:
+    """The names an archive extracts to (after --strip-components, or flattened for
+    `unzip -j`), or None when botrbac cannot list it or a name could leave the folder."""
+    try:
+        if zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as archive:
+                raw = archive.namelist()[: _MAX_NAMES + 1]
+        else:
+            with tarfile.open(path) as archive:
+                raw = []
+                for member in archive:
+                    raw.append(member.name)
+                    if len(raw) > _MAX_NAMES:
+                        break
+    except (OSError, tarfile.TarError, zipfile.BadZipFile, EOFError, ValueError):
+        return None
+    if len(raw) > _MAX_NAMES:
+        return None
+    out = []
+    for name in raw:
+        parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".")]
+        if name.startswith("/") or ".." in parts:
+            return None
+        parts = parts[-1:] if strip < 0 else parts[strip:]
+        if parts:
+            out.append("/".join(parts))
+    return out
+
+
+def _git_lands(path: Path, dest: Path) -> bool:
+    """A git control file (_git_control) of a repository that is already there, or of
+    `dest`'s own: a copy that writes it overwrites that repository's config or hooks."""
+    if not _git_control(path):
+        return False
+    parts = path.parts
+    git = Path(*parts[: parts.index(".git") + 1])
+    return git.exists() or git.parent == dest
+
+
+def _copy_refusal(copy: Copy, guarded: list[Path], broad: set[Path]) -> str | None:
+    """What a copy would overwrite, or None: a name it writes that lands on a protected
+    file (`guarded`, an agent's settings or extensions anywhere, a repository's git
+    config). "unchecked" when it spills contents botrbac cannot list (or that another
+    command in the line could change first) into a folder that holds protected files."""
+    dest = copy.dest
+
+    def bad(path: Path) -> bool:
+        return (
+            any(_within(path, g) for g in guarded)
+            or _agent_file(path)
+            or _extension(path)
+            or _git_lands(path, dest)
+        )
+
+    def first_hit(prefix: Path, names: list[str]) -> str | None:
+        return next((str(prefix / n) for n in names if bad(prefix / n)), None)
+
+    holds = dest in broad or (dest / ".git").exists() or any(_within(g, dest) for g in guarded)
+    if copy.deletes and holds:
+        return "unchecked"
+    unproven = False
+    for word in copy.sources:
+        if copy.archive:
+            found = _resolved(word, copy.base) if word else None
+            names = _archive_names(found, copy.strip) if found and found.is_file() else None
+            if names is None:
+                unproven = True
+            elif hit := first_hit(dest, names):
+                return hit
+            continue
+        paths, pattern = _candidates(word, copy.base)
+        if pattern:
+            # A glob's matches now, and the protected names it could match once the
+            # line has run (`cp x/.* ~` copies a `.bashrc` made earlier in the line).
+            paths = [p for p in paths[1:] if os.path.lexists(p)]
+            firsts = {g.relative_to(dest).parts[0] for g in guarded if dest in g.parents}
+            if (dest / ".git").exists():
+                firsts.add(".git")
+            hit = next((f for f in sorted(firsts) if _glob_matches(pattern[-1:], Path(f))), None)
+            if hit is not None and not copy.contents:
+                return str(dest / hit)
+        if not paths:
+            unproven = True
+            continue
+        for source in paths:
+            if copy.contents:
+                names = _names(source) if source.is_dir() else ([] if source.is_file() else None)
+                if names is None:
+                    unproven = True
+                elif hit := first_hit(dest, names):
+                    return hit
+                continue
+            # The source lands as dest/<its name>; a folder brings what is inside along.
+            landing = dest / (source.name if pattern else os.path.basename(word.rstrip("/")))
+            if bad(landing):
+                return str(landing)
+            names = _names(source) if source.is_dir() else []
+            if names is None or not source.exists():
+                if any(_within(g, landing) for g in guarded):
+                    return str(landing)  # a folder above a protected file
+            elif hit := first_hit(landing, names):
+                return hit
+    if holds and (copy.contents or copy.archive) and (unproven or not copy.alone):
+        return "unchecked"
+    return None
+
+
+def _links(name: str, args: list[str]) -> bool:
+    """Whether the command makes links to its sources: `ln`, `link`, `cp -s`/`-l`
+    (`--symbolic-link`, `--link`), `rsync --link-dest`."""
+    if name in _LINK_COMMANDS:
+        return True
+    for a in args[1:]:
+        if a == "--":
             break
-    return out[:_MAX_WORDS]
+        # Short flags up to a `t`, whose value is the rest (`-rst DIR`).
+        flags = set(a[1:].split("t", 1)[0]) if a[:1] == "-" and a[:2] != "--" else set()
+        if name == "cp" and (a in ("--link", "--symbolic-link") or flags & {"s", "l"}):
+            return True
+        if name == "rsync" and a.startswith("--link-dest"):
+            return True
+    return False
 
 
 def _target_dir(args: list[str]) -> tuple[int | None, list[str]]:
@@ -362,12 +1476,70 @@ def _resolved(text: str, base: Path | None = None) -> Path | None:
         return None
 
 
-_AGENT_FILES = (".claude/settings.json", ".claude/settings.local.json", *OTHER_AGENT_FILES)
+_AGENT_FILES = (
+    ".claude/settings.json", ".claude/settings.local.json", MCP_FILE, *OTHER_AGENT_FILES
+)  # fmt: skip
 
 
 def _agent_file(path: Path) -> bool:
     text = path.as_posix()
     return any(text.endswith("/" + name) for name in _AGENT_FILES)
+
+
+def _extension(path: Path) -> bool:
+    """Inside an agent's skills, agents, commands, hooks or plugins folder (or that folder
+    itself), under any folder (EXTENSION_FOLDERS)."""
+    parts = path.parts
+    return any(pair in zip(parts, parts[1:], strict=False) for pair in EXTENSION_FOLDERS)
+
+
+def _path_folders(cwd_path: Path) -> list[Path]:
+    """Folders on PATH where a new program would run in place of an allowed one of the
+    same name (`~/.local/bin/git`): ~/.local/bin and ~/bin always, and every absolute
+    PATH entry under home or the working folder (but not home or that folder itself).
+    Also the folders a role's program may be named from (envvars.HOME_FOLDERS), and every
+    folder on PATH this user can write to without being root (Homebrew's)."""
+    home, cwd = Path(os.path.realpath(Path.home())), Path(os.path.realpath(cwd_path))
+    found = {home / ".local" / "bin", home / "bin", *envvars.path_folders(home)}
+    root = hasattr(os, "geteuid") and os.geteuid() == 0
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not entry or not os.path.isabs(entry):
+            continue
+        folder = Path(os.path.realpath(entry))
+        if folder in (home, cwd):
+            continue
+        ours = _within(folder, home) or _within(folder, cwd)
+        if ours or (not root and folder.is_dir() and os.access(folder, os.W_OK)):
+            found.add(folder)
+    return sorted(Path(os.path.realpath(f)) for f in found)
+
+
+def _shadows(path: Path) -> bool:
+    """A file named like a program roles usually list (`git`, `ls`), in a folder the shell
+    finds programs in: with root's rights an agent could replace the one the role means."""
+    return path.name in envvars.COMMON_PROGRAMS and (
+        str(path.parent) in envvars.SYSTEM_FOLDERS
+        or str(path.parent) in os.environ.get("PATH", "").split(os.pathsep)
+    )
+
+
+def _linked_programs() -> frozenset[Path]:
+    """The files those programs' links end at. Paths are compared after following links, and
+    a system may keep a program elsewhere: Homebrew's `git` is in its Cellar, and some
+    Linux systems link `ls` to a shared coreutils. Writing to either name lands there."""
+    found = set()
+    for entry in {*envvars.SYSTEM_FOLDERS, *os.environ.get("PATH", "").split(os.pathsep)}:
+        if not os.path.isabs(entry):
+            continue
+        try:
+            names = envvars.COMMON_PROGRAMS.intersection(os.listdir(entry))
+        except OSError:
+            continue
+        for name in names:
+            path = os.path.join(entry, name)
+            if os.path.islink(path):
+                found.add(Path(os.path.realpath(path)))
+    return frozenset(found)
 
 
 def _exists(text: str, base: Path) -> bool:
@@ -376,7 +1548,75 @@ def _exists(text: str, base: Path) -> bool:
 
 
 def _within(path: Path, target: Path) -> bool:
-    return path == target or target in path.parents
+    """As text: a long command asks this many thousand times, and Path.parents is slow."""
+    here, there = os.path.normcase(str(path)), os.path.normcase(str(target))
+    return here == there or here.startswith(there.rstrip(os.sep) + os.sep)
+
+
+def _startup_files() -> list[Path]:
+    """The shell startup files and git config files in this home (STARTUP_FILES), and
+    where $ZDOTDIR and $XDG_CONFIG_HOME move them, with symlinks resolved."""
+    home = Path.home()
+    files = [home / name for name in STARTUP_FILES]
+    zdotdir = os.environ.get("ZDOTDIR")
+    if zdotdir and os.path.isabs(zdotdir):
+        files += [Path(zdotdir) / name for name in _ZSH_FILES]
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    if xdg and os.path.isabs(xdg):
+        files += [Path(xdg) / "git" / "config", Path(xdg) / "fish"]
+    return [Path(os.path.realpath(f)) for f in files]
+
+
+def _git_control(path: Path) -> bool:
+    """A file git runs programs from, in any repository: `.git/config` (also a
+    submodule's or worktree's under `.git`), anything under `.git/…/hooks`, a `.git`
+    itself (a `.git` file can point git at another folder's config), or a `commondir`
+    under `.git` (it moves where git takes config and hooks from to the folder it names)."""
+    parts = path.parts
+    if path.name == ".git":
+        return True
+    if ".git" not in parts:
+        # A repository's folder under another name (`site.git`, `git init --bare x`).
+        folder = next((p for p in path.parents if p.name == "hooks"), path).parent
+        files = path.name in ("config", "config.worktree", "commondir", "hooks")
+        return (files or folder != path.parent) and is_git_folder(folder)
+    after = parts[parts.index(".git") + 1 :]
+    # What an unfinished rebase still has to do: a line `exec x` in it runs x.
+    todo = path.name.startswith("git-rebase-todo") or after[:1] == ("rebase-merge",)
+    return todo or path.name in ("config", "config.worktree", "commondir") or "hooks" in after
+
+
+def _program_environment() -> tuple[list[Path], list[Path], list[Path]]:
+    """(folders the hook's code runs from, the virtual environment, folders Python
+    imports from). The first: the program and its code (_program_files), the virtual
+    environment around them (its site-packages, `.pth` files and interpreter), and the
+    Python it runs on (its interpreter and standard library). Running a program from the
+    virtual environment (its `pip`) is a change too. The last: every absolute folder on
+    sys.path, where a new `.pth` or `sitecustomize.py` runs code at every start."""
+    trees = set(_program_files())
+    venv: set[Path] = set()
+    if sys.prefix != sys.base_prefix:
+        venv = {Path(os.path.realpath(p)) for p in (sys.prefix, sys.exec_prefix)}
+    trees |= venv
+    paths = sysconfig.get_paths()
+    for folder in (paths.get("stdlib"), paths.get("platstdlib"), sys.executable):
+        if folder and os.path.isabs(folder):
+            trees.add(Path(os.path.realpath(folder)))
+    imports = {Path(os.path.realpath(p)) for p in sys.path if p and os.path.isabs(p)}
+    return sorted(trees), sorted(venv), sorted(imports)
+
+
+def _import_hook(path: Path, imports: list[Path]) -> bool:
+    """A file Python runs at start from a folder on sys.path: `*.pth`, or a
+    `sitecustomize`/`usercustomize` module or package."""
+    for folder in imports:
+        if path.parent == folder and path.suffix == ".pth":
+            return True
+        if path != folder and _within(path, folder):
+            first = path.relative_to(folder).parts[0]
+            if first.split(".", 1)[0] in _CUSTOMIZE:
+                return True
+    return False
 
 
 def _pattern_parts(word: str, base: Path) -> list[str] | None:
@@ -400,9 +1640,9 @@ def _glob_matches(parts: list[str], path: Path) -> bool:
     if len(parts) != len(names):
         return False
     for pat, name in zip(parts, names, strict=True):
-        if name.startswith(".") and not pat.startswith("."):
+        if name.startswith(".") and not pat.startswith((".", _ANY)):
             return False  # `*` does not match a leading dot
-        if not fnmatch.fnmatchcase(name, pat):
+        if not fnmatch.fnmatchcase(name, pat.replace(_ANY, "*")):
             return False
     return True
 
@@ -415,8 +1655,12 @@ def _candidates(word: str, base: Path) -> tuple[list[Path], list[str] | None]:
         return paths, None
     try:
         pattern = _expand(word)
-        found = glob.iglob(pattern if os.path.isabs(pattern) else str(base / pattern))
-        paths += [Path(os.path.realpath(p)) for p in itertools.islice(found, 50)]
+        pattern = pattern if os.path.isabs(pattern) else str(base / pattern)
+        # Run-time text may start with a dot, which `*` alone does not match.
+        dotted = re.sub(rf"(^|/){_ANY}", r"\1.*", pattern)
+        for spelled in dict.fromkeys((pattern.replace(_ANY, "*"), dotted.replace(_ANY, "*"))):
+            found = glob.iglob(spelled)
+            paths += [Path(os.path.realpath(p)) for p in itertools.islice(found, 50)]
     except (OSError, ValueError, RuntimeError, re.error):
         pass
     return paths, _pattern_parts(word, base)
@@ -479,7 +1723,47 @@ def _program_files() -> list[Path]:
     return sorted(out)
 
 
-def _words(tool: str, raw: list[str], arguments: Any, cwd: Path) -> list[Word]:
+def _changes_program(
+    path: Path,
+    kind: str,
+    programs: list[Path],
+    trees: list[Path],
+    venv: list[Path],
+    imports: list[Path],
+    broad: set[Path],
+    cwd: Path,
+) -> bool:
+    """Whether a word that changes, removes, links or runs `path` touches the code the
+    hook runs: inside one of `trees` (running botrbac itself is fine, running another
+    program from its virtual environment, such as its `pip`, is not), a folder above one
+    outside the working folder for a change (`cp -rT evil ~/.local/share/uv/tools`), or a
+    `.pth` or `sitecustomize.py` on sys.path."""
+    if kind == "run":
+        ours = path in programs or path.name == "botrbac"
+        return not ours and any(_within(path, v) for v in venv)
+    # A name with a space below the tree is never code it runs: it is a whole command
+    # line read as one path (`<venv>/bin/botrbac sync`).
+    if any(_within(path, t) and not re.search(r"\s", str(path)[len(str(t)) :]) for t in trees):
+        return True
+    if (
+        kind == "change"
+        and path not in broad
+        and not _within(path, cwd)  # `ruff check src` in a checkout botrbac runs from
+        and any(path != t and _within(t, path) for t in trees)
+    ):
+        return True
+    return _import_hook(path, imports)
+
+
+def _startup_hit(path: Path, startup: list[Path], broad: set[Path]) -> bool:
+    """A shell startup file or git config file (STARTUP_FILES), inside one (`conf.d`), or
+    a folder above one other than home and above (`~/.config/git`)."""
+    return any(_within(path, f) or (path not in broad and _within(f, path)) for f in startup)
+
+
+def _words(
+    tool: str, raw: list[str], arguments: Any, cwd: Path, copies: list[Copy] | None = None
+) -> list[Word]:
     name = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1]
     short = [t for t in raw if len(t) <= 100_000]
     kind = "look" if is_read_only(tool) else "change"
@@ -504,10 +1788,27 @@ def _words(tool: str, raw: list[str], arguments: Any, cwd: Path) -> list[Word]:
             if start is not None:
                 out.append((start, cwd, "sweep"))
     if name in SHELL_TOOLS:
-        for text in short:
-            out += _shell_words(text, cwd)
-    out += [(w.strip("'\"<>;|&()"), cwd, "look") for t in short for w in t.split()]
-    return out[: _MAX_WORDS * 2]
+        for text in raw:
+            if len(text) > _MAX_SHELL_TEXT:
+                return [("", cwd, "long")]
+            found = _shell_words(text, cwd, copies=copies)
+            if any(kind == "long" for _, _, kind in found):
+                shorter = _without_heredocs(text)
+                if shorter != text:
+                    # The start of a heredoc's text is still read like a command's.
+                    first = _shell_words(text[:_HEREDOC_START], cwd, copies=copies)
+                    found = _shell_words(shorter, cwd, copies=copies)
+                    found += [w for w in first if w[2] != "long"]
+            out += found
+    # A command is read whole (or refused); the words of other text only so far.
+    limit = max(_MAX_WORDS * 2, len(out))
+    out += [
+        (name, cwd, "look")
+        for t in short
+        for w in t.split()
+        for name in _spellings(w.strip("'\"<>;|&()"))
+    ]
+    return list(dict.fromkeys(out[:limit]))
 
 
 def _normalised(raw: list[str]) -> list[str]:
@@ -518,7 +1819,8 @@ def _normalised(raw: list[str]) -> list[str]:
         out.append(text.lower())
         if len(text) <= 100_000:
             out.append(" ".join(_tokens(text)).lower())
-            out.append(" ".join(re.sub(r"[\'\"\\]", "", text).split()).lower())
+            bare = re.sub(r"[\'\"\\]", "", text).split()
+            out.append(" ".join(name for w in bare for name in _spellings(w)).lower())
     return out
 
 
@@ -540,28 +1842,100 @@ def is_read_only(tool: str) -> bool:
         return True
     lower = name.lower()
     words = re.split(r"[_\-.]+|(?<=[a-z])(?=[A-Z])", name)
-    return lower.startswith(_READ_PREFIXES) and not any(
-        w.lower().startswith(_WRITE_WORDS) for w in words[1:]
-    )
+    if not lower.startswith(_READ_PREFIXES):
+        return False
+    rest = [w.lower() for w in words[1:] if w]
+    if any(w.startswith(_WRITE_WORDS) or w in _WRITE_EXACT for w in rest):
+        return False
+    for before, word in zip(rest, rest[1:], strict=False):
+        if before in _JOINERS and not word.startswith((*_READ_PREFIXES, *_READ_SECOND)):
+            return False
+    return not any(w in lower for w in _WRITE_INSIDE)
+
+
+# Files whose text nothing runs (not .txt: CMakeLists.txt is a program), and the tools
+# that write them, by exact name, with the arguments that hold the text.
+_PROSE = frozenset({".md", ".rst", ".adoc"})
+_PROSE_EDITS = {
+    "Write": frozenset({"content"}),
+    "Edit": frozenset({"old_string", "new_string"}),
+    "MultiEdit": frozenset({"edits"}),
+}
+
+_TOO_LONG = (
+    "it is a command too long for botrbac to check. Split it into shorter commands; to write "
+    "a file, use the file tool, not the shell"
+)
+
+
+def _without_prose(tool: str, arguments: Any, base: Path) -> Any:
+    """The arguments without the text an agent's own edit tool puts in a prose file: a
+    README may say `botrbac login` or `.mcp.json`, and nothing runs it. The file's path is
+    still checked, and so is every other tool and every other kind of file."""
+    keys = _PROSE_EDITS.get(tool)
+    if keys is None or not isinstance(arguments, dict):
+        return arguments
+    path = arguments.get("file_path")
+    real = _resolved(path, base) if isinstance(path, str) else None
+    if real is None or Path(str(path)).suffix.lower() not in _PROSE or real.suffix not in _PROSE:
+        return arguments
+    return {k: v for k, v in arguments.items() if k not in keys}
 
 
 def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     """Why this call must be refused, or None. `arguments` is the tool's input; `cwd`
     the agent's working folder, which relative paths are read against (the hook's own
     folder when the agent does not say)."""
+    base_dir = Path(cwd) if cwd and os.path.isabs(cwd) else Path.cwd()
+    arguments = _without_prose(tool, arguments, base_dir)
     raw = _strings(arguments)
     if not raw:
         return None
-    base_dir = Path(cwd) if cwd and os.path.isabs(cwd) else Path.cwd()
     texts = _normalised(raw)
     protected, login = markers()
     targets, secrets = _targets(base_dir)
     folders, broad = _folders(base_dir)
     read_only = is_read_only(tool)
     programs = [] if read_only else _program_files()
+    trees, venv, imports = ([], [], []) if read_only else _program_environment()
+    real_cwd = Path(os.path.realpath(base_dir))
+    startup = [] if read_only else _startup_files()
+    on_path = [] if read_only else _path_folders(base_dir)
+    linked = frozenset() if read_only else _linked_programs()
+    # What a link must not point at, or above: a write through it would land there.
+    guarded = [*targets, *secrets, *trees, *startup, *folders, *on_path]
     found: str | None = None
-    for word, base, kind in _words(tool, raw, arguments, base_dir):
-        paths, pattern = _candidates(word, base)
+    copies: list[Copy] = []
+    globs = 0
+    named: dict[tuple[str, Path], tuple[list[Path], list[str] | None]] = {}
+    shell = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1] in SHELL_TOOLS
+    for word, base, kind in _words(tool, raw, arguments, base_dir, copies):
+        if kind == "names":
+            return (
+                "it uses a brace expansion ({a,b} or {1..9}) that makes more names than "
+                f"botrbac checks ({_BRACE_NAMES:,} from one word), or commands nested too "
+                "deep to read (`$(…)`, `bash -c`). Write the names or commands out"
+            )
+        if kind == "long":
+            return _TOO_LONG
+        if kind == "unplaced":
+            return (
+                f"it writes to {word[:80]}, a name only known when the command runs, so "
+                "botrbac cannot tell that it is not a file it protects. Write the name "
+                "out, or set the variable to it in the same command"
+            )
+        if kind == "refuse":  # the word says what (`git config core.fsmonitor`)
+            found = found or word
+            continue
+        # A shell tool's whole command read as one path (`cat ~/.claude/skills/x`): its
+        # words are checked one by one instead.
+        whole_line = shell and word in raw and bool(re.search(r"\s", word))
+        if (word, base) not in named:
+            named[word, base] = _candidates(word, base)
+            globs += named[word, base][1] is not None
+            if shell and globs > _MAX_GLOBS:
+                return _TOO_LONG
+        paths, pattern = named[word, base]
         for secret in secrets:
             if secret in paths or (pattern and _glob_matches(pattern, secret)):
                 return "it names botrbac's login file or key, which hold its tokens"
@@ -572,6 +1946,8 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
                 )
         if read_only or found is not None:
             continue
+        if kind == "look" and _GLOB.search(word) and not re.search(r"\w", word):
+            continue  # `.*` in a search (`grep 'def .*'`) or an edit's text names no file
         hit = next((p for p in paths for t in targets if _within(p, t)), None)
         if hit is None:
             # An agent's settings file under any folder, whatever the working folder is
@@ -585,29 +1961,83 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
         if hit is None and kind == "remove":
             # botrbac's own program, or a folder it is in: without it the hook cannot run.
             hit = next((p for p in paths for b in programs if _within(b, p)), None)
+        if hit is None and kind not in ("look", "sweep", "source"):
+            hit = next(
+                (
+                    p
+                    for p in paths
+                    if _changes_program(p, kind, programs, trees, venv, imports, broad, real_cwd)
+                ),
+                None,
+            )
+        if hit is None and kind in ("change", "remove", "link"):
+            hit = next(
+                (
+                    p
+                    for p in paths
+                    if _git_control(p)
+                    or _startup_hit(p, startup, broad)
+                    or _shadows(p)
+                    or p in linked
+                    or (not whole_line and (_extension(p) or any(_within(p, d) for d in on_path)))
+                ),
+                None,
+            )
+        if hit is None and kind == "link":
+            hit = next(
+                (p for p in paths if p in broad or any(_within(g, p) for g in guarded)), None
+            )
         if hit is None and pattern:
             hit = next((t for t in targets if _glob_matches(pattern, t)), None)
             if hit is None and kind not in ("look", "sweep"):
                 hit = next((f for f in folders if _glob_matches(pattern, f)), None)
             if hit is None and kind == "remove":
                 hit = next((b for b in broad if _glob_matches(pattern, b)), None)
+            if hit is None and kind in ("change", "remove", "link"):
+                hit = next(
+                    (t for t in [*trees, *startup, *on_path] if _glob_matches(pattern, t)), None
+                )
         if hit is not None:
             found = str(hit)
+    if found is None and not read_only:
+        # Where a copy or an archive spills a folder's contents (`cp -rT dir ~`, `rsync
+        # -a dir/ ./`, `tar -x -C ~`): every name it writes counts, not only the folder.
+        agents = [
+            Path(os.path.realpath(b / n)) for b in (Path.home(), base_dir) for n in AGENT_FOLDERS
+        ]
+        landing = [*guarded, *agents, *programs]
+        for copy in copies:
+            hit_text = _copy_refusal(copy, landing, broad)
+            if hit_text == "unchecked":
+                return (
+                    f"it copies a folder's or an archive's contents into {copy.dest}, which "
+                    "holds files Bot RBAC protects (an agent's settings, shell startup files, "
+                    "git config, botrbac's own files), and botrbac cannot check that none of "
+                    "them is overwritten. Copy into a new folder instead (`cp -r dir .` makes "
+                    "./dir), or ask the person to make that change"
+                )
+            if hit_text is not None:
+                found = hit_text
+                break
     if any(m in t for t in texts for m in login):
         return "it names botrbac's login file or key, which hold its tokens"
     if read_only:
         return None
     found = next((m for t in texts for m in sorted(protected) if m in t), None) or found
-    if found is None and any(_LOGIN_COMMAND.search(t) for t in texts):
-        found = "botrbac login"
-    if found is None and any(
-        _UNINSTALL_COMMAND.search(t) or _UNINSTALL_ALL.search(t) for t in texts
-    ):
-        found = "uninstall botrbac"
+    if found is None:
+        what = next((said for t in texts if (said := _says(t))), None)
+        if what is not None:
+            return (
+                f"it looks like {what}. That can change botrbac's own login or "
+                "program, so only the person can do it, in their own terminal"
+            )
     if found is not None:
         return (
             f"it mentions {found!r}, which Bot RBAC protects (an agent's hook or MCP "
-            "settings, ~/.claude.json, botrbac's own folder or program, the folders that "
-            "hold them, or switching hooks off). Ask the person to make that change"
+            "settings, skills, agents, commands and plugins, ~/.claude.json, botrbac's own "
+            "folder or program, the folders that hold them, shell startup files, git config "
+            "and settings that make git run a program, programs on PATH under your home or "
+            "project, or switching hooks off). To read one of these files, use the agent's own "
+            "file-reading tool. To change one, ask the person"
         )
     return None

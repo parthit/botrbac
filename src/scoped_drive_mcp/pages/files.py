@@ -18,7 +18,7 @@ from ..audit import audit_owner
 from ..auth import current_actor
 from ..drive_client import FOLDER_MIME, SHORTCUT_MIME, DriveNotFoundError
 from ..errors import report_exception
-from ..grants import OWNER_FIELDS, GrantError, GrantService
+from ..grants import OWNER_FIELDS, GrantError, GrantService, NotCoveredError
 from ..oauth import OAuthError
 from ..scope import InvalidInputError, clean_search_text, parents_clause, validate_drive_id
 from .common import (
@@ -45,6 +45,7 @@ from .common import (
     lookup_folders,
     normalize_page_token,
 )
+from .consent import unfinished_connection
 from .kit import FormHandler, Handler, Kit
 
 
@@ -61,9 +62,14 @@ class FilePages:
     grant: FormHandler
     revoke: FormHandler
     files_batch: FormHandler
+    own_connector_off: FormHandler
+    own_connector_noted: Callable[[], bool]
     picked: Callable[[Request, str, str, str], Awaitable[Response]]
     still_covered: Callable[..., Awaitable[str | None]]
 
+
+# Set once the person says their assistants' own Drive connectors are off (Overview, step 4).
+OWN_CONNECTOR_KEY = "setup:own_connector"
 
 # Items taken from one visit to Google's full-page picker.
 PICK_LIMIT = 100
@@ -117,6 +123,11 @@ def file_pages(kit: Kit) -> FilePages:
                 ),
                 **people_summary(str(current_actor.get() or "")),
                 "first_reads": ctx.first_reads.recent() if ctx.first_reads else [],
+                "own_connector_off": own_connector_noted(),
+                "vault_count": (
+                    len(ctx.item_vault.items()) if ctx.item_vault is not None else None
+                ),
+                "notice": ctx.notice.current() if ctx.notice is not None else None,
             }
 
         data = await blocking(gather)
@@ -125,6 +136,7 @@ def file_pages(kit: Kit) -> FilePages:
             "overview.html",
             missing=settings.missing_settings(),
             store_kind=getattr(ctx.store, "kind", "custom"),
+            unfinished=unfinished_connection(request),
             root_folder_id=ctx.visible_root_folder_id(),
             mcp_url=f"{settings.app_base_url}/mcp",
             picker_ready=settings.picker_configured,
@@ -133,6 +145,17 @@ def file_pages(kit: Kit) -> FilePages:
             ),
             **data,
         )
+
+    def own_connector_noted() -> bool:
+        return ctx.actor_store().get(OWN_CONNECTOR_KEY) is not None
+
+    async def own_connector_off(request: Request, form: dict[str, str]) -> Response:
+        """The person says their assistants' own Drive connectors are off. Bot RBAC cannot
+        see them, so this only ticks the last setup step on Overview."""
+        await blocking(ctx.actor_store().set, OWN_CONNECTOR_KEY, "1")
+        audit_owner("own_connector_off")
+        flash(request, "ok", "Setup is done. Check on an assistant any time under Activity.")
+        return RedirectResponse("/overview", status_code=303)
 
     def people_summary(email: str) -> dict[str, Any]:
         """Mailbox and Shared with me counts for Overview. Store reads only, no Drive call."""
@@ -210,6 +233,10 @@ def file_pages(kit: Kit) -> FilePages:
         # inside it is readable by paired people's assistants, as the guest guard allows.
         shared_by: str | None = None
         shared_id: str | None = None
+        # A folder at or above this one that is kept out of an allowed (or shared) folder:
+        # then no folder further up reaches what is listed here.
+        own_cut = False
+        share_cut = False
         next_token: str | None = None
         more_matches = False
         current: dict[str, Any] | None = None
@@ -219,8 +246,15 @@ def file_pages(kit: Kit) -> FilePages:
             # The alias still works in a parents query, which is enough to list files
             # this app created or the user picked.
             root_id = ctx.owner_root_id(drive, token)
-            entries = ctx.allowlist.entries()
-            shared = ctx.ext_ids()
+            # One read per list. An id on a list and kept out gives no access (the
+            # guard's rule), so it is not shown as allowed either.
+            listed, kept = ctx.allowlist.read()
+            entries = {fid: e for fid, e in listed.items() if fid not in kept}
+            share_kept: frozenset[str] = frozenset()
+            shared: set[str] = set()
+            if ctx.ext_allowlist is not None:
+                ext_listed, share_kept = ctx.ext_allowlist.read()
+                shared = set(ext_listed) - share_kept
             if not q:
                 if folder == "root":
                     folder_id = root_id or "root"
@@ -238,7 +272,10 @@ def file_pages(kit: Kit) -> FilePages:
                     try:
                         current = drive.get_file(folder_id, fields=OWNER_FIELDS)
                     except DriveNotFoundError:
-                        raise InvalidInputError("folder not found in your Drive") from None
+                        raise InvalidInputError(
+                            "That folder isn’t in your Google Drive, or was moved. "
+                            "Open Files and choose it from there."
+                        ) from None
                     if current.get("mimeType") != FOLDER_MIME:
                         raise InvalidInputError("that is not a folder")
                     memo.put(folder_id, current)
@@ -260,10 +297,16 @@ def file_pages(kit: Kit) -> FilePages:
                         "My Drive" if nid == root_id or nid == "root" else str(node.get("name", ""))
                     )
                     crumbs.insert(0, {"id": "root" if nid == root_id else nid, "name": name})
-                    if covered_by is None and nid in entries:
-                        covered_by, covered_id = name, nid
-                    if shared_by is None and nid in shared:
-                        shared_by, shared_id = name, nid
+                    if covered_by is None and not own_cut:
+                        if nid in kept:
+                            own_cut = True
+                        elif nid in entries:
+                            covered_by, covered_id = name, nid
+                    if shared_by is None and not share_cut:
+                        if nid in share_kept:
+                            share_cut = True
+                        elif nid in shared:
+                            shared_by, shared_id = name, nid
                     parents = node.get("parents") or []
                     if nid == root_id or nid == "root" or not parents:
                         break
@@ -396,8 +439,17 @@ def file_pages(kit: Kit) -> FilePages:
                 return None
             return out
 
-        def nearest(chain: list[tuple[str, str]], ids: Any) -> tuple[str, str] | None:
-            return next(((fid, name) for fid, name in chain if fid in ids), None)
+        def nearest(
+            chain: list[tuple[str, str]], ids: Any, cut: Any, fallback: tuple[str, str] | None
+        ) -> tuple[str, str] | None:
+            """The nearest folder above that is on the list, as the scope guard decides
+            it: a kept-out folder met first ends the walk, with nothing found."""
+            for fid, name in chain:
+                if fid in cut:
+                    return None
+                if fid in ids:
+                    return fid, name
+            return fallback
 
         # In a folder view every row sits under the same folders, so the folder-level
         # answer applies. Search results come from anywhere, so each works out its own.
@@ -426,8 +478,8 @@ def file_pages(kit: Kit) -> FilePages:
                     # Too many folders to look up on one page: don't guess the status.
                     unsure, cover, share, parent_id = True, None, None, None
                 else:
-                    cover = nearest(chain, entries) or folder_cover
-                    share = nearest(chain, shared) or folder_share
+                    cover = nearest(chain, entries, kept, folder_cover)
+                    share = nearest(chain, shared, share_kept, folder_share)
                     if q:
                         path = " / ".join(["My Drive", *(name for _, name in reversed(chain))])
                         parent_id = chain[0][0] if chain else "root"
@@ -456,8 +508,8 @@ def file_pages(kit: Kit) -> FilePages:
                 if target_meta is not None and tchain is not None:
                     # The row's state is the target's, and that is known.
                     acts_on, unsure = target_id, False
-                    cover = nearest(tchain, entries)
-                    share = nearest(tchain, shared)
+                    cover = nearest(tchain, entries, kept, None)
+                    share = nearest(tchain, shared, share_kept, None)
                     item_parents = [str(p) for p in item.get("parents") or []]
                     target_parents = [str(p) for p in target_meta.get("parents") or []]
                     target = {
@@ -482,9 +534,13 @@ def file_pages(kit: Kit) -> FilePages:
                     "parent_id": parent_id,
                     "unsure": unsure,
                     "granted": acts_on in entries,
-                    "covered_by": cover[1] if cover else None,
+                    # Kept out of the folder that would include it: not covered, and the
+                    # row says which folder. With no such folder the record changes nothing.
+                    "kept_from": cover[1] if cover and acts_on in kept else None,
+                    "covered_by": cover[1] if cover and acts_on not in kept else None,
                     "ext_shared": acts_on in shared,
-                    "shared_by": share[1] if share else None,
+                    "share_kept_from": share[1] if share and acts_on in share_kept else None,
+                    "shared_by": share[1] if share and acts_on not in share_kept else None,
                 }
             )
         return {
@@ -495,6 +551,8 @@ def file_pages(kit: Kit) -> FilePages:
             "covered_by": covered_by,
             "covered_id": covered_id,
             "shared_by": shared_by,
+            "own_cut": own_cut,
+            "share_cut": share_cut,
             "current": current,
             "current_granted": current is not None and str(current["id"]) in entries,
             "is_root": current is not None
@@ -584,6 +642,8 @@ def file_pages(kit: Kit) -> FilePages:
                 "covered_by": None,
                 "covered_id": None,
                 "shared_by": None,
+                "own_cut": False,
+                "share_cut": False,
                 "current": {"id": "root", "name": "My Drive", "mimeType": FOLDER_MIME},
                 "current_granted": False,
                 "is_root": True,
@@ -608,6 +668,7 @@ def file_pages(kit: Kit) -> FilePages:
             request,
             "browse.html",
             has_pairing=has_pairing,
+            unfinished=unfinished_connection(request),
             q=q,
             folder=folder,
             picking=picking,
@@ -657,6 +718,8 @@ def file_pages(kit: Kit) -> FilePages:
     async def grant(request: Request, form: dict[str, str]) -> Response:
         file_id = validate_drive_id(form.get("file_id"))
         next_url = safe_next(form.get("next"))
+        if form.get("put_back"):
+            return await put_back(request, file_id, next_url)
         try:
             entry = await blocking(ctx.grants().grant, file_id)
         except GrantError as exc:
@@ -665,12 +728,71 @@ def file_pages(kit: Kit) -> FilePages:
         what = f"\u201c{entry.name}\u201d"
         if entry.id != file_id:
             what += ", the shortcut\u2019s target,"
+        said = f"Allowed {what} for your assistants."
+        if entry.mime_type == FOLDER_MIME:
+            try:
+                denied = await blocking(ctx.grants().denied_inside, entry.id)
+            except Exception as exc:
+                report_exception(exc, where="denied inside")
+                denied = []
+            if denied:
+                said += (
+                    f" This includes {', '.join(denied)}, which you denied before. "
+                    "To keep an item out, open the folder and choose Remove on it."
+                )
         return action_done(
             request,
             "ok",
-            f"Allowed {what} for the assistant.",
+            said,
             next_url,
             extra=await allow_count_extra(request),
+        )
+
+    def root_cover() -> dict[str, str] | None:
+        """The folder set on the server, which includes what is in it like a listed one."""
+        root = ctx.visible_root_folder_id()
+        return {root: "the folder set on the server"} if root else None
+
+    async def put_back(request: Request, file_id: str, next_url: str) -> Response:
+        """Stop keeping an item out of its allowed folder. Adds nothing to the list."""
+        grants = ctx.grants()
+        kept = await blocking(ctx.allowlist.kept_out.get, file_id)
+        if kept is None or not await blocking(grants.put_back, file_id):
+            return action_done(request, "error", "That item is not being kept out.", next_url)
+        name = kept.name or "it"
+        cover = await still_covered(grants, file_id, root_cover())
+        if cover:
+            message = (
+                f"Put “{name}” back. The assistant can use it again because “{cover}” is allowed."
+            )
+        elif cover is None:
+            message = (
+                f"“{name}” is no longer kept out. No allowed folder includes it now, "
+                "so your assistants still can’t use it until you allow it."
+            )
+        else:
+            message = (
+                f"“{name}” is no longer kept out. If a folder above it is allowed, "
+                "your assistants can use it again."
+            )
+        return action_done(request, "ok", message, next_url)
+
+    async def keep_out(request: Request, file_id: str, next_url: str) -> Response | None:
+        """Remove on an item with no entry of its own: keep it out of the allowed folder
+        that includes it. None when no folder does, so the caller answers as before."""
+        try:
+            kept, cover = await blocking(ctx.grants().keep_out, file_id, root_cover())
+        except NotCoveredError:
+            return None
+        except GrantError as exc:
+            return action_done(request, "error", str(exc), next_url)
+        inside = " Everything inside it is kept out too." if kept.mime_type == FOLDER_MIME else ""
+        return action_done(
+            request,
+            "ok",
+            f"Removed “{kept.name or 'it'}”. The assistant can no longer use it. "
+            f"“{cover}” stays allowed.{inside}",
+            next_url,
         )
 
     async def revoke(request: Request, form: dict[str, str]) -> Response:
@@ -678,6 +800,12 @@ def file_pages(kit: Kit) -> FilePages:
         next_url = safe_next(form.get("next"))
         grants = ctx.grants()
         entry = await blocking(ctx.allowlist.get, file_id)
+        if entry is None and form.get("keep_out"):
+            # Only where the page asked for it: a second Remove from a stale page must
+            # not turn into keeping the item out of a folder.
+            done = await keep_out(request, file_id, next_url)
+            if done is not None:
+                return done
         try:
             await blocking(grants.revoke, file_id)
         except GrantError as exc:
@@ -690,21 +818,20 @@ def file_pages(kit: Kit) -> FilePages:
                 changed=gone,
                 extra=await allow_count_extra(request) if gone else None,
             )
-        root = ctx.visible_root_folder_id()
-        extra = {root: "the folder set on the server"} if root else None
-        cover = await still_covered(grants, file_id, extra)
+        cover = await still_covered(grants, file_id, root_cover())
         name = (entry.name if entry else "") or "it"
         if cover is None:
             message = f"Removed “{name}”. The assistant can no longer use it."
         elif cover:
             message = (
-                f"Removed “{name}”, but the assistant can still use it "
-                f"because “{cover}” is allowed."
+                f"Removed “{name}”, but your assistants can still use it "
+                f"because “{cover}” is allowed. Choose Remove on it again to keep it out "
+                f"of “{cover}”."
             )
         else:
             message = (
                 f"Removed “{name}”. If a folder above it is allowed, "
-                "the assistant can still use it through that folder."
+                "your assistants can still use it through that folder."
             )
         return action_done(request, "ok", message, next_url, extra=await allow_count_extra(request))
 
@@ -754,9 +881,9 @@ def file_pages(kit: Kit) -> FilePages:
             granted.append(file_id)
             names.append(entry.name or entry.id)
         if len(names) == 1:
-            flash(request, "ok", f"Allowed \u201c{names[0]}\u201d for the assistant.")
+            flash(request, "ok", f"Allowed \u201c{names[0]}\u201d for your assistants.")
         elif names:
-            flash(request, "ok", f"Allowed {len(names)} items for the assistant.")
+            flash(request, "ok", f"Allowed {len(names)} items for your assistants.")
         if errors:
             flash(request, "error", errors[0])
         if skipped > 0:
@@ -770,7 +897,8 @@ def file_pages(kit: Kit) -> FilePages:
                     flash(
                         request,
                         "ok",
-                        f"Approved: shared \u201c{entry.name}\u201d with the assistant.",
+                        f"Approved: \u201c{entry.name}\u201d is on your Allowed list. Ask the "
+                        "assistant to try again. To take it back: Files, Allowed.",
                     )
                 except GrantError as exc:
                     flash(request, "error", str(exc))
@@ -787,7 +915,9 @@ def file_pages(kit: Kit) -> FilePages:
         Only assistants connected through a role are affected; the allowlist is unchanged."""
         roles = ctx.agent_roles
         if roles is None:
-            return action_done(request, "error", "Roles are not set up on this server.", next_url)
+            return action_done(
+                request, "error", "File lists are not set up on this server.", next_url
+            )
 
         def run() -> tuple[int, list[str]]:
             n = roles.set_audience(ids, audience, ctx.allowlist.entries(), slugs)
@@ -801,12 +931,19 @@ def file_pages(kit: Kit) -> FilePages:
         ctx.on_allowlist_change()
         audit_owner("audience_set", audience=audience, count=str(n), roles=",".join(slugs) or "-")
         if audience == "everyone":
-            done = f"Every assistant can now use {plural(n)}, whatever its role."
+            done = f"{plural(n)} {'is' if n == 1 else 'are'} now on all file lists."
         elif audience == "roles":
-            who = names[0] if len(names) == 1 else f"{len(names)} roles"
-            done = f"Only {who} can now use {plural(n)}, next to assistants with no role."
+            who = names[0] if len(names) == 1 else f"{len(names)} file lists"
+            done = (
+                f"{plural(n)} {'is' if n == 1 else 'are'} now only on {who}. "
+                "Assistants without a file list can still use everything."
+            )
         else:
-            done = f"No role can use {plural(n)} now. Assistants with no role still can."
+            them = "it" if n == 1 else "them"
+            done = (
+                f"No file list holds {plural(n)} now. Assistants without a file list can "
+                f"still use {them}."
+            )
         return action_done(request, "ok", done, next_url)
 
     async def files_batch(request: Request, form: dict[str, str]) -> Response:
@@ -843,6 +980,19 @@ def file_pages(kit: Kit) -> FilePages:
             return action_done(request, "error", "Sharing is not set up on this server.", next_url)
         own = ctx.grants()
         ext = ctx.ext_grants() if ctx.ext_allowlist is not None else None
+        # Files sends this; the Allowed and Sharing lists do not. With it, Remove (or Stop
+        # sharing) on an item that has no entry of its own keeps it out of its folder.
+        keep_out = bool(form.get("keep_out"))
+        own_extra = root_cover()
+
+        def back_in(grants: GrantService, fid: str, extra: dict[str, str] | None) -> str | None:
+            """Allow (or Share) on an item kept out of a folder: stop keeping it out. The
+            name it goes by when a folder on the list then includes it again, else None
+            and it gets an entry of its own like any other item."""
+            kept = grants.allowlist.kept_out.get(fid)
+            if kept is None or not grants.put_back(fid):
+                return None
+            return (kept.name or fid) if grants.covering_entry(fid, extra) else None
 
         def run() -> tuple[int, list[str], list[str], list[str]]:
             done = 0
@@ -866,29 +1016,51 @@ def file_pages(kit: Kit) -> FilePages:
             for fid in ids:
                 try:
                     if action == "allow":
-                        entry = own.grant(fid)
-                        names.append(entry.name)
-                        unhide(fid, entry.id)
+                        back = back_in(own, fid, own_extra)
+                        if back is not None:
+                            names.append(back)
+                        else:
+                            entry = own.grant(fid)
+                            names.append(entry.name)
+                            unhide(fid, entry.id)
                     elif action == "share":
                         assert ext is not None
-                        entry = ext.grant(fid)
-                        names.append(entry.name)
-                        unhide(fid, entry.id)
+                        back = back_in(ext, fid, None)
+                        if back is not None:
+                            names.append(back)
+                        else:
+                            entry = ext.grant(fid)
+                            names.append(entry.name)
+                            unhide(fid, entry.id)
                     elif action == "remove":
                         listed_own = ctx.allowlist.get(fid)
-                        if listed_own is None:
+                        if listed_own is not None:
+                            names.append(listed_own.name)
+                            own.revoke(fid)
+                            changed.append(fid)
+                        elif keep_out:
+                            try:
+                                kept, _cover = own.keep_out(fid, own_extra)
+                            except NotCoveredError:
+                                continue
+                            names.append(kept.name)
+                        else:
                             continue
-                        names.append(listed_own.name)
-                        own.revoke(fid)
-                        changed.append(fid)
                     elif action == "unshare":
                         assert ext is not None and ctx.ext_allowlist is not None
                         listed_shared = ctx.ext_allowlist.get(fid)
-                        if listed_shared is None:
+                        if listed_shared is not None:
+                            names.append(listed_shared.name)
+                            ext.revoke(fid)
+                            changed.append(fid)
+                        elif keep_out:
+                            try:
+                                kept, _cover = ext.keep_out(fid)
+                            except NotCoveredError:
+                                continue
+                            names.append(kept.name)
+                        else:
                             continue
-                        names.append(listed_shared.name)
-                        ext.revoke(fid)
-                        changed.append(fid)
                     else:  # forget: off both lists, then off this list
                         mine = ctx.allowlist.get(fid)
                         theirs = ctx.ext_allowlist.get(fid) if ctx.ext_allowlist else None
@@ -908,13 +1080,9 @@ def file_pages(kit: Kit) -> FilePages:
             return done, errors, names, changed
 
         done, errors, names, changed = await blocking(run)
-        if action == "remove":
-            # Same check as one row's Remove, bounded: an allowed folder above an item
-            # still includes it, so the message must not say the item is unreachable.
-            root = ctx.visible_root_folder_id()
-            extra = {root: "the folder set on the server"} if root else None
-        else:
-            extra = None
+        # Same check as one row's Remove, bounded: an allowed folder above an item
+        # still includes it, so the message must not say the item is unreachable.
+        extra = own_extra if action == "remove" else None
         # still: the folder that still covers each removed item. unknown: removed items
         # whose folders were not checked, because Drive did not answer ("") or the batch
         # was past COVER_CHECK_LIMIT. Then the message must not say they are unreachable.
@@ -1033,6 +1201,7 @@ def file_pages(kit: Kit) -> FilePages:
                 rows = sorted(entries.values(), key=lambda e: e.granted_at, reverse=True)
                 data["rows"] = rows
                 data["status"] = entry_status(rows, entries, data["drive_connected"])
+                data["kept_out"] = by_name(ctx.allowlist.kept_out.entries())
             finally:
                 wait_for(side.values())
             data["roles"] = side["roles"].result() if "roles" in side else []
@@ -1135,6 +1304,7 @@ def file_pages(kit: Kit) -> FilePages:
             request,
             "access.html",
             covered=covered,
+            kept_out=data["kept_out"],
             needs_pick=needs_pick,
             picker_ready=settings.picker_configured,
             rows=rows,
@@ -1164,6 +1334,8 @@ def file_pages(kit: Kit) -> FilePages:
         grant=grant,
         revoke=revoke,
         files_batch=files_batch,
+        own_connector_off=own_connector_off,
+        own_connector_noted=own_connector_noted,
         picked=picked,
         still_covered=still_covered,
     )

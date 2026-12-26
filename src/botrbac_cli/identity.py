@@ -42,6 +42,9 @@ from . import state
 KEY_FILE = "terminal_key.json"
 PENDING_FILE = "terminal_key.pending.json"
 AUDIT_PATH = "/api/terminal/audit"
+# The Vault, for an agent on this computer (gateway.py). Signed like an audit upload.
+VAULT_LIST_PATH = "/api/terminal/vault/list"
+VAULT_READ_PATH = "/api/terminal/vault/read"
 WINDOW = 300  # seconds a signature is good for, either side of the server's clock
 SIGNATURE = "x-botrbac-signature"
 KEY_ID = "x-botrbac-key-id"

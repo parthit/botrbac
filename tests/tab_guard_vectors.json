@@ -1,0 +1,399 @@
+{
+  "about": "Website rules decided the same way in botrbac (Python) and in the Tab Guard extension (JavaScript). Read by tests/test_terminal_tab_guard.py and tests/node/tab-guard-rules.test.mjs.",
+  "cases": [
+    {
+      "name": "no rules: nothing is limited",
+      "rules": {
+        "only": null,
+        "off": [],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "mail.google.com",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "never: the host itself",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "chase.com",
+      "blocked": true,
+      "look_only": false
+    },
+    {
+      "name": "never: a subdomain",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "secure.www.chase.com",
+      "blocked": true,
+      "look_only": false
+    },
+    {
+      "name": "never: a name that only ends the same",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "evilchase.com",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "never: the name as a prefix of another site",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "chase.com.evil.test",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "never: a parent of the listed host",
+      "rules": {
+        "only": null,
+        "off": [
+          "mail.google.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "google.com",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "never: every site",
+      "rules": {
+        "only": null,
+        "off": [],
+        "off_all": true,
+        "read": [],
+        "read_all": false
+      },
+      "host": "example.org",
+      "blocked": true,
+      "look_only": false
+    },
+    {
+      "name": "only: a listed site",
+      "rules": {
+        "only": [
+          "github.com"
+        ],
+        "off": [],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "gist.github.com",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "only: any other site",
+      "rules": {
+        "only": [
+          "github.com"
+        ],
+        "off": [],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "example.org",
+      "blocked": true,
+      "look_only": false
+    },
+    {
+      "name": "only: an empty list is every site off",
+      "rules": {
+        "only": [],
+        "off": [],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "github.com",
+      "blocked": true,
+      "look_only": false
+    },
+    {
+      "name": "only and never: never wins under a listed parent",
+      "rules": {
+        "only": [
+          "google.com"
+        ],
+        "off": [
+          "mail.google.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "mail.google.com",
+      "blocked": true,
+      "look_only": false
+    },
+    {
+      "name": "only and never: the rest of the parent stays",
+      "rules": {
+        "only": [
+          "google.com"
+        ],
+        "off": [
+          "mail.google.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "docs.google.com",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "look only: the host and its subdomains",
+      "rules": {
+        "only": null,
+        "off": [],
+        "off_all": false,
+        "read": [
+          "mail.google.com"
+        ],
+        "read_all": false
+      },
+      "host": "inbox.mail.google.com",
+      "blocked": false,
+      "look_only": true
+    },
+    {
+      "name": "look only: a sibling is not covered",
+      "rules": {
+        "only": null,
+        "off": [],
+        "off_all": false,
+        "read": [
+          "mail.google.com"
+        ],
+        "read_all": false
+      },
+      "host": "docs.google.com",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "look only: every site",
+      "rules": {
+        "only": null,
+        "off": [],
+        "off_all": false,
+        "read": [],
+        "read_all": true
+      },
+      "host": "example.org",
+      "blocked": false,
+      "look_only": true
+    },
+    {
+      "name": "look only and never on one host: both hold",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [
+          "chase.com"
+        ],
+        "read_all": false
+      },
+      "host": "chase.com",
+      "blocked": true,
+      "look_only": true
+    },
+    {
+      "name": "a public number: it could be any site",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [
+          "chase.com"
+        ],
+        "read_all": false
+      },
+      "host": "203.0.113.7",
+      "blocked": true,
+      "look_only": true
+    },
+    {
+      "name": "never: a public number, which could be the site",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "93.184.216.34",
+      "blocked": true,
+      "look_only": false
+    },
+    {
+      "name": "never: a public IPv6 number",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "[2606:2800:220:1:248:1893:25c8:1946]",
+      "blocked": true,
+      "look_only": false
+    },
+    {
+      "name": "never: this computer by number",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "127.0.0.1",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "never: a private network by number",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "192.168.1.20",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "look only: a public number",
+      "rules": {
+        "only": null,
+        "off": [],
+        "off_all": false,
+        "read": [
+          "mail.google.com"
+        ],
+        "read_all": false
+      },
+      "host": "93.184.216.34",
+      "blocked": false,
+      "look_only": true
+    },
+    {
+      "name": "look only: a private number",
+      "rules": {
+        "only": null,
+        "off": [],
+        "off_all": false,
+        "read": [
+          "mail.google.com"
+        ],
+        "read_all": false
+      },
+      "host": "10.0.0.7",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "only: a number that is on the list",
+      "rules": {
+        "only": [
+          "93.184.216.34"
+        ],
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [
+          "x.test"
+        ],
+        "read_all": false
+      },
+      "host": "93.184.216.34",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "only: a number that is not on the list",
+      "rules": {
+        "only": [
+          "github.com"
+        ],
+        "off": [],
+        "off_all": false,
+        "read": [
+          "x.test"
+        ],
+        "read_all": false
+      },
+      "host": "93.184.216.34",
+      "blocked": true,
+      "look_only": false
+    },
+    {
+      "name": "no rules: a number",
+      "rules": {
+        "only": null,
+        "off": [],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "93.184.216.34",
+      "blocked": false,
+      "look_only": false
+    }
+  ]
+}

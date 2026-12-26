@@ -21,7 +21,8 @@ modules and stay importable from here: `dashboard_context.py` (the context),
 
 import hmac
 import logging
-from collections.abc import Awaitable, Callable
+import os
+from collections.abc import Awaitable, Callable, Coroutine
 from functools import partial
 from typing import Any
 from urllib.parse import urlencode
@@ -36,6 +37,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
+from botrbac_cli import __version__
+
 from .audit import audit_owner
 from .auth import current_actor
 from .dashboard_context import _GOOGLE_MODULES, DashboardContext, is_drive_failure  # noqa: F401
@@ -43,6 +46,8 @@ from .errors import report_exception
 from .metrics import ADMIN_METRICS_PATH
 from .oauth import refresh_access_token
 from .observability import current_request_id
+from .ops import store_check
+from .pages.account import DELETE_PATH, DELETED_PATH, account_pages
 from .pages.admin import admin_pages
 
 # These moved to pages/common.py. Some are used below; the rest (attachment_disposition,
@@ -64,6 +69,7 @@ from .pages.common import (  # noqa: F401
     icon_kind,
     is_connection_ended,
     normalize_page_token,
+    session_cookie_name,
     shared_href,
     warm,
 )
@@ -72,7 +78,9 @@ from .pages.consent import consent_pages
 from .pages.drops import drop_pages
 from .pages.files import file_pages
 from .pages.gmail import gmail_pages
+from .pages.hours import hours_pages
 from .pages.inbox import inbox_pages
+from .pages.keys import keys_pages
 from .pages.kit import Handler, Kit
 from .pages.metrics import metrics_pages
 from .pages.push import push_pages
@@ -81,6 +89,7 @@ from .pages.settings import settings_pages
 from .pages.sharing import sharing_pages
 from .pages.signin import signin_pages
 from .pages.twitter import twitter_pages
+from .pages.vault import vault_pages
 from .peer_request_pages import Kit as PeerRequestKit
 from .peer_request_pages import page_routes as peer_request_routes
 from .peer_requests import PeerRequestService
@@ -104,6 +113,7 @@ from .public_site import (  # noqa: F401
     sitemap_entries,
     terms_page,
 )
+from .ratelimit import AccountLimiter
 from .rendering import (  # noqa: F401
     _BIDI_CONTROLS,
     _SURROGATES,
@@ -141,6 +151,7 @@ from .security_headers import (  # noqa: F401
     _is_api,
     direct_drop_csp,
 )
+from .setup_check import setup_steps
 from .static_assets import (  # noqa: F401
     _FONT_FILES,
     _ICON_FILES,
@@ -177,6 +188,15 @@ from .store.page_reads import page_reads
 from .terminal.feature import Kit as TerminalKit
 
 logger = logging.getLogger(__name__)
+
+# Requests a minute one account may make to what costs the most: a search or a batch is
+# many Google Drive calls, and /picker/session hands the page an access token.
+PICKER_LIMIT = 30
+SEARCH_LIMIT = 40
+BATCH_LIMIT = 30
+DATA_LIMIT = 6
+# The pieces of a held file, sent or fetched one after another, are counted on their own.
+PIECES_LIMIT = 900
 
 STATE_SALT = "sdm-oauth-state"
 BROWSE_PAGE_SIZE = 200
@@ -222,9 +242,15 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     }
     missing = settings.dashboard_missing()
     if missing or ctx.oauth is None:
+        on_vercel = bool(os.environ.get("VERCEL", "").strip())
 
         async def not_configured(request: Request) -> Response:
-            return render_plain("setup.html", status_code=503, missing=missing)
+            return render_plain(
+                "setup.html",
+                status_code=503,
+                steps=setup_steps(settings, on_vercel),
+                on_vercel=on_vercel,
+            )
 
         return Starlette(
             routes=[
@@ -255,12 +281,15 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     )
 
     async def remember_pending(
-        request: Request, alongside: Callable[[Request], Awaitable[None]] | None = None
+        request: Request,
+        alongside: Callable[[Request], Awaitable[None]] | None = None,
+        count: Callable[[], Coroutine[Any, Any, None]] | None = None,
     ) -> None:
         """The nav badges for this page, off the event loop. The three lookups are
         independent store reads, so they run side by side rather than one after another.
         `alongside` is a page's own store reads that need nothing else (the Files tabs'
-        count): they run beside the badges instead of after them."""
+        count): they run beside the badges instead of after them. So does `count`, the
+        rate limiter's own (owner_only)."""
         actor = current_actor.get()
         request.state.pending_count = 0
         request.state.reconsent = False
@@ -285,7 +314,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
 
         async def mailbox() -> None:
             # Nav badges: pairings waiting on this person's approval. Pairings with other
-            # people are on Sharing; pairings of two of their own assistants on Activity.
+            # people are on Sharing; pairings of two of their own assistants on Mailbox.
             if ctx.mailbox is None or not actor:
                 return
             try:
@@ -309,6 +338,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             tg.start_soon(reconsent)
             tg.start_soon(mailbox)
             tg.start_soon(extra)
+            if count is not None:
+                tg.start_soon(count)
 
     def session_user(request: Request) -> str | None:
         """Signed-in email (step 1). A Drive connection (step 2) is not required here."""
@@ -379,6 +410,14 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                 return await handler(request)
             except Exception as exc:
                 report_exception(exc, where="dashboard")
+                if is_connection_ended(exc):
+                    return refused(
+                        request,
+                        502,
+                        "Google ended your Google Drive connection. Reconnect Google Drive "
+                        "on Connections, under Services, then try again.",
+                        title="Reconnect Google Drive",
+                    )
                 return refused(request, 500, "Something went wrong on our side. Try again.")
 
         return wrapped
@@ -398,6 +437,36 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
 
     def my_roles() -> Any:
         return ctx.agent_roles.all() if ctx.agent_roles is not None else []
+
+    limiter = AccountLimiter(ctx.store)
+
+    def limits_for(request: Request) -> dict[str, int]:
+        """How often this account may ask for this, by the counter's name."""
+        path = request.url.path
+        if "/piece/" in path:
+            return {"dash-pieces": PIECES_LIMIT}
+        limits = {"dash": settings.dashboard_rate_limit}
+        if path == "/picker/session":
+            limits["dash-picker"] = PICKER_LIMIT
+        elif path == "/files" and request.query_params.get("q"):
+            limits["dash-search"] = SEARCH_LIMIT
+        elif path == "/files/batch":
+            limits["dash-batch"] = BATCH_LIMIT
+        elif path == "/settings/data.json":
+            limits["dash-data"] = DATA_LIMIT
+        return limits
+
+    def slow_down(request: Request) -> Response:
+        answer = refused(
+            request,
+            429,
+            "That was a lot of requests in one minute, so this one was not done. Wait a "
+            "minute, then try again.",
+            title="Too fast",
+            actions=[{"href": came_from(request), "label": "Go back", "primary": True}],
+        )
+        answer.headers["retry-after"] = str(limiter.window)
+        return answer
 
     def owner_only(
         handler: Handler, *, alongside: Callable[[Request], Awaitable[None]] | None = None
@@ -423,16 +492,29 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                 if request.url.query:
                     target += "?" + request.url.query
                 return RedirectResponse(f"/login?{urlencode({'next': target})}", status_code=303)
+            limits = limits_for(request)
+            if limiter.over(limits, email):
+                return slow_down(request)
+
+            within = True
+
+            async def count() -> None:
+                nonlocal within
+                within = await blocking(limiter.allow, limits, email)
+
+            async def answer() -> Response:
+                # Counted beside the page's first store reads, so it adds no wait.
+                await remember_pending(request, alongside, count)
+                return await handler(request) if within else slow_down(request)
+
             reset = current_actor.set(email)
             try:
                 if request.method != "GET":
-                    await remember_pending(request, alongside)
-                    return await handler(request)
+                    return await answer()
                 # A page asks the store for the same things in several places; while it
                 # is built, each is read once (store/page_reads.py).
                 with page_reads():
-                    await remember_pending(request, alongside)
-                    return await handler(request)
+                    return await answer()
             except OwnerNotConnectedError:
                 if wants_json(request):
                     return refused(
@@ -443,6 +525,11 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                     )
                 return connect_redirect(request)
             except InvalidInputError as exc:
+                if request.method == "GET" and request.url.path == "/files":
+                    files = {"href": "/files", "label": "Open Files", "primary": True}
+                    return refused(
+                        request, 400, str(exc), title="Folder not found", actions=[files]
+                    )
                 return refused(request, 400, str(exc))
             except Exception as exc:
                 report_exception(exc, where="dashboard")
@@ -503,8 +590,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                 return refused(
                     request,
                     403,
-                    "This page was open too long to be sure the request came from you. "
-                    "Go back, reload the page and try again.",
+                    "This page is out of date, so nothing was changed. "
+                    "Go back, reload it and try again.",
                     title="Please try again",
                 )
             return await handler(request, form)
@@ -548,6 +635,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     signin = signin_pages(kit, picked)
     x_pages = twitter_pages(kit)
     mail_pages = gmail_pages(kit)
+    key_pages = keys_pages(kit)
+    kept = vault_pages(kit)
     conn = connection_pages(
         kit,
         start_oauth=signin.start_oauth,
@@ -563,6 +652,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     push = push_pages(kit)
     admin = admin_pages(kit)
     consent = consent_pages(kit)
+    account = account_pages(kit)
+    times = hours_pages(kit)
     prefs = settings_pages(
         kit,
         drive_row_connected=conn.drive_row_connected,
@@ -572,10 +663,28 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         onedrive_files=conn.onedrive_files,
         twitter_files=x_pages.twitter_files,
         gmail_files=mail_pages.gmail_files,
+        vault_files=kept.vault_files,
         sharing=share.sharing,
         shared_overview=drops.shared_overview,
         activity=reqs.activity,
     )
+
+    storage_ok = store_check(lambda: ctx.store.get("meta:ready"))
+
+    async def status_page(request: Request) -> Response:
+        """Public: whether this copy works, and the admin's notice. Says nothing about
+        who uses it or how it is set up."""
+        ok = await blocking(storage_ok)
+        notice = await blocking(ctx.notice.current) if ok and ctx.notice is not None else None
+        # Built without the session, so it also works while the store does not.
+        return render_plain(
+            "status.html",
+            status_code=200 if ok else 503,
+            storage_ok=ok,
+            notice=notice,
+            version=__version__,
+            nav="/status",
+        )
 
     async def not_found(request: Request) -> Response:
         return render(request, "error.html", 404, message="Page not found.")
@@ -591,7 +700,12 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             "error.html", 404, message="This page doesn’t exist.", title="Page not found"
         )
 
-    connections_reads = warming(ctx.allowlist.entries, my_roles, ctx.connection_rows, my_grants)
+    def my_vault() -> Any:
+        return ctx.item_vault.items() if ctx.item_vault is not None else None
+
+    connections_reads = warming(
+        ctx.allowlist.entries, my_roles, ctx.connection_rows, my_grants, my_vault
+    )
     routes = [
         Route("/confirm.js", confirm_script, methods=["GET"]),
         Route("/login", safely(signin.login), methods=["GET"]),
@@ -619,6 +733,15 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/connect/gmail/callback", owner_only(mail_pages.gmail_callback), methods=["GET"]),
         Route("/gmail/allow", csrf_protected(mail_pages.gmail_allow), methods=["POST"]),
         Route("/gmail/remove", csrf_protected(mail_pages.gmail_remove), methods=["POST"]),
+        Route("/keys", owner_only(key_pages.keys_home), methods=["GET"]),
+        Route("/keys/{key_id}", owner_only(key_pages.key_page), methods=["GET"]),
+        Route("/keys/{key_id}/limits", csrf_protected(key_pages.key_limits), methods=["POST"]),
+        Route("/keys/{key_id}/lock", csrf_protected(key_pages.key_lock), methods=["POST"]),
+        Route("/keys/{key_id}/endpoint", csrf_protected(key_pages.key_endpoint), methods=["POST"]),
+        Route("/keys/{key_id}/note", csrf_protected(key_pages.key_note_remove), methods=["POST"]),
+        Route("/vault/add", csrf_protected(kept.vault_add), methods=["POST"]),
+        Route("/vault/{item_id}/replace", csrf_protected(kept.vault_replace), methods=["POST"]),
+        Route("/vault/{item_id}/{action}", csrf_protected(kept.vault_act), methods=["POST"]),
         Route("/logout", csrf_protected(signin.logout), methods=["POST"]),
         Route("/", safely(files.home), methods=["GET"]),
         Route(
@@ -630,6 +753,9 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                     ctx.connection_rows,
                     my_grants,
                     lambda: ctx.first_reads.recent() if ctx.first_reads else None,
+                    files.own_connector_noted,
+                    my_vault,
+                    lambda: ctx.notice.current() if ctx.notice is not None else None,
                 ),
             ),
             methods=["GET"],
@@ -655,6 +781,17 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             owner_only(prefs.settings_page, alongside=connections_reads),
             methods=["GET"],
         ),
+        Route(DELETE_PATH, owner_only(account.delete_page), methods=["GET"]),
+        Route(DELETE_PATH, csrf_protected(account.delete_account), methods=["POST"]),
+        Route(DELETED_PATH, safely(account.deleted_page), methods=["GET"]),
+        Route("/settings/data.json", owner_only(account.download_data), methods=["GET"]),
+        Route(
+            "/settings/sign-out-everywhere",
+            csrf_protected(account.sign_out_everywhere),
+            methods=["POST"],
+        ),
+        Route("/setup/own-connector", csrf_protected(files.own_connector_off), methods=["POST"]),
+        Route("/status", safely(status_page), methods=["GET"]),
         Route("/sharing/add", csrf_protected(share.share_add), methods=["POST"]),
         Route("/sharing/remove", csrf_protected(share.share_remove), methods=["POST"]),
         Route("/sharing/audience", csrf_protected(share.share_audience), methods=["POST"]),
@@ -663,6 +800,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route(
             "/oauth/grants/features", csrf_protected(prefs.oauth_grant_features), methods=["POST"]
         ),
+        Route("/hours/add", csrf_protected(times.hours_add), methods=["POST"]),
+        Route("/hours/remove", csrf_protected(times.hours_remove), methods=["POST"]),
         Route(
             "/settings/notifications",
             csrf_protected(prefs.notifications_save),
@@ -737,6 +876,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/admin", safely(admin.admin_page), methods=["GET"]),
         Route(ADMIN_METRICS_PATH, safely(metrics_pages(kit).admin_metrics), methods=["GET"]),
         Route("/admin/sign-records", csrf_protected(admin.admin_sign_records), methods=["POST"]),
+        Route("/admin/notice", csrf_protected(admin.admin_notice), methods=["POST"]),
+        Route("/admin/re-encrypt", csrf_protected(admin.admin_re_encrypt), methods=["POST"]),
         Route("/admin/reset-account", csrf_protected(admin.admin_reset_account), methods=["POST"]),
         Route(
             "/admin/revoke-legacy-drive",
@@ -774,7 +915,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             Middleware(
                 SessionMiddleware,
                 secret_key=settings.session_secret.get_secret_value(),
-                session_cookie=SESSION_COOKIE,
+                session_cookie=session_cookie_name(settings.secure_cookies),
                 max_age=SESSION_MAX_AGE,
                 same_site="lax",
                 https_only=settings.secure_cookies,
@@ -783,6 +924,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     )
     app.state.owner_email = settings.owner_email
     app.state.terminal_tab = ctx.terminal is not None
+    app.state.mailbox_part = ctx.mailbox is not None
+    app.state.vault_part = ctx.item_vault is not None
     app.state.notion_create = ctx.notion_create
     app.state.twitter_post = ctx.twitter_post
     app.state.twitter_engage = ctx.twitter_engage

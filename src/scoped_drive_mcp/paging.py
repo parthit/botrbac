@@ -200,8 +200,8 @@ READ_TO_THE_END = (
     "with byte_offset for its bytes (export_file for a Google file)."
 )
 READ_TO_THE_END_ONEDRIVE = (
-    "The rest of this file is further than it can be read in parts. Ask your human to "
-    "open it in OneDrive."
+    "The rest of this file is further than it can be read in parts. Use download_file with "
+    'service="onedrive" and byte_offset for its bytes.'
 )
 READ_TO_THE_END_NOTION = (
     "The rest of this page is further than it can be read in parts. Ask your human to "

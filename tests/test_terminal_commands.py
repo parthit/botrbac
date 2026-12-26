@@ -87,7 +87,7 @@ def test_bare_word_says_use_cmd() -> None:
         ("env - gh", ["env", "gh"]),
         ("/usr/bin/gh api x", ["gh"]),
         ("ls | grep x; cat a > out.txt", ["ls", "grep", "cat"]),
-        ("env -i A=1 xargs -n1 gh", ["env", "xargs", "gh"]),
+        ("env -i A=1 xargs -n1 gh issue view", ["env", "xargs", "gh"]),
         ("gh > out.txt ; rm x", ["gh", "rm"]),
         ("git log || echo none & wait", ["git", "echo", "wait"]),
         ("git status\ngh pr list", ["git", "gh"]),
@@ -98,10 +98,55 @@ def test_bare_word_says_use_cmd() -> None:
         ("stdbuf -oL rm x", ["stdbuf", "rm"]),
         ("setsid -f rm x", ["setsid", "rm"]),
         ("ionice -c 3 rm x", ["ionice", "rm"]),
+        # Some take a word of their own first: the time, the lock file, the CPUs.
+        ("timeout 5 rm -rf x", ["timeout", "rm"]),
+        ("timeout -k 2 --signal=KILL 5s rm x", ["timeout", "rm"]),
+        ("timeout -s KILL -k 1 5 rm x", ["timeout", "rm"]),
+        ("timeout -sKILL -k1 5 rm x", ["timeout", "rm"]),
+        ("timeout -- 5 rm x", ["timeout", "rm"]),
+        ("timeout 5 >f rm x", ["timeout", "rm"]),
+        ("timeout 5 sudo -u root rm x", ["timeout", "sudo", "rm"]),
+        ("timeout 5; rm x", ["timeout", "rm"]),
+        ("flock -n /tmp/lock rm x", ["flock", "rm"]),
+        ("flock /tmp/gh rm x", ["flock", "rm"]),
+        ("flock 9", ["flock"]),
+        ("taskset 0x3 rm x", ["taskset", "rm"]),
+        ("taskset -c 0-3 rm x", ["taskset", "rm"]),
+        ("unbuffer -p rm x", ["unbuffer", "rm"]),
+        ("systemd-run --user --wait -u job rm x", ["systemd-run", "rm"]),
+        ("pkexec --user root rm x", ["pkexec", "rm"]),
+        ("doas -u root rm x", ["doas", "rm"]),
+        ("chroot --userspec=a:b /srv rm x", ["chroot", "rm"]),
+        ("busybox rm x", ["busybox", "rm"]),
+        ("chronic -e rm x", ["chronic", "rm"]),
     ],
 )
 def test_programs(command, found) -> None:
     assert programs(command) == found
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "timeout 5 -k 1 rm x",  # timeout would run `-k`
+        "timeout 5 X=1 rm x",
+        "timeout $T rm x",
+        "timeout {5,} gh rm x",
+        "flock /tmp/lock -c 'rm x'",
+        "flock -c 'rm x' /tmp/lock",
+        "taskset -p 0x3 1234",
+        "systemd-run -p ExecStartPre=/tmp/x gh",
+        "systemd-run --setenv=LD_PRELOAD=/tmp/x.so gh",
+        "systemd-run --shell",
+        "timeout 5 bash -c 'rm x'",
+        "doas -s",
+        "chroot /srv --userspec=a:b rm x",
+        "busybox sh -c 'rm x'",
+    ],
+)
+def test_wrapper_words_that_hide_the_program_are_refused(command) -> None:
+    with pytest.raises(CommandError):
+        programs(command)
 
 
 @pytest.mark.parametrize(

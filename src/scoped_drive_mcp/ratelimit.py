@@ -10,7 +10,7 @@ import ipaddress
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 
 import anyio.to_thread
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -117,13 +117,24 @@ def principal_identity(_scope: Scope) -> str | None:
     return "k:" + digest
 
 
+def account_identity(_scope: Scope) -> str | None:
+    """The person a call acts for, whichever of their connections made it."""
+    principal = current_principal.get()
+    if principal is None or not principal.email:
+        return None
+    return "a:" + principal.email.strip().lower()
+
+
 def _key(name: str, ident: str, window: int, now: float | None = None) -> str:
     bucket = int((now if now is not None else time.time()) // window)
     safe = "".join(ch for ch in ident if ch.isascii() and (ch.isalnum() or ch in ":-_@./"))
-    if safe != ident or len(safe) > 80:
+    if safe != ident or len(safe) > 80 or "@" in ident:
+        # An address never stands in a key. So deleting the account, which takes every record
+        # that holds the address, does not hand out a new allowance with it.
         # Dropping or cutting characters would give two identities (a+b@x and ab@x) one
         # counter, so one could use up the other's allowance. A hash keeps them apart.
-        safe = "h:" + hashlib.sha256(ident.encode("utf-8", "surrogatepass")).hexdigest()[:40]
+        named = f"limit\x00{ident}".encode("utf-8", "surrogatepass")
+        safe = "h:" + hashlib.sha256(named).hexdigest()[:40]
     safe = safe or "anon"
     return f"rl:{name}:{safe}:{bucket}"
 
@@ -140,6 +151,38 @@ def allow(
     return int(count) <= limit
 
 
+class AccountLimiter:
+    """Limits how fast one signed-in account may use the dashboard.
+
+    A page load can cost several Google Drive calls, and everyone here shares one Google
+    project's allowance, so one account (or a script holding its cookie) must not be able
+    to use it up. Counted per account in the shared store. An account that went over is
+    remembered here until its window ends, so refusing it costs no store call."""
+
+    def __init__(self, store: object, *, window: int = 60, clock: Callable[[], float] = time.time):
+        self.store = store
+        self.window = window
+        self.clock = clock
+        self._over: dict[tuple[str, str], int] = {}
+
+    def over(self, names: Iterable[str], email: str) -> bool:
+        """Whether an earlier request in this window already went over. No store call."""
+        now = int(self.clock() // self.window)
+        return any(self._over.get((name, email)) == now for name in names)
+
+    def allow(self, limits: Mapping[str, int], email: str) -> bool:
+        """Count one request under each name in `limits`."""
+        now = self.clock()
+        ok = True
+        for name, limit in limits.items():
+            if not allow(self.store, name, email, limit, self.window, now):
+                if len(self._over) > 1000:
+                    self._over.clear()
+                self._over[(name, email)] = int(now // self.window)
+                ok = False
+        return ok
+
+
 class RateLimitApp:
     """ASGI wrapper that counts requests per caller. Over-limit requests get 429 JSON and
     never reach the inner app.
@@ -148,6 +191,11 @@ class RateLimitApp:
     accepted, per connection (`principal_identity`): one busy assistant does not throttle
     others behind the same address, and refreshing tokens does not reset the count.
     Callers with no resolved identity are counted per address.
+
+    With `account_limit`, a call inside its connection's allowance is also counted for the
+    person: everyone here shares one Google project's allowance, and one person may have
+    many connections. A connection that is over its own limit does not use up the person's,
+    so one looping app never locks out their others.
     """
 
     def __init__(
@@ -159,6 +207,7 @@ class RateLimitApp:
         limit: int,
         window: int,
         identify: Callable[[Scope], str | None] = principal_identity,
+        account_limit: int | None = None,
     ):
         self.app = app
         self.store = store
@@ -166,16 +215,22 @@ class RateLimitApp:
         self.limit = limit
         self.window = window
         self.identify = identify
+        self.account_limit = account_limit
+
+    def _within(self, ident: str, account: str | None) -> bool:
+        if not allow(self.store, self.name, ident, self.limit, self.window):
+            return False
+        if self.account_limit is None or account is None:
+            return True
+        return allow(self.store, f"{self.name}-acct", account, self.account_limit, self.window)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         ident = self.identify(scope) or ip_identity(scope)
-        allowed = await anyio.to_thread.run_sync(
-            lambda: allow(self.store, self.name, ident, self.limit, self.window)
-        )
-        if allowed:
+        account = account_identity(scope) if self.account_limit is not None else None
+        if await anyio.to_thread.run_sync(self._within, ident, account):
             await self.app(scope, receive, send)
             return
         await _too_many(send, self.window)

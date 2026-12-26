@@ -5,6 +5,8 @@ A rule is one line, in the same list as a role's tool patterns:
 - `fs/read:<glob>`   read and list matching paths
 - `fs/write:<glob>`  read and change them (create, edit, rename, delete)
 - `fs/deny:<glob>`   hidden, whatever else matches: the agent is told the path does not exist
+- `fs/mark:<glob>`   grants nothing; once the agent reads a matching file, the sandbox's network
+  narrows to the `net/allow-marked` hosts (`marks.py`)
 
 Globs are relative to the shared folder, with `/` between parts: `**` is any number of parts
 (none included, so `src/**` matches `src` too), `*` and `?` stay inside one part. There is no
@@ -39,8 +41,9 @@ from typing import Any
 
 PREFIX = "fs/"
 NET_PREFIX = "net/"  # network rules share the rules file
-KINDS = ("read", "write", "deny", "allow-secret")
-_FOLDED_KINDS = ("deny", "allow-secret")
+KINDS = ("read", "write", "deny", "allow-secret", "mark")
+# Folded so that another spelling of the name is still hidden, lifted or marked.
+_FOLDED_KINDS = ("deny", "allow-secret", "mark")
 # Anything that looks like it was meant as a file rule (`FS/deny:`, `fs:read`, `fs\write`)
 # must parse: a mistyped `fs/deny` dropped without a word would leave the file readable.
 _LOOKS_LIKE_RULE = re.compile(r"(?i)^fs\s*[/:\\]")
@@ -152,6 +155,10 @@ PROTECTED = _builtin(
         "**/.git/modules/**/config",
         "**/.git/modules/**/config.worktree",
         "**/.git/worktrees/*/config.worktree",
+        # `commondir` names the folder git then takes config and hooks from (audit 2026-12-17).
+        "**/.git/commondir",
+        "**/.git/modules/**/commondir",
+        "**/.git/worktrees/*/commondir",
         # The `.git` entry itself: a `.git` *file* (`gitdir: elsewhere`) would point git at a
         # config the agent wrote. Inside a `.git` folder, ordinary git work stays allowed.
         "**/.git",
@@ -287,8 +294,8 @@ class FileRules:
             kind, sep, glob = line[len(PREFIX) :].partition(":")
             if not sep or kind not in KINDS:
                 raise RuleError(
-                    f"{line!r}: use fs/read:<glob>, fs/write:<glob>, fs/deny:<glob> "
-                    "or fs/allow-secret:<glob>"
+                    f"{line!r}: use fs/read:<glob>, fs/write:<glob>, fs/deny:<glob>, "
+                    "fs/allow-secret:<glob> or fs/mark:<glob>"
                 )
             parts = _parse_glob(glob)
             if kind in _FOLDED_KINDS:
@@ -345,6 +352,21 @@ class FileRules:
             return None
         folded = tuple(_fold(p) for p in parts)
         return next((r for r in PROTECTED if _match(r.glob, folded)), None)
+
+    @property
+    def has_marks(self) -> bool:
+        return any(rule.kind == "mark" for rule in self.rules)
+
+    @_decision
+    def marked(self, path: str | tuple[str, ...]) -> Rule | None:
+        """The `fs/mark` rule naming `path` or a folder above it, if any."""
+        parts = split(path) if isinstance(path, str) else path
+        folded = tuple(_fold(p) for p in parts)
+        for end in range(1, len(folded) + 1):
+            for rule in self.rules:
+                if rule.kind == "mark" and _match(rule.glob, folded[:end]):
+                    return rule
+        return None
 
     @_decision
     def access(self, path: str | tuple[str, ...]) -> Access:

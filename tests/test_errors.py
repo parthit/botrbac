@@ -63,3 +63,29 @@ def test_the_sink_is_read_at_call_time(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(errors, "sink", lambda exc, where: calls.append(where))
     errors.report_exception(_boom(), where="after")
     assert calls == ["after"]
+
+
+def test_an_ended_drive_connection_is_a_warning_not_an_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Google ending a connection is expected and every caller asks for a reconnect, so it
+    must not be reported as "unhandled error" or reach the error tracker."""
+    from google.auth.exceptions import RefreshError
+
+    seen: list[str] = []
+    monkeypatch.setattr(errors, "sink", lambda exc, where: seen.append(where))
+    with caplog.at_level(logging.WARNING, logger=errors.__name__):
+        errors.report_exception(
+            RefreshError("invalid_grant: Token has been expired or revoked."), where="browse"
+        )
+        # Google's token service being busy is still an error worth a traceback.
+        errors.report_exception(RefreshError("Internal Error", retryable=True), where="browse")
+    assert [(r.levelname, r.getMessage(), bool(r.exc_info)) for r in caplog.records] == [
+        (
+            "WARNING",
+            "Google ended a Drive connection (seen in browse): its owner reconnects",
+            False,
+        ),
+        ("ERROR", "unhandled error in browse", True),
+    ]
+    assert seen == ["browse"]

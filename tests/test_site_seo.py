@@ -150,6 +150,7 @@ def test_every_page_route_is_public_or_disallowed(c, p2_app) -> None:
             continue
         public = (
             path in INDEXABLE
+            or path in {p.markdown_path for p in SITE_PAGES}
             or path in ("/login", "/robots.txt", "/llms.txt", "/sitemap.xml", "/favicon.ico")
             or path == "/docs/"  # redirects to /docs
             or path.startswith(("/fonts/", "/icons/", "/terminal/setup", "/terminal/install"))

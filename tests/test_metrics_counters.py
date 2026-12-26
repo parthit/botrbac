@@ -312,7 +312,7 @@ def test_the_admin_page_shows_the_numbers(p2_app) -> None:
     page = c.get("/admin").text
     section = page[page.index('id="operations"') :]
     assert "<td>4</td>" in section
-    assert "0 by role, 1 outside the allowed list, 0 other" in section
+    assert "0 by access level, 1 outside the allowed list, 0 other" in section
     assert "half within 100 ms" in section
     assert "Failed" in section and "held_file_pieces" in section
     assert 'href="/admin/metrics.json"' in section

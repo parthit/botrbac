@@ -37,6 +37,8 @@ flowchart LR
     PY -->|as the person, drive.file scope| G[Google Drive API]
     PY -.optional.-> N[Notion API]
     PY -.optional.-> M[Microsoft Graph]
+    PY -.optional.-> X[X API]
+    PY -.optional.-> GM[Gmail API]
     B -.pieces of a held file, sealed.-> BLOB
 ```
 
@@ -58,6 +60,26 @@ signer to it. The app is stateless: any instance can serve any request, and all 
 
 `POST /mcp` with `{"method":"tools/call","params":{"name":"read_file",...}}`:
 
+```mermaid
+sequenceDiagram
+    participant A as Assistant
+    participant MW as Middleware<br/>(auth.py, ratelimit.py,<br/>agent_roles.py)
+    participant P as policy.require<br/>(policy.py)
+    participant S as DriveService<br/>(service.py)
+    participant G as ScopeGuard<br/>(scope.py)
+    participant D as Google Drive
+    A->>MW: POST /mcp, Bearer token
+    MW->>MW: resolve token to principal, count the call,<br/>narrow to a file list on /mcp/role/…
+    MW->>P: tools/call read_file
+    P->>P: role allows read_file? (writes the audit row either way)
+    P->>S: read_file(file_id)
+    S->>G: is file_id in scope?
+    G->>D: file metadata, then parents
+    G-->>S: allowed, or access_required + approval link
+    S->>D: content (only if allowed), as the person
+    S-->>A: text, capped and marked untrusted
+```
+
 1. **`SecurityHeadersMiddleware`** adds CSP, nosniff, no-store and HSTS to whatever comes back.
 2. **`AuthFailureLimitApp`** turns an address away once it has sent too many refused bearers.
 3. **`BearerAuthMiddleware`** resolves the token: a static `API_TOKENS` entry (constant-time hash
@@ -65,15 +87,18 @@ signer to it. The app is stateless: any instance can serve any request, and all 
    three context variables: the principal (role, app), the actor (whose Drive), and the guest (set
    when a paired person's assistant is reading someone else's shared items).
 4. **`RateLimitApp`** counts the call per connection in a fixed window (300 a minute by default).
-5. **`StatelessMCPEndpoint`** runs FastMCP for this one request.
-6. **`policy.require("read_file")`** checks the role, writes the audit row whatever happens, and maps
+5. **`AgentRoleMiddleware`** (agent_roles.py): on `/mcp/role/<slug>` it loads that file list from the
+   caller's own account and narrows the call to it, and it refuses a connection used at an address it
+   was not approved for. On plain `/mcp` it passes the call on.
+6. **`StatelessMCPEndpoint`** runs FastMCP for this one request.
+7. **`policy.require("read_file")`** checks the role and the assistant's [hours](hours.md), writes the audit row whatever happens, and maps
    errors. Registration refuses any tool that is not wrapped this way for its own name
    (`ScopedFastMCP.add_tool`), so there is no tool this step does not cover.
-7. **`DriveService`** asks **`ScopeGuard`** whether the file is in scope. The guard fetches the file's
+8. **`DriveService`** asks **`ScopeGuard`** whether the file is in scope. The guard fetches the file's
    metadata fresh, walks its parents breadth-first (capped in depth and lookups, cycle-safe) and
    allows it only if it or an ancestor is on the allowlist. Out of scope becomes an
    `access_required` error with an approval link.
-8. Only then is the content fetched from Drive, as the person, and capped (`MAX_BYTES`, `MAX_CHARS`).
+9. Only then is the content fetched from Drive, as the person, and capped (`MAX_BYTES`, `MAX_CHARS`).
    PDF and Office files are parsed in a child process with memory, CPU and time limits.
 
 Blocking work (the Google client, the store) runs in worker threads; context variables are copied in.
@@ -82,6 +107,9 @@ Blocking work (the Google client, the store) runs in worker threads; context var
 
 The server, `src/scoped_drive_mcp/`. Files at the top level are the core; each optional feature
 is a package of its own, and its `__init__.py` says what it is, its tier and its docs page.
+
+`scoped_drive_mcp` (and "scoped-drive" in a few runtime names: the bearer realm, the `sdm:` prefix on store keys) is the project's first name. It is kept on purpose: renaming it would
+change every stored key, for no gain to anyone using it. The product, the CLI and the package are `botrbac`.
 
 ```
 api/index.py ──▶ server.py            build_app(): the one place everything is wired together
@@ -98,6 +126,20 @@ Core
     └─ pages/   one module per group of pages
   ops.py        readiness and scheduled clean-up
   observability.py, metrics.py   request ids, metric log lines, store counters
+  audit.py      the audit log: one JSON line per decision, optionally mirrored to the store
+  config.py     Settings, read from environment variables only
+  serve.py, envfile.py           botrbac serve: run it on this computer, and its .env file
+  errors.py     one place for unexpected errors
+  access.py, notify.py           access requests (and their email) when the allowlist refuses
+  grants.py, agent_roles.py      allowing and removing files; named roles (file lists)
+  oauth.py, connections.py       Google sign-in; the services a person can connect
+  uploads.py, paging.py          chunked uploads; page tokens for list and search tools
+  untrusted.py  wraps text from files, pages and messages as data, in markers with a random id; cleans names
+  inbox.py, humanize.py, dashboard_context.py, site_pages.py, peer_request_pages.py
+                what the dashboard pages are built from
+  httppool.py, request_memo.py, bodylimit.py   connection pools, per-request memo, body cap
+  wag.py, wake.py, webpush.py, attachment_route.py
+                signed agent grants, waking assistants, browser push, attachment links
   store/        backends ─ wrappers (prefix, signing, per-person) ─ records
                 page_reads.py: one read per key while a dashboard page is built
 
@@ -105,13 +147,15 @@ Optional features, each offered only when it is configured
   notion/       Beta           Notion pages and databases            docs/notion.md
   onedrive/     Beta           OneDrive files and folders            docs/onedrive.md
   terminal/     Beta           the server side of the botrbac CLI    docs/terminal.md
-  external.py, drops.py, peer_requests.py
+  external.py, drops.py, drop_storage.py, peer_requests.py, shared_sources.py
                 Beta           sharing and sending files to people   docs/sharing.md
   bridge/       Beta / Experimental
                                pairing (Beta); the mailbox and plans between your own
                                assistants (Experimental)             docs/sharing.md
   twitter/      Experimental   X (Twitter)                           docs/twitter.md
   gmail/        Experimental   Gmail, read-only                      docs/gmail.md
+  apikeys/      Experimental   Keys: calling APIs with saved keys    docs/keys.md
+  item_vault.py Experimental   the Vault: stored items, read by asking docs/vault.md
 ```
 
 A connection package holds `service.py` (the allowlist and what each tool returns) and
@@ -125,6 +169,11 @@ main.py        the botrbac command
   check.py, protect.py, shellcmd.py, policy.py, patterns.py   the hook: is this tool call allowed
   gateway.py, hooks.py, agents.py, coverage.py                 wiring agents and MCP servers
   queue.py, chain.py, sync.py, signing.py, sealing.py          the signed audit log
+  repeats.py                                                   a call that keeps failing: counted, stopped when asked
+  versions.py                                                  is this botrbac an older release than the site's
+  tabguard.py, chrome.py                                       Tab Guard's link to the role; Chrome policy
+  tab_guard_extension/  Experimental   the Tab Guard Chrome extension (sw.js, rules.js, popup, blocked page)
+                                                               docs/tab-guard.md
   sandbox/     Experimental   the sandbox VM (botrbac vm)       docs/sandbox-vm.md
 ```
 
@@ -143,9 +192,10 @@ that handles one person's data cannot name another's.
 | Allowlist, Sharing list, Notion, OneDrive and X lists | `allowlist`, `ext_allowlist`, … (hashes) | **Signed.** Field is the file id |
 | Stored sign-ins | `vault:*` | Fernet-encrypted with `ENCRYPTION_KEY`; the record names its account |
 | Connected apps | `oauth:grants`, `oauth:at:<hash>`, `oauth:rt:<hash>`, `oauth:code:<hash>` | **Signed.** Tokens stored as SHA-256 only, each with a TTL |
-| Access requests | `req:<id>`, pending index | TTL; deduplicated per file |
+| Access requests | `req:<id>`, pending index | TTL; deduplicated per app and file |
 | Pairings and mail | `bridge:link:*`, `bridge:msg:*`, inbox lists | **Signed** links; mail expires after 14 days |
 | Activity | `activity` (list, newest first, 500 kept) | Names and ids, never contents |
+| Vault | `items:index` (hash), `items:value:<id>`, `items:log`, `items:log:other` | **Signed** facts; values encrypted with a key derived for the Vault alone. Not the `vault:*` sign-ins above ([vault.md](vault.md#how-a-value-is-stored)) |
 | Terminal | `term:*` | **Signed.** Roles, terminals, tokens, revoked sessions |
 | Rate limits, idempotency marks, upload pieces | `rl:*`, `once:*`, `upload:*` | TTL only |
 
@@ -288,7 +338,10 @@ Written down so it is a decision, not a surprise.
   token and saving the new one, the app's next refresh is treated as reuse and the app is
   disconnected. It fails closed; the person reconnects the app.
 - **"Read only" apps can use the mailbox** (`send_message`, `reply`, `set_webhook`, `write_board`). Those change
-  state. Moving them to the edit role is a product decision.
+  state. Moving them to the edit role is a product decision. What they can set off is limited instead: a
+  message from an assistant that may do less than its reader is handled as a question for the person
+  (`bridge/common.py`, both levels read from the grants), and `set_webhook` to a new address waits for
+  approval once there has been one.
 - **Terminal's enforcement is on the person's own computer.** A person who edits the cached policy
   and its signature key can widen their own role ([security.md](security.md) says so). It limits
   agents, not the human who owns the machine.

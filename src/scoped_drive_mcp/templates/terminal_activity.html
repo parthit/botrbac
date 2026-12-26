@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_icons.html" import empty_icon %}
 {% from "_terminal_tabs.html" import terminal_tabs %}
-{% block title %}Terminal activity{% endblock %}
+{% block title %}Agent activity{% endblock %}
 {% macro details(r) -%}
 <details class="term-tech">
   <summary>Details</summary>
@@ -13,6 +13,7 @@
     {% if r.actor %}<dt>On whose behalf</dt><dd><span class="term-chain">{{ delegation(r) }}</span> {% if r.signed %}<span class="pill ok" title="This batch was signed with the computer's own key">signed</span>{% else %}<span class="pill" title="Sent by an older Bot RBAC without a signing key">unsigned</span>{% endif %}</dd>{% endif %}
     {% if r.session_id or r.prompt_id or r.agent_session_id or r.agent_id or r.parent_agent_id %}<dt>Links</dt><dd class="term-where">{% if r.session_id %}<a href="/terminal/sessions/{{ r.session_id | urlencode }}">session …{{ r.session_id[-6:] }}</a> {% endif %}{% if r.prompt_id %}<a href="/terminal/activity?prompt_id={{ r.prompt_id | urlencode }}" title="Everything from this prompt">prompt …{{ r.prompt_id[-6:] }}</a> {% endif %}{% if r.agent_session_id %}<a href="/terminal/activity?agent_session_id={{ r.agent_session_id | urlencode }}" title="Everything in this agent session">{{ r.agent_type or "agent" }} session …{{ r.agent_session_id[-6:] }}</a> {% endif %}{% if r.agent_id %}<a href="/terminal/activity?agent_id={{ r.agent_id | urlencode }}" title="Everything this agent did">{{ r.agent_type or "agent" }} …{{ r.agent_id[-6:] }}</a> {% endif %}{% if r.parent_agent_id %}<a href="/terminal/activity?parent_agent_id={{ r.parent_agent_id | urlencode }}" title="Every helper agent its parent started">started by …{{ r.parent_agent_id[-6:] }}</a>{% endif %}</dd>{% endif %}
     {% if r.action and r.action.kind == 'file' and r.command %}<dt>Sent to the tool</dt><dd><pre class="term-ran">{{ r.command }}</pre></dd>{% endif %}
+    {% if r.did %}{% for group in r.did.names %}<dt>{{ group.label }}</dt><dd>{% for item in group["items"] %}<code>{{ item }}</code>{{ ", " if not loop.last }}{% endfor %}</dd>{% endfor %}{% if r.did.unreadable %}<dt>In the sandbox</dt><dd>The file and host names were recorded, but can't be opened (this site's key changed).</dd>{% endif %}{% endif %}
     {% if r.input_digest %}<dt>Fingerprint</dt><dd><code>{{ r.input_digest[:23] }}…</code>{% if r.input_size is number %} ({{ r.input_size }} bytes){% endif %}</dd>{% endif %}
     {% if r.chain %}<dt>Record</dt><dd>{{ {"ok": "in order", "gap": "earlier records missing", "fork": "doesn't match the computer's log", "unchained": "older Bot RBAC, not chained"}.get(r.chain, r.chain) }}{% if r.seq %} · #{{ r.seq }}{% endif %}</dd>{% endif %}
     <dt>When</dt><dd>{{ r.ts | epoch | when }}{% if r.received and r.received - r.ts > 300 %} · recorded offline, synced {{ r.received | epoch | when }}{% endif %}</dd>
@@ -20,10 +21,10 @@
 </details>
 {%- endmacro %}
 {% macro step(r) -%}
-{% set verdict = "blocked" if r.decision == 'deny' else ("failed" if r.failed else ("error" if r.decision == 'error' else "allowed")) %}
+{% set verdict = "blocked" if r.decision == 'deny' else ("failed" if r.failed else ("error" if r.decision == 'error' else ("sandbox" if r.in_sandbox else "allowed"))) %}
 <li class="step {{ verdict }}" data-decision="{{ r.decision }}">
   <div class="step-head">
-    {% if verdict == "blocked" %}<span class="pill bad">Blocked</span>{% elif verdict == "failed" %}<span class="pill pending">Failed</span>{% elif verdict == "error" %}<span class="pill bad">Error</span>{% else %}<span class="pill ok">Allowed</span>{% endif %}
+    {% if verdict == "blocked" %}<span class="pill bad">Blocked</span>{% elif verdict == "failed" %}<span class="pill pending">Failed</span>{% elif verdict == "error" %}<span class="pill bad">Error</span>{% elif verdict == "sandbox" %}<span class="pill" title="Made inside botrbac vm run: the sandbox's file and network rules applied, not a role">In the sandbox</span>{% else %}<span class="pill ok">Allowed</span>{% endif %}
     <b>{{ r.action.sentence }}</b>
   </div>
   {% if r.action.kind == 'shell' and r.command %}<pre class="term-ran" aria-label="Command">{{ r.command }}</pre>
@@ -32,7 +33,8 @@
   {% elif r.command_error %}<p class="small muted">The computer couldn't record what it sent ({{ r.command_error }}).</p>{% endif %}
   {% if r.blocked %}<p class="why-blocked small">{{ r.blocked.text }}{% if r.blocked.role_fix %} <a href="{{ fix_link(r.blocked, r.tool, roles_by_name, r.terminal_id or '') }}" class="fix-link">To allow it, {{ r.blocked.fix }}</a>.{% elif r.blocked.fix %} To fix it, {{ r.blocked.fix }}.{% endif %}</p>
   {% elif r.decision == 'error' %}<p class="why-blocked small">Bot RBAC couldn't check this call ({{ r.reason }}), so it was stopped.</p>{% endif %}
-  {% if r.outcome %}<p class="small muted step-outcome">{{ r.outcome }}</p>{% endif %}
+  {% if r.outcome %}<p class="small muted step-outcome">{{ r.outcome }}{% if r.repeated %} {{ r.repeated }}{% endif %}</p>{% endif %}
+  {% if r.did %}<p class="small step-effects{% if r.did.flag %} warn-line{% else %} muted{% endif %}">{{ r.did.text }}{% for note in r.did.notes %} {{ note }}{% endfor %}</p>{% endif %}
   {% set warn = trouble(r) %}{% if warn %}<p class="small warn-line">⚠ {{ warn }}</p>{% endif %}
   {{ details(r) }}
   {% if r.helper %}{{ helper_steps(r.helper) }}{% endif %}
@@ -61,10 +63,10 @@
 {% block content %}
 <h1>Terminal</h1>
 {{ terminal_tabs('activity') }}
-<p class="muted lead">What AI agents did on your computers, newest first. Each card is one thing an agent was asked to do, and every step it took.</p>
+<p class="muted lead">What agents did on your computers. For your files, see <a href="/activity">Activity</a>.</p>
 {% if can_record and not recording %}
 <section class="card term-nudge" id="record-nudge">
-  <p><b>You're seeing which tools agents used, not what they did with them.</b> Turn on <b>Record commands</b> to also see your prompts and the exact command behind every step. Only you can read them.</p>
+  <p><b>Record commands</b> also shows your prompts and the exact commands. Only you can read them.</p>
   <form class="term-form" method="post" action="/terminal/activity/record">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="record" value="1">
@@ -143,12 +145,12 @@
 </div>
 {% endif %}
 
-<details class="card term-advanced" id="activity-settings"{% if webhook %} open{% endif %}>
-  <summary><h2>Recording, exports and webhook</h2></summary>
+<div class="card" id="activity-settings">
+  <h2>Recording, exports and webhook</h2>
   {% if can_record %}
   <section class="term-record" id="record-commands" aria-labelledby="record-title">
     <h3 id="record-title">Record commands {% if recording %}<span class="pill ok">on</span>{% else %}<span class="pill">off</span>{% endif %}</h3>
-    <p class="small">Shows your prompts and the exact command each agent ran (secrets included). Each computer locks this with this site's key before saving it, so agents on that computer can't read it back. Only you see it, here and in exports. What a command printed is never recorded. Very long commands are cut at 8,000 characters.</p>
+    <p class="small">Your prompts and every command, secrets included. Only you see them, here and in exports. Command output is never recorded.</p>
     <form class="term-form" method="post" action="/terminal/activity/record">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="record" value="{{ '0' if recording else '1' }}">
@@ -157,6 +159,15 @@
     </form>
   </section>
   {% endif %}
+  <section class="term-record" id="stop-repeats" aria-labelledby="repeats-title">
+    <h3 id="repeats-title">Stop repeats {% if stopping_repeats %}<span class="pill ok">on</span>{% else %}<span class="pill">off</span>{% endif %}</h3>
+    <p class="small">Blocks a call after it fails {{ repeat_limit }} times in a row. Works with Claude Code.</p>
+    <form class="term-form" method="post" action="/terminal/activity/repeats">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="stop" value="{{ '0' if stopping_repeats else '1' }}">
+      <button type="submit" id="repeats-toggle"{% if not stopping_repeats %} class="primary"{% endif %}>{{ "Let repeats run" if stopping_repeats else "Stop repeats" }}</button>
+    </form>
+  </section>
   {% if total %}
   <section aria-labelledby="export-title">
     <h3 id="export-title">Download</h3>
@@ -171,7 +182,7 @@
   {% if can_webhook %}
   <section class="term-webhook" id="audit-webhook" aria-labelledby="webhook-title">
     <h3 id="webhook-title">Send activity to another system {% if webhook %}<span class="pill ok">on</span>{% else %}<span class="pill">off</span>{% endif %}</h3>
-    <p class="small">For security teams: after each upload, this site posts the new records to your https address as JSON, signed with HMAC-SHA256 (<code>X-Botrbac-Signature: sha256=…</code> over <code>timestamp.body</code>). One try with a short timeout; a record that isn't delivered is not sent again. Recorded commands are left out unless you tick the box.</p>
+    <p class="small">Posts new records to your https address as signed JSON. A failed delivery is not sent again. <a href="{{ site.repo_url }}/blob/main/docs/terminal-reference.md#export-and-webhook">Guide</a></p>
     {% if webhook and webhook.last %}<p class="small muted" id="webhook-last">Last delivery {{ webhook.last.at | epoch | when }}: {% if webhook.last.status %}HTTP {{ webhook.last.status }}{% else %}not delivered ({{ webhook.last.error or "error" }}){% endif %}</p>{% endif %}
     <form class="term-form" method="post" action="/terminal/activity/webhook">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -190,5 +201,5 @@
     {% endif %}
   </section>
   {% endif %}
-</details>
+</div>
 {% endblock %}

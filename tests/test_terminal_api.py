@@ -105,7 +105,7 @@ def test_policy_and_audit_over_http(world, memstore, oauth) -> None:
     sent = c.post(
         "/api/terminal/audit",
         json={
-            "rows": [_row(), _row(decision="deny", reason="not in Read-only")],
+            "rows": [_row(), _row(decision="deny", reason="not in Look only")],
             "tools": ["github/create_issue", "github/get_issue"],
             "unguarded": ["notion"],
             "queued": 3,

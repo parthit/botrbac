@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="ui.css">
+<div class="popup">
+  <h1>Bot RBAC Tab Guard</h1>
+  <div class="muted">Holds a tab to your role's rules while an assistant drives it.</div>
+
+  <div class="status" id="status"><span class="dot"></span><div><b id="status-title">No assistant on this tab</b><span class="muted" id="status-text">Nothing is limited here.</span></div></div>
+
+  <h2>Rules</h2>
+  <ul class="rules" id="rules"></ul>
+  <p class="muted small" id="source"></p>
+  <p class="small" id="note"></p>
+
+  <h2>On this computer <span class="muted plain">· not sent anywhere</span></h2>
+  <ul class="log" id="log"></ul>
+</div>
+<script src="rules.js"></script>
+<script src="popup.js"></script>

@@ -17,7 +17,13 @@ from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
 from tests import dash
 from tests.conftest import OWNER_EMAIL
-from tests.terminal_helpers import bearer, cache_policy, connect_terminal, terminal_app
+from tests.terminal_helpers import (
+    bearer,
+    cache_policy,
+    connect_terminal,
+    log_in_offline,
+    terminal_app,
+)
 
 CLI = [sys.executable, "-m", "botrbac_cli"]
 BASH = shutil.which("bash")
@@ -25,7 +31,7 @@ ZSH = shutil.which("zsh")
 ROLES = [
     {"id": "reviewer", "name": "Reviewer", "patterns": ["github/get_*", "fs/*"]},
     {"id": "reader", "name": "Reader", "patterns": ["github/get_issue"]},
-    {"id": "full", "name": "Full access", "patterns": ["*"]},
+    {"id": "full", "name": "No limits", "patterns": ["*"]},
 ]
 
 
@@ -54,7 +60,7 @@ def test_sessions_only_narrow(monkeypatch) -> None:
     assert _allowed("github/get_issue") and _allowed("fs/read_file")
     assert not _allowed("github/create_issue")
 
-    wider = session.start("Full access", "codex")  # asking for more changes nothing
+    wider = session.start("No limits", "codex")  # asking for more changes nothing
     monkeypatch.setenv(policy.SESSION_ENV, wider["id"])
     assert wider["parent"] == outer["id"] and wider["lineage"] == [outer["id"], wider["id"]]
     assert not _allowed("github/create_issue") and _allowed("fs/read_file")
@@ -64,7 +70,7 @@ def test_sessions_only_narrow(monkeypatch) -> None:
     assert _allowed("github/get_issue") and not _allowed("fs/read_file")
 
     rows = [r for r in AuditQueue().pending() if r["decision"] == "session"]
-    assert [r["role"] for r in rows] == ["Reviewer", "Full access", "Reader"]
+    assert [r["role"] for r in rows] == ["Reviewer", "No limits", "Reader"]
     assert rows[0]["program"] == "claude" and "parent_session_id" not in rows[0]
     assert rows[2]["parent_session_id"] == wider["id"]
 
@@ -88,6 +94,7 @@ def test_session_errors(monkeypatch) -> None:
 
 
 def test_run_hands_the_session_to_child_processes(home, capfd) -> None:
+    log_in_offline()
     _cache()
     child = (
         "import os, subprocess, sys;"
@@ -129,6 +136,7 @@ def _shell(home: Path, shell: str):
 
 @pytest.mark.skipif(BASH is None, reason="bash not installed")
 def test_shell_init_bash(home) -> None:
+    log_in_offline()
     _cache()
     bash = _shell(home, BASH)
     wrapped = bash('claude --botrbac --role reviewer --model x "two words"')
@@ -154,6 +162,7 @@ def test_shell_init_bash(home) -> None:
 
 @pytest.mark.skipif(ZSH is None, reason="zsh not installed")
 def test_shell_init_zsh(home) -> None:
+    log_in_offline()
     _cache()
     r = _shell(home, ZSH)("claude --botrbac --role reviewer hi")
     assert "args:hi" in r.stdout and "session:none" not in r.stdout
@@ -291,6 +300,7 @@ def test_ambiguous_role_name_is_an_error() -> None:
 
 
 def test_signal_exit_code(home) -> None:
+    log_in_offline()
     _cache()
     code = main(["run", "--role", "reviewer", "--", sys.executable, "-c",
                  "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"])  # fmt: skip
@@ -373,3 +383,15 @@ def test_wrap_keeps_a_symlinked_config_a_symlink(home) -> None:
     assert main(["wrap", "cursor", "--file", str(link)]) == 0
     assert link.is_symlink()
     assert "botrbac" in json.loads(real.read_text())["mcpServers"]
+
+
+def test_the_built_in_roles_former_names_still_work() -> None:
+    full = {"id": "full", "name": "No limits", "patterns": ["*"], "builtin": True}
+    look = {"id": "read-only", "name": "Look only", "patterns": ["*/read*"], "builtin": True}
+    pol = {"roles": [look, full]}
+    assert session.find_role(pol, "Read-only") == look
+    assert session.find_role(pol, "Full access") == full
+    # A role of the person's own with that name wins, and nothing else is guessed.
+    own = {"id": "r_1", "name": "Full access", "patterns": ["a/b"]}
+    assert session.find_role({"roles": [look, full, own]}, "full access") == own
+    assert session.find_role({"roles": [{**full, "builtin": False}]}, "Full access") is None

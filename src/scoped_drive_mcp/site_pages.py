@@ -24,6 +24,11 @@ class SitePage:
     updated: dt.date  # shown on the page and used as the sitemap's lastmod
     nav_label: str = ""  # label in the guides menu; empty keeps it out of the menu
 
+    @property
+    def markdown_path(self) -> str:
+        """The same page as Markdown, for AI assistants (site_markdown.py)."""
+        return f"{self.path}.md"
+
 
 @dataclass(frozen=True)
 class FaqItem:
@@ -32,9 +37,10 @@ class FaqItem:
     anchor: str = ""  # id of the question on /faq, so a guide can link straight to it
 
 
-_UPDATED = dt.date(2026, 12, 7)
+_UPDATED = dt.date(2026, 12, 21)
 _NEW = dt.date(2026, 12, 10)
 _RBAC_GUIDE = dt.date(2026, 12, 14)
+_SELF_HOSTING = dt.date(2026, 12, 23)
 
 # The order is the order of the guides menu and of the previous / next links.
 SITE_PAGES: list[SitePage] = [
@@ -51,7 +57,7 @@ SITE_PAGES: list[SitePage] = [
         "/docs/how-it-works",
         "site/how_it_works.html",
         "How Bot RBAC checks every AI assistant call",
-        "How Bot RBAC checks each AI assistant call: the role check, the allowlist check, "
+        "How Bot RBAC checks each AI assistant call: the access level, the Allowed list, "
         "approval links for anything else, and how fast revoking takes effect.",
         _UPDATED,
         "How it works",
@@ -70,7 +76,7 @@ SITE_PAGES: list[SitePage] = [
         "site/connect.html",
         "Connect Claude, ChatGPT or Grok to Bot RBAC",
         "Step by step: connect Claude, ChatGPT, Grok or Cursor to Google Drive through Bot RBAC, "
-        "choose a role, and check that unlisted files are refused.",
+        "choose an access level, and check that unlisted files are refused.",
         _UPDATED,
         "Connect an assistant",
     ),
@@ -113,11 +119,11 @@ SITE_PAGES: list[SitePage] = [
     SitePage(
         "/docs/roles",
         "site/roles.html",
-        "Roles: Read only, Read and edit, Full, named",
-        "What each Bot RBAC role lets an AI assistant do: Read only, Read and edit or Full, plus "
-        "named roles that give one agent only part of your list.",
+        "Access levels: Read only, Read and edit, Full",
+        "What each Bot RBAC access level lets an AI assistant do: Read only, Read and edit or "
+        "Full, plus file lists that give one assistant only part of your list.",
         _UPDATED,
-        "Roles",
+        "Access levels",
     ),
     SitePage(
         "/docs/terminal",
@@ -170,7 +176,7 @@ SITE_PAGES: list[SitePage] = [
         "Self-host Bot RBAC on Vercel's free plan",
         "Run your own copy of Bot RBAC: one Python function on Vercel's free plan plus Upstash "
         "Redis or Postgres, so the encrypted tokens stay with you.",
-        _UPDATED,
+        _SELF_HOSTING,
         "Self-hosting",
     ),
     SitePage(
@@ -199,7 +205,7 @@ FAQ_ITEMS: list[FaqItem] = [
         "What is Bot RBAC?",
         "Bot RBAC is an open-source access-control gateway between AI assistants and your files. "
         "RBAC stands for role-based access control. You connect Claude, ChatGPT, Grok or Cursor "
-        "to one MCP address, tick the Google Drive, Notion or OneDrive items it may use, and "
+        "to one MCP address, allow the Google Drive, Notion or OneDrive items it may use, and "
         "every call is checked against that list before the assistant gets anything back.",
         "what-is-bot-rbac",
     ),
@@ -213,8 +219,8 @@ FAQ_ITEMS: list[FaqItem] = [
     ),
     FaqItem(
         "Does Bot RBAC store my files?",
-        "No. Files an assistant reads pass through and are not kept, sold, used for "
-        "advertising or used to train a model. Bot RBAC stores what it needs to check calls: "
+        "No. Files an assistant reads pass through; Bot RBAC does not keep, sell or train "
+        "on them. The assistant's maker receives them under its own terms. Bot RBAC stores "
         "your lists and the names on them, your connections, encrypted tokens and an activity "
         "log without file contents. A file sent to a paired person is held briefly, encrypted.",
         "store-files",
@@ -222,9 +228,9 @@ FAQ_ITEMS: list[FaqItem] = [
     FaqItem(
         "Which AI assistants work with Bot RBAC?",
         "Claude, ChatGPT, Grok, Cursor and Muse connect with OAuth to one address that ends in "
-        "/mcp, and each connection gets its own role. On your own computer, Bot RBAC Terminal "
-        "puts Claude Code, Codex, Cursor and Gemini CLI behind a role you define on the website, "
-        "including which tools and shell programs they may use.",
+        "/mcp, and each connection gets its own access level. On your computer, Bot RBAC Terminal "
+        "puts Claude Code, Codex, Cursor and Gemini CLI behind a tool role you define on the "
+        "website, including which tools and shell programs they may use.",
         "which-assistants",
     ),
     FaqItem(
@@ -245,7 +251,7 @@ FAQ_ITEMS: list[FaqItem] = [
     ),
     FaqItem(
         "How do I revoke an assistant's access?",
-        "Untick the item on Files, disconnect the assistant under Connections, or disconnect the "
+        "Remove the item on Files, disconnect the assistant under Connections, or disconnect the "
         "whole service. The next call is refused, within about two seconds on every server "
         "instance. Connections also has Disconnect all assistants for emergencies. Anything an "
         "assistant already read is not recalled, so give Read only unless an app must write.",
@@ -279,8 +285,8 @@ FAQ_ITEMS: list[FaqItem] = [
         "What is MCP?",
         "MCP, the Model Context Protocol, is an open standard for connecting AI assistants to "
         "tools and data. An MCP server offers tools such as read_file or search_files, and the "
-        "assistant calls them. Bot RBAC is an MCP server that checks each call against your role "
-        "and Allowed list before it reaches Google Drive, Notion or OneDrive.",
+        "assistant calls them. Bot RBAC is an MCP server that checks each call against the access "
+        "level and Allowed list you set before it reaches Google Drive, Notion or OneDrive.",
         "what-is-mcp",
     ),
     FaqItem(
@@ -324,8 +330,9 @@ def page_for(path: str) -> SitePage | None:
 
 def site_routes() -> list[Route]:
     # Imported here: rendering imports this module for the page menu.
-    from .pages.common import SESSION_COOKIE
-    from .rendering import cached_for_everyone, render, render_plain
+    from .pages.common import SESSION_COOKIES
+    from .rendering import _env, cached_for_everyone, render, render_plain
+    from .site_markdown import guide_markdown
 
     def handler(page: SitePage):  # type: ignore[no-untyped-def]
         async def endpoint(request: Request) -> Response:
@@ -333,7 +340,7 @@ def site_routes() -> list[Route]:
             # and the header marks the current page. The setup-only app has no session.
             if "session" not in request.scope:
                 return render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
-            if SESSION_COOKIE in request.cookies:
+            if any(name in request.cookies for name in SESSION_COOKIES):
                 return render(request, page.template, page=page, site_pages=SITE_PAGES)
             # No session cookie: this is the page every visitor gets, so the CDN may keep
             # it. It is built without looking at the session, because the session
@@ -346,8 +353,26 @@ def site_routes() -> list[Route]:
 
         return endpoint
 
+    def markdown_handler(page: SitePage):  # type: ignore[no-untyped-def]
+        async def endpoint(_: Request) -> Response:
+            html = render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
+            base = str(_env.globals["site"]["base_url"])  # type: ignore[index]
+            text = guide_markdown(
+                bytes(html.body).decode(), page.path, base, page.updated.isoformat()
+            )
+            response = Response(text, media_type="text/markdown; charset=utf-8")
+            if base:
+                # The page is the one to index and to cite; this is the same text again.
+                response.headers["link"] = f'<{base}{page.path}>; rel="canonical"'
+            return cached_for_everyone(response)
+
+        return endpoint
+
     routes = [Route(p.path, handler(p), methods=["GET"]) for p in SITE_PAGES]
+    routes += [Route(p.markdown_path, markdown_handler(p), methods=["GET"]) for p in SITE_PAGES]
     if any(p.path == "/docs" for p in SITE_PAGES):
         # A hand-typed /docs/ would otherwise reach the catch-all and a 404.
         routes.append(Route("/docs/", lambda _: RedirectResponse("/docs", 308), methods=["GET"]))
+        # The nav calls the guides "Help", so a guessed /help lands there too.
+        routes.append(Route("/help", lambda _: RedirectResponse("/docs", 308), methods=["GET"]))
     return routes

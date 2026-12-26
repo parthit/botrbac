@@ -58,7 +58,7 @@ NO_TOOLS = "none"
 BUILTIN: dict[str, Role] = {
     READ_ONLY: Role(
         READ_ONLY,
-        "Read-only",
+        "Look only",
         [
             "*/read*",
             "*/get*",
@@ -78,16 +78,17 @@ BUILTIN: dict[str, Role] = {
         ],
         builtin=True,
         description=(
-            "Tools whose names start with read, get, list or search, and Claude Code's "
+            "Can look, can't change files or run commands. Allows tools whose names start with "
+            "read, get, list or search, and Claude Code's "
             "Read, Grep, Glob, LS and ToolSearch (which only loads MCP tool definitions), "
             "Cursor's Read and Gemini CLI's glob. "
-            "No shell, no edits. This goes by the name only: check what each server's "
+            "It goes by the name only: check what each server's "
             "tools really do."
         ),
     ),
     FULL: Role(
         FULL,
-        "Full access",
+        "No limits",
         ["*"],
         builtin=True,
         description="Every tool on every server, and all of an agent's own tools.",
@@ -100,6 +101,8 @@ BUILTIN: dict[str, Role] = {
         description="Blocks every tool. Use it to pause a terminal.",
     ),
 }
+# What the built-in roles were called before 2026-12-22, for Activity rows that say so.
+FORMER_NAMES = {"Read-only": READ_ONLY, "Full access": FULL}
 # What a new terminal gets. A terminal whose role was deleted gets No tools instead.
 DEFAULT_ROLE = READ_ONLY
 
@@ -130,7 +133,7 @@ class TerminalRoles:
         return _load(raw) if raw else None
 
     def effective(self, email: str, role_id: str | None) -> Role:
-        """The role a terminal runs with. No role set means the default (Read-only). A
+        """The role a terminal runs with. No role set means the default (Look only). A
         role that is set but cannot be found (deleted, or a record that fails its
         signature check) means No tools: never a different set than the person chose."""
         if not role_id:

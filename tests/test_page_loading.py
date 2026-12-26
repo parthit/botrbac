@@ -10,7 +10,8 @@ import pytest
 from tests.dash import client, login, post
 
 PREFETCH = {"sec-purpose": "prefetch"}
-FLASH = "Allowed “Projects” for the assistant."
+MENU_LINKS = "#site-nav > a[href], main nav.tabs a[href]"
+FLASH = "Allowed “Projects” for your assistants."
 
 
 @pytest.fixture
@@ -30,7 +31,7 @@ def test_signed_in_pages_name_the_prefetch_rules(owner_c) -> None:
     assert "immutable" in rules.headers["cache-control"]
     where = json.loads(rules.content)["prefetch"][0]["where"]["and"]
     # Only the header menu and page tabs: plain pages, never a download or a form.
-    assert {"selector_matches": "#site-nav > a[href], main nav.tabs a[href]"} in where
+    assert {"selector_matches": MENU_LINKS} in where
 
 
 def test_signed_out_pages_prefetch_nothing(p2_app) -> None:

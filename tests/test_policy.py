@@ -18,6 +18,7 @@ from scoped_drive_mcp.policy import (
     require,
 )
 from scoped_drive_mcp.server import UnguardedToolError, create_mcp
+from tests.conftest import offered
 
 VALID_ARGS = {
     "search_files": {"query": "plan"},
@@ -114,8 +115,23 @@ GMAIL_DRAFT_TOOLS = {"gmail_create_draft", "gmail_draft_reply"}
 # Files on messages: listed only for a connected app whose owner turned on
 # attachments:read (test_attachments.py), so never for these token-only principals.
 ATTACHMENT_TOOLS = {"list_attachments", "get_attachment"}
+# Calling APIs with the keys a person saved: only on a deployment that turned Keys on.
+KEYS_TOOLS = {
+    "keys_list",
+    "keys_list_endpoints",
+    "keys_call",
+    "keys_save_endpoint",
+    "keys_save_note",
+}
+# The Vault: registered only where ENCRYPTION_KEY is set, and only ever listed for a
+# connected app whose owner turned Vault on (test_vault.py), never for these tokens.
+VAULT_TOOLS = {"vault_list", "vault_read"}
+VAULT_SAVE_TOOLS = {"vault_save"}
 OPTIONAL_TOOLS = (
     GMAIL_DRAFT_TOOLS
+    | KEYS_TOOLS
+    | VAULT_TOOLS
+    | VAULT_SAVE_TOOLS
     | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | ONEDRIVE_WRITE_TOOLS
@@ -149,6 +165,8 @@ VIEWER_EXPECTED = (
     | ONEDRIVE_READ_TOOLS
     | TWITTER_READ_TOOLS
     | GMAIL_READ_TOOLS
+    | KEYS_TOOLS
+    | VAULT_TOOLS
     | DROP_READ_TOOLS
 )
 EXPECTED = {
@@ -166,6 +184,7 @@ EXPECTED = {
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
+    | VAULT_SAVE_TOOLS
     | GMAIL_DRAFT_TOOLS,
     Role.ADMIN: set(VALID_ARGS)
     | {"list_checkouts"}
@@ -177,11 +196,14 @@ EXPECTED = {
     | ONEDRIVE_READ_TOOLS
     | TWITTER_READ_TOOLS
     | GMAIL_READ_TOOLS
+    | VAULT_TOOLS
     | DROP_READ_TOOLS
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
-    | GMAIL_DRAFT_TOOLS,
+    | GMAIL_DRAFT_TOOLS
+    | KEYS_TOOLS
+    | VAULT_SAVE_TOOLS,
 }
 
 FORBIDDEN_TOOL_WORDS = ("move", "share", "permission", "delete", "parent")
@@ -253,7 +275,7 @@ async def test_list_tools_filtered_by_role(service) -> None:
     for role in Role:
         token = current_principal.set(Principal(token_name="t", role=role))
         try:
-            names = {t.name for t in await mcp.list_tools()}
+            names = offered([t.model_dump() for t in await mcp.list_tools()])
         finally:
             current_principal.reset(token)
         assert names == EXPECTED[role] - OPTIONAL_TOOLS - ATTACHMENT_TOOLS
@@ -376,3 +398,12 @@ async def test_a_tool_put_into_the_manager_directly_is_neither_listed_nor_callab
     finally:
         current_principal.reset(token)
     assert ran == []
+
+
+def test_every_tool_has_words_for_the_activity_page() -> None:
+    """Without an entry Activity falls back to "used <item>": say what the tool does."""
+    from scoped_drive_mcp.humanize import _TOOL_TEXT
+
+    every = set().union(*ROLE_TOOLS.values())
+    missing = sorted(every - set(_TOOL_TEXT))
+    assert not missing, f"add these to _TOOL_TEXT in humanize.py: {missing}"

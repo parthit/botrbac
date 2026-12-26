@@ -7,7 +7,8 @@ import pytest
 from mcp.types import Tool as MCPTool
 
 from scoped_drive_mcp.rendering import PUBLIC_PAGE_CACHE
-from scoped_drive_mcp.server import _without_titles, lean_tool
+from scoped_drive_mcp.server import _plain_optionals, _without_titles, lean_tool
+from scoped_drive_mcp.tool_families import _ONLY_WITH
 from tests.conftest import make_settings
 from tests.dash import client, login, post
 from tests.test_mcp_oauth import INIT, LIST, bearer, call_tool, connect
@@ -78,7 +79,9 @@ def test_an_output_schema_that_says_something_is_kept() -> None:
     assert lean_tool(MCPTool(**base)).outputSchema is None
 
 
-def test_the_listed_tools_keep_their_arguments_and_lose_the_padding(connected, p2_app) -> None:
+def test_the_listed_tools_keep_their_arguments_and_lose_the_padding(
+    connected, p2_app, everything_set_up
+) -> None:
     c, token = connected
     tools, size = _listed(c, token)
     registered = {t.name: t for t in p2_app.state.mcp._tool_manager.list_tools()}
@@ -86,19 +89,32 @@ def test_the_listed_tools_keep_their_arguments_and_lose_the_padding(connected, p
     for tool in tools:
         full = registered[tool["name"]].parameters
         schema = tool["inputSchema"]
+        args = schema.get("properties", {})
+        # What a merged tool takes on top (tool_families.py) is tested in test_tool_surface.
+        merged = "service" in args and "service" not in full["properties"]
+        if merged:
+            for name in {"service", "owner", "content_base64"} - set(full["properties"]):
+                args.pop(name, None)
+        # An argument only a connection with another switch can use is left out, and works.
+        left = set(full["properties"]) - set(args)
+        assert left <= {arg for name, arg in _ONLY_WITH if name == tool["name"]}, tool["name"]
         # The same arguments, required ones, types and descriptions.
-        assert set(schema.get("properties", {})) == set(full.get("properties", {}))
-        assert schema.get("required", []) == full.get("required", [])
+        needed = set(full.get("required", []))
+        assert set(schema.get("required", [])) == needed - ({"content"} if merged else set())
         for name, arg in schema.get("properties", {}).items():
-            assert arg == _without_titles(full["properties"][name])
+            assert arg == _plain_optionals(_without_titles(full))["properties"][name]
             assert not isinstance(arg.get("title"), str)
         assert not isinstance(schema.get("title"), str)
-        assert tool["description"] == registered[tool["name"]].description
+        assert tool["description"].startswith(registered[tool["name"]].description)
+        assert merged or tool["description"] == registered[tool["name"]].description
         assert tool["annotations"]
     plan = next(t for t in tools if t["name"] == "start_plan")
     assert "title" in plan["inputSchema"]["properties"]
-    # 48.4 KB before this audit for the same connection.
-    assert size < 42_500, size
+    # 48.4 KB before that audit for the same connection, with everything set up.
+    assert size < 38_500, (
+        f"tools/list is {size} bytes, over its 38,500-byte budget: shorten tool descriptions, "
+        "or raise the budget here and say why in the commit"
+    )
 
 
 def test_a_tool_still_answers_with_structured_content(connected) -> None:
@@ -247,7 +263,7 @@ def test_the_page_the_cdn_keeps_is_the_one_a_signed_out_visitor_always_got(p2_ap
     fresh = client(p2_app).get(path)
     visitor = client(p2_app)
     assert visitor.get("/auth/login").status_code == 303  # leaves a session cookie
-    assert visitor.cookies.get("sdm_session")
+    assert visitor.cookies.get("__Host-sdm_session") or visitor.cookies.get("sdm_session")
     with_cookie = visitor.get(path)
     assert fresh.status_code == with_cookie.status_code == 200
     assert with_cookie.headers["cache-control"] == "no-store"

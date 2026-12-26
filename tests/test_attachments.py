@@ -19,7 +19,9 @@ from scoped_drive_mcp.bridge.attachments import (
     MAX_ATTACHMENTS,
     OVERFLOW_NAME,
     AttachmentRights,
+    _download_key,
     clean_filename,
+    prepare,
 )
 from scoped_drive_mcp.config import Role
 from scoped_drive_mcp.policy import (
@@ -36,6 +38,7 @@ from scoped_drive_mcp.policy import (
 from scoped_drive_mcp.store import MemoryStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, post
+from tests.fences import plain
 from tests.mail import READER, SENDER, self_pair
 from tests.test_agent_roles import role_connect
 from tests.test_mcp_oauth import call_tool, connect, tool_names
@@ -113,7 +116,7 @@ def test_send_and_read_happy_path() -> None:
 
         text = box.get_attachment(OWNER_EMAIL, files[0]["attachment_id"], ALL)
         assert "ship it" in text["content_text"]
-        assert text["content_text"].startswith("<<<UNTRUSTED BOT-BRIDGE MESSAGE>>>")
+        assert plain(text["content_text"]).startswith("<<<UNTRUSTED BOT-BRIDGE MESSAGE>>>")
         image = box.get_attachment(OWNER_EMAIL, files[1]["attachment_id"], ALL)
         assert base64.b64decode(image["content_base64"]) == PNG
         assert image["next_byte_offset"] is None
@@ -287,6 +290,28 @@ def test_the_permissions_are_off_until_the_owner_turns_them_on() -> None:
         tools_off=_switches(attachments_read=True),
     )
     assert has_permission(reader, ATTACHMENT_READ) and not has_permission(reader, ATTACHMENT_SEND)
+
+
+def test_the_permissions_give_nothing_with_the_mailbox_off() -> None:
+    """Red team 2026-12-17: with the mailbox off and Send attachments on, an upload for a
+    message still opened. Files go only on messages, so both switches need the mailbox."""
+    off = _switches(mailbox=False, attachments_send=True, attachments_read=True)
+    app = Principal(token_name="app", role=Role.ADMIN, grant_id="g", tools_off=off)
+    assert not has_permission(app, ATTACHMENT_SEND)
+    assert not has_permission(app, ATTACHMENT_READ)
+
+
+def test_content_the_parser_cannot_take_is_refused_as_input() -> None:
+    """Red team 2026-12-17: these raised an internal error instead of a refusal."""
+    deep = {"filename": "a.json", "mime_type": "application/json"}
+    deep["content_text"] = "[" * 200_000 + "]" * 200_000
+    with pytest.raises(MailboxError) as raised:
+        prepare([deep])
+    assert raised.value.code == "attachment_type_mismatch"
+    lone = {"filename": "a.txt", "mime_type": "text/plain", "content_text": "ok \ud800"}
+    with pytest.raises(MailboxError) as raised:
+        prepare([lone])
+    assert raised.value.code == "invalid_input"
 
 
 def test_a_named_role_holds_them_only_when_its_owner_ticks_them_with_its_mailbox() -> None:
@@ -668,7 +693,9 @@ def _pair_apps(c, a: str, b: str, call) -> str:
     return link_id
 
 
-def test_apps_get_the_tools_only_once_switched_on_and_refusals_are_audited(owner_c, capsys) -> None:
+def test_apps_get_the_tools_only_once_switched_on_and_refusals_are_audited(
+    owner_c, capsys, everything_set_up
+) -> None:
     mail_only = {
         "features_shown": "mailbox,attachments_send,attachments_read",
         "feature_mailbox": "on",
@@ -738,7 +765,7 @@ def test_a_download_link_stops_once_the_app_may_no_longer_read(owner_c, p2_app) 
     path = opened["download_url"].split("://", 1)[1].split("/", 1)[1]
     assert owner_c.get("/" + path).content == PNG
     token = path.rsplit("/", 1)[1]
-    reader = json.loads(p2_app.state.mailbox.store.get(f"bridge:attdl:{token}"))["r"]
+    reader = json.loads(p2_app.state.mailbox.store.get(_download_key(token)))["r"]
     grant_id = reader.split("#", 1)[1]
 
     off = {k: v for k, v in on.items() if k != "feature_attachments_read"}
@@ -746,7 +773,7 @@ def test_a_download_link_stops_once_the_app_may_no_longer_read(owner_c, p2_app) 
     assert owner_c.get("/" + path).status_code == 403
 
 
-def test_two_roles_hand_over_a_file_within_their_own_limits(owner_c) -> None:
+def test_two_roles_hand_over_a_file_within_their_own_limits(owner_c, everything_set_up) -> None:
     def save(name, item, **att):
         form = {
             "mailbox_shown": "1",
