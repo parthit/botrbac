@@ -6,7 +6,7 @@
 <h1>Files</h1>
 {{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
 {% if roles %}
-<p class="muted lead" id="audience-lead">Assistants can use everything here, unless you connected them through a <a href="/connections#roles">file list</a>. A file list opens only the items marked with its name or with <b>All file lists</b>.{% if roles | selectattr("mailbox") | list %} <span id="audience-mail-note">An assistant on a file list that may message your other assistants can pass on what its files say, including the ones marked for all file lists.</span>{% endif %}</p>
+<p class="muted lead" id="audience-lead">Assistants can use everything here, unless you connected them through a <a href="/connections#roles">file list</a>. A file list opens only the items marked with its name or with <b>All file lists</b>.{% if roles | selectattr("mailbox") | list %} <span id="audience-mail-note">An assistant on a file list that may message your other assistants can tell them what its files say and pass them files to read, including the ones marked for all file lists.</span>{% endif %}</p>
 {% else %}
 <p class="muted lead">Every assistant you connected can use these. A folder includes everything in it.</p>
 {% endif %}

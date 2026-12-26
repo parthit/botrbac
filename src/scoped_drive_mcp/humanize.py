@@ -745,6 +745,12 @@ def _owner_row(
         "pairing_cancel": ("You cancelled a pairing invite.", _DONE),
         "pairing_dismiss": ("You removed an ended pairing from your list.", _DONE),
         "pairing_purge": ("You deleted the stored messages of a pairing.", _DONE),
+        "pairing_passing": (
+            "You turned off passing files on a pairing."
+            if record.get("mode") == "off"
+            else "You turned on passing files on a pairing.",
+            _DONE,
+        ),
         "webhook_save": ("You saved an assistant’s wake-up.", _DONE),
         "webhook_remove": ("You removed an assistant’s wake-up.", Badge("", "Removed", "–")),
         "webhook_approve": ("You approved an assistant’s new wake-up address.", _DONE),

@@ -58,6 +58,7 @@ from .common import (
     preview_untrusted,
     quoted,
 )
+from .passing import passing_period
 
 # What each side does next, told to the assistant with the task so it need not guess.
 _NEXT = {
@@ -1066,6 +1067,7 @@ class CollabMixin:
                 )
             out[link_id] = {
                 "autonomy": self._autonomy(link_id),
+                "passing": passing_period(link) is not None,
                 "sides": sides,
                 "notes": [
                     {**self._note_view(note), "text": str(note["text"])}

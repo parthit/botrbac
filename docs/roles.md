@@ -89,7 +89,7 @@ What the box does and does not do:
   `search_messages`, `read_board`, `write_board`, `erase_board`, and the plan tools `start_plan`,
   `list_plans`, `get_plan`, `update_step`, `change_plan`). Messages and board notes are text, up to
   16 KB (16384 bytes). A message can name files from the sender's own list, and the reader may then
-  read those too ([passing a file](mailbox.md#passing-a-file)). Copies of files go with a message only if you
+  read those too, unless you turned that off for the pairing ([passing a file](mailbox.md#passing-a-file)). Copies of files go with a message only if you
   also tick the attachment boxes ([below](#files-on-messages)).
 - [Checkouts](mailbox.md#checkouts-one-assistant-at-a-time-on-a-file) are not part of a list, with or
   without this box: `checkout`, `checkin` and `list_checkouts` are refused through a list's address. A

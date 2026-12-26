@@ -99,7 +99,8 @@ P_PRIORITY = choice(
     *PRIORITIES, description="low does not start the other assistant; urgent is read first."
 )
 P_FILE_IDS = Field(
-    description="Ids of files or pages it is about. The reader can open each Drive file you can.",
+    description="Ids of files or pages it is about. The reader can open each Drive file you can, "
+    "unless your human turned that off.",
     json_schema_extra=limits(maxItems=MAX_FILE_IDS),
 )
 P_STATUS = choice(

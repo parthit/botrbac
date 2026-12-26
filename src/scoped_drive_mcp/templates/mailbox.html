@@ -64,7 +64,12 @@
   <dl class="grant pair-access" id="access-{{ link.link_id }}">
     {% for side in d.sides %}<dt>{{ side.name }} may</dt><dd>{{ access_text(side.access) }}</dd>{% endfor %}
   </dl>
-  <form method="post" action="/bridge/{{ link.link_id }}/autonomy" id="autonomy-{{ link.link_id }}"{% if d.autonomy != "act" %} data-confirm="Let {% for side in d.sides %}{{ side.name }} ({{ access_text(side.access) }}){% if not loop.last %} and {% endif %}{% endfor %} act on each other’s requests without asking you first? {% for side in differ %}{{ side.other }} may do more than {{ side.name }}, so it keeps asking you about what {{ side.name }} sends unless you ticked the box. {% endfor %}Each still uses only its own files and tools, plus the files the other passes it to read, and every message stays listed here."{% endif %}>
+  <form class="role-form" method="post" action="/bridge/{{ link.link_id }}/passing" id="passing-{{ link.link_id }}">
+    {{ back() }}
+    <label class="check"><input type="checkbox" name="passing" value="on"{% if d.passing %} checked{% endif %}> <span>Pass each other files to read</span></label>
+    <div class="actions"><button type="submit">Save</button></div>
+  </form>
+  <form method="post" action="/bridge/{{ link.link_id }}/autonomy" id="autonomy-{{ link.link_id }}"{% if d.autonomy != "act" %} data-confirm="Let {% for side in d.sides %}{{ side.name }} ({{ access_text(side.access) }}){% if not loop.last %} and {% endif %}{% endfor %} act on each other’s requests without asking you first? {% for side in differ %}{{ side.other }} may do more than {{ side.name }}, so it keeps asking you about what {{ side.name }} sends unless you ticked the box. {% endfor %}Each still uses only its own files and tools, plus any file the other passes it to read, and every message stays listed here."{% endif %}>
     {{ back() }}
     {% if d.autonomy == "act" %}
     <p><span class="pill ok"><span aria-hidden="true">✓</span> Works without asking</span> <span class="muted">Each may do what the other asks with the tools it already has, and reply, without waiting for you.</span></p>

@@ -125,7 +125,8 @@ How an assistant proves who it is and what its role lets it call.
   read every message. Its text can repeat what the sender's own files say, and the Drive files it names in
   `file_ids` are [passed](mailbox.md#passing-a-file): the reader may read them outside its own role. Only a file
   the sender's own role reaches is passed (never a folder, nor one it was itself passed), to read whatever the
-  reader's level, while the message, the pairing, the reader's mailbox and the owner's Allowed list all still
+  reader's level, while the message, the pairing, its **Pass each other files to read** box (ticked until the owner
+  unticks it), the reader's mailbox and the owner's Allowed list all still
   stand. Each is checked on every read, and the record is signed. An assistant steered by a document could
   pass a file its human did not mean to hand over, as it could already repeat that file's text.
 - <a id="tokens"></a>**Tokens:** only SHA-256 hashes are stored on the server and compared in constant time. Tokens you give to

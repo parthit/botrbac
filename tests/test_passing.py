@@ -6,10 +6,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from scoped_drive_mcp.bridge import Mailbox
+from scoped_drive_mcp.bridge import Mailbox, MailboxError
 from scoped_drive_mcp.bridge.common import Access
 from scoped_drive_mcp.mcp_oauth import GRANTS_KEY
-from scoped_drive_mcp.store import MemoryStore
+from scoped_drive_mcp.store import MemoryStore, SignedStore
 from tests.conftest import EVE, OWNER_EMAIL, unsealed
 from tests.dash import csrf, post
 from tests.mail import READER, SENDER, THIRD, as_assistant, cross_pair, self_pair
@@ -318,3 +318,133 @@ def test_another_person_is_never_passed_a_file() -> None:
     }
     box._choose_passed(message)
     assert "passed" not in message
+
+
+# ---- the tick box on the pairing --------------------------------------------
+
+MAILBOX = "/activity?tab=mailbox"
+
+
+def tick(c, link_id: str, on: bool):
+    form = {"passing": "on"} if on else {}
+    return post(c, f"/bridge/{link_id}/passing", next=MAILBOX, **form)
+
+
+def ticked(c, link_id: str) -> bool:
+    form = c.get(MAILBOX).text.split(f'id="passing-{link_id}"')[1].split("</form>")[0]
+    return " checked" in form
+
+
+def test_the_box_is_ticked_until_the_person_unticks_it(pair) -> None:
+    c, as_grok, as_claude, link_id = pair
+    assert ticked(c, link_id)  # a new pairing, whose record says nothing, as an old one's
+    as_grok("send_message", body="here", file_ids=["loose-doc"])
+    assert as_claude("read_file", file_id="loose-doc")["isError"] is False
+
+    # Off: what was passed closes, and nothing more is passed, either way.
+    assert tick(c, link_id, False).status_code == 303
+    assert not ticked(c, link_id)
+    refused(as_claude("read_file", file_id="loose-doc"))
+    refused(as_claude("export_file", file_id="loose-doc"))
+    sent = as_grok("send_message", body="again", file_ids=["loose-doc"])
+    assert sent["isError"] is False
+    assert "opened_for_reader" not in sent["structuredContent"]
+    assert "turned off passing files" in sent["structuredContent"]["files_not_opened"]
+    refused(as_claude("read_file", file_id="loose-doc"))
+    back = as_claude("send_message", body="x", file_ids=["proj-notes"])["structuredContent"]
+    assert "files_not_opened" in back
+    refused(as_grok("read_file", file_id="proj-notes"))
+
+    # On again: neither the file passed before nor the one named while off comes back.
+    assert tick(c, link_id, True).status_code == 303
+    assert ticked(c, link_id)
+    refused(as_claude("read_file", file_id="loose-doc"))
+    refused(as_grok("read_file", file_id="proj-notes"))
+    new = as_grok("send_message", body="now", file_ids=["loose-doc"])["structuredContent"]
+    assert new["opened_for_reader"] == ["loose-doc"] and "files_not_opened" not in new
+    assert as_claude("read_file", file_id="loose-doc")["isError"] is False
+    # Saving it as it is does not close what is open.
+    tick(c, link_id, True)
+    assert as_claude("read_file", file_id="loose-doc")["isError"] is False
+    activity = c.get("/activity").text
+    assert "You turned off passing files" in activity and "You turned on passing files" in activity
+
+
+def test_a_message_without_files_says_nothing_of_passing(pair) -> None:
+    c, as_grok, _as_claude, link_id = pair
+    tick(c, link_id, False)
+    assert "files_not_opened" not in as_grok("send_message", body="hi")["structuredContent"]
+
+
+def test_only_the_person_changes_the_box(pair) -> None:
+    c, _as_grok, _as_claude, link_id = pair
+    c.post(f"/bridge/{link_id}/passing", data={"next": MAILBOX})  # no CSRF token
+    assert ticked(c, link_id)
+
+    box, _now = _box()
+    own = self_pair(box)
+    for who in (SENDER, READER):
+        with as_assistant(who), pytest.raises(MailboxError) as exc:
+            box.set_passing(OWNER_EMAIL, own, False)
+        assert exc.value.code == "permission_denied"
+    with pytest.raises(MailboxError) as exc:
+        box.set_passing(EVE, own, False)
+    assert exc.value.code == "not_found"
+    # Nor is it a setting of a pairing between two people, or of one not approved yet.
+    with pytest.raises(MailboxError) as exc:
+        box.set_passing(OWNER_EMAIL, cross_pair(box), False)
+    assert exc.value.code == "not_found"
+    waiting = self_pair(box, b=THIRD, approve=False)
+    with pytest.raises(MailboxError) as exc:
+        box.set_passing(OWNER_EMAIL, waiting, False)
+    assert exc.value.code == "invalid_state"
+
+
+def test_the_other_switches_leave_the_box_alone() -> None:
+    box, _now = _box()
+    link_id = self_pair(box)
+    box.set_passing(OWNER_EMAIL, link_id, False)
+    box.set_autonomy(OWNER_EMAIL, link_id, "act")
+    box.set_trust(OWNER_EMAIL, link_id, "a", False)
+    box.relabel_assistant(OWNER_EMAIL, SENDER.grant_id, "Grok 2")
+    details = box.pair_details(OWNER_EMAIL)[link_id]
+    assert details["passing"] is False and details["autonomy"] == "act"
+
+
+@pytest.mark.parametrize("value", [None, True, 1, "", [], {"on": True}])
+def test_a_value_nobody_wrote_reads_as_off(value) -> None:
+    box, _now = _box()
+    link_id = self_pair(box)
+    key = f"bridge:link:{link_id}"
+    box.store.set(key, json.dumps({**json.loads(box.store.get(key)), "passing": value}))
+    assert box.pair_details(OWNER_EMAIL)[link_id]["passing"] is False
+    with as_assistant(SENDER):
+        sent = box.send_message(OWNER_EMAIL, link_id, "here", file_ids=["doc"])
+    assert "files_not_opened" in sent
+    assert box.was_passed(OWNER_EMAIL, READER.grant_id, "doc") is False
+
+
+@pytest.mark.parametrize("forge", ["edited", "unsigned", "removed"])
+def test_a_rewritten_pairing_record_does_not_turn_it_on(forge) -> None:
+    raw = MemoryStore()
+    box = Mailbox(SignedStore(raw, b"k" * 32, require=True))
+    box.access_of = lambda _grant: Access("viewer", "folder-b")
+    box.can_open = lambda _id: True
+    link_id = self_pair(box)
+    with as_assistant(SENDER):
+        box.send_message(OWNER_EMAIL, link_id, "here", file_ids=["doc"])
+    assert box.was_passed(OWNER_EMAIL, READER.grant_id, "doc") is True
+    box.set_passing(OWNER_EMAIL, link_id, False)
+    key = f"bridge:link:{link_id}"
+    stored = raw.get(key)
+    plain = json.loads(unsealed(stored))
+    del plain["passing"]
+    if forge == "edited":
+        raw.set(key, ".".join([*stored.split(".", 2)[:2], json.dumps(plain)]))
+    elif forge == "unsigned":
+        raw.set(key, json.dumps(plain))
+    else:
+        raw.delete(key)
+    assert box.was_passed(OWNER_EMAIL, READER.grant_id, "doc") is False
+    with as_assistant(SENDER), pytest.raises(MailboxError):
+        box.send_message(OWNER_EMAIL, link_id, "here", file_ids=["doc"])

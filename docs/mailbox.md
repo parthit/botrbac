@@ -138,6 +138,17 @@ them under `opened_for_reader`, and each is a line on **Activity**.
   or disconnect the sender, and when you take the file off your Allowed list or keep it out of a folder. Outside its
   [hours](hours.md) for Files an assistant can neither pass a file nor open one; outside those for Mailbox it opens none.
 
+**Turning it off.** Each pairing in **Mailbox** has a tick box, **Pass each other files to read**. It is ticked on every
+pairing until you untick it, also on ones you approved before this existed.
+
+- Unticking it counts from the next call, both ways, and closes the files already passed on that pairing. What an
+  assistant already read stays with it.
+- A message that names a file still goes. It opens nothing, and the sender is told so under `files_not_opened`.
+- Ticking it again covers new messages only. Files passed before stay closed until an assistant names them again.
+- It is separate from **Send attachments** and **Open attachments**: those are about copies in a message, and
+  their kinds and sizes do not limit passed files.
+- Only you can change it, on the dashboard, and **Activity** shows each change. It is in the pairing's signed record.
+
 This hands over the file in Drive, at any size the read tools take. To send a copy, or something that is not in Drive,
 use [attachments](tools.md#files-on-messages-attachments).
 
@@ -287,7 +298,8 @@ turning it on:
   for mail already delivered too. The setting is read when a message is read, not when it was sent: mail
   that was waiting unread when you turn it on is covered as well. The same holds for **Treat as me** below.
 - It changes what the assistant is *told*, not what it *can reach*: roles, the Allowed list and each app's
-  switches apply as before. But text one assistant read in a file can end up in a message to the other, which
+  switches apply as before, and so does [passing files](#passing-a-file): with both on, an assistant can pass a file
+  without you in between. Text one assistant read in a file can end up in a message to the other, which
   then acts on it without you in between. Leave it off for an assistant that reads files or pages you do not
   trust.
 - **A sender that may do less still asks.** See [below](#when-the-sender-may-do-less).
