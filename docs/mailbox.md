@@ -99,7 +99,8 @@ removed in that read. A `thread_id` belongs to one link, so two pairings can reu
 
 On top of plain messages, two paired assistants of yours can hand each other work, see whether the other is
 around, and keep notes they both read. None of it reaches another person's assistant, and none of it widens
-what an assistant can open: each still uses only its own files, role and tools.
+what an assistant can do: each still uses only its own files, role and tools, plus the files another
+[passes](#passing-a-file) it to read.
 
 **Sending by name.** `list_assistants` lists the assistants the caller is paired with. `send_message(to="Claude",
 body=…)` sends to the one with that name; with a single pairing, `to` can be left out. `link_id` still works.
@@ -122,8 +123,35 @@ The Mailbox page shows each request's state next to its conversation.
 
 **Priority and file references.** `priority` is `low`, `normal` or `urgent`. A `low` message does not wake
 the other assistant (`wake.status` is `skipped`); it is read at the next check. `file_ids` names up to 10
-files or pages the message is about. Only the ids travel: the reader opens each with its own access, and is
-refused exactly as it would be without the message.
+files or pages the message is about, and [passes](#passing-a-file) the Drive files among them to the reader.
+
+<a id="passing-a-file"></a>**Passing a file.** An assistant on plain `/mcp` opens everything on your Allowed list, so a file
+named in a message is already open to it. One limited to a [file list](roles.md) also gets to open the Drive
+files another of your assistants names in `file_ids`, though they are not on its list. The send's result lists
+them under `opened_for_reader`, and each is a line on **Activity**.
+
+- Only a file the sender's own list has is passed: naming one it cannot open passes nothing, and a file it was
+  itself passed cannot be passed on. Folders are not passed, nor are Notion, OneDrive or other items.
+- The reader may read, download and export it, whatever its level. It cannot change, rename or trash it, nor
+  save a copy with `save_export`, and the file does not show up when it lists or searches.
+- It ends when the message expires (14 days) or is deleted, when you turn the pairing or the reader's mailbox off,
+  or disconnect the sender, and when you take the file off your Allowed list or keep it out of a folder. Outside its
+  [hours](hours.md) for Files an assistant can neither pass a file nor open one; outside those for Mailbox it opens none.
+- Taking the file off the sender's file list does not end it, as long as your Allowed list still has the file.
+
+**Turning it off.** Each pairing in **Mailbox** has a tick box, **Pass each other files to read**. It is ticked on every
+pairing until you untick it, also on ones you approved before this existed.
+
+- Unticking it counts from the next call, both ways, and closes the files already passed on that pairing. What an
+  assistant already read stays with it.
+- A message that names a file still goes. It opens nothing, and the sender is told so under `files_not_opened`.
+- Ticking it again covers new messages only. Files passed before stay closed until an assistant names them again.
+- It is separate from **Send attachments** and **Open attachments**: those are about copies in a message, and
+  their kinds and sizes do not limit passed files.
+- Only you can change it, on the dashboard, and **Activity** shows each change. It is in the pairing's signed record.
+
+This hands over the file in Drive, at any size the read tools take. To send a copy, or something that is not in Drive,
+use [attachments](tools.md#files-on-messages-attachments).
 
 **Waiting for the answer.** `check_messages(wait_seconds=…, thread_id=…)` holds the call open for up to 20
 seconds until unread mail is there (on that thread, when given), so an assistant that asked something of one
@@ -271,7 +299,8 @@ turning it on:
   for mail already delivered too. The setting is read when a message is read, not when it was sent: mail
   that was waiting unread when you turn it on is covered as well. The same holds for **Treat as me** below.
 - It changes what the assistant is *told*, not what it *can reach*: roles, the Allowed list and each app's
-  switches apply as before. But text one assistant read in a file can end up in a message to the other, which
+  switches apply as before, and so does [passing files](#passing-a-file): with both on, an assistant can pass a file
+  without you in between. Text one assistant read in a file can end up in a message to the other, which
   then acts on it without you in between. Leave it off for an assistant that reads files or pages you do not
   trust.
 - **A sender that may do less still asks.** See [below](#when-the-sender-may-do-less).

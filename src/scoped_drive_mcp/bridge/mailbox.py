@@ -20,6 +20,7 @@ from .common import Access, _iso
 from .holds import HoldsMixin
 from .mail import MailMixin
 from .pairing import PairingMixin
+from .passing import PassingMixin
 from .plans import PlansMixin
 from .webhooks import WebhookMixin
 
@@ -32,6 +33,7 @@ class Mailbox(
     HoldsMixin,
     WebhookMixin,
     AttachmentMixin,
+    PassingMixin,
 ):
     def __init__(
         self,
@@ -72,6 +74,10 @@ class Mailbox(
         self.access_of: Callable[[str], Access | None] | None = None
         # The rights a download link's reader has now (attachments.py `open_download`).
         self.reader_rights: Callable[[str, str | None], AttachmentRights | None] | None = None
+        # Files passed with a message (passing.py). server.py sets the first, tools/mailbox.py
+        # the second.
+        self.can_open: Callable[[str], bool] | None = None
+        self.on_passed: Callable[[str, str], None] | None = None
         self.wake = wake or WakeSettings()
         # Called with (a, b) when two people stop being paired, so each person's Sharing
         # list stops naming the other: re-pairing later must not bring that access back.

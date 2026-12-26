@@ -43,7 +43,7 @@
 {% endif %}
 <section id="pairs" aria-labelledby="pairs-title">
 <h2 id="pairs-title">Paired assistants</h2>
-<p class="muted">Two of your own assistants can message each other. Tell one “Start a Bot RBAC pairing”, give its code to the other, then approve here.</p>
+<p class="muted">Two of your own assistants can message each other and pass each other files to read. Tell one “Start a Bot RBAC pairing”, give its code to the other, then approve here.</p>
 <p class="muted" id="pairs-people">To share files with a person, use <a href="/sharing">Sharing</a>.</p>
 {% for link in pairs %}
 {% set pair = link.assistants | join(" and ") %}
@@ -64,7 +64,12 @@
   <dl class="grant pair-access" id="access-{{ link.link_id }}">
     {% for side in d.sides %}<dt>{{ side.name }} may</dt><dd>{{ access_text(side.access) }}</dd>{% endfor %}
   </dl>
-  <form method="post" action="/bridge/{{ link.link_id }}/autonomy" id="autonomy-{{ link.link_id }}"{% if d.autonomy != "act" %} data-confirm="Let {% for side in d.sides %}{{ side.name }} ({{ access_text(side.access) }}){% if not loop.last %} and {% endif %}{% endfor %} act on each other’s requests without asking you first? {% for side in differ %}{{ side.other }} may do more than {{ side.name }}, so it keeps asking you about what {{ side.name }} sends unless you ticked the box. {% endfor %}Each still uses only the files and tools it already has, and every message stays listed here."{% endif %}>
+  <form class="role-form" method="post" action="/bridge/{{ link.link_id }}/passing" id="passing-{{ link.link_id }}">
+    {{ back() }}
+    <label class="check"><input type="checkbox" name="passing" value="on"{% if d.passing %} checked{% endif %}> <span>Pass each other files to read</span></label>
+    <div class="actions"><button type="submit">Save</button></div>
+  </form>
+  <form method="post" action="/bridge/{{ link.link_id }}/autonomy" id="autonomy-{{ link.link_id }}"{% if d.autonomy != "act" %} data-confirm="Let {% for side in d.sides %}{{ side.name }} ({{ access_text(side.access) }}){% if not loop.last %} and {% endif %}{% endfor %} act on each other’s requests without asking you first? {% for side in differ %}{{ side.other }} may do more than {{ side.name }}, so it keeps asking you about what {{ side.name }} sends unless you ticked the box. {% endfor %}Each still uses only its own files and tools, plus any file the other passes it to read, and every message stays listed here."{% endif %}>
     {{ back() }}
     {% if d.autonomy == "act" %}
     <p><span class="pill ok"><span aria-hidden="true">✓</span> Works without asking</span> <span class="muted">Each may do what the other asks with the tools it already has, and reply, without waiting for you.</span></p>
@@ -154,7 +159,7 @@
   </form>
   {% elif link.status == "pending_approval" %}
   {{ head("pending", "●", "Needs your approval", pair) }}
-  <p class="muted">These two assistants want to message each other. Approve only if you asked for this.</p>
+  <p class="muted">These two assistants want to message each other and pass each other files to read. Approve only if you asked for this.</p>
   <dl class="grant">
     <dt>Invite</dt><dd>{{ started_text(link.made_by) }}</dd>
     <dt>Joined</dt><dd>{{ started_text(link.started_by) }}</dd>

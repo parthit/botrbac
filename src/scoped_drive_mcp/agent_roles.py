@@ -16,8 +16,8 @@ A role only ever narrows the connection it is used through:
   connected app using the role may pair with, and exchange short text with, this person's
   other assistants, and with nobody else (policy.AGENT_ROLE_MAIL_TOOLS; the mailbox
   narrows itself for such a caller, see `Assistant.scoped` in bridge/common.py). Messages
-  are the one way anything crosses between two roles, and each assistant still opens
-  only its own role's files.
+  are the one way anything crosses between two roles: their text, and the files one
+  assistant passes the other to read (bridge/passing.py).
 
 The owner can also mark allowlisted items for every assistant (`AgentRoles.shared`, set on
 Files, Allowed). Every role reaches those too, at its own level, so common files are not
