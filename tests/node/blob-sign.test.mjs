@@ -397,6 +397,7 @@ test("the real SDK asks for the token this function needs, and its version is th
     if (name === "pathname" || /^vercel-blob-(delegation|signature)$/.test(name)) continue;
     signed.push(`${name}=${value}`);
   }
+  // Operation, pathname and the 7 limits makeHandler sets. One more or less is worth a look.
   assert.equal(signed.length, 9);
   const mac = createHmac("sha256", "client-secret").update(signed.sort().join("\n")).digest("base64url");
   assert.equal(query.get("vercel-blob-signature"), mac);
