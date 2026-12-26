@@ -370,6 +370,19 @@ def test_the_box_is_ticked_until_the_person_unticks_it(pair) -> None:
     assert "You turned off passing files" in activity and "You turned on passing files" in activity
 
 
+def test_the_page_hears_that_the_box_was_saved(pair) -> None:
+    """The box saves itself. An answer the page cannot read would tick it again."""
+    c, _as_grok, _as_claude, link_id = pair
+    asked = {"Accept": "application/json"}
+    data = {"csrf": csrf(c, MAILBOX), "next": MAILBOX}
+    saved = c.post(f"/bridge/{link_id}/passing", data=data, headers=asked)
+    assert saved.status_code == 200 and saved.json()["ok"] is True
+    assert "can’t pass each other files" in saved.json()["message"]
+    assert not ticked(c, link_id)
+    gone = c.post("/bridge/lnk_no_such/passing", data=data, headers=asked)
+    assert gone.json()["ok"] is False
+
+
 def test_a_message_without_files_says_nothing_of_passing(pair) -> None:
     c, as_grok, _as_claude, link_id = pair
     tick(c, link_id, False)

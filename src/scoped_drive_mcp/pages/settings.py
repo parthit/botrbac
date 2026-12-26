@@ -622,6 +622,7 @@ def settings_pages(
             "trust",
         ):
             return render(request, "error.html", 404, message="That page is not available.")
+        back = safe_next(form.get("next") or "/sharing?tab=people")
         purge = form.get("purge") == "on"
         # Boxes ticked on a form that showed both assistants' access (mailbox.html).
         fields = {"a": "accept_a", "b": "accept_b", "me": "accept"}
@@ -643,19 +644,17 @@ def settings_pages(
                 accept,
             )
         except MailboxError as exc:
-            flash(request, "error", exc.message)
-        else:
-            # Pairings decide who can read the Sharing list, so every change is on record.
-            audit_owner(
-                f"pairing_{action.replace('-', '_')}",
-                link=link_id,
-                purge="1" if purge else None,
-                mode=mode,
-                side=(form.get("key") or None) if action == "trust" else None,
-                accepted=",".join(sorted(accept)) or None,
-            )
-            flash(request, "ok", message)
-        return RedirectResponse(safe_next(form.get("next") or "/sharing?tab=people"), 303)
+            return action_done(request, "error", exc.message, back)
+        # Pairings decide who can read the Sharing list, so every change is on record.
+        audit_owner(
+            f"pairing_{action.replace('-', '_')}",
+            link=link_id,
+            purge="1" if purge else None,
+            mode=mode,
+            side=(form.get("key") or None) if action == "trust" else None,
+            accepted=",".join(sorted(accept)) or None,
+        )
+        return action_done(request, "ok", message, back)
 
     async def checkout_release(request: Request, form: dict[str, str]) -> Response:
         """The person releases what one of their assistants checked out."""

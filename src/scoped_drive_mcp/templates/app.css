@@ -1935,6 +1935,7 @@ button.is-busy::after, .btn.is-busy::after {
 .hash-tabs[data-show] > section.is-shown { display: block; }
 .hash-tabs[data-show] > section > h2:first-child { margin-top: 8px; }
 form.role-form { display: grid; gap: 14px; margin: 14px 0 4px; padding: 16px 0 0; border-top: 1px solid var(--line); }
+.pair-access + form.role-form { margin-bottom: 18px; }
 form.role-form .role-level label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-weight: 600; }
 form.role-form select { width: min(100%, 280px); }
 .role-form fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 6px; }
