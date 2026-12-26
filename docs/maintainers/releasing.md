@@ -114,7 +114,7 @@ exists in the provenance, PyPI and MCP Registry jobs only, and `contents: write`
   git tag -a vX.Y.Z -m "Bot RBAC X.Y.Z" && git push origin vX.Y.Z
   ```
 - **A job failed for a reason outside the code** (PyPI or GitHub was down): Actions → the run → **Re-run
-  failed jobs**. Jobs that passed are not run again.
+  failed jobs**. Jobs that passed are not run again. A later merge does not retry a release that has started.
 - **"CLI tests and install (macOS)" was cancelled without running a step.** No macOS runner was free in
   time; the job did not fail. Re-run failed jobs, as above. It stays a required part of "Checks" on
   purpose: a release is checked on a Mac before it is published. A pull request shows the job as

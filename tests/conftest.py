@@ -3,7 +3,9 @@ import gc
 import hashlib
 import inspect
 import secrets
+import time
 from collections.abc import Callable, Sequence
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -12,6 +14,7 @@ from mcp.server.fastmcp.tools import base as _tool_base
 from mcp.server.fastmcp.utilities.func_metadata import ArgModelBase, FuncMetadata
 
 from scoped_drive_mcp import auth as _auth
+from scoped_drive_mcp import ratelimit as _ratelimit
 from scoped_drive_mcp.access import AccessRequests, AccessService
 from scoped_drive_mcp.config import Settings
 from scoped_drive_mcp.drive_client import FOLDER_MIME, SHORTCUT_MIME
@@ -166,6 +169,21 @@ def offered(tools: list[dict[str, Any]]) -> set[str]:
             if value != DRIVE:
                 names.add(FAMILIES[tool["name"]][value].tool)
     return names
+
+
+@pytest.fixture(autouse=True)
+def _a_whole_rate_limit_window(monkeypatch) -> None:
+    """Start every rate-limit window when the test starts.
+
+    Limits count per minute (or hour) of the clock. A test whose requests ran as one minute
+    turned into the next got a second allowance and failed."""
+    late = time.time() % 86400
+
+    def clock() -> float:
+        return time.time() - late
+
+    monkeypatch.setattr(_ratelimit, "time", SimpleNamespace(time=clock))
+    monkeypatch.setitem(_ratelimit.AccountLimiter.__init__.__kwdefaults__, "clock", clock)
 
 
 @pytest.fixture
