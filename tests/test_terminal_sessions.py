@@ -204,9 +204,11 @@ def test_ctrl_c_in_a_terminal_reaches_the_agent_once_and_does_not_end_it(home) -
         assert run.poll() is None  # still going
     finally:
         os.killpg(run.pid, signal.SIGKILL)
-        run.wait()
-        os.close(keyboard)
+        # Before the wait: on macOS a program does not finish exiting while its terminal
+        # holds text nobody read, here the ^C it echoed. Closing the other end drops it.
         os.close(terminal)
+        os.close(keyboard)
+        run.wait(timeout=20)
 
 
 def test_run_of_something_that_is_not_a_program(home, capfd) -> None:
