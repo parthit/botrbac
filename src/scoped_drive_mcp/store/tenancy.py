@@ -29,7 +29,7 @@ from .wrappers import (
     usable_email,
 )
 
-# One logger name for the whole package, the one `store.py` logged under.
+# One logger name for the whole package, which log searches use.
 logger = logging.getLogger("scoped_drive_mcp.store")
 
 
@@ -53,10 +53,21 @@ ACCOUNT_NO_ID = "no_id"  # Google did not say which account this is
 ACCOUNT_NO_SIGNING = "no_signing"  # this store cannot verify records, so none is kept
 
 
-def _account_id_key(email: str) -> str:
+def account_id_key(email: str) -> str:
     # tenant_prefix refuses an address that could break out of its own key.
     tenant_prefix(email)
     return ACCOUNT_ID_KEY + email
+
+
+def _first_seen(raw: str | None) -> str | None:
+    """The date in a person's USERS_INDEX entry."""
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw).get("created_at")
+    except ValueError:
+        return None
+    return str(value) if value else None
 
 
 def _account_id_digest(sub: str) -> str:
@@ -122,14 +133,9 @@ class TenantDirectory:
         self._index_session(email, key, ttl)
         return sid
 
-    def session_alive(self, sid: Any, email: str) -> bool:
-        if not isinstance(sid, str) or not sid:
-            return False
-        return self.store.get(_session_key(sid)) == email
-
     def signed_in(self, sid: Any, email: str) -> bool:
-        """`session_alive` and `is_known_user` together, in one round trip: every
-        dashboard page asks both before it does anything else."""
+        """Whether this session is open for `email` and `email` is a known user, in one
+        round trip: every dashboard page asks both before it does anything else."""
         if not isinstance(sid, str) or not sid:
             return False
         session, known = self.store.read_many([(_session_key(sid), None), (USERS_INDEX, email)])
@@ -168,6 +174,21 @@ class TenantDirectory:
             self.store.hdel(index, other)
         self.store.hset(index, key, str(now + ttl))
 
+    def open_sessions(self, email: str, sid: Any = None) -> list[tuple[float, bool]]:
+        """This address's open sessions, newest first: (when each ends, whether it is the
+        one `sid` names)."""
+        mine = _session_key(sid) if isinstance(sid, str) and sid else ""
+        now = time.time()
+        found = []
+        for key, expires in self.store.hgetall(_sessions_index(email)).items():
+            try:
+                until = float(expires)
+            except ValueError:
+                continue
+            if until > now:
+                found.append((until, key == mine))
+        return sorted(found, reverse=True)
+
     def end_sessions(self, email: str) -> int:
         """End every dashboard session this address has open. Returns how many were
         listed. A session opened before sessions were listed is not among them and
@@ -179,8 +200,8 @@ class TenantDirectory:
             self.store.hdel(index, key)
         return len(keys)
 
-    def actor_store(self) -> ActorStore:
-        return ActorStore(self.store, self.admin_email)
+    def actor_store(self, *, strict: bool = False) -> ActorStore:
+        return ActorStore(self.store, self.admin_email, strict=strict)
 
     # ---- which Google account an address is ----------------------------------------
 
@@ -191,7 +212,7 @@ class TenantDirectory:
 
     def _stored_account_id(self, email: str) -> tuple[str | None, str]:
         """(the stored digest, what the record is: _NONE, _OK, _UNREADABLE, _EARLIER_KEY)."""
-        key = _account_id_key(email)
+        key = account_id_key(email)
         store = self._signing_store()
         if store is None:
             # Nothing here can be verified, so nothing here is a binding.
@@ -238,7 +259,7 @@ class TenantDirectory:
             return ACCOUNT_NO_SIGNING
         store = self._signing_store()
         assert store is not None
-        key = _account_id_key(email)
+        key = account_id_key(email)
         digest = _account_id_digest(sub)
         value = f"{store.key_id()}:{digest}"
         stored, state = self._stored_account_id(email)
@@ -296,7 +317,7 @@ class TenantDirectory:
         """Forget which Google account an address is, so the next sign-in with it binds
         again. For the admin only: whoever signs in next gets that person's account."""
         had = self.account_id_bound(email)
-        self.store.delete(_account_id_key(email))
+        self.store.delete(account_id_key(email))
         return had
 
     def has_owner_refresh(self, email: str) -> bool:
@@ -314,24 +335,15 @@ class TenantDirectory:
             self.store.hset(USERS_INDEX, email, json.dumps({"created_at": utc_now()}))
 
     def created_at(self, email: str) -> str | None:
-        raw = self.store.hget(USERS_INDEX, email)
-        if not raw:
-            return None
-        try:
-            value = json.loads(raw).get("created_at")
-        except ValueError:
-            return None
-        return str(value) if value else None
-
-    def stored_bot_email(self, email: str) -> str | None:
-        record = self.vault_for(email).bot()
-        if not record or not record.get("t"):
-            return None
-        bot = record.get("email")
-        return str(bot) if bot else None
+        return _first_seen(self.store.hget(USERS_INDEX, email))
 
     def known_users(self) -> list[str]:
-        found = set(self.store.hgetall(USERS_INDEX))
-        if self.admin_email and self.has_owner_refresh(self.admin_email):
-            found.add(self.admin_email)
-        return sorted(found, key=lambda email: (self.created_at(email) or "", email))
+        return list(self.people())
+
+    def people(self) -> dict[str, str | None]:
+        """Everyone with an account here and when they first signed in, earliest first."""
+        found = {e: _first_seen(raw) for e, raw in self.store.hgetall(USERS_INDEX).items()}
+        admin = self.admin_email
+        if admin and admin not in found and self.has_owner_refresh(admin):
+            found[admin] = None
+        return dict(sorted(found.items(), key=lambda item: (item[1] or "", item[0])))

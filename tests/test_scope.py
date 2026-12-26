@@ -16,6 +16,7 @@ from scoped_drive_mcp.service import DOC_MIME, RENAMER_PROPERTY, WRITER_PROPERTY
 from tests.conftest import EVE, OWNER_EMAIL, ROOT, build_tree, make_settings
 from tests.dash import client, login, mcp_call, post
 from tests.fake_drive import compile_query
+from tests.fences import plain
 from tests.test_external_sharing import _error, _pair
 from tests.test_multi_user import CAROL, _app, _mcp
 from tests.test_peer_edit import _editor_app, _set
@@ -275,7 +276,7 @@ def test_individual_search_page_is_not_shrunk_to_max_results(drive, clock) -> No
     assert ids == {"granted-zzzz"}
 
 
-def test_individual_search_runs_above_the_old_file_cap(drive, clock) -> None:
+def test_search_finds_a_file_allowed_on_its_own(drive, clock) -> None:
     drive.add("solo", "unique-needle", "text/plain", [ROOT], b"unique-needle")
     drive.add("other-file", "other-needle", "text/plain", [ROOT], b"other-needle")
     guard = ScopeGuard(
@@ -284,7 +285,6 @@ def test_individual_search_runs_above_the_old_file_cap(drive, clock) -> None:
         ttl=60,
         clock=clock,
         allowlist=lambda: {"solo": "text/plain", "other-file": "text/plain"},
-        max_individual_files=1,
     )
     ids = {f["id"] for f in guard.search("unique-needle", 10, fields="id,name")}
     assert ids == {"solo"}
@@ -393,7 +393,7 @@ def test_peer_marks_live_in_app_properties_that_other_editors_cannot_touch(share
     read = mcp_call(owner, "read_file", file_id=cleared)["structuredContent"]
     assert read["content_trust"] == "untrusted_peer"
     assert read["written_by"] == EVE
-    assert read["content"].startswith(external.SHARED_START)
+    assert plain(read["content"]).startswith(external.SHARED_START)
     meta = mcp_call(owner, "get_metadata", file_id=rewritten)["structuredContent"]
     assert meta["written_by"] == EVE
     # A file marked only the old way is still untrusted (it can add the flag, never clear it).

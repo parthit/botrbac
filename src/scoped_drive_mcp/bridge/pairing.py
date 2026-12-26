@@ -11,7 +11,9 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+from ..audit import app_tag
 from ..store import KeyValueStore
+from ..untrusted import MAX_NAME, safe_label
 from .common import (
     _INVITE_ALPHABET,
     INVITE_TTL,
@@ -23,8 +25,13 @@ from .common import (
     _next_step,
     _parties,
     _self_addr,
+    by_tool,
     current_assistant,
+    no_such_pairing,
 )
+from .webhooks import HOOK_ASK, HOOK_NOTE
+
+logger = logging.getLogger(__name__)
 
 
 class PairingMixin:
@@ -46,6 +53,7 @@ class PairingMixin:
     _purge: Callable[[str], int]
     # From `WebhookMixin`: an assistant that is removed loses its wake-up webhook.
     _index_hook: Callable[[str, str, bool], None]
+    _hook_rows: Callable[[str, str], dict[str, dict[str, Any]]]
     # From `HoldsMixin`: an assistant that is removed gives up the files it held.
     _drop_holds: Callable[[str, str], None]
     # From `CollabMixin`: a pairing that is turned off loses its board.
@@ -98,11 +106,6 @@ class PairingMixin:
             "unread": unread,
         }
 
-    def needs_approval_count(self, email: str) -> int:
-        """Pairings waiting on this person's approval. Cheap enough for every page's nav."""
-        people, own = self.needs_approval_counts(email)
-        return people + own
-
     def needs_approval_counts(self, email: str) -> tuple[int, int]:
         """Pairings waiting on this person's approval: (with other people, between two of
         their own assistants). The dashboard shows the first on Sharing, the second on
@@ -124,7 +127,8 @@ class PairingMixin:
                     own += 1
                 else:
                     people += 1
-        return people, own
+        # A wake-up an assistant wants to point elsewhere waits on the same page.
+        return people, own + len(self._hook_rows(HOOK_ASK, you))
 
     def list_links(self, email: str) -> dict[str, Any]:
         you = _email(email)
@@ -313,6 +317,7 @@ class PairingMixin:
                     "created_at": _iso(now),
                     "invite_expires_at": _iso(expires),
                 }
+                link["made_by"] = self._acting()
                 assistant = current_assistant.get()
                 if assistant is not None:
                     link["grant_a"] = assistant.grant_id
@@ -384,8 +389,72 @@ class PairingMixin:
                 raise MailboxError(
                     "invite_taken", "That invite was already used by another person."
                 )
+        link = self._note_joined(link, you)
         self.store.hset(f"bridge:user:{you}", link_id, link["created_at"])
         return self._public_link(link, you)
+
+    def _acting(self) -> dict[str, Any]:
+        """Who is starting or joining a pairing, for the card its human decides on: one of
+        their assistants (its name and app tag, from its grant), an API token, or the
+        human on the dashboard."""
+        assistant = current_assistant.get()
+        if assistant is not None:
+            name = safe_label(assistant.label, MAX_NAME) or "Assistant"
+            who = {"how": "assistant", "label": name, "app": app_tag(assistant.grant_id)}
+        else:
+            who = {"how": "token" if by_tool() else "dashboard"}
+        return {**who, "at": self._iso()}
+
+    def _note_joined(self, link: dict[str, Any], you: str) -> dict[str, Any]:
+        """Write who joined into the signed link record, once, without losing a change
+        made to that record at the same moment."""
+        key = f"bridge:link:{link['link_id']}"
+        replace = getattr(self.store, "replace", None) or self.store.swap
+        joined = {**self._acting(), "email": you}
+        for _ in range(4):
+            raw = self.store.get(key)
+            try:
+                current = json.loads(raw) if raw else None
+            except json.JSONDecodeError:
+                current = None
+            if raw is None or not isinstance(current, dict):
+                break
+            if current.get("joined_by"):
+                return current
+            updated = {**current, "joined_by": joined}
+            if replace(key, raw, json.dumps(updated)):
+                return updated
+        # The card then says it is not known who joined, which reads as a warning.
+        logger.warning("could not record who joined a pairing")
+        return link
+
+    @staticmethod
+    def _started_by(link: dict[str, Any], side: str) -> dict[str, Any]:
+        """How this person's side of a pairing began. Only ever shown to that person: which
+        assistants the other one has is not their business."""
+        noted = link.get("made_by" if side == "a" else "joined_by")
+        if isinstance(noted, dict) and noted.get("how"):
+            out = {k: noted[k] for k in ("how", "label", "app", "at") if noted.get(k)}
+        elif side == "a" and link.get("grant_a"):  # from before this was noted
+            label = safe_label(link.get("label_a"), MAX_NAME) or "Assistant"
+            out = {"how": "assistant", "label": label, "at": link.get("created_at")}
+        else:
+            out = {"how": "unknown"}
+        return {**out, "did": "made" if side == "a" else "joined"}
+
+    def _shows_code(self, link: dict[str, Any], you: str) -> bool:
+        """Whether this caller may see the invite code. An assistant sees only a code it
+        made (or one it was given and joined with): with any other it could hand out, or
+        use up, an invite its human made for someone."""
+        if not by_tool():
+            return True
+        assistant = current_assistant.get()
+        if link["email_a"] != you:
+            return False
+        if assistant is not None:
+            return link.get("grant_a") == assistant.grant_id
+        made = link.get("made_by")
+        return isinstance(made, dict) and made.get("how") == "token"
 
     def _self_join(self, link: dict[str, Any]) -> bool:
         """Whether this call is a different assistant of the invite's creator joining it.
@@ -446,6 +515,7 @@ class PairingMixin:
             "same_account": True,
             "grant_b": assistant.grant_id,
             "label_b": assistant.label,
+            "joined_by": {**self._acting(), "email": you},
         }
         self.store.set(f"bridge:link:{link_id}", json.dumps(link))
         return self._public_link(link, you)
@@ -459,6 +529,9 @@ class PairingMixin:
         self.store.delete(f"bridge:hookerr:{slot}")
         self.store.delete(f"bridge:hooklast:{slot}")
         self._index_hook(you, slot, False)
+        self.store.hdel(f"bridge:hookwas:{you}", grant_id)
+        for kind in (HOOK_ASK, HOOK_NOTE):
+            self.store.hdel(f"bridge:user:{you}", kind + grant_id)
         self._drop_holds(you, grant_id)
         ended = 0
         for link_id in self._user_link_ids(you):
@@ -512,7 +585,7 @@ class PairingMixin:
                 break
             else:
                 # Lost every race on this record. It keeps the old name until the next rename.
-                logging.getLogger(__name__).warning("relabel_link_gave_up")
+                logger.warning("a pairing kept changing; it keeps the assistant's old name")
         return changed
 
     def _public_link(self, link: dict[str, Any], you: str) -> dict[str, Any]:
@@ -536,7 +609,8 @@ class PairingMixin:
             peer_approved = self._approved(link["link_id"], peer_side, link=link)
         page = self._page(own=bool(link.get("own_only")))
         code_live = self._invite_live(link)
-        show_code = status in ("awaiting_peer", "pending_approval") and code_live
+        code_open = status in ("awaiting_peer", "pending_approval") and code_live
+        show_code = code_open and self._shows_code(link, you)
         needs_you = status == "pending_approval" and not you_approved
         ended = self._ended(link["link_id"]) if status == "revoked" else None
         shown = status
@@ -557,6 +631,7 @@ class PairingMixin:
             # False for an invite made through a named role: only this person's own
             # assistants may join it (see `_redeem`). The Sharing page reads this.
             "peer_can_join": not link.get("own_only"),
+            "started_by": self._started_by(link, "a" if you == link["email_a"] else "b"),
             **({"invite_code": link["invite_code"]} if show_code else {}),
             **(
                 {"invite_expires_at": link["invite_expires_at"]}
@@ -579,7 +654,11 @@ class PairingMixin:
                 "Give this invite code to another of your human's own assistants. It joins "
                 "with request_link, then your human approves the pair on the Activity page "
                 "(Mailbox). Another person cannot join this invite."
-                if link.get("own_only") and shown == "awaiting_peer"
+                if link.get("own_only") and shown == "awaiting_peer" and show_code
+                else "This invite was made by your human or by another assistant, so its code "
+                "is not shown here. Nobody has joined it yet. For a code of your own, call "
+                "request_link."
+                if shown == "awaiting_peer" and not show_code
                 else _next_step(shown, you_approved, peer, ended, you)
             ),
         }
@@ -622,6 +701,8 @@ class PairingMixin:
             "peer_email": you,
             "peer_label": peer_label,
             "assistants": [link.get("label_a") or "Assistant", link.get("label_b") or "Assistant"],
+            "made_by": self._started_by(link, "a"),
+            "started_by": self._started_by(link, "b"),
             "grant_ids": [link.get("grant_a"), link.get("grant_b")],
             "created_by_you": side in (None, "a"),
             **({"approval_url": page} if needs_you else {}),
@@ -655,9 +736,8 @@ class PairingMixin:
             link = self._link(link_id)
             if link is None or link["email_a"] != you or not self._invite_live(link):
                 continue
-            assistant = current_assistant.get()
-            if assistant is not None and link.get("grant_a") not in (None, assistant.grant_id):
-                continue
+            if not self._shows_code(link, you):
+                continue  # one its human or another assistant made
             if not self._in_scope(link):
                 continue  # a named role is not handed the person's dashboard invite
             if self.store.get(f"bridge:invite:{link['invite_code']}") != link_id:
@@ -723,7 +803,7 @@ class PairingMixin:
             self._purge_board(link["link_id"])
         except Exception:
             # The pairing is off either way; the notes then end at their own expiry.
-            logging.getLogger(__name__).warning("board_purge_failed", exc_info=True)
+            logger.warning("could not delete the board of an ended pairing", exc_info=True)
         peer = self._peer(link["link_id"])
         if self.on_unpaired is None or link.get("same_account") or not peer:
             return
@@ -735,7 +815,7 @@ class PairingMixin:
         except Exception:
             # The pairing is already off, which ends access on its own. A person named on
             # an item stays named; they still read nothing until a pairing is approved.
-            logging.getLogger(__name__).warning("unpair_prune_failed", exc_info=True)
+            logger.warning("could not take an unpaired person off the shared items", exc_info=True)
 
     def _mark_ended(self, link: dict[str, Any], at: str) -> None:
         """Write `ended_at` into the link record without losing a change someone else
@@ -772,9 +852,9 @@ class PairingMixin:
     def _require_party(self, you: str, link_id: str) -> dict[str, Any]:
         link = self._link(link_id)
         if link is None or you not in _parties(link, self._peer(link_id)):
-            raise MailboxError("not_found", "No matching link for this person.")
+            raise MailboxError("not_found", no_such_pairing())
         if not self._in_scope(link):
-            raise MailboxError("not_found", "No matching link for this person.")
+            raise MailboxError("not_found", no_such_pairing())
         return link
 
     def _in_scope(self, link: dict[str, Any]) -> bool:
@@ -978,4 +1058,5 @@ class PairingMixin:
         return data if isinstance(data, dict) and data.get("link_id") else None
 
     def _user_link_ids(self, email: str) -> list[str]:
-        return list(self.store.hgetall(f"bridge:user:{email}"))
+        fields = self.store.hgetall(f"bridge:user:{email}")
+        return [f for f in fields if not f.startswith((HOOK_ASK, HOOK_NOTE))]

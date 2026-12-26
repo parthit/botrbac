@@ -23,9 +23,9 @@ import pytest
 from scoped_drive_mcp import paging
 from scoped_drive_mcp.drive_client import FOLDER_MIME
 from scoped_drive_mcp.policy import AGENT_ROLE_TOOLS
-from scoped_drive_mcp.scope import InvalidInputError, ScopeGuard, TrashedError
+from scoped_drive_mcp.scope import InvalidInputError, OutOfScopeError, ScopeGuard, TrashedError
 from scoped_drive_mcp.service import XLSX_MIME, DriveService, decode_text
-from tests.conftest import BASE_URL, ROOT, make_settings
+from tests.conftest import BASE_URL, EVE, ROOT, make_settings
 from tests.dash import client, login, mcp_call, post
 from tests.office_files import minimal_xlsx
 from tests.test_agent_roles import error_text, role_call, save_role
@@ -71,10 +71,10 @@ def test_the_guard_tells_a_trashed_item_from_one_outside(drive, clock) -> None:
     guard = ScopeGuard(drive, ROOT, ttl=60, clock=clock)
     with pytest.raises(TrashedError):
         guard.assert_in_scope("trashed-txt")
-    assert guard.trashed_in_scope("trashed-txt")
     assert not guard.is_in_scope("trashed-txt")
     drive.files["outside-file"].trashed = True
-    assert not guard.trashed_in_scope("outside-file")
+    with pytest.raises(OutOfScopeError):
+        guard.assert_in_scope("outside-file")
 
 
 # ---- request_access after a denial is an error ----------------------------------------
@@ -98,6 +98,7 @@ def test_list_drops_pages_and_says_when_it_is_cut_short(setup) -> None:  # noqa:
     _app, owner_c, eve = setup
     for n in range(3):
         assert _send(eve, name=f"cv-{n}.pdf")["isError"] is False
+    post(owner_c, "/drops/allow", person=EVE, what="assistants", on="1")
     first = mcp_call(owner_c, "list_drops", max_results=2)["structuredContent"]
     assert len(first["drops"]) == 2 and first["truncated"] is True
     rest = mcp_call(owner_c, "list_drops", max_results=2, page_token=first["next_page_token"])[
@@ -215,7 +216,9 @@ def test_download_file_continues_from_a_byte_offset(drive, service) -> None:
 
 def test_the_read_to_the_end_note_names_a_tool_that_can_go_on() -> None:
     assert "byte_offset" in paging.READ_TO_THE_END
-    for note in (paging.READ_TO_THE_END_ONEDRIVE, paging.READ_TO_THE_END_NOTION):
+    # OneDrive's bytes come a part at a time too, from its own service and not from Drive.
+    assert 'download_file with service="onedrive"' in paging.READ_TO_THE_END_ONEDRIVE
+    for note in (paging.READ_TO_THE_END_NOTION,):
         assert "download_file" not in note and "export_file" not in note
 
 

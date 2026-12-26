@@ -20,15 +20,35 @@ programs itself (`make`, `npm run`, `find -exec`, a script) runs whatever it run
 limits what an agent asks the shell to do; it is not a sandbox.
 """
 
+import os
 import re
 import shlex
+from pathlib import Path
 from typing import Any, NamedTuple
 
-# Agent name -> the names of its shell tool. Add an agent here to check its commands.
+from . import envvars, gitcmd, progopts
+from .runs import runs_anything
+from .shelltypes import SPLITTABLE as _SPLITTABLE
+from .shelltypes import CommandError, Values
+from .shelltypes import Token as _Token
+
+__all__ = [
+    "SHELL_TOOLS",
+    "CommandError",
+    "command_text",
+    "given_command",
+    "is_shell_tool",
+    "names_shell",
+    "programs",
+    "runs_command",
+]
+
+# Agent name -> the names of its shell tool. The one list of them: the `cmd/` rules
+# (check.py) and the protected files (protect.py) both ask runs_command, below.
 SHELL_TOOLS: dict[str, frozenset[str]] = {
     "claude-code": frozenset({"Bash"}),
     # Codex's hooks name its shell `Bash` (codex-rs/hooks); `shell` is its older name.
-    "codex": frozenset({"shell", "Bash"}),
+    "codex": frozenset({"shell", "Bash", "exec_command", "local_shell"}),
     # Cursor's beforeShellExecution, as agents.py hands it to check.
     "cursor": frozenset({"Shell"}),
     "gemini": frozenset({"run_shell_command"}),
@@ -255,61 +275,61 @@ _EVALUATED_NAMES = _ARITHMETIC_NAMES | {
     "PROMPT", "PROMPT2", "PROMPT3", "PROMPT4", "RPROMPT", "RPROMPT2", "RPS1", "RPS2",
     "SPROMPT", "BASH_XTRACEFD", "SHELLOPTS", "BASHOPTS", "CDPATH", "GLOBIGNORE",
 }  # fmt: skip
-# Variables that make git (and the programs git starts) run another program, whose value
-# is a command line: `GIT_SSH_COMMAND='touch x' git fetch`. The value is checked as a
-# command of its own (`GIT_EDITOR=true` needs cmd/true). EDITOR, VISUAL and PAGER are
-# what git falls back on.
-_PROGRAM_VARIABLES = frozenset(
-    {"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_SSH", "GIT_SSH_COMMAND",
-     "GIT_ASKPASS", "SSH_ASKPASS", "GIT_EXTERNAL_DIFF", "GIT_PROXY_COMMAND", "EDITOR",
-     "VISUAL", "PAGER"}
-)  # fmt: skip
-# Variables that point git at another repository, config, work tree or set of programs,
-# which can name a program for it to run (`core.fsmonitor`, hooks, aliases): refused,
-# except the values that only switch a config file off.
-_GIT_VARIABLES = frozenset(
-    {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CONFIG", "GIT_CONFIG_GLOBAL",
-     "GIT_CONFIG_SYSTEM", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_EXEC_PATH",
-     "GIT_TEMPLATE_DIR"}
-)  # fmt: skip
-_GIT_VARIABLE = re.compile(r"GIT_CONFIG_(?:KEY|VALUE)_[0-9]+")
-_HARMLESS_GIT_VALUES = {
-    "GIT_CONFIG_GLOBAL": "/dev/null",
-    "GIT_CONFIG_SYSTEM": "/dev/null",
-    "GIT_CONFIG_COUNT": "0",
-}
 _NAME_SUBSCRIPT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\[")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-# A wrapper's option or its value that the shell could split into more words (brace
-# expansion, a variable, a glob, `~`) moves which word is the program: `env -u{X,} ls rm`
-# is `env -uX -u ls rm`. `{}` alone is literal (`xargs -I {}`).
-_SPLITTABLE = re.compile(r"[$*?\[\]{}]")
+# Builtins whose words are not names of variables to set: `test HOME = x`, `kill`.
+_NAMES_NO_VARIABLE = frozenset({"test", "[", "kill", "type", "which", "whence", "where", "help",
+                                "unset", "history", "exit", "return", "wait"})  # fmt: skip
 # Bash opens these itself for a redirect: `cat f > /dev/tcp/host/80` is a network call.
 _SOCKETS = ("/dev/tcp/", "/dev/udp/")
 
 
-class CommandError(ValueError):
-    """A command botrbac cannot check; the message says why (never the command)."""
+_SHELL_NAMES = frozenset().union(*SHELL_TOOLS.values())
 
 
 def is_shell_tool(agent: str, tool: str) -> bool:
     return tool in SHELL_TOOLS.get(agent, frozenset())
 
 
-def command_text(payload: Any) -> str | None:
-    """The command line from a hook's JSON, or None when there is none.
+def names_shell(tool: str) -> bool:
+    """Whether the name is a shell's, whichever agent or MCP server says it."""
+    return tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1] in _SHELL_NAMES
 
-    Codex sends argv, often `["bash", "-lc", "<script>"]`: that outer shell is the
-    tool's own, so the script inside it is what gets checked."""
+
+def runs_command(tool: str, given: Any) -> bool:
+    """Whether this call runs a command line. `given` is the tool's input, or the whole
+    payload when the hook sent no input. True for a shell's name, and for any tool of the
+    agent's own that is handed a `command` (a background or PowerShell runner this version
+    has not heard of). An MCP tool's `command` may be for another machine or no shell at
+    all: there only the name counts."""
+    if names_shell(tool):
+        return True
+    if tool.startswith("mcp__") or not isinstance(given, dict):
+        return False
+    return isinstance(given.get("command"), str | list) or given_command(given) is not None
+
+
+def command_text(payload: Any) -> str | None:
+    """The command line from a hook's JSON, or None when there is none."""
     if not isinstance(payload, dict):
         return None
     for key in ("tool_input", "toolInput", "input", "args", "arguments", "parameters"):
         block = payload.get(key)
         if isinstance(block, dict) and "command" in block:
-            value = block["command"]
-            break
-    else:
-        return None
+            return _command_line(block["command"])
+    return None
+
+
+def given_command(given: Any) -> str | None:
+    """The same from what runs_command is asked about: the tool's input, or the payload."""
+    if isinstance(given, dict) and "command" in given:
+        return _command_line(given["command"])
+    return command_text(given)
+
+
+def _command_line(value: Any) -> str | None:
+    """Codex sends argv, often `["bash", "-lc", "<script>"]`: that outer shell is the
+    tool's own, so the script inside it is what gets checked."""
     if isinstance(value, str):
         return value
     if isinstance(value, list) and value and all(isinstance(v, str) for v in value):
@@ -330,22 +350,6 @@ def _is_c_flag(word: str) -> bool:
 
 _OPERATOR_CHARS = frozenset(";&|<>()\n")
 _BLANKS = frozenset(" \t")
-
-
-class _Token(NamedTuple):
-    text: str
-    is_op: bool
-    # A word: whether any of it was quoted or escaped. An operator: whether it follows
-    # a word with nothing between them (`2>f`), which is what makes `2` a file descriptor.
-    quoted_or_glued: bool
-    # A word: its text without the parts in single quotes and without a commit heredoc,
-    # the parts bash may still expand. Equal to `text` for an operator.
-    exposed: str = ""
-    # A word: whether it holds a commit heredoc (`"$(cat <<'EOF' … )"`), which runs cat.
-    heredoc: bool = False
-    # A word: its text outside any quotes and not escaped, where the shell still splits
-    # words and expands globs and braces.
-    unquoted: str = ""
 
 
 class _Scan(NamedTuple):
@@ -421,6 +425,9 @@ def _parameter(command: str, i: int) -> int:
     inner = command[i + 2 : close]
     if any(c in inner for c in "'\"\\$`{\n"):
         raise CommandError("botrbac does not read quotes or nesting inside ${…}")
+    sets = re.match(r"([A-Za-z_][A-Za-z0-9_]*):?=", inner)
+    if sets and (envvars.program_variable(sets[1]) or envvars.steering(sets[1], None)):
+        raise CommandError(envvars.refusal(sets[1]))  # `${LD_PRELOAD:=x}` sets it
     if not _SAFE_PARAMETER.fullmatch(inner):
         raise CommandError(
             "botrbac reads only ${NAME} and its plain forms (${NAME:-text}, ${#NAME}): "
@@ -569,6 +576,10 @@ def _evaluated_variables(masked: str, found: list[str]) -> None:
     """Refuses a variable in a command that starts a builtin which may evaluate its
     value (see _VARIABLE_SAFE_BUILTINS): its value is only known when the shell runs."""
     risky = [n for n in found if n in _BUILTINS and n not in _VARIABLE_SAFE_BUILTINS]
+    if set(risky) == {"export"}:
+        # `export PATH="$HOME/.local/bin:$PATH"`: what these hold is known to be folders,
+        # since a command may not set them to anything else (envvars.py).
+        masked = re.sub(r"\$(?:HOME|PATH|PWD)\b(?!\[)|\$\{(?:HOME|PATH|PWD)\}", "", masked)
     if risky and _EXPANSION.search(masked):
         raise CommandError(
             f"botrbac does not pass variables ($name) to shell builtins such as {risky[0]}, "
@@ -576,10 +587,17 @@ def _evaluated_variables(masked: str, found: list[str]) -> None:
         )
 
 
-def _assignment(word: str, exposed: str = "") -> list[str]:
-    """Refuses `NAME=value` that the shell would evaluate as arithmetic (_ARITHMETIC_NAMES)
-    or that steers git to another program, config or repository (_PROGRAM_VARIABLES,
-    _GIT_VARIABLES). Returns the programs a program variable's value runs."""
+class _Steered(NamedTuple):
+    """A variable the command sets that chooses which program runs (envvars.steering)."""
+
+    name: str
+    kind: str  # "any" or "family"
+
+
+def _assignment(word: str, exposed: str = "") -> tuple[list[str], _Steered | None]:
+    """Refuses `NAME=value` that the shell would evaluate as arithmetic
+    (_ARITHMETIC_NAMES). Returns the programs a program variable's value runs
+    (`GIT_EDITOR=true`), and what the variable steers, if anything (envvars.py)."""
     name, _, value = word.partition("=")
     # `OPTIND[0]=x` and `OPTIND+=x` assign OPTIND too.
     base = re.split(r"[\[+]", name, maxsplit=1)[0]
@@ -588,31 +606,52 @@ def _assignment(word: str, exposed: str = "") -> list[str]:
             f"botrbac does not set {name} to anything but a number: the shell evaluates "
             "what it is given as arithmetic, which can run a command"
         )
-    if _git_variable(base) and _HARMLESS_GIT_VALUES.get(base) != value:
-        raise CommandError(
-            f"botrbac does not set {base}: it points git at another repository, config or "
-            "set of programs, which can run a program the role does not allow"
-        )
-    if base not in _PROGRAM_VARIABLES or value in ("", ":"):
-        return []
+    if not envvars.program_variable(base):
+        # A single-quoted `$PATH` is text, not the folders on PATH.
+        shown = exposed.partition("=")[2] if "$" in value else value
+        kind = envvars.steering(base, value if name == base and shown == value else None)
+        return [], _Steered(base, kind) if kind else None
+    if value in ("", ":"):
+        return [], None
     if "$" in exposed.partition("=")[2] or name != base:
         raise CommandError(
             f"botrbac does not set {base} to a variable or append to it: write the command out"
         )
     try:
-        return programs(value)
+        return programs(value), None
     except CommandError as exc:
         raise CommandError(f"botrbac could not read the command in {base}: {exc}") from None
 
 
-def _git_variable(name: str) -> bool:
-    return name in _GIT_VARIABLES or _GIT_VARIABLE.fullmatch(name) is not None
+# `s/pick/squash/`, `2,3s/^pick/f/`, `1d`: what an editor may do to a rebase's todo list. Any
+# other script could write an `exec` line there, which git runs.
+_TODO_EDIT = re.compile(
+    r"(?:[0-9]+(?:,(?:[0-9]+|\$))?|\$|/[A-Za-z0-9 ]+/)?(?:d|s([/|#])\^?pick\1"
+    r"(?:edit|e|reword|r|squash|s|fixup|f|drop|d)\1g?)"
+)
 
 
-def _declaration_word(word: str, exposed: str = "") -> list[str]:
+def _todo_editor(name: str, value: str) -> None:
+    """The editor of a command line that rebases also edits the list of what the rebase
+    does, where a line `exec x` runs x: only one that leaves it alone, or a `sed` that
+    changes `pick`, passes."""
+    words = shlex.split(value)
+    plain = [w for w in words[1:] if not re.fullmatch(r"-(?:[nErsi]|i\.[a-z]+|ie|e|ne)+", w)]
+    steps = [part.strip() for w in plain for part in re.split(r"[;\n]", w) if part.strip()]
+    if words[:1] in (["true"], [":"], ["cat"], ["echo"], []):
+        return
+    if words[0] in ("sed", "gsed") and steps and all(_TODO_EDIT.fullmatch(p) for p in steps):
+        return
+    raise CommandError(
+        f"botrbac does not run git rebase with {name} set to this: it can add a line to the "
+        "rebase's list that runs a program. Use true, or a plain sed -i such as s/pick/squash/"
+    )
+
+
+def _declaration_word(word: str, exposed: str = "") -> tuple[list[str], _Steered | None]:
     """A word after `declare`, `typeset`, `local`, `export` or `readonly`: no attribute
-    that makes a later assignment evaluate (`-i`, `-n`, zsh's `-E`/`-F`). Returns the
-    programs an assigned program variable runs (see _assignment)."""
+    that makes a later assignment evaluate (`-i`, `-n`, zsh's `-E`/`-F`). Returns what
+    _assignment does for one that also assigns."""
     if word[:1] in "-+" and word != "--":
         if set(word[1:]) - _SAFE_DECLARATION_FLAGS:
             raise CommandError(
@@ -621,7 +660,7 @@ def _declaration_word(word: str, exposed: str = "") -> list[str]:
             )
     elif _ASSIGNMENT_SHAPED.match(word):
         return _assignment(word, exposed)
-    return []
+    return [], None
 
 
 def _wrapper_word(exposed: str) -> None:
@@ -661,260 +700,193 @@ def _builtin_argument(builtin: str, word: str) -> None:
         re.fullmatch(r"-[A-Za-z0-9_]+", word) is not None
         and any(word.endswith(name) for name in _EVALUATED_NAMES)
     )
-    # The variables that steer git, alone or glued to an option (`printf -vGIT_DIR`).
-    glued = re.fullmatch(r"-?[A-Za-z0-9_]+", word) is not None
-    steers_git = glued and (
-        any(word.endswith(n) for n in _PROGRAM_VARIABLES | _GIT_VARIABLES)
-        or _GIT_VARIABLE.search(word) is not None
+    # The variables that choose which program runs, alone or glued to an option
+    # (`printf -vGIT_DIR`): whatever the option's letters, any tail of the word may be one.
+    steers = re.fullmatch(r"-?[A-Za-z0-9_]{1,64}", word) is not None and any(
+        envvars.program_variable(name) or envvars.steering(name, None)
+        for name in ([word] if word[0] != "-" else [word[i:] for i in range(1, len(word))])
+        if _NAME.fullmatch(name)
     )
-    if special or steers_git or _NAME_SUBSCRIPT.search(word):
+    if special or (steers and builtin not in _NAMES_NO_VARIABLE) or _NAME_SUBSCRIPT.search(word):
         raise CommandError(
-            f"botrbac does not pass a subscript (a[…]) or a variable the shell or git "
-            f"evaluates (OPTIND, PS4, GIT_DIR, GIT_SSH_COMMAND …) to the shell builtin "
-            f"{builtin}: a value read into it can run a command"
+            f"botrbac does not pass a subscript (a[…]) or a variable that the shell evaluates "
+            f"or that chooses which program runs (OPTIND, PS4, PATH, GIT_DIR …) to the shell "
+            f"builtin {builtin}: a value read into it can run a command"
         )
 
 
-# ---- git: options and config that make it run another program ----------------------
-
-# Config sections, and section.key pairs (the last part of the key), that name a program
-# for git to run, a file of config to read, or another place to work. Setting one with
-# `git -c`, `--config-env`, `git clone -c` or `git config` lets an allowed `git status`
-# run a program the role does not allow. Lower case, as git compares them.
-_GIT_SECTIONS = frozenset(
-    {"alias", "include", "includeif", "filter", "credential", "difftool", "mergetool",
-     "sendemail", "browser", "man", "guitool", "trailer", "protocol", "gpg", "pager",
-     "instaweb", "uploadpack", "safe", "hook"}
-)  # fmt: skip
-_GIT_KEYS = frozenset(
-    {("core", "fsmonitor"), ("core", "sshcommand"), ("core", "pager"), ("core", "editor"),
-     ("core", "hookspath"), ("core", "askpass"), ("core", "gitproxy"), ("core", "worktree"),
-     ("core", "alternaterefscommand"), ("diff", "external"), ("diff", "command"),
-     ("diff", "textconv"), ("diff", "tool"), ("diff", "guitool"), ("merge", "driver"),
-     ("merge", "tool"), ("merge", "guitool"), ("sequence", "editor"),
-     ("interactive", "difffilter"), ("remote", "uploadpack"), ("remote", "receivepack"),
-     ("remote", "vcs"), ("init", "templatedir"), ("web", "browser"), ("help", "browser"),
-     ("submodule", "update"), ("imap", "tunnel")}
-)  # fmt: skip
-# git's own options before the command: those that take the next word as their value,
-# and those that take none. Any other option is refused, since botrbac cannot read it.
-_GIT_VALUE_OPTIONS = frozenset(
-    {"-C", "-c", "--config-env", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
-     "--attr-source"}
-)  # fmt: skip
-_GIT_PLAIN_OPTIONS = frozenset(
-    {"-p", "--paginate", "-P", "--no-pager", "--no-replace-objects", "--no-lazy-fetch",
-     "--no-optional-locks", "--no-advice", "--literal-pathspecs", "--glob-pathspecs",
-     "--noglob-pathspecs", "--icase-pathspecs", "--version", "-v", "--help", "-h",
-     "--html-path", "--man-path", "--info-path", "--exec-path"}
-)  # fmt: skip
-# Options that point git at another repository or set of programs: what is there (a
-# bare repository the agent wrote anywhere, with its own config and hooks) runs.
-_GIT_REDIRECTS = frozenset({"--git-dir", "--work-tree", "--bare", "--exec-path", "--super-prefix"})
-# Commands whose options run a program by design, and what is refused there. Commands
-# xargs may hand more words to (`xargs git rebase`) are refused outright.
-_GIT_RUNS = {
-    "rebase": ("-x", "--exec"),
-    "difftool": ("-x", "--extcmd"),
-    "grep": ("-O", "--open-files-in-pager"),
-    "clone": ("-u", "--upload-pack", "--template"),
-    "init": ("--template",),
-    "fetch": ("--upload-pack",),
-    "pull": ("--upload-pack",),
-    "ls-remote": ("--upload-pack",),
-    "archive": ("--exec",),
-    "push": ("--receive-pack", "--exec"),
-    "send-email": ("--sendmail-cmd", "--to-cmd", "--cc-cmd", "--header-cmd", "--smtp-server"),
-}
-_GIT_RUN_WORDS = {"bisect": "run", "submodule": "foreach"}
-# Their short options that take a value, which ends a run of short flags (`-ccore.x=y`).
-_GIT_SHORT_VALUES = {"rebase": "sXCx", "difftool": "tx", "grep": "efABCmO", "clone": "obucj"}
-_GIT_FED_REFUSED = frozenset({*_GIT_RUNS, *_GIT_RUN_WORDS, "config", "filter-branch", "remote"})
+def _on_this_computer(name: str) -> bool:
+    return any(os.path.exists(f"{folder}/{name}") for folder in envvars.SYSTEM_FOLDERS)
 
 
-def git_key_runs_program(key: str) -> bool:
-    """Whether a git config key names a program, a config file or a place to work
-    (_GIT_SECTIONS, _GIT_KEYS). `core.fsmonitor`, `alias.x`, `diff.tool.textconv`."""
-    parts = key.strip().lower().split(".")
-    return parts[0] in _GIT_SECTIONS or (parts[0], parts[-1]) in _GIT_KEYS
-
-
-def git_command(words: list[str]) -> int | None:
-    """The index of git's command (`status` in `git -C x -c a=b status`) among the words
-    after `git`, or None when there is none."""
-    i = 0
-    while i < len(words):
-        word = words[i]
-        if not word.startswith("-") or word == "-":
-            return i
-        i += 2 if word in _GIT_VALUE_OPTIONS else 1
-    return None
-
-
-# `git config` forms that only read or take settings out.
-# Options that make `git config` read or remove, wherever they stand.
-_GIT_CONFIG_READS = frozenset(
-    {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color",
-     "--get-colorbool", "-l", "--list", "--unset", "--unset-all", "--remove-section"}
-)  # fmt: skip
-# The same as subcommands (git 2.46+): only as the first word that is not an option. Later,
-# git reads such a word as a value pattern and writes anyway (`git config alias.x '!cmd' get`).
-_GIT_CONFIG_READ_COMMANDS = frozenset({"get", "list", "unset", "remove-section"})
-_GIT_CONFIG_VALUES = frozenset(
-    {"-f", "--file", "--blob", "--type", "--default", "--comment", "--value", "-t"}
-)
-
-
-def git_config_writes(words: list[str]) -> list[str]:
-    """The settings `git config …` would write that name a program (git_key_runs_program),
-    given the words after `config`. `-e` (an editor over the whole file) counts as one."""
-    plain, options, skip = [], [], False
-    for word in words:
-        if skip:
-            skip = False
-        elif word in _GIT_CONFIG_VALUES:
-            skip = True
-        elif word.startswith("-"):
-            options.append(word)
-        else:
-            plain.append(word)
-    if plain[:1] == ["edit"] or any(
-        w == "-e" or (len(w) > 2 and "--edit".startswith(w)) for w in options
-    ):
-        return ["git config --edit"]
-    if any(w in _GIT_CONFIG_READS or w.startswith("--get") for w in options):
-        return []
-    if plain[:1] and plain[0] in _GIT_CONFIG_READ_COMMANDS:
-        return []
-    if plain[:1] == ["rename-section"]:
-        return [f"git config {w}" for w in plain[2:3] if git_key_runs_program(w)]
-    if "--rename-section" in options:
-        return [f"git config {w}" for w in plain[1:2] if git_key_runs_program(w)]
-    if plain[:1] != ["set"] and len(plain) < 2 and not {"--add", "--replace-all"} & set(words):
-        return []  # `git config core.pager`: a key alone is read, not written
-    return [f"git config {w}" for w in plain if w != "set" and git_key_runs_program(w)]
-
-
-def _git_refuse(what: str) -> CommandError:
-    return CommandError(
-        f"botrbac does not run git with {what}: it makes git run a program the role does not allow"
+def _program_name(word: str, unquoted: str) -> str:
+    """The name a program word is checked by. `/usr/bin/gh` is `gh`. A path to another
+    folder is where an agent can put any file it likes, so it does not count as a program
+    this computer has (`./git`, `/tmp/x/git`). It does count as itself for a name only the
+    project has (`./gradlew`, `scripts/test.sh`: the role lists that script on purpose) and
+    for a program that runs anything anyway (`.venv/bin/python`)."""
+    name = _base(word)
+    if "$" in word or not _PROGRAM.fullmatch(name):
+        raise CommandError("botrbac cannot tell which program this command runs")
+    if "/" not in word:
+        return name
+    if not re.fullmatch(r"[A-Za-z0-9_./+@~ -]+", word):
+        # `PATH+=:/x/y` and zsh's `commands[git]=/x/y` are assignments, `/b{in,/x}/y` two words.
+        raise CommandError("botrbac cannot tell which program this command runs")
+    folder = word.rstrip("/").rsplit("/", 1)[0] or "/"
+    literal_tilde = word.startswith("~") and not unquoted.startswith("~/")
+    if envvars.trusted_folder(folder) and not literal_tilde:
+        return name
+    if runs_anything(name):
+        return name
+    known = (
+        name in _BUILTINS or name in WRAPPERS or name in envvars.COMMON_PROGRAMS or name == "git"
     )
+    if known or name in progopts.CHECKED or _on_this_computer(name):
+        raise CommandError(
+            f"botrbac does not take {name} from another folder: the role lists the {name} this "
+            f"computer has, and a file in the project could be anything. Run it as {name}"
+        )
+    return name
 
 
-def _git_option(word: str, options: tuple[str, ...], takes_value: str) -> tuple[str, str]:
-    """(which of `options` a word gives, its value written in the same word): `--exec=x`,
-    `--exec`, `-x`, `-xcmd`, or a run of short flags with one in it (`-ix`). A long
-    option counts however far it is written out (`--exe`, `--upload-pac`), as git reads
-    it. A short option that takes a value ends the run: the rest of the word is that value."""
-    name, _, value = word.partition("=")
-    for option in options:
-        if option.startswith("--"):
-            # git takes any unambiguous start of a long option (`--exe=x` is `--exec=x`).
-            if len(name) > 2 and option.startswith(name):
-                return option, value
-        elif word[:1] == "-" and word[1:2] != "-":
-            for i, letter in enumerate(word[1:], 2):
-                if letter == option[1]:
-                    return option, word[i:]
-                if letter in takes_value:
-                    break
-    return "", ""
+def _xargs_fills(word: str) -> tuple[str | None, bool]:
+    """(what `xargs -I` fills in, from one of its options: the text, "" when it is the
+    next word, None for another option; whether the option is `-n`, `-L` or `-l`, which in
+    GNU xargs switch `-I` off again)."""
+    limits = word.startswith(("--max-args", "--max-lines"))
+    if word.startswith("--replace"):
+        fills: str | None = word.partition("=")[2] or "{}"
+    else:
+        fills = None
+        letters = "" if word.startswith("--") else word[1:]
+        for i, letter in enumerate(letters, 1):
+            if letter in "Ii":
+                fills = letters[i:] or ("{}" if letter == "i" else "")
+                break
+            limits = limits or letter in "nLl"
+            if letter in _WRAPPER_OPTIONS["xargs"][0]:
+                break
+    return fills, limits
 
 
-def _git(words: list[_Token], fed: str) -> None:
-    """Refuses a git command that is told to run another program (see _GIT_KEYS,
-    _GIT_RUNS): by `-c`/`--config-env`, by another repository or config (`--git-dir`,
-    `--work-tree`), by an option that runs a command, or with words the shell or xargs
-    can still change into such options."""
-    if fed == "replace":
-        raise _git_refuse("xargs -I (the words it fills in can be any git option)")
-    texts = [t.text for t in words]
-    command = git_command(texts)
-    end = len(words) if command is None else command
-    i = 0
-    while i < end:
-        token, word = words[i], texts[i]
-        option, eq, value = word.partition("=")
-        if word in _GIT_VALUE_OPTIONS:
-            value_token = words[i + 1] if i + 1 < len(words) else None
-            value = value_token.text if value_token else ""
-            if value_token is not None and _SPLITTABLE.search(value_token.unquoted):
-                raise _git_refuse(f"{word} and a value the shell can split or expand")
-            i += 2
-        else:
-            i += 1
-        if _SPLITTABLE.search(token.unquoted):
-            raise _git_refuse("an option the shell can split or expand")
-        if option in _GIT_REDIRECTS and (eq or option not in _GIT_PLAIN_OPTIONS):
+# A wrapper's options that change the folder the program runs in.
+_MOVES = {"env": ("C", "--chdir"), "sudo": ("DRi", "--chdir"), "chroot": ("", "--"),
+          "systemd-run": ("", "--working-directory"), "doas": ("", "--")}  # fmt: skip
+
+
+class _Reading:
+    """What `programs` keeps while it goes through a command line."""
+
+    def __init__(self, tokens: list[_Token], cwd: Path | None) -> None:
+        self.found: list[str] = []
+        self.values = Values(tokens)
+        # Variables set for the whole line (`export X=…`, `X=…` alone) that choose which
+        # program runs, and those in front of the command being read (`X=… git`).
+        self.line_steered: list[_Steered] = []
+        self.steered: list[_Steered] = []
+        # The command being read: its programs (wrappers first), and the words after the
+        # last one, when they are looked at once it ends.
+        self.running: list[str] = []
+        self.words: list[_Token] | None = None
+        self.fed = ""  # how xargs adds words to the program: "end", or "replace" with -I
+        self.marker = "{}"
+        self.limited = False  # xargs has -n or -L, which undo -I
+        self.moved = False  # a wrapper changes the folder (`env -C DIR git …`)
+        # Every folder the line could be in (a `cd` can fail, or run in a subshell), None
+        # for one only the shell knows. Nothing is followed when the hook gave no folder.
+        self.follows = cwd is not None
+        self.places: list[Path | None] = [cwd]
+
+    def add(self, names: list[str]) -> None:
+        self.found.extend(n for n in names if n not in self.found)
+
+    def runs(self, name: str) -> None:
+        self.running.append(name)
+        self.add([name])
+
+    def set_variable(self, result: tuple[list[str], _Steered | None], line: bool) -> None:
+        names, steered = result
+        self.add(names)
+        if steered is not None:
+            (self.line_steered if line else self.steered).append(steered)
+
+    def end_command(self) -> None:
+        name = self.running[-1] if self.running else ""
+        words = self.words or []
+        if self.fed == "replace" and self.limited and name in ("git", *progopts.CHECKED):
             raise CommandError(
-                f"botrbac does not run git with {option} under a role that lists programs: "
-                "another repository or work tree brings its own config and hooks, which can "
-                "run a program the role does not allow. Use cd or git -C instead"
+                f"botrbac does not run {name} under xargs with both -I and -n or -L: use one"
             )
-        if option in ("-c", "--config-env"):
-            key = value.split("=", 1)[0]
-            if "$" in key or git_key_runs_program(key):
-                raise _git_refuse(f"{option} {key}")
-        elif option not in _GIT_VALUE_OPTIONS and option not in _GIT_PLAIN_OPTIONS:
-            raise CommandError(f"botrbac cannot read the git option {option!r}")
-    if command is None:
-        if fed:
-            raise _git_refuse("its command given by xargs")
-        return
-    name = words[command]
-    if "$" in name.exposed or _SPLITTABLE.search(name.unquoted):
-        raise CommandError("botrbac cannot tell which git command this runs")
-    sub, rest = name.text, words[command + 1 :]
-    if fed and sub in _GIT_FED_REFUSED:
-        raise _git_refuse(f"xargs adding words to git {sub}")
-    if sub == "filter-branch":
-        raise _git_refuse("filter-branch (its filters are commands)")
-    if sub in _GIT_RUN_WORDS and any(t.text == _GIT_RUN_WORDS[sub] for t in rest):
-        raise _git_refuse(f"{sub} {_GIT_RUN_WORDS[sub]}")
-    letters = _GIT_SHORT_VALUES.get(sub, "")
-    for k, token in enumerate(rest):
-        word = token.text
-        if word == "--":
-            break
-        found, inline = _git_option(word, _GIT_RUNS.get(sub, ()), letters)
-        # `git grep -O` alone opens the person's own pager: only a command given is refused.
-        if found and not (found in ("-O", "--open-files-in-pager") and not inline):
-            raise _git_refuse(f"{sub} {found}")
-        if sub == "clone":
-            option, pair = _git_option(word, ("-c", "--config"), letters)
-            if option and not pair:
-                pair = rest[k + 1].text if k + 1 < len(rest) else ""
-            key = pair.split("=", 1)[0]
-            if option and ("$" in key or git_key_runs_program(key)):
-                raise _git_refuse(f"clone {option} {key}")
+        if name == "git" and self.words is not None:
+            self.add(gitcmd.git_programs(words, self.fed, self.marker, self.values))
+            if self.follows:
+                for place in [None] if self.moved else self.places:
+                    gitcmd.check_places(place, words, self.values)
+        elif name in progopts.CHECKED and self.words is not None:
+            self.add(
+                progopts.option_programs(name, words, self.fed, self.marker, self.values, programs)
+            )
+        elif name in ("cd", "chdir", "pushd") and self.follows:
+            self._go(words)
+        if not self.running:
+            self.line_steered += self.steered  # `PATH=/tmp/x` alone sets it for the rest
+        elif self.steered and not any(runs_anything(n) for n in self.running):
+            raise CommandError(envvars.refusal(self.steered[0].name))
+        self.running, self.steered, self.words = [], [], None
+        self.fed, self.marker, self.moved, self.limited = "", "{}", False, False
+
+    def _go(self, words: list[_Token]) -> None:
+        targets = [t for t in words if t.text[:1] != "-"]
+        if any(t.text == "-" for t in words) and not targets:
+            return  # back to a folder already in `places`
+        for place in list(self.places):
+            there = (
+                None if len(targets) > 1
+                else gitcmd.step(place, targets[0] if targets else None, self.values)
+            )  # fmt: skip
+            if there is not None:
+                there = Path(os.path.normpath(there))
+            if there not in self.places:
+                self.places.append(there)
+        if len(self.places) > 64:
+            raise CommandError("botrbac does not follow this many cd commands in one line")
+
+    def end(self) -> None:
+        self.end_command()
+        anything = any(runs_anything(n) for n in self.found)
+        for steered in self.line_steered:
+            if steered.kind == "any" or not anything:
+                raise CommandError(envvars.refusal(steered.name))
 
 
-def programs(command: str) -> list[str]:
-    """Every program the command line starts, in order, without repeats."""
+def programs(command: str, cwd: Path | None = None) -> list[str]:
+    """Every program the command line starts, in order, without repeats. `cwd`: the
+    folder it runs in, when known: git is then refused in a repository that is laid out as
+    ordinary files and brings its own programs (gitcmd.planted)."""
     if len(command) > MAX_COMMAND:
-        raise CommandError("the command is too long to check")
+        raise CommandError(
+            f"the command is longer than botrbac checks ({MAX_COMMAND:,} characters): write long "
+            "text with the agent's file tool, and run a short command on the file"
+        )
     scan = _tokens(command)
     for needle, what in _UNCHECKABLE:
         if needle in scan.masked:
             raise CommandError(f"botrbac does not run commands that use {what}")
     if _SUBSCRIPT.search(scan.masked):
         raise CommandError("botrbac does not run commands that subscript a variable ($x[…])")
-    found: list[str] = []
     expect_program = True
     skip_next = ""  # the redirect operator whose file name comes next
     declaring = False  # the words after declare/typeset/local/export/readonly
     builtin = ""  # the builtin whose arguments come next, if it may evaluate them
     in_wrapper: str | None = None  # the wrapper whose options come next
     wrapper_skip = 0  # option values still to skip
+    marker_next = False  # the next of those is what `xargs -I` fills in
     operands = 0  # the wrapper's own words still to come before its program
     operand_read = False  # one was read: the program comes next, not an option
     shell_running: str | None = None
-    git_words: list[_Token] | None = None  # the words after `git`, until the command ends
-    fed = ""  # how xargs adds words to the program: "end", or "replace" with -I/-i
     tokens = scan.tokens
-
-    def add(names: list[str]) -> None:
-        found.extend(n for n in names if n not in found)
+    line = _Reading(tokens, cwd)
 
     # Escaping hides `$(` from the check above (`x=\$\(rm …\)`), and the value can be
     # run later. Look at every word as the shell leaves it, too: only single quotes and
@@ -926,9 +898,9 @@ def programs(command: str) -> list[str]:
             if needle in token.exposed:
                 raise CommandError(f"botrbac does not run commands that use {what}")
     for index, token in enumerate(tokens):
-        word, is_op, quoted_or_glued, exposed, heredoc, _bare = token
-        if heredoc and "cat" not in found:
-            found.append("cat")  # it prints the commit message: cmd/cat must allow it
+        word, is_op, quoted_or_glued, exposed, heredoc, bare = token
+        if heredoc:
+            line.add(["cat"])  # it prints the commit message: cmd/cat must allow it
         # An option's value (`xargs -n 1 >f rm`) is consumed below, never read as an fd.
         if not is_op and not quoted_or_glued and not wrapper_skip and word.isdigit():
             after = tokens[index + 1] if index + 1 < len(tokens) else None
@@ -947,12 +919,10 @@ def programs(command: str) -> list[str]:
                         "first, or pass it with <<< or a pipe"
                     )
                 if op in _SEPARATORS:
-                    if git_words is not None:
-                        _git(git_words, fed)
-                    git_words, fed = None, ""
+                    line.end_command()
                     expect_program, in_wrapper, shell_running = True, None, None
                     wrapper_skip, operands, operand_read = 0, 0, False
-                    skip_next, declaring, builtin = "", False, ""
+                    skip_next, declaring, builtin, marker_next = "", False, "", False
                 else:
                     skip_next = op  # a redirect: the next word is a file name
             continue
@@ -967,17 +937,19 @@ def programs(command: str) -> list[str]:
                 f"botrbac does not run {shell_running} -c: the script inside is not checked"
             )
         if declaring and not expect_program:
-            add(_declaration_word(word, exposed))
+            line.set_variable(_declaration_word(word, _path_text(exposed, command)), True)
         if builtin and not expect_program:
             _builtin_argument(builtin, word)
-        if git_words is not None and not expect_program:
-            git_words.append(token)
+        if line.words is not None and not expect_program:
+            line.words.append(token)
         if not expect_program:
             continue
         # An option's value first, whatever it looks like: `sudo -u A=b rm` must not
         # read A=b as an assignment and then take `rm` for the value.
         if wrapper_skip:
             _wrapper_word(exposed)
+            if marker_next:
+                line.marker, marker_next = word, False
             wrapper_skip -= 1  # sudo -u USER, xargs -I {}
             continue
         # Only where a program would be: `echo done` and `git commit -m fi` are fine.
@@ -990,7 +962,7 @@ def programs(command: str) -> list[str]:
             if in_wrapper not in (None, "env", "sudo", "time"):
                 # `xargs X=1 ls` runs a program called `X=1`, not `ls`.
                 raise CommandError(f"botrbac cannot tell which program {in_wrapper} runs")
-            add(_assignment(word, exposed))
+            line.set_variable(_assignment(word, _path_text(exposed, command)), False)
             continue  # FOO=1 gh …
         if in_wrapper and word == "--":
             in_wrapper = None  # end of the wrapper's options: the program is next
@@ -1000,45 +972,70 @@ def programs(command: str) -> list[str]:
         if in_wrapper and word.startswith("-"):
             _wrapper_word(exposed)
             wrapper_skip = _wrapper_option(in_wrapper, word)
-            if in_wrapper == "xargs" and (
-                word.startswith("--replace") or (word[1:2] != "-" and set(word) & {"I", "i"})
-            ):
-                fed = "replace"  # `xargs -I X git X status`: X can be any word
+            if in_wrapper == "xargs":
+                fills, limits = _xargs_fills(word)
+                line.limited = line.limited or limits
+                if fills is not None:
+                    line.fed, line.marker, marker_next = "replace", fills or "{}", not fills
+            letters, long = _MOVES.get(in_wrapper, ("", ""))
+            if long and (word.startswith(long) or (word[1:2] != "-" and set(word) & set(letters))):
+                line.moved = True
             continue
         if operands:
             _wrapper_word(exposed)
             operands -= 1  # timeout 5, flock FILE
             operand_read = True
             continue
-        name = _base(word)
-        if "$" in word or not _PROGRAM.fullmatch(name):
-            raise CommandError("botrbac cannot tell which program this command runs")
+        name = _program_name(word, bare)
+        if line.fed == "replace" and line.marker in word:
+            raise CommandError("botrbac cannot tell which program xargs -I runs")
         if name in WRAPPERS:
+            if line.fed:
+                # xargs adds its input as words: `xargs env <<< 'rm f'` runs rm.
+                raise CommandError(
+                    f"botrbac does not run {name} under xargs: xargs can hand it the program"
+                )
             # Checked itself (cmd/sudo) and as the program it runs.
-            if name not in found:
-                found.append(name)
+            line.runs(name)
+            line.moved = line.moved or name == "chroot"
             in_wrapper = name
             operands, operand_read = _WRAPPER_OPERANDS.get(name, 0), False
-            if name == "xargs" and not fed:
-                fed = "end"
+            if name == "xargs":
+                line.fed = "end"
             continue
         if name in _ARITHMETIC_DECLARATIONS:
             raise CommandError(
                 f"botrbac does not run {name}: it evaluates arithmetic, which can run a "
                 "command held in a variable"
             )
-        if name not in found:
-            found.append(name)
+        line.runs(name)
         expect_program, in_wrapper = False, None
         operands, operand_read = 0, False
-        git_words = [] if name == "git" else None
+        line.words = []
         shell_running = name if name in SHELLS else None
         declaring = name in _DECLARATIONS
         builtin = name if name in _BUILTINS and name not in _VARIABLE_SAFE_BUILTINS else ""
-    if git_words is not None:
-        _git(git_words, fed)
+    line.end()
+    found = line.found
     if not found:
         raise CommandError("botrbac found no program in this command")
+    editor = _EDITOR_SET.search(command)
+    if editor and any(t.text == "rebase" for t in tokens) and "git" in found:
+        for token in tokens:
+            name, eq, value = token.text.partition("=")
+            if eq and name in _TODO_EDITORS:
+                _todo_editor(name, value)
     _inert(tokens, found)
     _evaluated_variables(scan.masked, found)
     return found
+
+
+# Variables whose program also edits a rebase's todo list (_todo_editor).
+_TODO_EDITORS = frozenset({"GIT_SEQUENCE_EDITOR", "GIT_EDITOR", "EDITOR", "VISUAL"})
+_EDITOR_SET = re.compile(r"EDITOR|VISUAL")
+
+
+def _path_text(exposed: str, command: str) -> str:
+    """A word's text the shell may expand. With a `\\$` in the command, a `$PATH` in it
+    could be that text itself, so it is not taken for the variable."""
+    return exposed.replace("$PATH", "$\\PATH") if "\\$" in command else exposed

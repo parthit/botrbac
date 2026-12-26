@@ -1,7 +1,9 @@
 """`site/<host>` patterns and `botrbac chrome-policy`: a role's sites as a Chrome policy."""
 
+import getpass
 import json
 import plistlib
+import shlex
 
 import pytest
 
@@ -105,6 +107,20 @@ def test_other_extensions_and_browsers(capsys) -> None:
     assert "chrome-policy --browser edge" in err
 
 
+def test_the_install_command_makes_the_same_policy(capsys) -> None:
+    """What the person copies must limit the extensions and use the format they asked for."""
+    other = "a" * 32
+    assert main(["chrome-policy", "--format", "json"]) == 0
+    assert "--extension" not in capsys.readouterr().err  # the default needs no option
+    args = ["chrome-policy", "--format", "reg", "--extension", other, "--extension", "*"]
+    assert main(args) == 0
+    err = capsys.readouterr().err
+    assert "2 extensions" in err
+    line = next(part for part in err.splitlines() if "To install it" in part)
+    command = shlex.split(line.split("): ", 1)[1].split(" --out ")[0])
+    assert command == ["botrbac", *args]
+
+
 def test_bad_extension_id_is_refused(capsys) -> None:
     assert main(["chrome-policy", "--extension", "claude"]) == 2
     out, err = capsys.readouterr()
@@ -119,7 +135,7 @@ def test_site_star_leaves_every_site_open(capsys) -> None:
 
 
 def test_no_site_patterns_prints_no_policy(capsys) -> None:
-    cache_policy(["*"], name="Full access")
+    cache_policy(["*"], name="No limits")
     assert main(["chrome-policy"]) == 1
     out, err = capsys.readouterr()
     assert out == "" and "nothing for Chrome to block" in err
@@ -222,6 +238,8 @@ def linux_folders(home, monkeypatch):
     monkeypatch.setattr(chrome.sys, "platform", "linux")
     folders = {b: (str(home / "etc" / b), d, k) for b, (_f, d, k) in chrome.BROWSERS.items()}
     monkeypatch.setattr(chrome, "BROWSERS", folders)
+    monkeypatch.setattr(chrome, "CLOUD_TOKENS", (str(home / "token"),))
+    monkeypatch.setenv("HOME", str(home))  # where doctor looks for the browsers linked
     return home / "etc"
 
 
@@ -246,6 +264,17 @@ def test_doctor_matches_then_notices_a_changed_role(linux_folders) -> None:
     assert "sudo tee" in lines[1]
 
 
+def test_the_fix_for_a_changed_role_keeps_the_extensions(linux_folders) -> None:
+    other = "a" * 32
+    entries = {other: RULES, "*": RULES, "; rm -rf ~": RULES}
+    _install(linux_folders / "edge", {"ExtensionSettings": entries})
+    cache_policy(["site/github.com"], name="Web")
+    fix = next(line for line in chrome.doctor_lines()[0] if "sudo tee" in line)
+    assert "botrbac chrome-policy --browser edge " in fix
+    assert f"--extension {other} --extension '*' |" in fix
+    assert "rm -rf" not in fix
+
+
 def test_doctor_unreadable_file_is_a_difference(linux_folders) -> None:
     (linux_folders / "chrome").mkdir(parents=True)
     (linux_folders / "chrome" / "botrbac.json").write_text("[]")
@@ -253,8 +282,68 @@ def test_doctor_unreadable_file_is_a_difference(linux_folders) -> None:
 
 
 def test_doctor_is_quiet_without_sites_or_files(linux_folders) -> None:
-    cache_policy(["*"], name="Full access")
+    cache_policy(["*"], name="No limits")
     assert chrome.doctor_lines() == ([], 0)
     _install(linux_folders / "edge", {"ExtensionSettings": {"*": RULES}})
     lines, problems = chrome.doctor_lines()
     assert problems == 0 and "the role names no site for it" in lines[0]
+
+
+def test_doctor_says_when_never_sites_have_no_policy(linux_folders) -> None:
+    cache_policy(["*", "site-off/chase.com"], name="Careful")
+    missing = [
+        "! no chrome policy is installed for the role's never-sites: an extension that reads "
+        "them without a debugger is not stopped",
+        "    fix: botrbac chrome-policy (it prints the policy and how to install it)",
+    ]
+    assert chrome.doctor_lines() == (missing, 0)
+    # A policy for another browser does not cover this one; one for Chrome does.
+    blocked = {"runtime_blocked_hosts": ["*://*.chase.com"]}
+    policy_json = {"ExtensionSettings": {chrome.CLAUDE_EXTENSION: blocked}}
+    _install(linux_folders / "edge", policy_json)
+    assert chrome.doctor_lines() == (["✓ edge extension sites match the role", *missing], 0)
+    _install(linux_folders / "chrome", policy_json)
+    assert not any(line.startswith("!") for line in chrome.doctor_lines()[0])
+
+
+def test_a_never_site_the_policy_cannot_block_is_not_blamed_on_it(linux_folders) -> None:
+    rules = browser_rules(["site/google.com", "site-off/mail.google.com"])
+    assert chrome.missing_policy(rules, ["chrome"]) == []
+    assert chrome.missing_policy(browser_rules(["site-read/*"]), ["chrome"]) == []
+    assert chrome.missing_policy(browser_rules(["site-off/*"]), ["chrome"])
+
+
+def test_policy_installed_by_someone_else_or_not_to_be_told(linux_folders, home) -> None:
+    folder = linux_folders / "chrome"
+    assert chrome.policy_installed("chrome") is False  # no folder at all
+    _install(folder, {"HomepageLocation": "https://x.example"})
+    assert chrome.policy_installed("chrome") is False
+    (folder / "odd.json").write_text("{not json")
+    assert chrome.policy_installed("chrome") is None
+    entry = {"*": {"runtime_blocked_hosts": ["*://*.chase.com"]}}
+    (folder / "company.json").write_text(json.dumps({"ExtensionSettings": entry}))
+    assert chrome.policy_installed("chrome") is True
+    assert chrome.policy_installed("edge") is False
+    (home / "token").write_text("x")  # the company sends the policy over the network
+    assert chrome.policy_installed("edge") is None
+
+
+def test_policy_installed_on_a_mac_and_windows(linux_folders, home, monkeypatch) -> None:
+    monkeypatch.setattr(chrome.sys, "platform", "darwin")
+    root = home / "Managed Preferences"
+    monkeypatch.setattr(chrome, "MAC_PREFERENCES", str(root))
+    cache_policy(["*", "site-off/chase.com"], name="Careful")
+    assert chrome.doctor_lines()[0][0].startswith("! no chrome policy is installed")
+    entry = {"*": {"runtime_blocked_hosts": ["*://*.chase.com"]}}
+    for folder in (root, root / getpass.getuser()):
+        folder.mkdir()
+        target = folder / "com.google.Chrome.plist"
+        target.write_bytes(plistlib.dumps({"ExtensionSettings": entry}, fmt=plistlib.FMT_BINARY))
+        assert chrome.policy_installed("chrome") is True
+        assert chrome.doctor_lines() == ([], 0)
+        target.write_bytes(b"not a plist")
+        assert chrome.policy_installed("chrome") is None
+        target.unlink()
+    monkeypatch.setattr(chrome.sys, "platform", "win32")
+    assert chrome.policy_installed("chrome") is None
+    assert chrome.doctor_lines() == ([], 0)

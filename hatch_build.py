@@ -1,10 +1,8 @@
 """Build hook: the project description PyPI shows, made from README.md.
 
-README.md is written for GitHub: its links and images are relative to the repository, and it
-does not tell anyone to install from PyPI (docs/releasing.md, "After the first release", says
-why). On PyPI relative links go nowhere, and the page is only ever seen once the project owns
-the name there. So the description is the README with every relative link pointed at this
-version's tag on GitHub and an Install section put in front of the first heading.
+README.md is written for GitHub: its links and images are relative to the repository, and on
+PyPI those go nowhere. So the description is the README with every relative link pointed at
+this version's tag on GitHub and an Install section put in front of the first heading.
 
 `pypi_readme` is plain text in, plain text out; tests/test_packaging_split.py checks it and
 scripts/release.py checks the built wheel carries its result.

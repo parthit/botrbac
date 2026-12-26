@@ -12,6 +12,7 @@ from typing import Any
 
 from ..auth import current_actor
 from ..request_memo import DRIVE_SIGN_IN, forget
+from . import page_reads
 from .keys import (
     ACCESS_EDIT,
     ACCESS_READ,
@@ -33,11 +34,16 @@ from .keys import (
     TWITTER_TOKEN_KEY,
 )
 from .protocol import Budget, KeyValueStore, Once, OverNote, log_row, utc_now
+from .wrappers import ring_fernet
 
-# One logger name for the whole package, the one `store.py` logged under.
+# One logger name for the whole package, which log searches use.
 logger = logging.getLogger("scoped_drive_mcp.store")
 
 # ---- allowlist -------------------------------------------------------------
+
+
+# AllowEntry.source: added by syncing who the person follows on X.
+SOURCE_FOLLOWS = "follows"
 
 
 @dataclass(frozen=True)
@@ -58,6 +64,9 @@ class AllowEntry:
     # Only on external entries: "read" (default), or "edit" to let the people who can see it
     # have their assistants create, edit and rename inside it (never trash or move).
     access: str = "read"
+    # Only on X accounts: SOURCE_FOLLOWS when syncing who the person follows added it, so a
+    # later sync may take it off again. None is one the person chose, which a sync keeps.
+    source: str | None = None
 
     def to_json(self) -> str:
         data = asdict(self)
@@ -96,6 +105,7 @@ class AllowEntry:
             audience=_audience(data.get("audience")),
             expires_at=data.get("expires_at") or None,
             access=ACCESS_EDIT if data.get("access") == ACCESS_EDIT else ACCESS_READ,
+            source=SOURCE_FOLLOWS if data.get("source") == SOURCE_FOLLOWS else None,
         )
 
 
@@ -244,9 +254,6 @@ class Allowlist:
         now = utc_now()
         return {fid: e for fid, e in self.entries().items() if e.readable_by(guest, now)}
 
-    def mime_map_for(self, guest: str | None) -> dict[str, str]:
-        return {fid: e.mime_type for fid, e in self.entries_for(guest).items()}
-
     def edit_map_for(self, guest: str | None) -> dict[str, str]:
         """The entries `guest`'s assistant may write into: shared with them and editable."""
         now = utc_now()
@@ -283,7 +290,7 @@ class Allowlist:
                 break
             else:
                 # It kept changing, or this store cannot swap. Taking the person off
-                # matters more than the race, so write it plainly, as before.
+                # matters more than the race, so write it plainly.
                 logger.warning("unpair: entry kept changing; written without a swap")
                 # From a fresh read, so what the owner changed meanwhile is kept.
                 latest = self.get(file_id)
@@ -310,11 +317,9 @@ class TokenVault:
         # Whose sign-in this vault should hold. The encrypted record names its account,
         # so one copied into another person's slot in the store is refused.
         self.expected = expected
-        self._fernet = None
+        self._fernet: Any = None
         if encryption_key:
-            from cryptography.fernet import Fernet
-
-            self._fernet = Fernet(encryption_key.strip().encode())
+            self._fernet = ring_fernet(encryption_key)
 
     @property
     def enabled(self) -> bool:
@@ -487,16 +492,18 @@ class TokenVault:
         what this call wrote. Checked before the write and again after it, so a disconnect
         that lands while the write happens is still honoured: the connection is removed
         rather than brought back (the person reconnects in the rare case that a new
-        connection was made at that very moment)."""
-        if self.connection_epoch(epoch_key) != epoch:
+        connection was made at that very moment). A page that renews a connection must not
+        answer these checks from what it read earlier, hence `read_anew`."""
+        with page_reads.read_anew():
+            if self.connection_epoch(epoch_key) != epoch:
+                return False
+            self.store.set(token_key, blob)
+            if self.connection_epoch(epoch_key) == epoch:
+                return True
+            current = self._take(token_key)
+            if current and current.get("t") == access_token:
+                self.store.delete(token_key)
             return False
-        self.store.set(token_key, blob)
-        if self.connection_epoch(epoch_key) == epoch:
-            return True
-        current = self._take(token_key)
-        if current and current.get("t") == access_token:
-            self.store.delete(token_key)
-        return False
 
     def set_onedrive(
         self,

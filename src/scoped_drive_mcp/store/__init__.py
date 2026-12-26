@@ -16,10 +16,9 @@ one-off Redis-to-Postgres copy live here. Import from `store`, not from the part
 
 import json
 import logging
-import time  # noqa: F401 - kept as an attribute of this module, as it was before the split
 from typing import Any
 
-from .backends import _PG_INCR_SQL, PostgresStore
+from .backends import PostgresStore
 from .keys import (
     ACCESS_EDIT,
     ACCESS_READ,
@@ -28,16 +27,12 @@ from .keys import (
     ACTIVITY_MAX,
     AGENT_ROLES_KEY,
     ALLOWLIST_KEY,
-    API_KEY_ENDPOINTS_KEY,
-    API_KEY_NOTES_KEY,
-    API_KEYS_KEY,
     AUDIENCE_LINKED,
     BOT_TOKEN_KEY,
     EXTERNAL_ALLOWLIST_KEY,
     GMAIL_ALLOWLIST_KEY,
     GMAIL_EPOCH_KEY,
     GMAIL_TOKEN_KEY,
-    GUEST_ROW_EVERY,
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
     NOTION_EPOCH_KEY,
@@ -58,36 +53,23 @@ from .keys import (
 )
 from .memory import MemoryStore
 from .protocol import (
-    _INBOX_TOKEN,
     KeyValueStore,
-    log_row,
+    log_rows,
     parse_inbox_token,
     read_many,
     utc_now,
 )
 from .records import (
-    FIRST_READ_EVERY,
-    FIRST_READS_KEY,
-    FIRST_READS_MAX,
-    HIDDEN_FILES_KEY,
     KEPT_OUT_FIELD,
     ActivityLog,
     AllowEntry,
     Allowlist,
     FirstReads,
     HiddenFiles,
-    KeptOut,
     KeptOutEntry,
     TokenVault,
-    _audience,
 )
 from .redis import (
-    _HSWAP_SCRIPT,
-    _INCR_SCRIPT,
-    _LDROP_EXPIRED_SCRIPT,
-    _LREPLACE_SCRIPT,
-    _REPLACE_LIST_SCRIPT,
-    _SWAP_SCRIPT,
     RedisStore,
 )
 from .tenancy import (
@@ -98,25 +80,16 @@ from .tenancy import (
     ACCOUNT_SAME,
     ACCOUNT_UNREADABLE,
     TenantDirectory,
-    _session_key,
+    account_id_key,
 )
 from .wrappers import (
-    _MAC_CHARS,
-    _MAC_LENGTH,
-    _SIGNED_CONTENT_HASHES,
-    _SIGNED_CONTENT_PREFIXES,
-    _SIGNED_HASHES,
-    _SIGNED_KEYS,
-    _SIGNED_PREFIXES,
-    _TENANT_EMAIL,
-    _TENANT_PREFIX,
     SIGNED_MARK,
     UNSIGNED_CONTENT_UNTIL,
     ActorStore,
+    KeyRing,
     PrefixedStore,
     SignedStore,
-    _looks_signed,
-    _unsigned_still_read,
+    previous_keys,
     purpose_fernet,
     sign_existing_records,
     signing_key,
@@ -126,14 +99,14 @@ from .wrappers import (
 )
 
 __all__ = [
+    "ACCESS_EDIT",
+    "ACCESS_READ",
     "ACCOUNT_BOUND",
     "ACCOUNT_CHANGED",
     "ACCOUNT_NO_ID",
     "ACCOUNT_NO_SIGNING",
     "ACCOUNT_SAME",
     "ACCOUNT_UNREADABLE",
-    "ACCESS_EDIT",
-    "ACCESS_READ",
     "ACTIVITY_CHANGES_KEY",
     "ACTIVITY_KEY",
     "ACTIVITY_MAX",
@@ -146,23 +119,15 @@ __all__ = [
     "Allowlist",
     "BOT_TOKEN_KEY",
     "EXTERNAL_ALLOWLIST_KEY",
-    "FIRST_READS_KEY",
-    "FIRST_READS_MAX",
-    "FIRST_READ_EVERY",
     "FirstReads",
     "GMAIL_ALLOWLIST_KEY",
     "GMAIL_EPOCH_KEY",
     "GMAIL_TOKEN_KEY",
-    "API_KEYS_KEY",
-    "API_KEY_ENDPOINTS_KEY",
-    "API_KEY_NOTES_KEY",
-    "GUEST_ROW_EVERY",
-    "HIDDEN_FILES_KEY",
     "HiddenFiles",
     "KEPT_OUT_FIELD",
     "KEY_PREFIX",
-    "KeptOut",
     "KeptOutEntry",
+    "KeyRing",
     "KeyValueStore",
     "MemoryStore",
     "NOTION_ALLOWLIST_KEY",
@@ -171,10 +136,6 @@ __all__ = [
     "ONEDRIVE_ALLOWLIST_KEY",
     "ONEDRIVE_EPOCH_KEY",
     "ONEDRIVE_TOKEN_KEY",
-    "TWITTER_ACTIONS_KEY",
-    "TWITTER_ALLOWLIST_KEY",
-    "TWITTER_EPOCH_KEY",
-    "TWITTER_TOKEN_KEY",
     "OWNER_ENDED_KEY",
     "OWNER_TOKEN_KEY",
     "PostgresStore",
@@ -188,41 +149,22 @@ __all__ = [
     "SIGNED_MARK",
     "SignedStore",
     "StoreImportError",
+    "TWITTER_ACTIONS_KEY",
+    "TWITTER_ALLOWLIST_KEY",
+    "TWITTER_EPOCH_KEY",
+    "TWITTER_TOKEN_KEY",
     "TenantDirectory",
     "TokenVault",
     "UNSIGNED_CONTENT_UNTIL",
     "USERS_INDEX",
-    "_HSWAP_SCRIPT",
-    "_INBOX_TOKEN",
-    "_INCR_SCRIPT",
-    "_LDROP_EXPIRED_SCRIPT",
-    "_LREPLACE_SCRIPT",
-    "_MAC_CHARS",
-    "_MAC_LENGTH",
-    "_PG_INCR_SQL",
-    "_REPLACE_LIST_SCRIPT",
-    "_SIGNED_CONTENT_HASHES",
-    "_SIGNED_CONTENT_PREFIXES",
-    "_SIGNED_HASHES",
-    "_SIGNED_KEYS",
-    "_SIGNED_PREFIXES",
-    "_SWAP_SCRIPT",
-    "_TENANT_EMAIL",
-    "_TENANT_PREFIX",
-    "_audience",
-    "_copy_hash",
-    "_copy_list",
-    "_copy_string",
-    "_looks_signed",
-    "_scan_request_keys",
-    "_session_key",
-    "_unsigned_still_read",
+    "account_id_key",
     "build_store",
     "import_admin_keys",
-    "log_row",
+    "log_rows",
     "parse_inbox_token",
-    "read_many",
+    "previous_keys",
     "purpose_fernet",
+    "read_many",
     "sign_existing_records",
     "signing_key",
     "signs",
@@ -231,7 +173,7 @@ __all__ = [
     "utc_now",
 ]
 
-# One logger name for the whole package, the one `store.py` logged under.
+# One logger name for the whole package, which log searches use.
 logger = logging.getLogger("scoped_drive_mcp.store")
 
 
@@ -282,7 +224,7 @@ def _dest_has_admin_records(dest: KeyValueStore) -> bool:
 
 def _mark_source_moved(source: KeyValueStore) -> None:
     """Record in Redis that its admin records now live in Postgres. Best effort: a Redis
-    that refuses the write leaves the Postgres flag as the only guard, as before."""
+    that refuses the write leaves the Postgres flag as the only guard."""
     try:
         if source.get(REDIS_MOVED_MARKER) is None:
             source.set(REDIS_MOVED_MARKER, utc_now())

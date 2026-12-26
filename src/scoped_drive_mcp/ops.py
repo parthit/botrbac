@@ -40,10 +40,11 @@ SweepJob = Callable[[], int | None]
 SweepNote = Callable[..., None]
 
 
-def readiness_route(
+def store_check(
     ping: Callable[[], object], *, clock: Callable[[], float] = time.monotonic
-) -> Route:
-    """`ping` makes one cheap store read and raises if the store cannot be reached."""
+) -> Callable[[], bool]:
+    """Whether the store answers, asked at most once in READY_TTL seconds however often it
+    is called. `ping` makes one cheap read and raises if the store cannot be reached."""
     lock = threading.Lock()
     state: dict[str, float | bool] = {"at": float("-inf"), "ok": False}
 
@@ -60,6 +61,15 @@ def readiness_route(
                 ok = False
             state["at"], state["ok"] = clock(), ok
             return ok
+
+    return check
+
+
+def readiness_route(
+    ping: Callable[[], object], *, clock: Callable[[], float] = time.monotonic
+) -> Route:
+    """The readiness probe: 503 while the store cannot be reached (see `store_check`)."""
+    check = store_check(ping, clock=clock)
 
     async def ready(_: Request) -> JSONResponse:
         if await anyio.to_thread.run_sync(check):

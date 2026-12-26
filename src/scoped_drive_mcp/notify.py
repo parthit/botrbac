@@ -16,7 +16,7 @@ What the email holds, and why so little:
   turn into a link is replaced by "An assistant".
 
 Sending never fails the tool call: a refused or slow mail server is logged and the request
-stays, with its link in the tool's answer as before. Each person gets at most HOURLY_LIMIT
+stays, with its link in the tool's answer. Each person gets at most HOURLY_LIMIT
 emails an hour, so an assistant filing many requests cannot flood their inbox; the requests
 past that are on the Requests page all the same.
 

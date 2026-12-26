@@ -11,7 +11,8 @@ import re
 
 from scoped_drive_mcp.access import AccessRequests
 from scoped_drive_mcp.bridge.common import Assistant, as_assistant
-from scoped_drive_mcp.dashboard import TEMPLATES_DIR, _env, request_headline
+from scoped_drive_mcp.rendering import _env, request_headline
+from scoped_drive_mcp.static_assets import TEMPLATES_DIR
 from scoped_drive_mcp.store import MemoryStore, PrefixedStore
 from tests import dash
 from tests.conftest import OWNER_EMAIL, FakeOAuth, build_world
@@ -37,10 +38,14 @@ def test_a_named_role_is_not_handed_the_dashboard_invite() -> None:
         got = box.request_link(OWNER_EMAIL)
     assert got["invite_code"] != link["invite_code"]
     assert not got.get("reused")
-    # An assistant on the whole connection still gets the person's open invite, as before.
+    # Nor is an assistant on the whole connection: it gets a code of its own, and list_links
+    # shows it that the person's invite is open but not its code.
     with as_assistant(Assistant(grant_id="g_wholeassistant001", label="app", scoped=False)):
         again = box.request_link(OWNER_EMAIL)
-    assert again["invite_code"] == link["invite_code"] and again["reused"]
+        seen = box.list_links(OWNER_EMAIL)["links"]
+    assert again["invite_code"] != link["invite_code"] and not again["reused"]
+    (theirs,) = [row for row in seen if row["link_id"] == link["link_id"]]
+    assert "invite_code" not in theirs and link["invite_code"] not in str(seen)
 
 
 def test_templates_drop_bidi_controls_from_every_value() -> None:
@@ -88,7 +93,9 @@ def test_an_assistants_description_is_not_shown_as_the_files_name() -> None:
     asked, _ = requests.create(
         tool="request_access", token_name="grok", reason="x", description="the Q3 budget"
     )
-    assert request_headline(asked, None, {}).endswith("is asking to use the Q3 budget.")
+    assert request_headline(asked, None, {}).endswith(
+        "is asking to use a file it describes as “the Q3 budget”."
+    )
     # A name the server looked up is still shown as the name.
     assert "read notes.txt." in request_headline(first, {"name": "notes.txt"}, {})
     cell = (TEMPLATES_DIR / "requests.html").read_text()
@@ -108,7 +115,7 @@ def test_inbox_is_one_pane_wherever_two_do_not_fit() -> None:
 
 def test_long_button_labels_wrap_on_phones_and_wide_tables_scroll_in_place() -> None:
     css = (TEMPLATES_DIR / "app.css").read_text()
-    assert ".card form > button.primary { white-space: normal;" in css
+    assert ".card form > button { white-space: normal;" in css
     # The three-column table of agents is wider than a phone: it scrolls inside its box.
     page = (TEMPLATES_DIR / "site" / "terminal.html").read_text()
     wrap = page.index('<div class="gtable-wrap"')

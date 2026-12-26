@@ -10,7 +10,7 @@ inside them. No assistant can delete, move or share OneDrive items.
 
 Microsoft has no per-file permission for personal accounts, so Bot RBAC asks for `Files.ReadWrite`, which
 lets the server read and change the person's whole OneDrive. What assistants may reach is held to **Bot
-RBAC's OneDrive allowlist**: on **Files → From OneDrive**, the person browses their drive and chooses
+RBAC's OneDrive allowlist**: on **Files → OneDrive**, the person browses their drive and chooses
 **Allow** on files and folders. Everything inside an allowed folder is included, like a file in an allowed
 Drive folder. Reads and writes pass the same check. Everything allowed, from Google Drive, OneDrive and
 Notion, is listed on **Files → Allowed**, where it can be removed.
@@ -28,8 +28,8 @@ school account). The dashboard says so when they disconnect.
 
 ### Connecting for reading only
 
-**Connect OneDrive** asks for `Files.ReadWrite`. **Connect for reading only** (next to it on Files → From
-OneDrive, Settings and the first-run page) asks only for `Files.Read`, `User.Read` and `offline_access`:
+**Connect OneDrive** asks for `Files.ReadWrite`. **Connect for reading only** (next to it on **Files →
+OneDrive** and **Connections → Services**) asks only for `Files.Read`, `User.Read` and `offline_access`:
 use it when assistants should only read, or when a school or work account lets people approve reading
 but not editing. The Microsoft error page for "your organization has to approve" points to it. The choice
 travels in the signed `state`. A connection made for reading only never writes, even if Microsoft's token
@@ -37,23 +37,26 @@ lists `Files.ReadWrite` (someone who approved editing once before), and no refre
 connecting again with editing chosen and granted does. Switching either way on the same account keeps the
 allowed list.
 
-### Read-only connections
+### Read only connections
 
 Connections made before writing existed were granted `Files.Read`. They keep working for reading, and are
 refreshed with the read scopes they were granted (a refresh can't ask for more than the person approved).
 The write tools answer `onedrive_read_only` until the person chooses **Reconnect OneDrive** (shown on
-**Files → From OneDrive**) and approves editing. Reconnecting the same account keeps the allowed list. A
+**Files → OneDrive**) and approves editing. Reconnecting the same account keeps the allowed list. A
 connection where Microsoft granted only `Files.Read` (for example an organization that approved only reading)
 is read-only the same way.
 
 ## Tools
 
+Assistants see these as the Drive tools with `service="onedrive"`, for example `read_file(service="onedrive", …)`
+([tools.md](tools.md#which-tools-are-listed)). The names below work too.
+
 | Tool | Roles | What it does |
 |---|---|---|
 | `onedrive_list_folder(folder_id?)` | all | No folder: the allowed files and folders. A folder: its contents, when it is allowed or inside one |
 | `onedrive_read_file(file_id)` | all | Text of an allowed file (same formats as `read_file`: Word, PDF, PowerPoint, Excel, RTF, text) |
-| `onedrive_download_file(file_id)` | all | Size-capped base64 of an allowed file |
-| `onedrive_search(query, max_results?)` | all | Microsoft's search (names and content) inside each allowed folder; an allowed single file is matched by name |
+| `onedrive_download_file(file_id, byte_offset?)` | all | Base64 of an allowed file, 1 MiB at a time |
+| `onedrive_search(query, max_results?)` | all | Microsoft's search (names and content) inside each allowed folder; an allowed single file is matched by name. It says when an allowed folder had more than it read |
 | `onedrive_create_folder(name, parent_id?)` | editor, admin | A new folder in an allowed folder (or one inside it) |
 | `onedrive_upload_file(name, content_text \| content_base64, parent_id?)` | editor, admin | A new file there. The type comes from the extension. A taken name fails with `name_taken`; nothing is overwritten |
 | `onedrive_start_upload(name, size, sha256, parent_id?, chunk_size?)` | editor, admin | A new file too big to pass inline, sent in pieces with `append_chunk` and written by `finish_upload` ([tools.md](tools.md#saving-files-an-assistant-made)). Same folder and name rules as `onedrive_upload_file`, checked at the start and again at the finish |
@@ -77,7 +80,7 @@ As with Google Drive, an assistant that is refused an item gets `access_required
 (`"service": "onedrive"`), and `request_access(..., service="onedrive")` asks for an item by id or by
 description. A request that names an item is answered on its approval page: the person allows the item or
 the folder it is in (not the top of the drive, and nothing else), checked against OneDrive again when they
-approve, and the assistant retries. A request without an id is answered on **Files → From OneDrive**, which
+approve, and the assistant retries. A request without an id is answered on **Files → OneDrive**, which
 then shows **Allow** buttons that approve that request, and **Approve with this** on items already allowed
 (or inside an allowed folder), which approves it without changing the list. `request_access` for an item
 that is allowed or inside an allowed folder answers `already_allowed` and files nothing; that check asks

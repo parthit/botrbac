@@ -24,6 +24,11 @@ class SitePage:
     updated: dt.date  # shown on the page and used as the sitemap's lastmod
     nav_label: str = ""  # label in the guides menu; empty keeps it out of the menu
 
+    @property
+    def markdown_path(self) -> str:
+        """The same page as Markdown, for AI assistants (site_markdown.py)."""
+        return f"{self.path}.md"
+
 
 @dataclass(frozen=True)
 class FaqItem:
@@ -32,9 +37,8 @@ class FaqItem:
     anchor: str = ""  # id of the question on /faq, so a guide can link straight to it
 
 
-_UPDATED = dt.date(2026, 12, 7)
-_NEW = dt.date(2026, 12, 10)
-_RBAC_GUIDE = dt.date(2026, 12, 14)
+# The day a page's text last changed. Give a page its own date when only that page changes.
+_UPDATED = dt.date(2026, 12, 25)
 
 # The order is the order of the guides menu and of the previous / next links.
 SITE_PAGES: list[SitePage] = [
@@ -51,7 +55,7 @@ SITE_PAGES: list[SitePage] = [
         "/docs/how-it-works",
         "site/how_it_works.html",
         "How Bot RBAC checks every AI assistant call",
-        "How Bot RBAC checks each AI assistant call: the role check, the allowlist check, "
+        "How Bot RBAC checks each AI assistant call: the access level, the Allowed list, "
         "approval links for anything else, and how fast revoking takes effect.",
         _UPDATED,
         "How it works",
@@ -62,7 +66,7 @@ SITE_PAGES: list[SitePage] = [
         "RBAC for AI assistants and MCP servers",
         "RBAC for AI assistants and MCP servers: role-based access control over which files and "
         "tools Claude, ChatGPT, Grok or coding agents reach, checked on each call.",
-        _RBAC_GUIDE,
+        _UPDATED,
         "RBAC for AI assistants",
     ),
     SitePage(
@@ -70,7 +74,7 @@ SITE_PAGES: list[SitePage] = [
         "site/connect.html",
         "Connect Claude, ChatGPT or Grok to Bot RBAC",
         "Step by step: connect Claude, ChatGPT, Grok or Cursor to Google Drive through Bot RBAC, "
-        "choose a role, and check that unlisted files are refused.",
+        "choose an access level, and check that unlisted files are refused.",
         _UPDATED,
         "Connect an assistant",
     ),
@@ -80,7 +84,7 @@ SITE_PAGES: list[SitePage] = [
         "Limit ChatGPT or Claude to some Drive files",
         "How to give ChatGPT, Claude or another AI assistant one Google Drive folder or a few "
         "files, read only, while the rest of your Drive stays closed to it.",
-        _NEW,
+        _UPDATED,
         "Limit Drive access",
     ),
     SitePage(
@@ -89,7 +93,7 @@ SITE_PAGES: list[SitePage] = [
         "Limit an AI assistant to some Notion pages",
         "How to let Claude, ChatGPT or another AI assistant read only chosen Notion pages and "
         "databases, with the rest of your workspace out of its reach.",
-        _NEW,
+        _UPDATED,
         "Limit Notion access",
     ),
     SitePage(
@@ -98,26 +102,26 @@ SITE_PAGES: list[SitePage] = [
         "Limit ChatGPT or Claude to one OneDrive folder",
         "How to give ChatGPT, Claude or another AI assistant one OneDrive folder, read only or "
         "with editing, while the rest of your OneDrive stays closed.",
-        _NEW,
+        _UPDATED,
         "Limit OneDrive access",
     ),
     SitePage(
         "/docs/compare",
         "site/compare.html",
         "Bot RBAC vs other ways to limit AI Drive access",
-        "Built-in connectors, Google's Drive MCP server, a second account, hosted gateways and "
-        "Bot RBAC compared: what an AI assistant can reach in your Drive.",
-        _NEW,
+        "Built-in connectors, Google's Drive MCP server, a second Google account and Bot RBAC "
+        "compared: what an AI assistant can reach in your Google Drive.",
+        _UPDATED,
         "Compare options",
     ),
     SitePage(
         "/docs/roles",
         "site/roles.html",
-        "Roles: Read only, Read and edit, Full, named",
-        "What each Bot RBAC role lets an AI assistant do: Read only, Read and edit or Full, plus "
-        "named roles that give one agent only part of your list.",
+        "Access levels: Read only, Read and edit, Full",
+        "What each Bot RBAC access level lets an AI assistant do: Read only, Read and edit or "
+        "Full, plus file lists that give one assistant only part of your list.",
         _UPDATED,
-        "Roles",
+        "Access levels",
     ),
     SitePage(
         "/docs/terminal",
@@ -134,7 +138,7 @@ SITE_PAGES: list[SitePage] = [
         "Claude Code permissions: allow and deny tools",
         "How Claude Code's allow and deny permission rules work, where they stop short, and how "
         "to add one role per computer with checked shell programs and a log.",
-        _NEW,
+        _UPDATED,
         "Claude Code permissions",
     ),
     SitePage(
@@ -152,7 +156,7 @@ SITE_PAGES: list[SitePage] = [
         "Prompt injection and MCP: what a gateway stops",
         "How prompt injection steers AI assistants through MCP tools, what an access-control "
         "gateway like Bot RBAC limits, and what it can never stop.",
-        _NEW,
+        _UPDATED,
         "Prompt injection",
     ),
     SitePage(
@@ -193,118 +197,114 @@ SITE_PAGES: list[SitePage] = [
     ),
 ]
 
-# The first four are the general questions the home page shows.
 FAQ_ITEMS: list[FaqItem] = [
     FaqItem(
         "What is Bot RBAC?",
         "Bot RBAC is an open-source access-control gateway between AI assistants and your files. "
         "RBAC stands for role-based access control. You connect Claude, ChatGPT, Grok or Cursor "
-        "to one MCP address, tick the Google Drive, Notion or OneDrive items it may use, and "
-        "every call is checked against that list before the assistant gets anything back.",
+        "to one address and allow the items it may use. Every call is checked against that list "
+        "before the assistant gets anything back.",
         "what-is-bot-rbac",
     ),
     FaqItem(
         "How do I stop Claude or ChatGPT from seeing my whole Google Drive?",
-        "Connect the assistant to Google Drive through Bot RBAC instead of its built-in Drive "
-        "connector, and disconnect the built-in one. Bot RBAC asks Google only for the drive.file "
-        "permission, so Google opens just the files you pick in its file picker. The assistant "
-        "then reaches only the picked files on your Allowed list.",
+        "Connect the assistant to Google Drive through Bot RBAC, and disconnect its built-in Drive "
+        "connector. Bot RBAC asks Google only for the drive.file permission, so Google opens just "
+        "the files you pick in its file picker. The assistant then reaches only the picked files "
+        "on your Allowed list.",
         "whole-drive",
     ),
     FaqItem(
         "Does Bot RBAC store my files?",
-        "No. Files an assistant reads pass through and are not kept, sold, used for "
-        "advertising or used to train a model. Bot RBAC stores what it needs to check calls: "
-        "your lists and the names on them, your connections, encrypted tokens and an activity "
-        "log without file contents. A file sent to a paired person is held briefly, encrypted.",
+        "No. Files an assistant reads pass through; Bot RBAC does not keep, sell or train on them. "
+        "The assistant's maker receives them under its own terms. Bot RBAC stores your lists, "
+        "encrypted tokens and an activity log without file contents. A file sent to a person or "
+        "attached to a message is held for a limited time, encrypted.",
         "store-files",
     ),
     FaqItem(
         "Which AI assistants work with Bot RBAC?",
         "Claude, ChatGPT, Grok, Cursor and Muse connect with OAuth to one address that ends in "
-        "/mcp, and each connection gets its own role. On your own computer, Bot RBAC Terminal "
-        "puts Claude Code, Codex, Cursor and Gemini CLI behind a role you define on the website, "
-        "including which tools and shell programs they may use.",
+        "/mcp, and each connection gets its own access level. On your computer, Bot RBAC Terminal "
+        "puts Claude Code, Codex, Cursor and Gemini CLI behind a tool role you define on the "
+        "website.",
         "which-assistants",
     ),
     FaqItem(
         "Can an assistant see files I didn't allow?",
-        "No. Every call is checked against your Allowed list before any content is read from "
-        "Google Drive, Notion or OneDrive. Anything outside the list is refused; for Drive and "
-        "OneDrive the assistant gets an approval link to show you. Google Drive adds a second "
-        "wall: Google opens only the files you picked, and those Bot RBAC created.",
+        "No. Every call is checked against your Allowed list before any content is read, and "
+        "anything outside the list is refused. For Google Drive there is a second limit: Google "
+        "opens to Bot RBAC only the files you picked, and those Bot RBAC created.",
         "unlisted-files",
     ),
     FaqItem(
         "What happens when an assistant asks for a file I didn't allow?",
-        "The call is refused and the assistant gets an access_required answer with an approval "
-        "link. It shows you the link, and you open it signed in to approve or deny. If you "
-        "approve, the assistant tries again. A request expires after 7 days, and one connected "
-        "app can have at most 50 waiting at once.",
+        "The call is refused. For Google Drive and OneDrive the assistant gets an approval link to "
+        "show you, and you open it signed in to approve or deny. If you approve, the assistant "
+        "tries again. A request expires after 7 days, and one connected app can have at most 50 "
+        "waiting.",
         "approval-links",
     ),
     FaqItem(
         "How do I revoke an assistant's access?",
-        "Untick the item on Files, disconnect the assistant under Connections, or disconnect the "
-        "whole service. The next call is refused, within about two seconds on every server "
-        "instance. Connections also has Disconnect all assistants for emergencies. Anything an "
-        "assistant already read is not recalled, so give Read only unless an app must write.",
+        "Remove the item on Files, or disconnect the assistant or the whole service under "
+        "Connections. The next call is refused, within about two seconds. Connections also has "
+        "Disconnect all assistants for emergencies. Anything an assistant already read is not "
+        "recalled.",
         "revoke",
     ),
     FaqItem(
         "What does Bot RBAC cost?",
         "Bot RBAC is free and open source. The code is MIT-licensed and has no billing or paid "
-        "features. If you would rather run your own copy, it is one Python function designed to "
-        "fit Vercel's free Hobby plan, with storage on Upstash Redis's free plan or a Postgres "
-        "database you choose. Past a provider's free tier, its own pricing applies.",
+        "features. Your own copy is designed to fit Vercel's free Hobby plan, for personal use, "
+        "with storage on Upstash Redis's free plan or a Postgres database you choose. Past a "
+        "provider's free tier, its own pricing applies.",
         "cost",
     ),
     FaqItem(
         "Is Bot RBAC open source?",
-        "Yes. Bot RBAC is MIT-licensed, and the server, the dashboard and the botrbac "
-        "command-line tool are in one public GitHub repository. You can read the allowlist check "
-        "that guards every call, run the test suite without a Google account, report issues, send "
-        "pull requests, or deploy your own copy from a fork.",
+        "Yes. The server, the dashboard and the botrbac command-line tool are in one public GitHub "
+        "repository under the MIT license. You can read the check that guards every call, run the "
+        "test suite without a Google account, report issues or send pull requests.",
         "open-source",
     ),
     FaqItem(
         "Can I self-host Bot RBAC?",
-        "Yes. Your own copy is one Python function on Vercel's free Hobby plan plus Upstash Redis "
-        "or Postgres for storage, and takes about 30 minutes by hand. A coding agent such as "
-        "Claude Code, Cursor or Codex can do most of it from the repository's setup guide. You "
-        "then hold the encrypted tokens yourself.",
+        "Yes. Your own copy is one Python function on Vercel plus Upstash Redis or Postgres for "
+        "storage, and takes about 30 minutes by hand. A coding agent such as Claude Code, Cursor "
+        "or Codex can do most of it from the repository's setup guide. You then hold the encrypted "
+        "tokens yourself.",
         "self-host",
     ),
     FaqItem(
         "What is MCP?",
         "MCP, the Model Context Protocol, is an open standard for connecting AI assistants to "
         "tools and data. An MCP server offers tools such as read_file or search_files, and the "
-        "assistant calls them. Bot RBAC is an MCP server that checks each call against your role "
-        "and Allowed list before it reaches Google Drive, Notion or OneDrive.",
+        "assistant calls them. Bot RBAC is an MCP server that checks each call before it returns "
+        "anything.",
         "what-is-mcp",
     ),
     FaqItem(
         "Does Bot RBAC work with Notion and OneDrive?",
-        "Yes. Google Drive is the first connection, and Notion and OneDrive are optional, each "
-        "with its own Allowed list. Notion limits Bot RBAC to the pages you share on Notion's own "
-        "screen, then your list narrows that. OneDrive has no per-file permission for personal "
-        "accounts, so there Bot RBAC's list is the only check.",
+        "Yes. Both are optional, each with its own Allowed list. Notion opens to Bot RBAC only the "
+        "pages you share on Notion's own screen, and your list narrows that. OneDrive has no "
+        "per-file permission for personal accounts, so there Bot RBAC's list is the only check. "
+        "Gmail and X work like OneDrive, where a site offers them.",
         "notion-onedrive",
     ),
     FaqItem(
         "How do I limit tools for Claude Code or Codex?",
         "Use Bot RBAC Terminal. Install the botrbac command, log in by approving a code in your "
         "browser, and give the computer a role on the website: a list of allowed tools and shell "
-        "programs. Claude Code, Codex, Cursor or Gemini CLI then run behind it, and every allowed "
-        "or blocked call appears in Activity.",
+        "programs. Allowed and blocked calls are listed under Terminal, Agent activity.",
         "coding-agents",
     ),
     FaqItem(
         "Can a document trick my assistant?",
         "It can try. A file can hold text written to steer an assistant, which is called prompt "
-        "injection. Bot RBAC marks file contents as untrusted and wraps them in markers, but it "
-        "cannot control what a model does with text it reads. Give apps Read only unless they "
-        "must write, and allow only folders whose contents you trust.",
+        "injection. Bot RBAC marks file contents as untrusted, but it cannot control what a model "
+        "does with text it reads. Give assistants Read only unless they must write, and allow only "
+        "folders whose contents you trust.",
         "prompt-injection",
     ),
 ]
@@ -318,14 +318,11 @@ def faq_items() -> list[FaqItem]:
     return list(FAQ_ITEMS)
 
 
-def page_for(path: str) -> SitePage | None:
-    return next((p for p in SITE_PAGES if p.path == path), None)
-
-
 def site_routes() -> list[Route]:
     # Imported here: rendering imports this module for the page menu.
     from .pages.common import SESSION_COOKIES
-    from .rendering import cached_for_everyone, render, render_plain
+    from .rendering import _env, cached_for_everyone, render, render_plain
+    from .site_markdown import guide_markdown
 
     def handler(page: SitePage):  # type: ignore[no-untyped-def]
         async def endpoint(request: Request) -> Response:
@@ -346,7 +343,23 @@ def site_routes() -> list[Route]:
 
         return endpoint
 
+    def markdown_handler(page: SitePage):  # type: ignore[no-untyped-def]
+        async def endpoint(_: Request) -> Response:
+            html = render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
+            base = str(_env.globals["site"]["base_url"])  # type: ignore[index]
+            text = guide_markdown(
+                bytes(html.body).decode(), page.path, base, page.updated.isoformat()
+            )
+            response = Response(text, media_type="text/markdown; charset=utf-8")
+            if base:
+                # The page is the one to index and to cite; this is the same text again.
+                response.headers["link"] = f'<{base}{page.path}>; rel="canonical"'
+            return cached_for_everyone(response)
+
+        return endpoint
+
     routes = [Route(p.path, handler(p), methods=["GET"]) for p in SITE_PAGES]
+    routes += [Route(p.markdown_path, markdown_handler(p), methods=["GET"]) for p in SITE_PAGES]
     if any(p.path == "/docs" for p in SITE_PAGES):
         # A hand-typed /docs/ would otherwise reach the catch-all and a 404.
         routes.append(Route("/docs/", lambda _: RedirectResponse("/docs", 308), methods=["GET"]))

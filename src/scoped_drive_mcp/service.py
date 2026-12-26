@@ -9,12 +9,10 @@ on create (see drive_client.check_create_metadata / check_update_metadata).
 import base64
 import binascii
 import codecs
-import contextlib
-import contextvars
 import logging
 import posixpath
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any
 
 from .config import Settings
@@ -26,7 +24,8 @@ from .drive_client import (
     DriveExportTooLargeError,
     DriveNotFoundError,
 )
-from .extract import Extracted, ExtractError, document_kind, extract, read_xlsx_tabs
+from .extract import Extracted, ExtractError, document_kind, extract
+from .extract_ooxml import read_xlsx_tabs
 from .extract_worker import ExtractBusy, extract_isolated, in_process_slot, xlsx_tabs_isolated
 from .paging import read_reach, read_window, window
 from .scope import (
@@ -196,21 +195,6 @@ MAX_LIST_OFFSET = 5000
 MAX_SEARCH_OFFSET = 450
 
 
-# Where the part of the text being read ends, for the extractors: they stop there
-# instead of at max_chars, so a later part of a long document can be reached. Unset
-# (0) outside a read with an offset, which is every read there was before.
-_read_end: contextvars.ContextVar[int] = contextvars.ContextVar("read_end", default=0)
-
-
-@contextlib.contextmanager
-def _reading_to(end: int) -> Iterator[None]:
-    token = _read_end.set(end)
-    try:
-        yield
-    finally:
-        _read_end.reset(token)
-
-
 def _page_offset(offset: object, furthest: int, what: str) -> int:
     """`what` names the thing being paged ("this folder's items", "matches of a search"),
     so the refusal fits whichever tool reached it."""
@@ -225,7 +209,7 @@ def _page_offset(offset: object, furthest: int, what: str) -> int:
 
 
 TOP_LEVEL_NOTE = (
-    "These are the items the user allowed you to use. Call list_folder with a folder's id "
+    "These are the items your human allowed you to use. Call list_folder with a folder's id "
     "to see inside it."
 )
 
@@ -243,6 +227,34 @@ EMPTY_FOLDER_NOTE = (
 DOWNLOAD_BYTE_CAP = 1024 * 1024
 # How far into a file download_file can start (a part at a time, DOWNLOAD_BYTE_CAP each).
 MAX_BYTE_OFFSET = 1024 * 1024 * 1024
+
+
+def check_byte_offset(byte_offset: int) -> int:
+    """Where a download tool's part starts, or InvalidInputError."""
+    if (
+        not isinstance(byte_offset, int)
+        or isinstance(byte_offset, bool)
+        or not 0 <= byte_offset <= MAX_BYTE_OFFSET
+    ):
+        raise InvalidInputError(f"byte_offset must be a whole number from 0 to {MAX_BYTE_OFFSET}")
+    return byte_offset
+
+
+def byte_part(result: dict[str, Any], data: bytes, start: int, limit: int) -> bytes:
+    """The part of a download to return, given up to `limit` + 1 bytes from `start`. Says in
+    `result` how to get the next one: the same fields for every download tool."""
+    if start:
+        result["byte_offset"] = start
+    if len(data) > limit:
+        result["truncated"] = True
+        result["next_byte_offset"] = start + limit
+        result["note"] = (
+            f"returned {limit} bytes; call again with byte_offset={start + limit} for the next part"
+        )
+    elif start and not data:
+        result["note"] = "byte_offset is at or past the end of the file"
+    return data[:limit]
+
 
 logger = logging.getLogger(__name__)
 
@@ -618,8 +630,14 @@ class DriveService:
         kept_out = self.guard.kept_out()
         page_token: str | None = None
         while len(items) <= wanted:
+            # Each page of the tool lists the folder again from its start, so the order has
+            # to be the same every time or an item would be repeated or skipped.
             resp = self.drive.list_files(
-                q, fields=META_FIELDS, page_size=min(wanted + 1, 200), page_token=page_token
+                q,
+                fields=META_FIELDS,
+                page_size=min(wanted + 1, 200),
+                page_token=page_token,
+                order_by="folder,name",
             )
             for item in resp.get("files", []):
                 ref = FileRef.from_api(item)
@@ -741,8 +759,7 @@ class DriveService:
         if data is None:
             return None
         try:
-            with _reading_to(end):
-                tabs, partial = self._workbook_tabs(data)
+            tabs, partial = self._workbook_tabs(data, end)
         except ExtractBusy as exc:
             # Nothing is wrong with the Sheet; reading it again shortly should work, and a
             # first-tab fallback would hide that.
@@ -821,11 +838,14 @@ class DriveService:
 
     def text_from_bytes(self, data: bytes, mime: str, name: str) -> dict[str, Any]:
         """read_file's text for bytes that are not in Drive (a file someone sent and that
-        is held for a while): `content` (or None) plus `truncated` and an optional `note`."""
+        is held for a while): `content` (or None) plus `truncated` and an optional `note`.
+        Only the start of a long text: read_drop takes no offset to continue it with."""
         result: dict[str, Any] = {"content": None, "truncated": False}
         kind = document_kind(mime, name)
         if kind is not None:
-            return self._extracted_text(data, kind, result)
+            self._extracted_text(data, kind, result, download_tool="download_drop")
+            result.pop("next_offset", None)
+            return result
         if not is_text_like(mime, name):
             result["note"] = f"binary file ({mime or 'unknown type'}); text not available"
             return result
@@ -847,6 +867,7 @@ class DriveService:
         kind: str,
         result: dict[str, Any],
         span: tuple[int, int] | None = None,
+        download_tool: str = "download_file",
     ) -> dict[str, Any]:
         offset, limit = span or (0, self.max_chars)
         end = offset + limit
@@ -855,8 +876,9 @@ class DriveService:
             data = data[: self.max_bytes]
             result["truncated"] = True
         try:
-            with _reading_to(end):
-                extracted = self._extract(data, kind)
+            # The extractor stops at the end of the part being read, not at max_chars, so a
+            # later part of a long document can be reached.
+            extracted = self._extract(data, kind, end)
         except ExtractBusy as exc:
             # Nothing is wrong with the file; reading it again shortly should work.
             logger.info("text extraction of a %s waited too long for a slot", kind)
@@ -867,58 +889,51 @@ class DriveService:
             if source_truncated:
                 result["note"] = (
                     f"file exceeds the {self.max_bytes}-byte limit; text could not be extracted. "
-                    "Use download_file for the leading bytes."
+                    f"Use {download_tool} for the leading bytes."
                 )
             else:
                 reason = str(exc).removesuffix("; use download_file")
-                result["note"] = f"{reason}. Use download_file for the bytes."
+                result["note"] = f"{reason}. Use {download_tool} for the bytes."
             return result
         except Exception:
             logger.exception("text extraction failed for %s", kind)
-            result["note"] = "text could not be extracted. Use download_file for the bytes."
+            result["note"] = f"text could not be extracted. Use {download_tool} for the bytes."
             return result
         text = extracted.text
         if not text.strip():
             result["note"] = (
                 "no extractable text (the file may be a scan or image-only). "
-                "Use download_file for the bytes."
+                f"Use {download_tool} for the bytes."
             )
             return result
         if len(text) <= end and extracted.truncated:
             result["truncated"] = True
             result["note"] = (
                 "the file is too large or complex to read whole; only the start of its text "
-                "is shown. Use download_file for the bytes."
+                f"is shown. Use {download_tool} for the bytes."
             )
         result["content"] = window(text, result, offset, limit, furthest=read_reach(self.max_chars))
         result["extracted_as"] = "text/plain"
         return result
 
-    def _extract(self, data: bytes, kind: str) -> Extracted:
-        limit = _read_end.get() or self.max_chars
+    def _extract(self, data: bytes, kind: str, char_limit: int) -> Extracted:
         if self.extract_isolation:
-            return extract_isolated(data, kind, char_limit=limit, memory_mb=self.extract_memory_mb)
+            return extract_isolated(
+                data, kind, char_limit=char_limit, memory_mb=self.extract_memory_mb
+            )
         with in_process_slot():
-            return extract(data, kind, char_limit=limit)
+            return extract(data, kind, char_limit=char_limit)
 
-    def _workbook_tabs(self, data: bytes) -> tuple[list[tuple[str, str]], bool]:
-        limit = _read_end.get() or self.max_chars
+    def _workbook_tabs(self, data: bytes, char_limit: int) -> tuple[list[tuple[str, str]], bool]:
         if self.extract_isolation:
-            return xlsx_tabs_isolated(data, char_limit=limit, memory_mb=self.extract_memory_mb)
+            return xlsx_tabs_isolated(data, char_limit=char_limit, memory_mb=self.extract_memory_mb)
         with in_process_slot():
-            return read_xlsx_tabs(data, limit)
+            return read_xlsx_tabs(data, char_limit)
 
     def download_file(self, file_id: str, byte_offset: int = 0) -> dict[str, Any]:
         """Raw bytes for a file inside the share, from `byte_offset` on. Google Workspace
         files have no media body. The file is checked against the allowlist on every call."""
-        if (
-            not isinstance(byte_offset, int)
-            or isinstance(byte_offset, bool)
-            or not 0 <= byte_offset <= MAX_BYTE_OFFSET
-        ):
-            raise InvalidInputError(
-                f"byte_offset must be a whole number from 0 to {MAX_BYTE_OFFSET}"
-            )
+        check_byte_offset(byte_offset)
         meta = self._get_in_scope(file_id)
         mime = meta.get("mimeType", "")
         result: dict[str, Any] = {
@@ -937,20 +952,10 @@ class DriveService:
             return result
         limit = min(self.max_bytes, DOWNLOAD_BYTE_CAP)
         if byte_offset:
-            result["byte_offset"] = byte_offset
             data = self.drive.download(file_id, limit + 1, start=byte_offset)
         else:
             data = self.drive.download(file_id, limit + 1)
-        if len(data) > limit:
-            data = data[:limit]
-            result["truncated"] = True
-            result["next_byte_offset"] = byte_offset + limit
-            result["note"] = (
-                f"returned {limit} bytes; call again with byte_offset={byte_offset + limit} "
-                "for the next part"
-            )
-        elif byte_offset and not data:
-            result["note"] = "byte_offset is at or past the end of the file"
+        data = byte_part(result, data, byte_offset, limit)
         result["content_base64"] = base64.b64encode(data).decode("ascii")
         result["byte_count"] = len(data)
         return result

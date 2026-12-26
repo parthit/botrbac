@@ -1,6 +1,6 @@
 """X (Twitter) pages: connecting (X's OAuth 2.0 with PKCE), disconnecting, and
-Files → From X, where the person allows the accounts and lists assistants may read (one
-at a time, or everyone they follow or who follows them at once), and chooses what
+Files, X, where the person allows the accounts and lists assistants may read (one
+at a time, synced with who they follow, or everyone who follows them at once), and chooses what
 assistants may do on X (twitter.ACTIONS).
 
 /connect/twitter and /connect/twitter/disconnect are routed through pages/connections.py
@@ -34,8 +34,8 @@ from ..twitter.client import (
 from ..twitter.client import (
     requested_scopes as scopes_for,
 )
-from ..twitter.service import ACTION_BY_KEY
-from .common import STATE_MAX_AGE, beside
+from ..twitter.service import ACTION_BY_KEY, MAX_FOLLOWS_IMPORT
+from .common import STATE_MAX_AGE, beside, for_owner
 from .kit import FormHandler, Handler, Kit
 
 BACK = "/files?tab=twitter"
@@ -222,13 +222,13 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                 request,
                 "error",
                 "X is disconnected here, but X didn’t confirm it ended the connection. On "
-                "X, open Settings → Security and account access → Apps and sessions → "
+                "X, open Settings, Security and account access, Apps and sessions, "
                 "Connected apps, and remove Bot RBAC to be sure.",
             )
         return RedirectResponse("/connections#services", status_code=303)
 
     async def twitter_files(request: Request) -> Response:
-        """Files → From X: what assistants may read, and the account's own lists."""
+        """Files, X: what assistants may read, and the account's own lists."""
 
         def gather() -> dict[str, Any]:
             # The allowlist is read while the connection is read and X answers; the
@@ -251,7 +251,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                             record=record, allowed_ids=lambda: set(listed.result())
                         )
                     except PayloadToolError as exc:
-                        out["twitter_error"] = str(exc.payload.get("message") or "X refused.")
+                        out["twitter_error"] = for_owner(exc, "X refused.")
                     except TwitterApiError:
                         out["twitter_error"] = (
                             "X didn’t list your lists. Reload the page in a minute."
@@ -271,7 +271,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         try:
             entry = await blocking(ctx.twitter.allow, raw)
         except PayloadToolError as exc:
-            return action_done(request, "error", str(exc.payload.get("message")), BACK)
+            return action_done(request, "error", for_owner(exc, "X refused."), BACK)
         except TwitterApiError:
             return action_done(request, "error", "X didn’t answer. Try again.", BACK)
         if entry is None:
@@ -313,7 +313,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         return action_done(request, "ok", "Saved what your assistants may do on X.", BACK)
 
     async def twitter_import(request: Request, form: dict[str, str]) -> Response:
-        """Allow everyone the person follows, or everyone who follows them, at once."""
+        """Sync the allowed accounts with who the person follows, or allow their followers."""
         if ctx.twitter is None:
             return refused(request, 404, "X is not set up on this server.")
         which = form.get("which", "")
@@ -322,29 +322,38 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         try:
             done = await blocking(ctx.twitter.allow_follows, which)
         except PayloadToolError as exc:
-            return action_done(
-                request, "error", str(exc.payload.get("message")), BACK, changed=False
-            )
+            return action_done(request, "error", for_owner(exc, "X refused."), BACK, changed=False)
         except TwitterApiError:
             return action_done(request, "error", "X didn’t answer. Try again.", BACK)
-        who = "everyone you follow" if which == FOLLOWING else "your followers"
-        if not done.added:
-            if done.already:
-                message = f"Everyone in {who} was already allowed."
-            else:
-                message = f"X listed nobody in {who}."
-            return action_done(request, "ok", message, BACK, changed=False)
-        audit_owner("twitter_import", which=which, added=str(done.added))
-        accounts = "account" if done.added == 1 else "accounts"
-        message = f"Allowed {done.added} {accounts} from {who} for your assistants."
-        if done.already:
-            message += f" {done.already} were already allowed."
-        if done.more:
-            message += (
-                " X listed more than Bot RBAC adds at once; allow the rest by handle, or "
-                "add a list that holds them."
+        changed = bool(done.added or done.removed or done.kept)
+        if changed:
+            audit_owner(
+                "twitter_import", which=which, added=str(done.added), removed=str(done.removed)
             )
-        return action_done(request, "ok", message, BACK)
+        if which == FOLLOWING:
+            message = f"Synced who you follow: {done.added} added, {done.removed} removed."
+            if done.more:
+                message += (
+                    f" You follow more than {MAX_FOLLOWS_IMPORT:,} accounts, so only the first "
+                    f"{MAX_FOLLOWS_IMPORT:,} were read and none were removed."
+                )
+            elif not done.whole:
+                message += " X didn’t give a complete list, so none were removed."
+        elif not done.added and not done.already:
+            message = "X listed nobody in your followers."
+        elif not done.added:
+            message = (
+                f"The first {MAX_FOLLOWS_IMPORT:,} of your followers were already allowed. "
+                "The rest weren’t read."
+                if done.more
+                else "All your followers were already allowed."
+            )
+        else:
+            accounts = "account" if done.added == 1 else "accounts"
+            message = f"Allowed {done.added} {accounts} from your followers."
+            if done.more:
+                message += f" Only the first {MAX_FOLLOWS_IMPORT:,} were read."
+        return action_done(request, "ok", message, BACK, changed=changed)
 
     async def twitter_remove_accounts(request: Request, form: dict[str, str]) -> Response:
         """Take every allowed account off the list at once. Lists stay."""

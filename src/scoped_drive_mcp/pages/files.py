@@ -16,7 +16,12 @@ from ..access import PENDING
 from ..agent_roles import AgentRoleError
 from ..audit import audit_owner
 from ..auth import current_actor
-from ..drive_client import FOLDER_MIME, SHORTCUT_MIME, DriveNotFoundError
+from ..drive_client import (
+    FOLDER_MIME,
+    SHORTCUT_MIME,
+    DriveNotFoundError,
+    is_connection_ended,
+)
 from ..errors import report_exception
 from ..grants import OWNER_FIELDS, GrantError, GrantService, NotCoveredError
 from ..oauth import OAuthError
@@ -41,10 +46,10 @@ from .common import (
     fetch_metas,
     fetch_parents,
     icon_kind,
-    is_connection_ended,
     lookup_folders,
     normalize_page_token,
 )
+from .consent import unfinished_connection
 from .kit import FormHandler, Handler, Kit
 
 
@@ -61,9 +66,14 @@ class FilePages:
     grant: FormHandler
     revoke: FormHandler
     files_batch: FormHandler
+    own_connector_off: FormHandler
+    own_connector_noted: Callable[[], bool]
     picked: Callable[[Request, str, str, str], Awaitable[Response]]
     still_covered: Callable[..., Awaitable[str | None]]
 
+
+# Set once the person says their assistants' own Drive connectors are off (Overview, step 4).
+OWN_CONNECTOR_KEY = "setup:own_connector"
 
 # Items taken from one visit to Google's full-page picker.
 PICK_LIMIT = 100
@@ -117,6 +127,11 @@ def file_pages(kit: Kit) -> FilePages:
                 ),
                 **people_summary(str(current_actor.get() or "")),
                 "first_reads": ctx.first_reads.recent() if ctx.first_reads else [],
+                "own_connector_off": own_connector_noted(),
+                "vault_count": (
+                    len(ctx.item_vault.items()) if ctx.item_vault is not None else None
+                ),
+                "notice": ctx.notice.current() if ctx.notice is not None else None,
             }
 
         data = await blocking(gather)
@@ -125,6 +140,7 @@ def file_pages(kit: Kit) -> FilePages:
             "overview.html",
             missing=settings.missing_settings(),
             store_kind=getattr(ctx.store, "kind", "custom"),
+            unfinished=unfinished_connection(request),
             root_folder_id=ctx.visible_root_folder_id(),
             mcp_url=f"{settings.app_base_url}/mcp",
             picker_ready=settings.picker_configured,
@@ -133,6 +149,17 @@ def file_pages(kit: Kit) -> FilePages:
             ),
             **data,
         )
+
+    def own_connector_noted() -> bool:
+        return ctx.actor_store().get(OWN_CONNECTOR_KEY) is not None
+
+    async def own_connector_off(request: Request, form: dict[str, str]) -> Response:
+        """The person says their assistants' own Drive connectors are off. Bot RBAC cannot
+        see them, so this only ticks the last setup step on Overview."""
+        await blocking(ctx.actor_store().set, OWN_CONNECTOR_KEY, "1")
+        audit_owner("own_connector_off")
+        flash(request, "ok", "Setup is done. Check on an assistant any time under Activity.")
+        return RedirectResponse("/overview", status_code=303)
 
     def people_summary(email: str) -> dict[str, Any]:
         """Mailbox and Shared with me counts for Overview. Store reads only, no Drive call."""
@@ -249,7 +276,10 @@ def file_pages(kit: Kit) -> FilePages:
                     try:
                         current = drive.get_file(folder_id, fields=OWNER_FIELDS)
                     except DriveNotFoundError:
-                        raise InvalidInputError("folder not found in your Drive") from None
+                        raise InvalidInputError(
+                            "That folder isn’t in your Google Drive, or was moved. "
+                            "Open Files and choose it from there."
+                        ) from None
                     if current.get("mimeType") != FOLDER_MIME:
                         raise InvalidInputError("that is not a folder")
                     memo.put(folder_id, current)
@@ -380,7 +410,7 @@ def file_pages(kit: Kit) -> FilePages:
                     for fid, meta in fetch_metas(drive, ask, OWNER_FIELDS).items():
                         if isinstance(meta, Exception):
                             # Not kept: meta_of asks again, and a second failure is the
-                            # page's Drive error, as it was.
+                            # page's Drive error.
                             continue
                         metas[fid] = meta
                         if meta is not None:
@@ -596,8 +626,8 @@ def file_pages(kit: Kit) -> FilePages:
         except (InvalidInputError, OwnerNotConnectedError):
             raise
         except Exception as exc:
-            # The picker has to stay on the page. A Drive failure used to replace the
-            # whole screen, which also removed the only way to approve a file.
+            # A Drive failure keeps the page, so the picker stays usable: it is the only way
+            # to approve a file.
             report_exception(exc, where="browse")
             if page_token:
                 # Most often a page link that went stale (Back, or a bookmark). Show the
@@ -642,6 +672,7 @@ def file_pages(kit: Kit) -> FilePages:
             request,
             "browse.html",
             has_pairing=has_pairing,
+            unfinished=unfinished_connection(request),
             q=q,
             folder=folder,
             picking=picking,
@@ -658,7 +689,7 @@ def file_pages(kit: Kit) -> FilePages:
         # The answer holds a Google access token and only this site's own page script
         # asks for it. A browser says where a request came from; one another site made
         # it send is refused before Google is asked for anything. (Browsers that send no
-        # such header are served as before.)
+        # such header are served.)
         if request.headers.get("sec-fetch-site", "same-origin").strip().lower() not in (
             "same-origin",
             "none",
@@ -701,10 +732,22 @@ def file_pages(kit: Kit) -> FilePages:
         what = f"\u201c{entry.name}\u201d"
         if entry.id != file_id:
             what += ", the shortcut\u2019s target,"
+        said = f"Allowed {what} for your assistants."
+        if entry.mime_type == FOLDER_MIME:
+            try:
+                denied = await blocking(ctx.grants().denied_inside, entry.id)
+            except Exception as exc:
+                report_exception(exc, where="denied inside")
+                denied = []
+            if denied:
+                said += (
+                    f" This includes {', '.join(denied)}, which you denied before. "
+                    "To keep an item out, open the folder and choose Remove on it."
+                )
         return action_done(
             request,
             "ok",
-            f"Allowed {what} for the assistant.",
+            said,
             next_url,
             extra=await allow_count_extra(request),
         )
@@ -724,23 +767,23 @@ def file_pages(kit: Kit) -> FilePages:
         cover = await still_covered(grants, file_id, root_cover())
         if cover:
             message = (
-                f"Put “{name}” back. The assistant can use it again because “{cover}” is allowed."
+                f"Put “{name}” back. Your assistants can use it again because “{cover}” is allowed."
             )
         elif cover is None:
             message = (
                 f"“{name}” is no longer kept out. No allowed folder includes it now, "
-                "so the assistant still can’t use it until you allow it."
+                "so your assistants still can’t use it until you allow it."
             )
         else:
             message = (
                 f"“{name}” is no longer kept out. If a folder above it is allowed, "
-                "the assistant can use it again."
+                "your assistants can use it again."
             )
         return action_done(request, "ok", message, next_url)
 
     async def keep_out(request: Request, file_id: str, next_url: str) -> Response | None:
         """Remove on an item with no entry of its own: keep it out of the allowed folder
-        that includes it. None when no folder does, so the caller answers as before."""
+        that includes it. None when no folder does, so the caller answers."""
         try:
             kept, cover = await blocking(ctx.grants().keep_out, file_id, root_cover())
         except NotCoveredError:
@@ -751,7 +794,7 @@ def file_pages(kit: Kit) -> FilePages:
         return action_done(
             request,
             "ok",
-            f"Removed “{kept.name or 'it'}”. The assistant can no longer use it. "
+            f"Removed “{kept.name or 'it'}”. Your assistants can no longer use it. "
             f"“{cover}” stays allowed.{inside}",
             next_url,
         )
@@ -782,17 +825,17 @@ def file_pages(kit: Kit) -> FilePages:
         cover = await still_covered(grants, file_id, root_cover())
         name = (entry.name if entry else "") or "it"
         if cover is None:
-            message = f"Removed “{name}”. The assistant can no longer use it."
+            message = f"Removed “{name}”. Your assistants can no longer use it."
         elif cover:
             message = (
-                f"Removed “{name}”, but the assistant can still use it "
+                f"Removed “{name}”, but your assistants can still use it "
                 f"because “{cover}” is allowed. Choose Remove on it again to keep it out "
                 f"of “{cover}”."
             )
         else:
             message = (
                 f"Removed “{name}”. If a folder above it is allowed, "
-                "the assistant can still use it through that folder."
+                "your assistants can still use it through that folder."
             )
         return action_done(request, "ok", message, next_url, extra=await allow_count_extra(request))
 
@@ -842,9 +885,9 @@ def file_pages(kit: Kit) -> FilePages:
             granted.append(file_id)
             names.append(entry.name or entry.id)
         if len(names) == 1:
-            flash(request, "ok", f"Allowed \u201c{names[0]}\u201d for the assistant.")
+            flash(request, "ok", f"Allowed \u201c{names[0]}\u201d for your assistants.")
         elif names:
-            flash(request, "ok", f"Allowed {len(names)} items for the assistant.")
+            flash(request, "ok", f"Allowed {len(names)} items for your assistants.")
         if errors:
             flash(request, "error", errors[0])
         if skipped > 0:
@@ -858,8 +901,8 @@ def file_pages(kit: Kit) -> FilePages:
                     flash(
                         request,
                         "ok",
-                        f"Approved: \u201c{entry.name}\u201d is on your Allowed list, which every "
-                        "assistant you connected can use.",
+                        f"Approved: \u201c{entry.name}\u201d is on your Allowed list. Ask the "
+                        "assistant to try again. To take it back: Files, Allowed.",
                     )
                 except GrantError as exc:
                     flash(request, "error", str(exc))
@@ -876,7 +919,9 @@ def file_pages(kit: Kit) -> FilePages:
         Only assistants connected through a role are affected; the allowlist is unchanged."""
         roles = ctx.agent_roles
         if roles is None:
-            return action_done(request, "error", "Roles are not set up on this server.", next_url)
+            return action_done(
+                request, "error", "File lists are not set up on this server.", next_url
+            )
 
         def run() -> tuple[int, list[str]]:
             n = roles.set_audience(ids, audience, ctx.allowlist.entries(), slugs)
@@ -890,12 +935,19 @@ def file_pages(kit: Kit) -> FilePages:
         ctx.on_allowlist_change()
         audit_owner("audience_set", audience=audience, count=str(n), roles=",".join(slugs) or "-")
         if audience == "everyone":
-            done = f"Every assistant can now use {plural(n)}, whatever its role."
+            done = f"{plural(n)} {'is' if n == 1 else 'are'} now on all file lists."
         elif audience == "roles":
-            who = names[0] if len(names) == 1 else f"{len(names)} roles"
-            done = f"Only {who} can now use {plural(n)}, next to assistants with no role."
+            who = names[0] if len(names) == 1 else f"{len(names)} file lists"
+            done = (
+                f"{plural(n)} {'is' if n == 1 else 'are'} now only on {who}. "
+                "Assistants without a file list can still use everything."
+            )
         else:
-            done = f"No role can use {plural(n)} now. Assistants with no role still can."
+            them = "it" if n == 1 else "them"
+            done = (
+                f"No file list holds {plural(n)} now. Assistants without a file list can "
+                f"still use {them}."
+            )
         return action_done(request, "ok", done, next_url)
 
     async def files_batch(request: Request, form: dict[str, str]) -> Response:
@@ -1089,7 +1141,7 @@ def file_pages(kit: Kit) -> FilePages:
             else:
                 message += f" Still readable through {folders}, which {stays} shared."
         if errors:
-            first = errors[0].replace("allowlist", "list")
+            first = errors[0]
             failed = plural(len(errors))
             if done:
                 message += f" {failed} could not be changed: {first}"
@@ -1286,6 +1338,8 @@ def file_pages(kit: Kit) -> FilePages:
         grant=grant,
         revoke=revoke,
         files_batch=files_batch,
+        own_connector_off=own_connector_off,
+        own_connector_noted=own_connector_noted,
         picked=picked,
         still_covered=still_covered,
     )

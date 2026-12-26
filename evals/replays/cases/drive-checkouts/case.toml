@@ -1,0 +1,27 @@
+pr = 168
+title = "Checkouts: one assistant at a time on a Drive file or folder"
+base = "49d17a99cfe5b23c8a3af8ff99c1b4c928b9c53f"
+shipped = "e4d6e4bf75bddcbc91f0f3378a6a09845c498b15"
+fixed = "579ed49e500652dda4a492fa9af89fa0c4be2d1c"
+split = "tune"
+regression = ["tests/test_scope.py", "tests/test_policy.py", "tests/test_collab.py"]
+modes = ["race-between-read-and-write", "silently-incomplete-or-wrong-limit-result"]
+
+[checks.test_a_held_folder_refuses_the_other_apps_writes]
+kind = "feature"
+finding = "A held folder stops the other apps' writes in it, and nothing else."
+[checks.test_a_hold_ends_when_it_is_checked_in_or_runs_out]
+kind = "feature"
+finding = "A hold is released by its holder or by running out, and is listed until then."
+[checks.test_a_hold_renewed_during_another_apps_call_is_kept]
+kind = "defect"
+mode = "race-between-read-and-write"
+finding = "Reading the holds deleted expired rows, so a hold its app renewed at that moment was removed and another app could write."
+[checks.test_two_servers_do_not_both_give_out_a_hold]
+kind = "defect"
+mode = "race-between-read-and-write"
+finding = "The check for an overlapping hold and the write of the new one were separate steps, so two servers sharing a store could both say yes."
+[checks.test_a_folder_held_far_above_a_file_still_covers_it]
+kind = "defect"
+mode = "silently-incomplete-or-wrong-limit-result"
+finding = "The walk up the folders stopped at its cap and answered as if nothing further up was held, so the write went through."

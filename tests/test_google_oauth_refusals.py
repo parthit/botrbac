@@ -145,7 +145,7 @@ def test_no_account_is_named_unless_google_returns_one(
     google: Google, status: int, body: dict[str, Any]
 ) -> None:
     google.answers(status, **body)
-    with pytest.raises(OAuthError, match="did not return the account's email"):
+    with pytest.raises(OAuthError, match="did not return the account’s email"):
         client().userinfo("at")
 
 

@@ -71,10 +71,10 @@ def test_fix_link_goes_straight_to_the_role_with_the_pattern() -> None:
 
     mine = SimpleNamespace(id="r_1", builtin=False)
     builtin = SimpleNamespace(id="read-only", builtin=True)
-    roles = {"Mine": mine, "Read-only": builtin}
+    roles = {"Mine": mine, "Look only": builtin}
     why = present.blocked_because("running cmd/curl is not in role Mine")
     assert present.fix_link(why, "claude-code/Bash", roles) == "/terminal/roles/r_1?add=cmd/curl"
-    tool = present.blocked_because("not in role 'Read-only'")
+    tool = present.blocked_because("not in role 'Look only'")
     assert present.fix_link(tool, "claude-code/Write", roles) == (
         "/terminal/roles/new?from=read-only&add=claude-code/Write"
     )

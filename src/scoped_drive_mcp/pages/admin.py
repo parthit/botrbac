@@ -1,4 +1,4 @@
-"""Admin pages: /admin and its two maintenance actions, for OWNER_EMAIL only."""
+"""Admin pages: /admin and its maintenance actions, for OWNER_EMAIL only."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -6,9 +6,11 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
+from ..account_erase import HELD_FILES, Ended, end_connections, erase_account
 from ..audit import audit_owner
 from ..auth import current_actor
 from ..humanize import parse_ts
+from ..site_notice import NOTICE_MAX
 from ..store import SignedStore, sign_existing_records
 from .kit import FormHandler, Handler, Kit
 from .metrics import metrics_of, operations_summary
@@ -23,6 +25,8 @@ class AdminPages:
     admin_sign_records: FormHandler
     admin_revoke_legacy: FormHandler
     admin_reset_account: FormHandler
+    admin_notice: FormHandler
+    admin_re_encrypt: FormHandler
 
 
 def admin_pages(kit: Kit) -> AdminPages:
@@ -56,7 +60,62 @@ def admin_pages(kit: Kit) -> AdminPages:
         if isinstance(ctx.store, SignedStore):
             signing = {"required": ctx.store.require}
         legacy = sum(1 for person in people if person["legacy"])
-        return render(request, "admin.html", people=people, signing=signing, legacy=legacy, ops=ops)
+        rotation = None
+        if ctx.key_rotation is not None:
+            rotation = {
+                "clean": await blocking(ctx.key_rotation.clean),
+                "hold_hours": settings.drop_hold_hours,
+            }
+        return render(
+            request,
+            "admin.html",
+            people=people,
+            signing=signing,
+            legacy=legacy,
+            ops=ops,
+            rotation=rotation,
+            notice=await blocking(ctx.notice.current) if ctx.notice is not None else None,
+            notice_max=NOTICE_MAX,
+        )
+
+    async def admin_notice(request: Request, form: dict[str, str]) -> Response:
+        """Put up, change or take down the notice everyone sees."""
+        if await signed_in_user(request) != settings.owner_email or ctx.notice is None:
+            return render(request, "error.html", 404, message="Page not found.")
+        text = "" if form.get("clear") == "yes" else form.get("text") or ""
+        notice = await blocking(ctx.notice.post, text)
+        audit_owner("site_notice", state="posted" if notice else "removed")
+        flash(
+            request,
+            "ok",
+            "The notice is up on Overview and the status page."
+            if notice
+            else "There is no notice now.",
+        )
+        return RedirectResponse("/admin#notice", status_code=303)
+
+    async def admin_re_encrypt(request: Request, form: dict[str, str]) -> Response:
+        """Move what is stored to the current ENCRYPTION_KEY (key_rotation.py)."""
+        rotation = ctx.key_rotation
+        if await signed_in_user(request) != settings.owner_email or rotation is None:
+            return render(request, "error.html", 404, message="Page not found.")
+        result = await blocking(rotation.run)
+        if result.finished and result.changed and not result.failed:
+            # A second pass is what shows that nothing is left.
+            again = await blocking(rotation.run)
+            result.failed, result.finished = again.failed, again.finished
+        clean = await blocking(rotation.clean)
+        audit_owner("re_encrypt", count=str(result.changed), failed=str(result.failed))
+        if clean:
+            flash(request, "ok", "Finished. Everything stored now uses the current key.")
+        else:
+            flash(
+                request,
+                "error" if result.failed else "ok",
+                f"Moved {result.changed} record{'' if result.changed == 1 else 's'} to the "
+                "current key, and there may be more. Run it again.",
+            )
+        return RedirectResponse("/admin#key-change", status_code=303)
 
     async def admin_revoke_legacy(request: Request, form: dict[str, str]) -> Response:
         """Revoke and delete every stored full-Drive (or unstamped) token, for everyone.
@@ -162,9 +221,10 @@ def admin_pages(kit: Kit) -> AdminPages:
         return RedirectResponse("/admin", status_code=303)
 
     async def admin_reset_account(request: Request, form: dict[str, str]) -> Response:
-        """Forget which Google account one address is bound to, so the next sign-in with
-        that address binds again. For an address that really did move to a new Google
-        account; whoever signs in with it next gets everything stored for it."""
+        """Delete everything stored for one address and forget which Google account it is
+        bound to, so the next sign-in with it binds again and starts empty. With `keep`
+        the records stay for the next account: only for one person who moved to a new
+        Google account."""
         if await signed_in_user(request) != settings.owner_email or ctx.directory is None:
             return render(request, "error.html", 404, message="Page not found.")
         email = (form.get("email") or "").strip().lower()
@@ -172,160 +232,90 @@ def admin_pages(kit: Kit) -> AdminPages:
             flash(request, "error", "Tick the box to confirm, then try again. Nothing changed.")
             return RedirectResponse("/admin", status_code=303)
 
-        def step(name: str, done: dict[str, str], failed: list[str], work: Any) -> None:
-            """One part of the clean-up. A failure is noted and the rest still runs."""
-            try:
-                done[name] = str(work())
-            except Exception:
-                logger.exception("account reset: the %s step failed", name)
-                failed.append(name)
+        # The same person who moved to a new Google account may take over what is stored.
+        # Anyone else must find nothing, so that is what happens unless it is asked for.
+        keep = form.get("keep") == "yes"
+        if email == settings.owner_email and not keep:
+            flash(
+                request,
+                "error",
+                "That is your own address. Delete your own data in Settings, under Your data; "
+                "or tick “Keep” to tie your address to a new Google account.",
+            )
+            return RedirectResponse("/admin", status_code=303)
 
-        def end_apps() -> int:
-            if ctx.mcp_oauth is None:
-                return 0
-            ended, not_ended = ctx.mcp_oauth.revoke_all(email)
-            if not_ended:
-                raise RuntimeError("some connections were not ended")
-            return ended
-
-        def end_terminals() -> int:
-            if ctx.terminal is None:
-                return 0
-            terminals = ctx.terminal.terminals
-            return sum(1 for t in terminals.for_person(email) if terminals.revoke(email, t.id))
-
-        def end_drive() -> str:
-            # Removed here first, whatever Google then says: the next account to sign
-            # in with this address must not find the earlier account's Drive sign-in.
-            token = ctx.disconnect_drive()
-            ctx.forget_drive(email)
-            if not token:
-                return "none"
-            return "revoked" if oauth.revoke(token) else "unconfirmed"
-
-        def end_notion() -> str:
-            if ctx.notion is None:
-                return "off"
-            record = ctx.notion_record()
-            ctx.vault.clear_notion()
-            ctx.notion.clear()
-            if not record:
-                return "none"
-            confirmed = True
-            for key in ("t", "r"):
-                if record.get(key):
-                    confirmed = ctx.notion.oauth.revoke(record[key]) and confirmed
-            return "revoked" if confirmed else "unconfirmed"
-
-        def end_onedrive() -> str:
-            if ctx.onedrive is None:
-                return "off"
-            had = ctx.onedrive_record() is not None
-            ctx.vault.clear_onedrive()
-            ctx.onedrive.clear()
-            # Microsoft offers no revoke call; the tokens are deleted here.
-            return "cleared" if had else "none"
-
-        def end_twitter() -> str:
-            if ctx.twitter is None:
-                return "off"
-            record = ctx.twitter_record()
-            ctx.vault.clear_twitter()
-            # The list belongs to that X account, like the token.
-            ctx.twitter.clear()
-            if not record:
-                return "none"
-            if ctx.twitter.oauth is None:
-                return "cleared"
-            confirmed = True
-            for key, hint in (("t", "access_token"), ("r", "refresh_token")):
-                if record.get(key):
-                    confirmed = ctx.twitter.oauth.revoke(record[key], hint) and confirmed
-            return "revoked" if confirmed else "unconfirmed"
-
-        def end_gmail() -> str:
-            if ctx.gmail is None:
-                return "off"
-            record = ctx.gmail_record()
-            ctx.vault.clear_gmail()
-            # The list belongs to that mailbox, like the token.
-            ctx.gmail.clear()
-            if not record:
-                return "none"
-            if ctx.gmail.oauth is None:
-                return "cleared"
-            # One revoke ends the whole grant at Google.
-            token = record.get("r") or record.get("t") or ""
-            return "revoked" if ctx.gmail.oauth.revoke(token) else "unconfirmed"
-
-        def run() -> tuple[bool, dict[str, str], list[str]] | None:
+        def run() -> tuple[bool, Ended, list[str], bool] | None:
             assert ctx.directory is not None
             if email not in ctx.directory.known_users():
                 return None
-            done: dict[str, str] = {}
-            failed: list[str] = []
-            # As the person whose account it is: their vault, lists and Drive client.
-            as_them = current_actor.set(email)
-            try:
-                step("sessions", done, failed, lambda: ctx.directory.end_sessions(email))
-                step("apps", done, failed, end_apps)
-                step("terminals", done, failed, end_terminals)
-                step("drive", done, failed, end_drive)
-                step("notion", done, failed, end_notion)
-                step("onedrive", done, failed, end_onedrive)
-                step("twitter", done, failed, end_twitter)
-                step("gmail", done, failed, end_gmail)
-            finally:
-                current_actor.reset(as_them)
+            had = ctx.directory.account_id_bound(email)
+            if not keep:
+                ended, erased = erase_account(ctx, email)
+                return had, ended, erased.failed, erased.complete
+            ended = end_connections(ctx, email)
             # Last, and whatever happened above: the address is free to be tied again.
             had = ctx.directory.reset_account_id(email)
             # Until that moment the earlier account could still sign in. A session it
             # opened while the steps above ran is ended here.
             try:
                 late = ctx.directory.end_sessions(email)
-                if "sessions" in done:
-                    done["sessions"] = str(int(done["sessions"]) + late)
+                if "sessions" in ended.done:
+                    ended.done["sessions"] = str(int(ended.done["sessions"]) + late)
             except Exception:
                 logger.exception("account reset: the sessions step failed")
-                if "sessions" not in failed:
-                    failed.insert(0, "sessions")
-            return had, done, failed
+                if "sessions" not in ended.failed:
+                    ended.failed.insert(0, "sessions")
+            return had, ended, [], True
 
         outcome = await blocking(run)
         if outcome is None:
             flash(request, "error", "No one with that address has signed in here.")
             return RedirectResponse("/admin", status_code=303)
-        had, done, failed = outcome
+        had, ended, not_erased, complete = outcome
         # The address is not written: the log carries no addresses.
         audit_owner(
             "reset_account_id",
             changed="1" if had else "0",
-            failed=",".join(failed) or "-",
-            **done,
+            failed=",".join(dict.fromkeys([*ended.failed, *not_erased])) or "-",
+            erased="kept" if keep else ("yes" if complete else "partly"),
+            **ended.done,
         )
-        unconfirmed = [
-            name
-            for name in ("drive", "notion", "twitter", "gmail")
-            if done.get(name) == "unconfirmed"
-        ]
-        summary = (
-            f"{email} is no longer tied to a Google account. Its signed-in sessions were "
-            "ended (one from before this update lasts until it expires, 8 hours at most) and "
-            "its assistants, terminals and connected services were disconnected. The next "
-            "Google account to sign in with that address starts with what is still stored "
-            "for it (allowed files, sharing, pairings)."
+        closed = (
+            "Its signed-in sessions were ended, and its assistants, terminals and connected "
+            "services were disconnected."
         )
-        if failed or unconfirmed:
-            problems = []
-            if failed:
-                problems.append("these steps failed and need a look: " + ", ".join(failed))
-            if unconfirmed:
-                problems.append(
-                    ", ".join(unconfirmed)
-                    + (" were" if len(unconfirmed) > 1 else " was")
-                    + " removed here, but the service did not confirm it ended the permission"
-                )
-            flash(request, "error", summary + " But " + "; ".join(problems) + ".")
+        if keep:
+            summary = (
+                f"{email} is no longer tied to a Google account. {closed} The next Google "
+                "account to sign in with that address gets what is still stored for it, "
+                "including its Vault and saved API keys."
+            )
+        elif complete:
+            summary = (
+                f"Everything stored for {email} was deleted, and the address is no longer tied "
+                f"to a Google account. {closed} If someone signs in with it again, they start "
+                "with nothing. Files in Google Drive were not touched."
+            )
+        else:
+            summary = (
+                f"Not everything stored for {email} could be deleted, so the address stays "
+                f"tied to its Google account and nobody else can sign in to it. {closed} Reset "
+                "it again to finish."
+            )
+        problems = []
+        if ended.failed:
+            problems.append("these steps failed and need a look: " + ", ".join(ended.failed))
+        if HELD_FILES in not_erased:
+            problems.append("some held files are left; they are encrypted and expire by themselves")
+        if ended.unconfirmed:
+            problems.append(
+                ", ".join(ended.unconfirmed)
+                + (" were" if len(ended.unconfirmed) > 1 else " was")
+                + " removed here, but the service did not confirm it ended the permission"
+            )
+        if problems or not complete:
+            more = " But " + "; ".join(problems) + "." if problems else ""
+            flash(request, "error", summary + more)
         else:
             flash(request, "ok", summary)
         return RedirectResponse("/admin", status_code=303)
@@ -334,11 +324,12 @@ def admin_pages(kit: Kit) -> AdminPages:
         if ctx.directory is None:
             return []
         rows: list[dict[str, Any]] = []
-        for person in ctx.directory.known_users():
-            grants = ctx.mcp_oauth.list_grants(person) if ctx.mcp_oauth else []
+        connections = ctx.mcp_oauth.grants_by_account() if ctx.mcp_oauth else {}
+        for person, first_seen in ctx.directory.people().items():
+            grants = connections.get(person, [])
             # The sign-in index is newer than some accounts, so its date can be later
             # than an app the person connected. Show the earliest date we know of.
-            known = [ctx.directory.created_at(person), *(g.created_at for g in grants)]
+            known = [first_seen, *(g.created_at for g in grants)]
             moments = [(parse_ts(v), v) for v in known if v]
             earliest = min((m for m in moments if m[0] is not None), default=None)
             rows.append(
@@ -357,4 +348,6 @@ def admin_pages(kit: Kit) -> AdminPages:
         admin_sign_records=admin_sign_records,
         admin_revoke_legacy=admin_revoke_legacy,
         admin_reset_account=admin_reset_account,
+        admin_notice=admin_notice,
+        admin_re_encrypt=admin_re_encrypt,
     )

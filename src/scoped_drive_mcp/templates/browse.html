@@ -5,10 +5,14 @@
 {% from "_batch.html" import batch_bar, batch_check, batch_all with context %}
 {% block title %}Files{% endblock %}
 {% macro keep(extra) -%}{% if picking %}&request={{ picking.id | urlencode }}{% endif %}{% if peer_picking %}&peer_request={{ peer_picking.id | urlencode }}{% endif %}{{ extra }}{%- endmacro %}
+{% from "_waiting.html" import waiting_banner %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('all', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab) }}
-<p class="muted lead"><b>Allow</b> lets your own assistants use an item; an allowed folder includes everything inside it.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% else %} To share with a person, <a href="/sharing#pair-start">invite them</a> first.{% endif %}</p>
+{{ files_tabs('all', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
+<p class="muted lead"><b>Allow</b> lets your assistants use an item, and a folder includes everything in it. Items you add are allowed right away.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% endif %}</p>
+{% if unfinished %}
+{{ waiting_banner(unfinished, allow_count) }}
+{% endif %}
 {% if picking %}
 <div class="warn">Choosing an item for this request:
   <b>{{ picking.description or picking.file_name or "a file the assistant asked for" }}</b>.
@@ -40,7 +44,6 @@
 <div id="files-results" data-live-region>
 {% if not q %}
 {% if is_root and hidden_count %}<p class="muted" id="hidden-note">{{ hidden_count }} {{ "item" if hidden_count == 1 else "items" }} you told Bot RBAC to forget {{ "is" if hidden_count == 1 else "are" }} not listed. Google still lists Bot RBAC as able to open {{ "it" if hidden_count == 1 else "them" }} until you remove the app in your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account</a>. Pick an item again with <b>Add from Google Drive</b> to bring it back.</p>{% endif %}
-{% if is_root %}<details class="muted explain" id="root-note"><summary>What’s listed here</summary><p>Everything you picked with <b>Add from Google Drive</b> is allowed for your assistants straight away. This list also shows files Bot RBAC created, and items you removed from Allowed, which stay listed so you can allow them again. Google keeps the rest of your Drive closed to Bot RBAC. A folder opens to show what’s inside, so a file can appear both here and in its folder.</p></details>{% endif %}
 {% if current and not is_root %}<h2 class="folder-title">{{ file_icon("folder") }} {{ crumbs[-1].name }}</h2>{% endif %}
 <p class="crumbs">
   {% for c in crumbs %}
@@ -98,8 +101,9 @@
 <div class="activity-filters file-filter" role="group" aria-label="Show" data-file-filter hidden>
   <span class="filter-label">Show</span>
   <button type="button" class="chip" data-show="all" aria-pressed="true">All <span class="muted" data-n></span></button>
-  <button type="button" class="chip" data-show="on" aria-pressed="false">Assistants can open <span class="muted" data-n></span></button>
+  <button type="button" class="chip" data-show="on" aria-pressed="false"><span class="wide-only">Assistants can open </span><span class="phone-only">Can open </span><span class="muted" data-n></span></button>
   <button type="button" class="chip" data-show="off" aria-pressed="false">Can’t open <span class="muted" data-n></span></button>
+  <span class="muted small wide-only">Counts what is inside allowed folders too</span>
 </div>
 <p class="muted" data-file-filter-empty hidden>Nothing on this page matches.</p>
 {% endif %}
@@ -145,9 +149,9 @@
     <div class="file-name">
       {% if not picking and not peer_picking %}{{ batch_check("batch-files", r.acts_on, r.name, r.covered_by, r.shared_by) }}{% endif %}
       {{ file_icon(r.icon or ("folder" if r.is_folder else "file")) }}
-      {% if r.is_folder %}<a class="folder-link" href="/files?folder={{ r.id | urlencode }}{{ keep('') }}">{{ r.name }}<span class="chev" aria-hidden="true">›</span></a>
+      {% if r.is_folder %}<a class="folder-link" href="/files?folder={{ r.id | urlencode }}{{ keep('') }}">{{ r.name }}</a>
       {% elif r.link %}<a href="{{ r.link }}" target="_blank" rel="noopener noreferrer">{{ r.name }}</a>
-      {% else %}{{ r.name }}{% endif %}
+      {% else %}<span class="file-label">{{ r.name }}</span>{% endif %}
       {% if r.path %}<span class="muted file-path">in <a href="/files?folder={{ r.parent_id | urlencode }}{{ keep('') }}">{{ r.path }}</a></span>{% endif %}
     </div>
     <div class="file-meta">

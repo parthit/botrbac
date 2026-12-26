@@ -1,4 +1,4 @@
-{#- Public guides (SITE_PAGES in site_pages.py). A page fills: eyebrow, h1, lede, body, and
+{#- Public guides (SITE_PAGES in site_pages.py). A page fills: h1, lede, body, and
     optionally jsonld (default: the Article for this page) and cta. No scripts here: the
     JSON-LD macros print data blocks only, so the CSP is unchanged. -#}
 {% extends "base.html" %}
@@ -8,6 +8,7 @@
 {% import "_jsonld.html" as ld with context %}
 {#- Structured data is for crawlers, who are never signed in (like the share tags). -#}
 {% if not owner %}
+<link rel="alternate" type="text/markdown" href="{{ site.base_url }}{{ page.markdown_path }}">
 {{ ld.breadcrumbs(page) }}
 {% block jsonld scoped %}{{ ld.article(page) }}{% endblock %}
 {% endif %}
@@ -54,7 +55,7 @@
       {% block cta %}
       <h2 id="cta-title">Try it with one folder</h2>
       <p>Sign in with Google, pick one folder in Google’s file picker, and connect your assistant to it. Signing in shares only your email; Drive access is a separate step limited to the files you pick.</p>
-      <p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="/docs/connect">Read the connect guide</a></p>
+      <p class="guide-cta-actions"><a class="btn primary" href="{{ "/files" if owner else "/login" }}">{{ "Open Files" if owner else "Sign in to Bot RBAC" }}</a> <a class="btn" href="/docs/connect">Read the connect guide</a></p>
       {% endblock %}
     </section>
   </article>

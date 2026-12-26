@@ -1,4 +1,4 @@
-"""Settings → Notifications: turning browser push on and off (see webpush.py)."""
+"""Settings, Notifications: turning browser push on and off (see webpush.py)."""
 
 import json
 from dataclasses import dataclass

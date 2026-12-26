@@ -9,8 +9,8 @@
   <tbody>
   {% for r in items %}
   <tr>
-    <td data-label="Asked for">{% if r.file_name %}{{ r.file_name }}{% elif r.description %}<span class="muted">Described by the assistant as</span> “{{ r.description }}”{% else %}{{ "A OneDrive item" if r.is_onedrive else "An unnamed file" }}{% endif %}{% if r.tool == 'request_access' and r.reason %}<span class="muted req-why"><span class="req-unchecked">In the assistant’s words (not checked by Bot RBAC): </span><span class="sr-only">Why it is asking: </span>“{{ r.reason | truncate(140, end='…') }}”</span>{% endif %}</td>
-    <td data-label="Assistant">{{ assistant_label(r.token_name, apps) }}</td>
+    <td data-label="Asked for">{% if r.file_name %}{{ r.file_name }}{% elif r.description %}<span class="muted">Described by the assistant as</span> “{{ r.description | truncate(140, end='…') }}”{% else %}{{ "A OneDrive item" if r.is_onedrive else "An unnamed file" }}{% endif %}{% if r.tool == 'request_access' and r.reason %}<span class="muted req-why"><span class="req-unchecked">In the assistant’s words (not checked by Bot RBAC): </span><span class="sr-only">Why it is asking: </span>“{{ r.reason | truncate(140, end='…') }}”</span>{% endif %}</td>
+    <td data-label="Assistant">{{ requester_label(r, apps) }}</td>
     <td data-label="Asked to">{{ tool_label(r.tool) }}</td>
     <td data-label="Asked" class="muted when">{{ r.created_at | when }}</td>
     {% if status %}<td data-label="Status">{{ request_pill(r.status) }}</td>{% endif %}
@@ -19,7 +19,7 @@
       {#- Same rule as the Inbox (AccessRequest.one_click): a file found in this person's own
           Drive, not a folder or a shortcut, so the row names exactly what Approve allows. Both
           forms post to the routes the request's page uses; Review leads to the wider choices. -#}
-      {{ quick_decide(r, assistant_label(r.token_name, apps), "/requests", "" if r.mime_type else r.one_click_confirm) }}
+      {{ quick_decide(r, requester_label(r, apps), "/requests", "" if r.mime_type else r.one_click_confirm) }}
       {% elif r.status == 'pending' %}
       <a class="btn primary" href="/requests/{{ r.id }}">Review<span class="sr-only"> {{ r.file_name or r.description or "a file" }}: approve or deny</span></a>
       {% else %}
@@ -79,7 +79,7 @@
     <a href="/requests" aria-current="page">Requests</a>
   </nav>
 </div>
-<p class="muted inbox-lead">Every file request, and what you decided. <b>Approve</b> allows only the item asked for; <b>More choices</b> can allow its folder instead.</p>
+<p class="muted inbox-lead">Every file request, and what you decided. <b>Approve</b> allows only the item asked for, for <b>every assistant you connected</b>, not just the one that asked. One limited to a file list sees it only once you add it to that list. <b>More choices</b> can allow its folder instead.</p>
 <h2>Waiting for you</h2>
 {{ table(pending, "No one is waiting. When an assistant asks for a file you have not allowed, it shows up here.", status=False) }}
 <h2>Recent decisions</h2>

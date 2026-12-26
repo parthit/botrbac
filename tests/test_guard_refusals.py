@@ -66,16 +66,9 @@ def test_nothing_is_reachable_through_a_trashed_folder() -> None:
     with pytest.raises(OutOfScopeError):
         guard.assert_in_scope("in-bin")
     assert guard.parent_in_scope("bin") is False
-    with pytest.raises(TrashedError):
-        guard.assert_in_scope("bin")
-    assert guard.trashed_in_scope("bin") is True
-    assert guard.trashed_in_scope("trashed-txt") is True
-
-
-def test_trashed_in_scope_is_only_for_items_that_are_both() -> None:
-    guard = guard_over(tree())
-    for file_id in ("notes-txt", "outside-file", "does-not-exist", "root", "not an id"):
-        assert guard.trashed_in_scope(file_id) is False
+    for file_id in ("bin", "trashed-txt"):
+        with pytest.raises(TrashedError):
+            guard.assert_in_scope(file_id)
 
 
 def test_only_folders_inside_the_allowlist_are_named_as_parents() -> None:
@@ -318,6 +311,8 @@ async def test_a_onedrive_refusal_files_a_request_only_for_a_plain_connection() 
                 "error": "onedrive_not_allowed",
                 "message": "refused",
                 "file_id": ITEM,
+                "retryable": False,
+                "action": "tell_human",
             }
         answer[0] = {"error": "access_required", "approval_url": "https://x/y"}
         assert payload_of(await onedrive_read_file(file_id=ITEM))["error"] == "access_required"

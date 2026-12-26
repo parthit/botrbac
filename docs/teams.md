@@ -2,7 +2,7 @@
 
 How to run one copy of Bot RBAC for several people, what each person controls, and what the admin does.
 If you have not set up a copy yet, start with [self-hosting.md](self-hosting.md) and come back here at
-step 3.
+[step 2](#what-the-admin-has-to-do).
 
 **Checklist for a rollout** (each line links to its detail):
 
@@ -40,12 +40,12 @@ The admin decides who may sign in, and sees on `/admin` who has; the page shows 
   page lists who has signed in and which assistants they connected, never their files, requests or
   activity. That is what the page shows, not a lock: whoever runs the server and holds its
   `ENCRYPTION_KEY` and store can reach the files each person allowed (never the rest of their Drive).
-  Pick that person with care ([security.md](security.md#stored-secrets)).
+  Pick that person with care ([security-details.md](security-details.md#stored-secrets)).
 - **There are no team-wide lists.** To let someone else's assistant use your file, pair with that
   person and share it from a separate list ([sharing.md](sharing.md), beta). Nothing is shared by
   default.
-- **"Roles" are for assistants, not people.** Each connected assistant gets **Read only**, **Read and
-  edit** or **Full**, and a person can make [named roles](roles.md) (file lists) to give one agent fewer
+- **Access levels are for assistants, not people.** Each connected assistant gets **Read only**, **Read and
+  edit** or **Full**, and a person can make [file lists](roles.md) to give one agent fewer
   files. There are no admin, manager or member roles for people: everyone who signs in is equal, apart
   from the admin page.
 
@@ -53,8 +53,8 @@ The admin decides who may sign in, and sees on `/admin` who has; the page shows 
 | --- | --- |
 | Admin, owner | The person whose address is `OWNER_EMAIL`. Runs the server and can open `/admin` |
 | Person, user | Anyone who signs in. Has their own list and assistants |
-| Role, access level | What one connected assistant may do: Read only (`viewer`), Read and edit (`editor`), Full (`admin`). The names in brackets are the ones `docs/tools.md` and `make_token.py` use |
-| Named role, file list | Part of one person's list, for one agent ([roles.md](roles.md)) |
+| Access level | What one connected assistant may do: Read only (`viewer`), Read and edit (`editor`), Full (`admin`). The names in brackets are the ones `docs/tools.md` and `make_token.py` use |
+| File list | Part of one person's list, for one agent ([roles.md](roles.md)) |
 | Paired person | Someone you linked with on **Sharing**, so you can share items and send files ([sharing.md](sharing.md)) |
 
 ## What the admin has to do
@@ -70,7 +70,7 @@ The admin decides who may sign in, and sees on `/admin` who has; the page shows 
    | Your situation | What to set | What it means |
    | --- | --- | --- |
    | Everyone is in one Google Workspace organization | **Audience: Internal** | Only your organization's accounts can sign in. No test-user list, and no 7-day sign-out |
-   | Personal Gmail accounts, or several organizations | **Audience: External**, then **Publish app** | Anyone can reach Google's sign-in, so `ALLOWED_EMAILS` is what keeps others out. People see Google's "unverified app" warning until you [verify the app](google-verification.md) |
+   | Personal Gmail accounts, or several organizations | **Audience: External**, then **Publish app** | Anyone can reach Google's sign-in, so `ALLOWED_EMAILS` is what keeps others out. People see Google's "unverified app" warning until you [verify the app](maintainers/google-verification.md) |
    | Trying it with a few people first | **Audience: External**, app left in **Testing**, each address added as a **Test user** | Google ends every Drive connection after 7 days, and people must reconnect ([troubleshooting](self-hosting.md#troubleshooting)) |
 
    If your Google Workspace admin restricts third-party apps, they may also have to allow this app in the
@@ -102,39 +102,29 @@ For someone leaving the team, do both steps, in this order:
 2. **Cut every connection now.** On `/admin`, under **Google accounts**, pick their address and choose
    **Reset address** (tick the box first). That ends their sessions, disconnects their assistants and terminals, and revokes what they
    connected (Google Drive, Notion, X and Gmail are asked to end the permission; OneDrive's tokens are
-   deleted, since Microsoft has no revoke call). The page says if a service did not confirm.
+   deleted, since Microsoft has no revoke call). The page says if a service did not confirm. It then
+   deletes what is stored for them: allowed files, sharing and pairings, requests, Mailbox, Vault, API keys,
+   held files, Activity and settings.
 
-What is stored for them (their address, lists, pairings and Activity) stays in the store, unused. They
-can also remove Bot RBAC from their own Google account
+If the page says something could not be deleted, choose **Reset address** again: it goes on where it
+stopped. **Keep what is stored** is for the one other case, the same person moving to a new Google
+account with the same address. Never tick it for someone who left: whoever signs in next with the address
+gets their Vault and API keys.
+
+What stays: lines in other people's Activity that mention them, files they sent that the other person
+saved, and backups you made ([operations.md](operations.md#back-up-and-restore-the-store)). They can also
+remove Bot RBAC from their own Google account
 ([how to cut access off](security.md#data-and-permissions-at-a-glance)). If `ALLOWED_EMAILS` is empty,
 anyone your Google app lets through can sign in, so you cannot remove one person this way: set the list
 first.
 
-### Delete what is stored for them
+People can do the same for themselves: **Settings → Delete my account**, and **Download (JSON)** beside it
+for a copy.
 
-There is no button for this yet. Each person's records, except the admin's, are under keys that start
-with `sdm:u:<their address>:`, so they can be deleted in the database after the two steps above. A few
-records sit outside that prefix and stay (the list of who has signed in, pairings and mailbox messages,
-which expire after 14 days); none of them hold file contents.
-
-Postgres (Neon or your own), for `ann@example.com`:
-
-```sql
-DELETE FROM sdm_kv   WHERE starts_with(key, 'sdm:u:ann@example.com:');
-DELETE FROM sdm_hash WHERE starts_with(key, 'sdm:u:ann@example.com:');
-DELETE FROM sdm_list WHERE starts_with(key, 'sdm:u:ann@example.com:');
-```
-
-Redis (Upstash), with `redis-cli` pointed at the database:
-
-```bash
-redis-cli --scan --pattern 'sdm:u:ann@example.com:*' | xargs -r redis-cli del
-```
-
-Never do this for the admin: `OWNER_EMAIL`'s records are the ones without the `u:` part. For the same
-reason, changing `OWNER_EMAIL` hands those records (the admin's lists, assistants and stored sign-ins) to
-the new address. Before you change it, the current admin should disconnect their services and assistants
-on **Connections**.
+The admin's records are stored on their own, not under an address, so changing `OWNER_EMAIL` hands them (the
+admin's lists, assistants and stored sign-ins) to the new address. Before you change it, the current admin
+uses **Settings → Delete my account**, or hands over on purpose
+([succession](operations.md#if-you-stop-running-it)).
 
 ## The admin page
 
@@ -145,10 +135,12 @@ Open `/admin` while signed in as `OWNER_EMAIL` (in the menu: **Manage people**).
 | Section | What it is for |
 | --- | --- |
 | **People** | Everyone who has signed in, when they were first seen, and their connected assistants. Accounts only: not their files, requests or activity |
-| **Google accounts** | Each address stays tied to the Google account that first signed in with it. **Reset** one when the address moved to a new Google account, or when its person leaves ([above](#remove-a-person)): that signs it out everywhere and disconnects its assistants, terminals and services ([details](self-hosting.md#upgrade-note-addresses-are-tied-to-google-accounts)) |
-| **Old full-Drive connections** | Revokes Drive connections from older versions that could reach a whole Drive, if any are left |
+| **Google accounts** | Each address stays tied to the Google account that first signed in with it. **Reset** one when the address moved to a new Google account, or when its person leaves ([above](#remove-a-person)): that signs it out everywhere, disconnects its assistants, terminals and services, and deletes what is stored for it ([details](self-hosting.md#upgrade-note-addresses-are-tied-to-google-accounts)) |
+| **Notice to everyone** | A short message on every signed-in person's Overview and on the public `/status` page, for when something is wrong or planned |
+| **Encryption key change** | Shown while `ENCRYPTION_KEY_PREVIOUS` is set: re-encrypts what is stored with the new key and says when the old one can go ([how](incident-response.md#replace-encryption_key)) |
+| **Old full-Drive connections** | Shown while one is stored: revokes Drive connections from older versions that could reach a whole Drive |
 | **Operations** | Totals for the last 24 hours across everyone: tool calls, refusals, failures, response times. No accounts or file names. What the numbers mean: [operations.md](operations.md#the-operations-numbers) |
-| **Signed records** | Whether records that decide access are signed (they are by default) ([security.md](security.md#signed-records)) |
+| **Signed records** | Shown while `REQUIRE_SIGNED_RECORDS=0` is set: signs the records that decide access, so the setting can be removed ([security-details.md](security-details.md#signed-records)) |
 
 ## Common questions
 
@@ -163,7 +155,7 @@ in, hold the tokens yourself, or see the admin page, run your own copy.
 newest 500 reads and, on a list of its own, their newest 500 changes; Terminal activity is kept 180 days
 (at most 20,000 rows). The admin cannot read anyone's Activity. The lasting record is the server's log:
 one JSON line per decision, with accounts as a hash and never file contents or names
-([security.md](security.md#security-notes)). To keep it, send the logs to a log store
+([security-details.md](security-details.md#security-notes)). To keep it, send the logs to a log store
 ([operations.md](operations.md#reading-the-log-on-vercel): a Vercel log drain, or the process's
 output off Vercel).
 

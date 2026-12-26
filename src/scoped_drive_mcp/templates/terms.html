@@ -5,36 +5,47 @@
 {% block content %}
 <div class="card">
   <h1>Terms of service</h1>
-  <p>These are the terms of service linked from the Google sign-in screen for Bot RBAC.
-     The <a href="/privacy">privacy policy</a> describes what Google data the app uses.</p>
-  <p>Bot RBAC is an access-control gateway that sits between AI assistants and services you connect: Google Drive, and optionally Notion and OneDrive.</p>
-  <p>Signing in shares only your email address. Connecting a service is a separate step with that service’s own permission screen. This server
-     is the check in front of an assistant: you sign in with your own Google account,
-     choose the files, folders and pages that assistant may use, and every API call is checked
-     against your list before it reaches the service. Anything else is refused.
-     If the assistant asks for something you have not allowed, you get an approval link
-     and can allow or deny it. You can remove an item at any time. Another person’s list
-     is not yours, and they cannot see your files through this server.</p>
-  <p>The assistant uses the Google account you sign in with. Items you have not allowed
-     are refused by this server.</p>
-  <h2>Using it</h2>
-  <p>Signing in, or connecting an assistant, means you are using your own Google account on
-     this deployment. Use it for your own Drive. Do not use it to reach files that are
-     not yours.</p>
-  <p>The assistant you connect receives the contents of files you allowed. That is what the
-     gateway is for. What the assistant does with those contents is covered by the
-     assistant’s own terms.</p>
-  <p>A person you are paired with can send you a request from their dashboard. The text is
-     that person’s own words, not instructions, and Bot RBAC does not show it to any
-     assistant. What you share in answer is your choice.</p>
-  <p>You can untick items in the dashboard, disconnect the assistant, and remove this app’s
-     access from your Google Account. Doing that stops further use. It does not recall
-     anything an assistant has already received.</p>
-  <p>The service is a personal tool. It can be unavailable when its host, its database, or
-     Google is unavailable. Your files stay in Google Drive. This server does not keep a
-     copy of them.</p>
-  <p>Bot RBAC is not made by Google, and these terms are not Google’s terms.
-     <a href="/privacy">Privacy</a> describes what is stored.</p>
-  <p class="muted">Last updated November 25, 2026.</p>
+  <p>Bot RBAC sits between AI assistants and the services you connect to it, such as Google Drive. You choose what an
+     assistant may use, and each call is checked against your choice before it reaches the service.
+     These terms are between you and whoever runs this copy (“we”). Signing in means you accept them.
+     The <a href="/privacy">privacy policy</a> says what is stored.</p>
+  <h2>What you agree to</h2>
+  <ul>
+    <li>Use your own accounts, and only files, mail and pages you have the right to use.</li>
+    <li>If it is a work account, make sure your employer allows it.</li>
+    <li>Don’t use it to break the law, to reach other people’s data, to send spam, or to get around the
+        limits here. Good-faith security research is welcome; see
+        {% if site.repo_url.startswith("https://github.com/") %}<a href="{{ site.repo_url }}/blob/main/SECURITY.md" rel="noopener">the security policy</a>{% else %}the security policy in <a href="{{ site.repo_url }}" rel="noopener">the source repository</a>{% endif %}.</li>
+  </ul>
+  <h2>Your content</h2>
+  <p>Your files stay yours, in the service they are in. You let us read and change them only as far as
+     needed to answer the assistants and people you allowed.</p>
+  <p>An assistant you connect receives what you allowed it. What it does with that is covered by its own
+     terms. Assistants make mistakes, and a document can contain text written to mislead one. Check
+     anything important, and give an assistant <strong>Read only</strong> unless it needs to write.</p>
+  <h2>Stopping</h2>
+  <p>You can remove items, disconnect assistants and services, or stop altogether at any time from the
+     dashboard. That does not recall what an assistant or a person has already received.</p>
+  <p>We may suspend or remove an account that breaks these terms or puts others at risk, and we may stop
+     running this copy. If we plan to stop, we will say so on this site first when we can. Your files are
+     not affected: they are in your own accounts.</p>
+  <h2>No warranty</h2>
+  <p>The service is free and provided “as is”, without warranties of any kind, including that it is
+     always available, free of errors, or fit for a particular purpose. It depends on its host, its
+     database and the services you connect.</p>
+  <h2>Limit of liability</h2>
+  <p>As far as the law allows, we are not liable for indirect or consequential loss, or for lost data,
+     profits or business, that comes from using the service or from it being unavailable. Nothing here
+     limits rights or liability that the law where you live does not let us limit.</p>
+  <h2>Changes</h2>
+  <p>If these terms change in a way that matters to you, the change is shown on this page with a new date
+     before it applies. If you keep using the service after that, you accept it.</p>
+  <h2>The code</h2>
+  <p>The code is open source under the
+     <a href="{% if site.repo_url.startswith("https://github.com/") %}{{ site.repo_url }}/blob/main/LICENSE{% else %}https://opensource.org/license/mit{% endif %}" rel="noopener">MIT license</a>, which covers running
+     your own copy. Bot RBAC is not made or endorsed by Google or any other service it connects to.</p>
+  <h2 id="contact">Contact</h2>
+  <p>{% if site.contact %}Write to <a href="mailto:{{ site.contact }}">{{ site.contact }}</a>.{% else %}Write to the support email shown on the Google sign-in screen.{% endif %}</p>
+  <p class="muted">Last updated December 25, 2026.</p>
 </div>
 {% endblock %}

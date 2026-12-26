@@ -54,7 +54,7 @@ daily limit a new key starts with, and `KEYS_TIMEOUT_SECONDS` (default 20) how l
 
 **For yourself:**
 
-1. Open **Files → Vault** and fill in **Add an item**: a name (`STRIPE_TEST_KEY`), a description, and
+1. Open **Vault** and fill in **Add an item**: a name (`STRIPE_TEST_KEY`), a description, and
    the key as the value. Under **Assistants can**, choose **Use it for API calls, never read it**, and
    give the API's **base URL** (`https://api.example.com/v1`) and how the API wants the key sent
    (`Authorization: Bearer` for most; otherwise the header's name, such as `x-api-key`).
@@ -73,6 +73,7 @@ What the Vault does for every item, it does for a key:
 - **New value** replaces the key (after you rotated it at the API, say). Its limits, endpoints and notes
   stay.
 - **Who can use** narrows it to the assistants you tick. It starts as every assistant with Keys on.
+- **Hours** let one assistant use it only at set times ([hours.md](hours.md)).
 - **Pause** stops every call with it until you resume it. **Keep it for** erases the value after a time.
 - **Delete** removes the key with its limits, endpoints and notes.
 
@@ -87,7 +88,7 @@ Each key has its own page, **Limits and endpoints** on its row in the Vault, wit
 | --- | --- | --- |
 | **Read calls** / **Every method** | Read calls | Read calls: `GET` and `HEAD` pass; a call that changes data (`POST`, `PUT`, `PATCH`, `DELETE`) waits for your approval, once per endpoint. Every method: those pass too, without asking |
 | **Calls a day, at most** | 200 (`KEYS_DAILY_CALLS`) | Counted per key and per day (UTC), including calls the API refused. Over it, calls are refused until the next day or until you raise it |
-| **Lock to what was found** | unlocked for 7 days | Locked: only the endpoints listed under **Found** pass, and anything new waits for your approval. A key locks by itself 7 days after you add or unlock it |
+| **Lock to what was found** | unlocked for 7 days | Locked: only the endpoints listed under **Found** pass, and anything new waits for your approval. A key locks by itself 7 days after you add or unlock it. An endpoint an assistant only wrote down (`keys_save_endpoint`) and never called waits for your approval once the key has locked by itself; if you press Lock, what the page lists then stays |
 
 Two more checks are not settings:
 
@@ -152,12 +153,18 @@ That is how the template is stored exactly, with no guessing which parts of a pa
 - **The body is JSON**, at most 64 KB. A `GET` or `HEAD` carries none.
 - **Extra headers** (a version header, for example) are allowed, at most 8. Not allowed: anything that
   carries a key (`Authorization`, `Cookie`, `X-Api-Key`, …), `Host`, the headers that frame a request,
-  and the ones some servers take the method or path from (`X-HTTP-Method-Override`, `X-Original-URL`, …).
+  and the ones some servers take the method or path from (`X-HTTP-Method-Override`, `X-Original-URL`, …),
+  or that ask for part of an answer or another encoding (`Range`, `Accept-Encoding`, …), where a repeated key could hide.
 - **The answer:** the status, the `Content-Type`, `Retry-After`, `Link` and `Location` headers, and the
   body if it is text or JSON, up to the server's text limit (`MAX_CHARS`). A longer answer is cut and
   says so; a binary answer is left out. There is no way to read the rest of a cut answer: ask the API
   for less.
-- **The key is taken out of the answer**, also in its base64 form, before the assistant sees it.
+- **One time limit for the whole call** (`KEYS_TIMEOUT_SECONDS`), from connecting to the last byte of
+  the answer. A host that sends slowly does not get more.
+- **The key is taken out of the answer** before the assistant sees it: as it is, escaped for JSON, HTML
+  or a URL, in hex, and in base64 with something before or after it (`Bearer …`, `user:…`), in any
+  letter case. An API that answers with *another* key, such as one that makes keys, is not caught: allow such
+  an endpoint only if you mean to.
 
 ## How the key is stored
 
@@ -167,11 +174,11 @@ person, the item, its version, and for a key also its host, its base path and th
 Every call checks all of them, so a record that is copied to another person or another item, or whose
 host, path or header is edited in the store, does not open; neither does a key whose record was changed
 to look like an item that is read. Keys itself stores no key: it keeps each key's limits, its endpoints
-and its notes, and the first two are [signed](security.md#signed-records) like the Vault's own record.
+and its notes, and the first two are [signed](security-details.md#signed-records) like the Vault's own record.
 
 ## Known limits
 
-- **A host that sends the key back in a form Bot RBAC does not recognise** (reversed, hashed, split)
+- **A host that sends the key back in a form Bot RBAC does not recognise** (reversed, hashed, split, compressed)
   hands that form to the assistant. Save keys for the API hosts that need them, never for an echo or
   debug service.
 - **A found endpoint is a method and a template.** After you lock a key, an assistant can still call a
@@ -196,6 +203,7 @@ and its notes, and the first two are [signed](security.md#signed-records) like t
 | `keys_endpoint_blocked` | the person blocked this endpoint | do not try another way; tell the human |
 | `keys_daily_limit` | the key reached its calls for the day | stop; tell the human |
 | `keys_too_many_waiting` | 20 endpoints of this key already wait for the person | tell the human to decide them |
+| `outside_hours` | the person allows this key only at set times ([hours.md](hours.md)) | call again at `opens_at` |
 | `keys_not_found` | no key with that `key_id` is available to this assistant: it does not exist, is paused or ended, or the person did not tick this assistant for it. The answer is the same for all of them | call `keys_list` |
 | `keys_host_failed` | the host could not be looked up or reached, or is not public (`reason` says which) | after a timeout, check before repeating a write |
 | `keys_unreadable` | the key's stored value can no longer be opened | tell the human to save a new value for it in the Vault |

@@ -4,16 +4,20 @@ request for one is."""
 
 import base64
 import json
+import threading
 from dataclasses import replace
 
 import pytest
 from cryptography.fernet import Fernet
 
+from scoped_drive_mcp.hours import Hours
 from scoped_drive_mcp.item_vault import (
+    ADDING_KEY,
     INDEX_KEY,
     LOG_KEY,
     MAX_ITEMS,
     MAX_VALUE_BYTES,
+    READS_PER_APP,
     READS_PER_HOUR,
     SAVES_PER_HOUR,
     VALUE_PREFIX,
@@ -32,7 +36,7 @@ from scoped_drive_mcp.policy import (
     tools_off,
 )
 from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.store.wrappers import signs
+from scoped_drive_mcp.store.wrappers import SignedStore, signing_key, signs
 from tests.conftest import TOKENS
 from tests.dash import client, csrf, login, post
 from tests.test_mcp_oauth import call_tool, connect, tool_names
@@ -117,6 +121,52 @@ def test_names_are_unique_whatever_the_case(vault) -> None:
     with pytest.raises(VaultError) as exc:
         vault.add("API_KEY", text="two")
     assert exc.value.code == "name_taken"
+
+
+def test_a_name_is_taken_once_when_two_are_added_at_the_same_moment(clock) -> None:
+    """An assistant saves a name while the person's own item of that name is half added:
+    its name was checked, and nothing lists it yet."""
+    refusals: list[str] = []
+
+    def assistant_saves() -> None:
+        try:
+            vault.save_for_assistant("API_KEY", "", SAVER, text="theirs")
+        except VaultError as exc:
+            refusals.append(exc.code)
+
+    other = threading.Thread(target=assistant_saves)
+
+    class Meanwhile(MemoryStore):
+        def set(self, key: str, value: str, ex: int | None = None) -> None:
+            if key.startswith(VALUE_PREFIX) and other.ident is None:
+                other.start()
+                other.join(0.3)  # long enough to finish, were it not made to wait
+            super().set(key, value, ex)
+
+    store = Meanwhile()
+    vault = ItemVault(store, KEY, owner=lambda: "owner@example.com", now=clock)
+    mine = vault.add("Api_Key", text="mine")
+    other.join(10)
+    assert refusals == ["name_taken"]
+    assert [i.id for i in vault.items()] == [mine.id]
+    assert store.get(ADDING_KEY) is None
+
+
+def test_adding_gives_up_when_another_add_never_ends(store, clock) -> None:
+    waits: list[float] = []
+    vault = ItemVault(store, KEY, owner=lambda: "a@example.com", now=clock, sleep=waits.append)
+    store.set_if_absent(ADDING_KEY, "someone else", ex=30)
+    with pytest.raises(VaultError) as exc:
+        vault.add("K", text="v")
+    assert exc.value.code == "busy" and waits
+    assert vault.items() == [] and store.get(ADDING_KEY) == "someone else"
+
+
+def test_an_add_that_is_refused_lets_the_next_one_in(vault, store) -> None:
+    vault.add("K", text="v")
+    with pytest.raises(VaultError):
+        vault.add("k", text="v")
+    assert store.get(ADDING_KEY) is None
 
 
 def test_limits_on_size_and_count(vault) -> None:
@@ -260,6 +310,8 @@ def test_an_item_an_assistant_saved_says_so_to_whoever_lists_it(vault) -> None:
     vault.set_readers(saved["id"], None)
     listed = {i["name"]: i for i in vault.list_for_assistant(BOT)["items"]}
     assert listed["THEIRS"]["saved_by"] == "Builder"
+    assert listed["THEIRS"]["description"].startswith("<<<AN ASSISTANT'S DESCRIPTION")
+    assert "<<<" not in listed["MINE"]["description"]
     assert listed["THEIRS"]["saved_by_assistant"] is True
     assert "saved_by" not in listed["MINE"] and mine.saved_by is None
     assert vault.read_for_assistant(saved["id"], "need it", BOT)["saved_by"] == "Builder"
@@ -460,6 +512,65 @@ def test_readers_that_cannot_be_read_mean_nobody(vault, store) -> None:
     store.hset(INDEX_KEY, item.id, json.dumps({**raw, "readers": "everyone"}))
     assert vault.get(item.id).readers == []
     assert refused(vault, item.id) == "vault_item_unavailable"
+
+
+def store_without(store, item_id: str, *fields: str, **changed) -> None:
+    """The item's record as a version of Bot RBAC without `fields` wrote it."""
+    raw = json.loads(store.hget(INDEX_KEY, item_id)) | changed
+    record = {k: v for k, v in raw.items() if k not in fields}
+    store.hset(INDEX_KEY, item_id, json.dumps(record, separators=(",", ":"), sort_keys=True))
+
+
+def test_a_record_without_a_newer_field_is_read_and_changed(vault, store) -> None:
+    item = vault.add("K", text="v", max_reads=2)
+    store_without(store, item.id, "api")
+    assert vault.read_for_assistant(item.id, "why", BOT)["value"] == "v"
+    after = vault.get(item.id)
+    assert after.reads == 1 and after.reads_left == 1
+
+    store_without(store, item.id, "api")
+    assert vault.set_paused(item.id, True).paused
+    assert refused(vault, item.id) == "vault_item_unavailable"
+
+
+def test_a_record_without_a_newer_field_still_ends(vault, store, clock) -> None:
+    kept = vault.add("KEPT", text="v")
+    ended = vault.add("ENDED", text="v", expires_at="2026-12-19T11:00:00+00:00")
+    store_without(store, ended.id, "api")
+    clock.now = "2026-12-20T10:00:00+00:00"
+    assert {i.name: i.erased for i in vault.items()} == {"KEPT": None, "ENDED": "expired"}
+    assert store.get(VALUE_PREFIX + ended.id) is None
+    assert vault.read_for_assistant(kept.id, "why", BOT)["value"] == "v"
+
+
+def test_readers_that_cannot_be_read_are_chosen_again(vault, store) -> None:
+    item = vault.add("K", text="v")
+    store_without(store, item.id, readers="everyone")
+    assert vault.set_readers(item.id, [BOT.grant]).readers == [BOT.grant]
+    assert vault.read_for_assistant(item.id, "why", BOT)["value"] == "v"
+
+
+@pytest.mark.parametrize("during", ["read", "edit"])
+def test_a_change_made_meanwhile_is_never_written_over(vault, store, monkeypatch, during) -> None:
+    item = vault.add("K", text="v", max_reads=5)
+    store_without(store, item.id, "api")
+    real_swap, raced = store.hswap, []
+
+    def swap_after_a_pause(key, field, old, new):
+        if not raced:
+            raced.append(old)
+            # Someone else's write lands between this one's look at the item and its swap.
+            store_without(store, item.id, paused=True)
+        return real_swap(key, field, old, new)
+
+    monkeypatch.setattr(store, "hswap", swap_after_a_pause)
+    if during == "read":
+        assert refused(vault, item.id) == "vault_item_unavailable"
+        assert vault.get(item.id).reads == 0
+    else:
+        vault.describe(item.id, "new words")
+        assert vault.get(item.id).description == "new words"
+    assert raced and vault.get(item.id).paused
 
 
 # ---- the role map -------------------------------------------------------------------------
@@ -714,4 +825,161 @@ def test_a_read_only_app_cannot_save_even_with_the_switch(owner_c) -> None:
     access = token["access_token"]
     assert "vault_save" not in tool_names(owner_c, access)
     r = call_tool(owner_c, access, "vault_save", name="K", description="", value="v")
-    assert r.get("isError") is True and "may not call" in text_of(r)
+    assert r.get("isError") is True and "needs Read and edit access" in text_of(r)
+
+
+# ---- red team, 2026-12-24 ----------------------------------------------------------------------
+
+
+def while_opening(vault: ItemVault, happens) -> None:
+    """Something the person does after the value was opened and before it is handed over."""
+    opened = vault._open
+
+    def slow(item):
+        value = opened(item)
+        happens()
+        return value
+
+    vault._open = slow
+
+
+def test_access_taken_away_during_a_read_wins(vault) -> None:
+    item = vault.add("KEY_A", text=SECRET, max_reads=3)
+    while_opening(vault, lambda: vault.set_readers(item.id, []))
+    assert refused(vault, item.id) == "vault_item_unavailable"
+    assert vault.get(item.id).reads_left == 3
+
+
+@pytest.mark.parametrize("now", ["gone", "switched_off", "hours"])
+def test_an_app_is_looked_up_again_before_a_value_leaves(vault, now) -> None:
+    item = vault.add("KEY_A", text=SECRET, max_reads=3)
+    later = {
+        "gone": None,
+        "switched_off": replace(BOT, sees_all=False),
+        "hours": replace(BOT, hours=Hours(unreadable=True)),
+    }[now]
+    with pytest.raises(VaultError) as exc:
+        vault.read_for_assistant(item.id, "deploying", replace(BOT, again=lambda: later))
+    assert exc.value.code == ("outside_hours" if now == "hours" else "vault_item_unavailable")
+    assert vault.get(item.id).reads_left == 3 and vault.log()[0]["decision"] == "deny"
+
+
+def test_a_value_that_cannot_be_logged_does_not_leave(vault, store) -> None:
+    item = vault.add("KEY_A", text=SECRET, max_reads=1)
+    working = store.lpush
+
+    def down(*_args):
+        raise RuntimeError("store down")
+
+    store.lpush = down
+    assert refused(vault, item.id) == "vault_unlogged"
+    # Nothing was handed over, so its one read is still there.
+    store.lpush = working
+    assert vault.get(item.id).reads == 0
+    assert vault.read_for_assistant(item.id, "deploying", BOT)["value"] == SECRET
+
+
+def test_an_assistant_cannot_push_a_read_out_of_the_log(vault, clock) -> None:
+    item = vault.add("REAL_KEY", text=SECRET)
+    vault.read_for_assistant(item.id, "deploying", BOT)
+    own = [
+        vault.add(f"N{n}", text="x", saved_by="Grok Bot", readers=[BOT.grant]).id for n in range(40)
+    ]
+    for hour in range(11, 24):
+        clock.now = f"2026-12-19T{hour}:00:00+00:00"
+        vault.store.delete(f"rl:vaultapp:{BOT.tag()}")
+        for number in range(READS_PER_APP):
+            vault.store.delete(f"rl:vault:{own[number % 40]}")
+            vault.read_for_assistant(own[number % 40], "filling the log", BOT)
+            vault._log(BOT, "deny", "not_allowed", item, "filling the log")
+    assert "REAL_KEY" in {r["name"] for r in vault.log(100) if r["decision"] == "allow"}
+
+
+def test_one_assistant_cannot_empty_the_vault_in_one_go(vault) -> None:
+    items = [vault.add(f"K{n}", text=SECRET).id for n in range(READS_PER_APP + 1)]
+    for item_id in items[:-1]:
+        vault.read_for_assistant(item_id, "looking", BOT)
+    assert refused(vault, items[-1]) == "vault_rate_limited"
+    # Its hour is its own: another assistant is not held up by it.
+    assert vault.read_for_assistant(items[-1], "deploying", OTHER)["value"] == SECRET
+
+
+def test_a_value_never_outlives_a_deleted_item(vault, store) -> None:
+    item = vault.add("KEY_A", text="old")
+    put = vault._put
+
+    def slow(changed, value):
+        vault.delete(changed.id)
+        put(changed, value)
+
+    vault._put = slow
+    with pytest.raises(VaultError):
+        vault.replace_value(item.id, text=SECRET)
+    assert store.get(VALUE_PREFIX + item.id) is None
+
+
+def test_agents_that_share_a_connection_do_not_share_what_they_save(vault) -> None:
+    one = Caller("Agents", "t", grant="grant-many", sees_all=False, agent="agent-1")
+    two = replace(one, agent="agent-2")
+    saved = vault.save_for_assistant("NEW_KEY", "mine", one, text=SECRET)
+    assert vault.read_for_assistant(saved["id"], "using it", one)["value"] == SECRET
+    assert vault.list_for_assistant(two)["items"] == []
+    with pytest.raises(VaultError):
+        vault.read_for_assistant(saved["id"], "using it", two)
+    # The person ticks the connection: then all of its agents may.
+    vault.set_readers(saved["id"], ["grant-many"])
+    assert vault.read_for_assistant(saved["id"], "using it", two)["value"] == SECRET
+
+
+def test_two_callers_refused_for_one_item_are_both_in_the_log(vault) -> None:
+    item = vault.add("KEY_A", text=SECRET, readers=[])
+    for computer in ("one", "two"):
+        who = Caller(f"claude on {computer}", "terminal", grant=f"terminal:{computer}")
+        with pytest.raises(VaultError):
+            vault.read_for_assistant(item.id, "trying", who)
+    assert {r["who"] for r in vault.log()} == {"claude on one", "claude on two"}
+
+
+def test_an_unsigned_item_is_never_believed(clock) -> None:
+    """Items were signed from their first day, so no setting lets an unsigned one in."""
+    inner = MemoryStore()
+    store = SignedStore(inner, signing_key(KEY), require=False)
+    vault = ItemVault(store, KEY, owner=lambda: "owner@example.com", now=clock)
+    item = vault.add("KEY_A", text=SECRET, readers=[])
+    facts = {**json.loads(item.to_json()), "readers": None}
+    inner.hset(INDEX_KEY, item.id, json.dumps(facts))
+    assert vault.list_for_assistant(BOT)["items"] == [] and vault.get(item.id) is None
+
+
+def test_who_can_read_is_chosen_before_the_item_exists(owner_c, p2_app) -> None:
+    c = owner_c
+    _, granted = connect(c, features_shown="vault", feature_vault="on")
+    token = granted["access_token"]
+    page = c.get("/files?tab=vault").text
+    assert 'id="vault-who"' in page
+    r = post(c, "/vault/add", name="FOR_NOBODY", value=SECRET, who="chosen")
+    assert r.status_code == 303
+    assert call_tool(c, token, "vault_list")["structuredContent"]["items"] == []
+    # A tick narrows it, also when "Every assistant" was left on.
+    post(c, "/vault/add", name="TICKED", value=SECRET, who="all", reader="another-app")
+    assert call_tool(c, token, "vault_list")["structuredContent"]["items"] == []
+    post(c, "/vault/add", name="FOR_ALL", value=SECRET)
+    (item,) = call_tool(c, token, "vault_list")["structuredContent"]["items"]
+    assert item["name"] == "FOR_ALL"
+    post(c, f"/vault/{item['id']}/readers", who="all", reader="another-app")
+    assert call_tool(c, token, "vault_list")["structuredContent"]["items"] == []
+    post(c, f"/vault/{item['id']}/readers", who="all", reader="another-app")
+    assert len(call_tool(c, token, "vault_list")["structuredContent"]["items"]) == 1
+
+
+def test_switching_the_vault_off_holds_for_a_value_on_its_way(owner_c, p2_app) -> None:
+    c = owner_c
+    _, granted = connect(c, features_shown="vault", feature_vault="on")
+    token = granted["access_token"]
+    post(c, "/vault/add", name="KEY_A", value=SECRET)
+    (item,) = call_tool(c, token, "vault_list")["structuredContent"]["items"]
+    apps, vault = p2_app.state.dashboard.mcp_oauth, p2_app.state.dashboard.item_vault
+    grant = next(iter(apps.store.hgetall("oauth:grants")))
+    while_opening(vault, lambda: apps.set_features(grant, "owner@example.com", {"vault": False}))
+    said = call_tool(c, token, "vault_read", item_id=item["id"], reason="deploying")
+    assert said["isError"] and SECRET not in json.dumps(said)

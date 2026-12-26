@@ -3,7 +3,13 @@ read-then-write operations one atomic step on the server."""
 
 from typing import Any
 
-from .protocol import Budget, Once, OverNote, Read
+import httpx
+
+from .protocol import Budget, HashValue, NewRow, Once, OverNote, Read
+
+# How long one command may take. A store that stops answering fails the request that
+# asked, and leaves the instance free for the next one.
+UPSTASH_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
 
 _REPLACE_LIST_SCRIPT = """
 redis.call('DEL', KEYS[1])
@@ -126,6 +132,29 @@ end
 return 'over'
 """
 
+# `log_rows` in one step. KEYS: the hash for `also`, the lists, then one once key per row.
+# ARGV: how many lists, the lifetime, whether there is an `also`, its field and value, then
+# per row what to keep under its once key, the numbers of its lists ("1,2") and the row.
+_LOG_ROWS_SCRIPT = """
+local first = 1 + tonumber(ARGV[1])
+local new = {}
+for i = 1, #KEYS - first do
+    local at = 5 + (i - 1) * 3
+    if redis.call('SET', KEYS[first + i], ARGV[at + 1], 'NX', 'EX', ARGV[2]) then
+        for list in string.gmatch(ARGV[at + 2], '%d+') do
+            redis.call('LPUSH', KEYS[1 + tonumber(list)], ARGV[at + 3])
+        end
+        new[i] = 1
+    else
+        new[i] = 0
+    end
+end
+if ARGV[3] == '1' then
+    redis.call('HSET', KEYS[1], ARGV[4], ARGV[5])
+end
+return new
+"""
+
 
 class RedisStore:
     """Upstash Redis over its REST API (`upstash-redis`)."""
@@ -140,6 +169,8 @@ class RedisStore:
         # the wrong outcome (a refresh token's "used" claim read as reuse, a counter
         # bumped twice). Better one failed request than a wrong answer.
         self._redis = Redis(url=url, token=token, allow_telemetry=False, rest_retries=0)
+        # The client waits forever and has no setting for it: this is its own HTTP client.
+        self._redis._http._client.timeout = UPSTASH_TIMEOUT
 
     def get(self, key: str) -> str | None:
         value = self._redis.get(key)
@@ -210,6 +241,17 @@ class RedisStore:
         """Replace a list in one Redis script so two copies cannot interleave item by item."""
         self._redis.eval(_REPLACE_LIST_SCRIPT, keys=[key], args=list(items))
 
+    def scan_keys(self, prefix: str, kind: str | None = None) -> list[str]:
+        # Characters that mean something in a Redis pattern stand for themselves.
+        pattern = "".join("\\" + ch if ch in "*?[]\\" else ch for ch in prefix) + "*"
+        found: dict[str, None] = {}  # SCAN may name a key twice
+        cursor: int | str = 0
+        while True:
+            cursor, keys = self._redis.scan(int(cursor), match=pattern, count=1000, type=kind)
+            found.update(dict.fromkeys(str(key) for key in keys or []))
+            if str(cursor) == "0":
+                return list(found)
+
     def read_many(self, reads: list[Read]) -> list[str | None]:
         if not reads:
             return []
@@ -241,3 +283,13 @@ class RedisStore:
             keys.append(counter)
             args += [ex, limit]
         return str(self._redis.eval(_LOG_ROW_SCRIPT, keys=keys, args=args))
+
+    def log_rows(self, rows: list[NewRow], ex: int, also: HashValue | None = None) -> list[bool]:
+        lists = list(dict.fromkeys(key for row in rows for key in row[2]))
+        # The first key is unused without `also`; any of the others will do.
+        spare = lists[0] if lists else rows[0][0] if rows else ""
+        keys = [also[0] if also else spare, *lists, *(row[0] for row in rows)]
+        args: list[Any] = [len(lists), ex, "1" if also else "0", *(also[1:] if also else ("", ""))]
+        for _, mark, on, value in rows:
+            args += [mark, ",".join(str(lists.index(key) + 1) for key in on), value]
+        return [bool(n) for n in self._redis.eval(_LOG_ROWS_SCRIPT, keys=keys, args=args)]

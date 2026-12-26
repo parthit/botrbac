@@ -9,8 +9,10 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from scoped_drive_mcp.connections import GOOGLE_DRIVE
-from scoped_drive_mcp.dashboard import browse_href, normalize_page_token
+from scoped_drive_mcp.drop_storage import BlobBudget
 from scoped_drive_mcp.oauth import GoogleOAuthClient
+from scoped_drive_mcp.pages.common import browse_href, normalize_page_token
+from scoped_drive_mcp.store import MemoryStore
 from tests.conftest import OWNER_EMAIL, make_settings
 from tests.dash import client, csrf, login, mcp_call
 
@@ -95,43 +97,63 @@ def test_privacy_describes_per_file_access(c) -> None:
 
 
 def test_privacy_names_gmail_and_everything_stored(c) -> None:
-    page = c.get("/privacy").text
+    page = " ".join(c.get("/privacy").text.split())
     assert "We do not ask for your name, contacts, Gmail" not in page
-    assert 'href="#gmail"' in page and 'id="gmail"' in page
+    assert 'href="#gmail-data"' in page and 'id="gmail-data"' in page
+    assert 'href="#stored"' in page and 'id="stored"' in page
     for kept in (
         "Your email address",
+        "sign-in for each other service",
         "Vault and Keys",
+        "endpoints and notes your assistants save",
         "180 days",
         "20,000 rows",
+        "working folder, and the git repository, branch and commit",
         "Record commands",
-        "held for 24 hours",
-        "attach to messages",
+        "for 24 hours",
+        "attaches to a message",
         "Shared notes and plans",
-        "Browser notifications",
+        "files it checked out",
+        "address and keys your browser gives",
+        "Terminal activity to another system",
+        "Delete your account in Settings",
     ):
         assert kept in page, kept
-    assert "no button yet that deletes your whole account" in page
 
 
+@pytest.mark.parametrize(
+    "p2_settings",
+    [_settings(drop_hold_hours=72, terminal_activity_days=30, terminal_activity_max_rows=5_000)],
+    ids=["own-retention"],
+)
 def test_privacy_states_this_servers_retention(c) -> None:
-    # The dashboard is mounted inside the outer app, and its state is the one /privacy reads.
-    state = next(
-        r.app.state
-        for r in c.app.routes
-        if hasattr(getattr(getattr(r, "app", None), "state", None), "terminal_days")
-    )
-    state.drop_hours, state.terminal_days, state.terminal_rows = 72, 30, 5_000
-    page = c.get("/privacy").text
-    assert "held for 72 hours" in page
-    assert "30 days or" in page and "5,000 rows" in page
+    page = " ".join(c.get("/privacy").text.split())
+    assert "for 72 hours" in page
+    assert "30 days or 5,000 rows" in page
+
+
+def test_privacy_covers_the_longest_kept_limit_count() -> None:
+    """Deleting an account leaves these counts, so the page must not say they go sooner."""
+    text = UI_JS.with_name("privacy.html").read_text(encoding="utf-8")
+    days = int(re.search(r"used the limits stay for up to (\d+) days", text)[1])
+    kept: list[int] = []
+
+    class Counting(MemoryStore):
+        def incr(self, key: str, ex: int) -> int:
+            kept.append(ex)
+            return super().incr(key, ex)
+
+    budget = BlobBudget(Counting(), None, monthly_uploads=100, held_bytes=10**9, hold_hours=168)
+    assert budget.reserve(1, "a@example.com")
+    assert days * 86400 >= max(kept)
 
 
 def test_waiting_pill_keeps_the_dark_theme_color(c) -> None:
     """A fixed dark text color on every theme left it unreadable (1.8:1) in dark mode."""
     css = c.get("/app.css").text
-    assert css.count(".pill.pending { color: #8a2f12; }") == 1
-    before = css.split(".pill.pending { color: #8a2f12; }")[0].rstrip()
-    assert before.endswith("@media not (prefers-color-scheme: dark) {")
+    dark_text = re.findall(r"([^{}]*)\{\s*\.pill\.pending \{ color: #8a2f12; \}", css)
+    assert len(dark_text) == 1
+    assert dark_text[0].strip().endswith("@media (prefers-color-scheme: light)")
 
 
 def test_opaque_drive_page_token_round_trips() -> None:

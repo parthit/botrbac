@@ -6,9 +6,11 @@ templates call (`request_headline`, `status_label`, `tool_label`) are here too, 
 registered on the environment at the bottom of the module.
 """
 
+import json
 import os
 import re
 import secrets
+from collections.abc import Mapping
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -16,14 +18,16 @@ from markupsafe import Markup
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
+from .bridge.common import Access
 from .config import DEFAULT_SOURCE_REPO, clean_source_repo
-from .humanize import assistant_label, human_size, when
+from .humanize import assistant_label, human_size, requester_label, when
 from .observability import current_request_id
 from .pages.common import ROLE_LABELS, describe_mime, icon_kind, shared_href
 from .security_headers import PICKER_CSP, PICKER_TEMPLATES, direct_drop_csp
 from .site_pages import faq_items, nav_pages
 from .static_assets import SPECULATION_RULES_URL, TEMPLATES_DIR, asset_url
 from .terminal.feature import epoch_iso
+from .untrusted import MAX_NAME, safe_label
 
 
 def source_link(repo: str) -> dict[str, str]:
@@ -110,10 +114,32 @@ def _csrf_token(request: Request) -> str:
     return token
 
 
+# A flash waits in the session cookie, and a browser drops a cookie over 4,096 bytes whole:
+# the person would be signed out by a long file name. So a quoted name is cut, then the
+# message, and older messages go first when the cookie would still be too large. The limit
+# is on the session as JSON; base64 and the signature add about a third.
+FLASH_NAME_MAX = 80
+FLASH_MAX = 600
+SESSION_JSON_MAX = 2700
+_QUOTED = re.compile(rf"“([^”]{{{FLASH_NAME_MAX + 1},}})”")
+
+
+def shortened(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 def flash(request: Request, kind: str, message: str) -> None:
-    messages = list(request.session.get("flash", []))
-    messages.append([kind, message])
-    request.session["flash"] = messages[-5:]
+    text = _QUOTED.sub(lambda m: f"“{shortened(m.group(1), FLASH_NAME_MAX)}”", message)
+    messages = [*request.session.get("flash", []), [kind, shortened(text, FLASH_MAX)]][-5:]
+    request.session["flash"] = messages
+
+    def too_large() -> bool:
+        return len(json.dumps(dict(request.session))) > SESSION_JSON_MAX
+
+    while len(messages) > 1 and too_large():
+        messages.pop(0)
+    if too_large():
+        messages[-1][1] = shortened(messages[-1][1], 160)
 
 
 def wants_json(request: Request) -> bool:
@@ -176,9 +202,15 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     ctx.setdefault("onedrive_tab", getattr(request.state, "onedrive_tab", False))
     ctx.setdefault("twitter_tab", getattr(request.state, "twitter_tab", False))
     ctx.setdefault("gmail_tab", getattr(request.state, "gmail_tab", False))
-    ctx.setdefault("vault_tab", getattr(request.state, "vault_tab", False))
+    ctx.setdefault("tabs_used", getattr(request.state, "tabs_used", ()))
     ctx.setdefault("twitter_post", getattr(request.app.state, "twitter_post", False))
     ctx.setdefault("twitter_engage", getattr(request.app.state, "twitter_engage", False))
+    # Parts with an address inside another page, and their own place in the menu.
+    tab = request.query_params.get("tab")
+    ctx.setdefault("mailbox_part", getattr(request.app.state, "mailbox_part", False))
+    ctx.setdefault("vault_part", getattr(request.app.state, "vault_part", False))
+    ctx.setdefault("in_mailbox", request.url.path == "/activity" and tab == "mailbox")
+    ctx.setdefault("in_vault", request.url.path == "/files" and tab == "vault")
     ctx.setdefault("terminal_tab", getattr(request.app.state, "terminal_tab", False))
     ctx.setdefault("notion_create", getattr(request.app.state, "notion_create", False))
     html = _env.get_template(template).render(
@@ -194,6 +226,8 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
         focused=focused,
         nav=request.url.path,
         pending_count=pending_count,
+        # Whether this page looked the counts up: only then may it set the app icon's number.
+        counted=hasattr(request.state, "pending_count"),
         reconsent=reconsent,
         status_code=status_code,
         **ctx,
@@ -246,11 +280,25 @@ def render_plain(template: str, status_code: int = 200, **ctx: Any) -> HTMLRespo
     return HTMLResponse(html, status_code=status_code)
 
 
+# How much of an assistant's description a headline repeats.
+HEADLINE_WORDS = 80
+
+
+def quoted_words(text: Any, limit: int = HEADLINE_WORDS) -> str:
+    """Text an assistant wrote, for a sentence of ours: one line, in quotes it cannot close,
+    at most `limit` characters."""
+    words = safe_label(" ".join(str(text or "").split()), limit)
+    return "“" + words.translate(_NO_QUOTES) + "”"
+
+
+_NO_QUOTES = str.maketrans({c: "'" for c in '“”„‟"«»〝〞＂'})
+
+
 def request_headline(
     req: Any, owner_meta: dict[str, Any] | None = None, apps: dict[str, str] | None = None
 ) -> str:
     """Plain-language summary of an access request. Technical fields stay out of this sentence."""
-    who = assistant_label(getattr(req, "token_name", None), apps)
+    who = requester_label(req, apps)
     name = None
     if owner_meta and owner_meta.get("name"):
         name = str(owner_meta["name"])
@@ -261,14 +309,11 @@ def request_headline(
     if name and onedrive:
         item = f"{name} in your OneDrive"
     elif not name and getattr(req, "description", None):
-        if str(getattr(req, "tool", "") or "") == "request_access":
-            # A plain ask in the assistant's words: "is asking to use the Q3 budget".
-            item = str(req.description)
-        else:
-            # A file it was refused and then named itself: say whose words these are, as
-            # the Inbox does, so made-up text is not read as a name the server looked up.
-            thing = "a OneDrive item" if onedrive else "a file"
-            item = f"{thing} it describes as “{req.description}”"
+        # The assistant's own words: say so, quoted and cut short, as the Inbox does, so
+        # made-up text is not read as a name the server looked up or as this app speaking.
+        # The page shows all of it under "The assistant says it is".
+        thing = "a OneDrive item" if onedrive else "a file"
+        item = f"{thing} it describes as {quoted_words(req.description)}"
     # OneDrive tools say what they do the way the Drive ones do.
     tool = str(getattr(req, "tool", "") or "").removeprefix("onedrive_")
     if tool == "update_file":
@@ -329,7 +374,7 @@ def tool_label(tool: str) -> str:
         "update_file_content": "Edit a file",
         "rename_file": "Rename a file",
         "trash_file": "Move to trash",
-        "request_access": "Get a file",
+        "request_access": "Get access to it",
         "onedrive_list_folder": "List a OneDrive folder",
         "onedrive_read_file": "Read a OneDrive file",
         "onedrive_download_file": "Download a OneDrive file",
@@ -342,6 +387,89 @@ def tool_label(tool: str) -> str:
     }.get(tool, "Use a file")
 
 
+# The parts of a connection (policy.FEATURE_TOOLS), as the pages call them.
+_PART_WORDS = {
+    "shared": "Shared with me",
+    "x": "X (Twitter)",
+    "x_write": "Act on X for you",
+    "gmail": "Gmail",
+    "gmail_drafts": "Gmail drafts",
+    "keys": "Keys",
+    "vault": "Vault",
+    "vault_save": "Save to Vault",
+}
+
+
+def access_text(access: Any) -> str:
+    """What one assistant may do (bridge.common.Access), in the words of Connections."""
+    if access is None:
+        return "Not connected any more"
+    level = ROLE_LABELS.get(access.level, "Unknown access")
+    return f"{level}, only the file list “{access.agent_role}”" if access.agent_role else level
+
+
+def access_more(access: Any, other: Any) -> str:
+    """What `access` may do that `other` may not, as the end of "It may do more: …"."""
+    if access is None or other is None:
+        return "one of them is not connected any more"
+    more = []
+    if access.level != other.level and Access(other.level).lacks(Access(access.level)):
+        more.append(f"its access is {ROLE_LABELS.get(access.level, 'unknown')}")
+    if other.agent_role is not None and access.agent_role != other.agent_role:
+        more.append(f"it is not limited to the file list “{other.agent_role}”")
+    parts = [_PART_WORDS.get(p, p) for p in sorted(access.parts - other.parts)]
+    if parts:
+        more.append(f"it can use {', '.join(parts)}")
+    return "; ".join(more) or "its access is not the same"
+
+
+def started_text(by: Any) -> Markup:
+    """How this person's side of a pairing began (PairingMixin._started_by). HTML: the time
+    is a <time> element, and the assistant's own name is escaped."""
+    by = by if isinstance(by, Mapping) else {}
+    did = "Joined" if by.get("did") == "joined" else "Started"
+    at = Markup(", {}").format(when(by["at"])) if by.get("at") else Markup("")
+    how = by.get("how")
+    if how == "assistant":
+        name = safe_label(by.get("label"), MAX_NAME) or "Assistant"
+        return Markup("{} by your assistant “{}”{}, not by you").format(did, name, at)
+    if how == "token":
+        return Markup("{} by a program with an API token{}, not by you").format(did, at)
+    if how == "dashboard":
+        return Markup("{} by you on the dashboard{}").format(did, at)
+    return Markup("Not recorded")
+
+
+# The extras by the names their boxes have on an assistant's card.
+_EXTRA_NAMES = {
+    "mailbox": "Mailbox",
+    "attachments_send": "sending attachments",
+    "attachments_read": "opening attachments",
+    "teamwork": "plans, board and checkouts",
+    "shared": "Shared with me",
+    "x": "X",
+    "x_write": "acting on X",
+    "gmail": "Gmail",
+    "gmail_drafts": "Gmail drafts",
+    "keys": "Keys",
+    "vault": "Vault",
+    "vault_save": "saving to Vault",
+}
+# Ticked, but of no use to an assistant that may only read.
+_EXTRAS_THAT_WRITE = frozenset({"x_write", "gmail_drafts", "vault_save"})
+
+
+def _extra_name(part: str, role: str) -> str:
+    name = _EXTRA_NAMES.get(part, part)
+    if part in _EXTRAS_THAT_WRITE and role == "viewer":
+        return f"{name} (needs Read and edit)"
+    return name
+
+
+_env.filters["extra_name"] = _extra_name
+_env.globals["access_text"] = access_text
+_env.globals["access_more"] = access_more
+_env.globals["started_text"] = started_text
 _env.globals["request_headline"] = request_headline
 _env.globals["status_label"] = status_label
 _env.globals["tool_label"] = tool_label
@@ -349,6 +477,7 @@ _env.globals["describe_mime"] = describe_mime
 _env.globals["shared_href"] = shared_href
 _env.globals["human_size"] = human_size
 _env.globals["assistant_label"] = assistant_label
+_env.globals["requester_label"] = requester_label
 _env.filters["when"] = when
 
 

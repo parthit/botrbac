@@ -3,14 +3,21 @@ it when mail arrives. Keys are sealed with `wake.py`.
 
 One part of `Mailbox` (see `mailbox.py`). The other two are pairing (`pairing.py`) and
 mail (`mail.py`).
+
+A ping tells its target when this person's assistants write to each other, and starts
+whatever listens there. So an assistant may set its first wake-up on its own (the human is
+told on the Inbox), but pointing one that exists somewhere else, or setting another after
+one was removed, waits for the human's yes on the Activity page (Mailbox).
 """
 
 import json
 import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from ..store import KeyValueStore
+from ..untrusted import MAX_NAME, safe_label
 from ..wake import (
     SCHEMES,
     WakeSettings,
@@ -27,14 +34,33 @@ from .common import (
     MESSAGE_TTL,
     MailboxError,
     _email,
+    _host,
     _id,
     _key_carries,
     _same_target,
     _self_addr,
     _wake_error,
     _wake_http,
+    by_tool,
     current_assistant,
 )
+
+logger = logging.getLogger(__name__)
+
+# How long an assistant's request to change its wake-up waits for the human.
+HOOK_ASK_TTL = 7 * 24 * 3600
+# How long the Inbox shows that an assistant changed its wake-up.
+HOOK_NOTE_TTL = 14 * 24 * 3600
+# Their fields in `bridge:user:{email}`, next to the ids of the person's pairings.
+HOOK_ASK = "wake-ask:"
+HOOK_NOTE = "wake-note:"
+# The field of the account-wide slot in the hashes kept per app.
+ACCOUNT_SLOT = "account"
+
+
+def _slot(owner: str) -> str:
+    """An app's grant id from its hook slot (`email#grant`)."""
+    return owner.split("#", 1)[1] if "#" in owner else ACCOUNT_SLOT
 
 
 class WebhookMixin:
@@ -42,7 +68,10 @@ class WebhookMixin:
     store: KeyValueStore
     wake: WakeSettings
     # The clock, from `Mailbox`.
+    _now: Callable[[], float]
     _iso: Callable[..., str]
+    _stamp: Callable[[str], float]
+    base_url: str
     # From `PairingMixin`, used only by `missing_wakeups` (which pairings are on).
     _link: Callable[[str], dict[str, Any] | None]
     _revoked: Callable[..., bool]
@@ -58,9 +87,11 @@ class WebhookMixin:
             return {"available": False, "configured": False, "enabled": False}
         owner = self._hook_owner(you, app)
         record = self._hook(owner)
+        waiting = self._waiting_hook(you, owner)
         if record is None:
             return {
                 "available": True,
+                **waiting,
                 "configured": False,
                 "enabled": False,
                 "url": None,
@@ -71,6 +102,7 @@ class WebhookMixin:
             }
         return {
             "available": True,
+            **waiting,
             "configured": True,
             "enabled": bool(record.get("enabled")),
             "url": record.get("url"),
@@ -124,6 +156,12 @@ class WebhookMixin:
             ) from None
         owner = self._hook_owner(you, app)
         current = self._hook(owner) or {}
+        before = current
+        mine = app is None and by_tool()
+        # An assistant may not point a wake-up somewhere else by itself: that would send
+        # the pings, and so when its human's assistants talk, to a place nobody agreed to.
+        old_url = str(before.get("url") or self._hook_was(you, owner) or "")
+        ask = mine and bool(old_url) and old_url.strip() != url.strip()
         key = (sender_key or "").strip()
         new_key = bool(key)
         if not key and current and not _key_carries(current, host, path, scheme):
@@ -159,12 +197,155 @@ class WebhookMixin:
             # The key opens only for this slot, this scheme and this URL (wake.py).
             **sealed,
         }
+        if ask:
+            # The saved wake-up stays as it is until the human answers. One request per app:
+            # a newer one replaces it, under a new id, so a yes is only ever for the target
+            # the page showed.
+            asked = {
+                "id": _id("wake"),
+                "at": self._iso(),
+                "label": self._caller_label(),
+                "record": record,
+            }
+            self.store.hset(f"bridge:user:{you}", HOOK_ASK + _slot(owner), json.dumps(asked))
+            return self.get_webhook(you, app)
+        self._put_hook(you, owner, current, record)
+        if mine:
+            if not before or before.get("url") != record["url"]:
+                self._note_hook(you, owner, "set", host)
+            elif bool(before.get("enabled")) != record["enabled"]:
+                self._note_hook(you, owner, "on" if record["enabled"] else "paused", host)
+        else:
+            self._forget_hook_asks(you, owner)
+        return self.get_webhook(you, app)
+
+    def _put_hook(
+        self, you: str, owner: str, current: dict[str, Any], record: dict[str, Any]
+    ) -> None:
         self.store.set(f"bridge:hook:{owner}", json.dumps(record))
         self.store.delete(f"bridge:hookerr:{owner}")
         if not _same_target(current, record):
             # A new URL or key has not been tried yet; the old result is not about it.
             self.store.delete(f"bridge:hooklast:{owner}")
         self._index_hook(you, owner, present=True)
+
+    # --- what an assistant changed, and what waits for the human ------------------------
+
+    @staticmethod
+    def _caller_label() -> str:
+        assistant = current_assistant.get()
+        return safe_label(assistant.label, MAX_NAME) if assistant is not None else ""
+
+    def _hook_rows(self, kind: str, you: str) -> dict[str, dict[str, Any]]:
+        """This person's live rows of one kind (HOOK_ASK or HOOK_NOTE), by slot. Old ones are
+        dropped. They sit beside the pairings in `bridge:user:`, which is signed and which
+        every page reads for its badge anyway."""
+        key = f"bridge:user:{you}"
+        ttl = HOOK_ASK_TTL if kind == HOOK_ASK else HOOK_NOTE_TTL
+        rows: dict[str, dict[str, Any]] = {}
+        for field, raw in self.store.hgetall(key).items():
+            if not field.startswith(kind):
+                continue
+            slot = field.removeprefix(kind)
+            try:
+                row = json.loads(raw)
+                live = self._stamp(str(row["at"])) + ttl > self._now()
+            except (ValueError, KeyError, TypeError):
+                live = False
+            if live:
+                rows[slot] = row
+            else:
+                self.store.hdel(key, field)
+        return rows
+
+    def _hook_was(self, you: str, owner: str) -> str | None:
+        """The URL of the wake-up last removed from this slot, so removing one first is no
+        way around the question."""
+        return self.store.hget(f"bridge:hookwas:{you}", _slot(owner))
+
+    def _note_hook(self, you: str, owner: str, what: str, host: str) -> None:
+        """Tell the human what an assistant did to its wake-up: the host, never the path (it
+        can be a secret). The latest change per assistant."""
+        row = {"what": what, "host": host, "at": self._iso(), "label": self._caller_label()}
+        self.store.hset(f"bridge:user:{you}", HOOK_NOTE + _slot(owner), json.dumps(row))
+
+    def _forget_hook_asks(self, you: str, owner: str) -> None:
+        self.store.hdel(f"bridge:user:{you}", HOOK_ASK + _slot(owner))
+        self.store.hdel(f"bridge:hookwas:{you}", _slot(owner))
+
+    def _waiting_hook(self, you: str, owner: str) -> dict[str, Any]:
+        row = self._hook_rows(HOOK_ASK, you).get(_slot(owner))
+        if row is None:
+            return {}
+        page = "/activity?tab=mailbox#wake-asks"
+        return {
+            "pending_approval": True,
+            "pending_host": _host(str(row["record"]["url"])),
+            "approval_url": f"{self.base_url}{page}" if self.base_url else page,
+            "next_step": "Your human must approve the new wake-up address at approval_url. "
+            "Until then nothing changes.",
+        }
+
+    def webhook_asks(self, email: str) -> list[dict[str, Any]]:
+        """Dashboard only: wake-up changes that wait for this person, with both addresses."""
+        you = _email(email)
+        out: list[dict[str, Any]] = []
+        for slot, row in self._hook_rows(HOOK_ASK, you).items():
+            owner = _self_addr(you, slot) if slot != ACCOUNT_SLOT else you
+            now = self._hook(owner)
+            until = datetime.fromtimestamp(self._stamp(str(row["at"])) + HOOK_ASK_TTL, UTC)
+            out.append(
+                {
+                    "id": str(row.get("id") or ""),
+                    "app": "" if slot == ACCOUNT_SLOT else slot,
+                    "label": safe_label(row.get("label"), MAX_NAME) or "An API token",
+                    "at": row["at"],
+                    "until": until.isoformat(),
+                    "url": str(row["record"]["url"]),
+                    "host": _host(str(row["record"]["url"])),
+                    "now_url": str(now.get("url") or "") if now else None,
+                    "now_host": _host(str(now.get("url") or "")) if now else None,
+                }
+            )
+        return sorted(out, key=lambda row: str(row["at"]), reverse=True)
+
+    def webhook_notes(self, email: str) -> list[dict[str, Any]]:
+        """Dashboard only: what assistants changed about their own wake-ups lately."""
+        rows = self._hook_rows(HOOK_NOTE, _email(email))
+        return [{**row, "app": slot} for slot, row in rows.items()]
+
+    def decide_webhook(self, email: str, app: str, ask_id: str, approve: bool) -> dict[str, Any]:
+        """Dashboard only: the human's answer to one waiting change. `ask_id` is the one the
+        page showed, so a newer request is never approved by an older page."""
+        you = _email(email)
+        owner = self._hook_owner(you, app)
+        row = self._hook_rows(HOOK_ASK, you).get(_slot(owner))
+        if row is None or not ask_id or row.get("id") != ask_id:
+            raise MailboxError(
+                "not_found",
+                "That request is gone or was replaced by a newer one. Reload the page and "
+                "look again.",
+            )
+        if approve:
+            if not self.wake.ready:
+                raise MailboxError(
+                    "webhook_disabled", "Webhook wake-ups are turned off on this server."
+                )
+            record = row["record"]
+            try:
+                # The server's allowlist may have changed since it was asked for, and the
+                # key must still open for exactly the address shown.
+                approve_url(str(record["url"]), self.wake.allowlist, self.wake.lookup)
+                open_record(record, self.wake.kek or b"", owner)
+            except Exception:
+                raise MailboxError(
+                    "invalid_webhook_url",
+                    "This server can no longer use that wake-up address. Decline it, or ask "
+                    "the assistant to set it again.",
+                ) from None
+            self._put_hook(you, owner, self._hook(owner) or {}, record)
+            self.store.hdel(f"bridge:hookwas:{you}", _slot(owner))
+        self.store.hdel(f"bridge:user:{you}", HOOK_ASK + _slot(owner))
         return self.get_webhook(you, app)
 
     def clear_webhook(self, email: str, app: str | None = None) -> dict[str, Any]:
@@ -174,6 +355,14 @@ class WebhookMixin:
                 "webhook_disabled", "Webhook wake-ups are turned off on this server."
             )
         owner = self._hook_owner(you, app)
+        before = self._hook(owner)
+        # The last address is kept (`_hook_was`), also when this is called twice.
+        self.store.hdel(f"bridge:user:{you}", HOOK_ASK + _slot(owner))
+        if before and before.get("url"):
+            url = str(before["url"])
+            self.store.hset(f"bridge:hookwas:{you}", _slot(owner), url)
+            if app is None and by_tool():
+                self._note_hook(you, owner, "cleared", _host(url))
         self.store.delete(f"bridge:hook:{owner}")
         self.store.delete(f"bridge:hookerr:{owner}")
         self.store.delete(f"bridge:hooklast:{owner}")
@@ -190,14 +379,14 @@ class WebhookMixin:
                 "webhook_disabled", "Webhook wake-ups are turned off on this server."
             )
         if not app:
-            raise MailboxError("invalid_input", "Choose an app.")
+            raise MailboxError("invalid_input", "Choose an assistant.")
         source = self._hook_owner(you, from_app)
         record = self._hook(source)
         if record is None:
             raise MailboxError("not_found", "There is no wake-up there to move.")
         owner = self._hook_owner(you, app)
         if owner == source:
-            raise MailboxError("invalid_input", "It already belongs to that app.")
+            raise MailboxError("invalid_input", "It already belongs to that assistant.")
         if self._hook(owner) is not None:
             raise MailboxError(
                 "invalid_state",
@@ -210,7 +399,7 @@ class WebhookMixin:
         except Exception:
             raise MailboxError(
                 "invalid_state",
-                "That wake-up's key could not be read. Remove it and add it again.",
+                "That wake-up’s key could not be read. Remove it and add it again.",
             ) from None
         sealed = seal_for_target(
             key,
@@ -231,11 +420,6 @@ class WebhookMixin:
         self.store.delete(f"bridge:hooklast:{source}")
         self._index_hook(you, source, present=False)
         return self.get_webhook(you, app)
-
-    def webhook_apps(self, email: str) -> list[str]:
-        """Grant ids that have their own wake-up hook saved."""
-        you = _email(email)
-        return sorted(self.store.hgetall(f"bridge:hookapps:{you}"))
 
     def _index_hook(self, you: str, owner: str, present: bool) -> None:
         if "#" not in owner:
@@ -293,7 +477,7 @@ class WebhookMixin:
         bound = {**record, **sealed}
         swap = getattr(self.store, "replace", None) or self.store.swap
         if swap is None or not swap(f"bridge:hook:{slot}", raw, json.dumps(bound)):
-            logging.getLogger(__name__).warning("wake_key_not_bound_yet")
+            logger.warning("could not bind a wake-up key to its address yet")
             return record
         return bound
 
@@ -303,11 +487,10 @@ class WebhookMixin:
         next checks. The result names no URL, key or address."""
         if not self.wake.ready:
             return {"status": "off"}
-        log = logging.getLogger(__name__)
         targets = self._wake_targets(str(message["to"]))
         if not targets:
             kind = "app" if "#" in str(message["to"]) else "account"
-            log.warning("mailbox_wake_none %s", kind)
+            logger.warning("no wake-up is set for this mailbox (%s)", kind)
             return {"status": "no_wakeup"}
         outcomes: list[str] = []
         reason = ""
@@ -331,13 +514,13 @@ class WebhookMixin:
             except Exception as exc:
                 self.store.delete(mark)
                 logged = _wake_error(exc)
-                log.warning("mailbox_wake_failed %s %s", kind, logged)
+                logger.warning("mailbox wake-up failed (%s): %s", kind, logged)
                 self._note_wake(slot, record, logged, http=_wake_http(exc))
                 outcomes.append("failed")
                 reason = reason or logged
             else:
                 self.store.set(mark, "1", ex=MESSAGE_TTL)
-                log.warning("mailbox_wake_sent %s", kind)
+                logger.warning("mailbox wake-up sent (%s)", kind)
                 self._note_wake(slot, record, None, http=status)
                 outcomes.append("sent")
         if "sent" in outcomes:

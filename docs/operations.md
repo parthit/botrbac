@@ -24,7 +24,8 @@ in its own store, and answers two health checks.
   the log names the setting, never its value) or `"reason":"storage_missing"` (on Vercel with no
   database connected).
 - **`/health/ready`** (and `/readyz`) also makes one cheap read from the store, and answers 503
-  `{"status":"unavailable"}` when the store cannot be reached. The answer is reused for 5 seconds, so
+  `{"status":"unavailable"}` when the store cannot be reached or does not answer (after 5 seconds on
+  Upstash, 10 on Postgres). The answer is reused for 5 seconds, so
   probing it often does not turn into store traffic. A server that could not start answers its
   start-up 503 here too.
 
@@ -34,7 +35,12 @@ Neither body ever holds configuration, counts or error text.
 or less often, and alert when it is not 200 twice in a row. That one URL covers the function, its
 settings and the store. Once a minute is about 43,000 store reads a month, which fits Upstash's free
 plan; a free-tier monitor with a 5-minute interval is enough for a personal copy. Nothing in this
-repository signs up for or configures a monitor.
+repository signs up for a monitor.
+
+**After a deploy**, run `scripts/site-check https://<your-domain>`. It needs no sign-in and changes nothing:
+it checks that the site, its storage and the sign-in address answer, that `/mcp` refuses a missing or made-up
+token, and that the dashboard asks a stranger to sign in. For botrbac.com, GitHub Actions runs it after each
+production deploy and every 3 hours (`.github/workflows/site-check.yml`); GitHub emails the maintainer when it fails. GitHub turns scheduled runs off after 60 days without activity in the repository, so after a quiet spell check that it is still on under **Actions**.
 
 ### Request ids
 
@@ -99,8 +105,8 @@ the same `request_id`):
 | `where` | a constant from the code: `request` (nothing caught it; the person got a 500), `dashboard`, `sweep:<job>` |
 | `error_class` | the exception's class name. Never its message |
 
-The audit lines that were already written (`event: "tool_call"`, `"auth"`, `"owner"`; see
-[incident-response.md](incident-response.md)) now also carry `request_id`.
+The audit lines (`event: "tool_call"`, `"auth"`, `"owner"`; see
+[incident-response.md](incident-response.md)) also carry `request_id`.
 
 **What a metric line never holds:** a path, a query string, a header, a tool argument or result, a
 file id or name, search text, an email address or its tag, a token, or an exception's message. A
@@ -168,7 +174,7 @@ tool calls counts its first one. The log has every one.
 
 | Signal | What it means | What to do |
 | --- | --- | --- |
-| `/health/ready` is 503, `/health` is 200 | The store cannot be reached. Tool calls and pages fail; nothing is served from memory | Check the store's status page and the integration's variables in Vercel. Upstash free plan: check whether the monthly command or bandwidth limit was hit. Nothing is lost; it recovers when the store answers |
+| `/health/ready` is 503, `/health` is 200 | The store cannot be reached, or did not answer in time. Tool calls and pages fail; nothing is served from memory | Check the store's status page and the integration's variables in Vercel. Upstash free plan: check whether the monthly command or bandwidth limit was hit. Nothing is lost; it recovers when the store answers |
 | `/health` is 503 `misconfigured` | A setting has a value the server cannot use. Usually right after a change | Search the log for `misconfigured`: it names the setting. Fix it and redeploy, or roll back (below) |
 | `/health` is 503 `storage_missing` | The database was disconnected from the Vercel project | Reconnect it under **Storage** and redeploy |
 | Tool calls **Failed on this server** above 0 (`outcome: "error"`) | A bug, or the store failing mid-call | Search for `"outcome":"error"`, take the `request_id`, and find the traceback with the same id. `error_class` says what kind. Report a bug as in [CONTRIBUTING.md](../CONTRIBUTING.md), without the log's ids |
@@ -200,7 +206,7 @@ people sent each other, which are held for a day or so and expire.
 - **Upstash Redis:** use the backup or export in the Upstash console (what is offered depends on the
   plan), or copy the `sdm:*` keys with any Redis client.
 - **Moving from Redis to Postgres** is built in: with both configured, the Redis data is copied to
-  Postgres once and Postgres is used from then on ([self-hosting.md](self-hosting.md#reference-all-environment-variables)).
+  Postgres once and Postgres is used from then on ([settings.md](settings.md#reference-all-environment-variables)).
   The copy runs only into a Postgres that holds none of the admin's records yet, and once it is done it
   marks Redis as moved, so it never runs again, even if someone deletes the flag in Postgres. **Remove the
   Redis variables (`KV_REST_API_*` / `UPSTASH_REDIS_REST_*`) once the move is done**, and disconnect the
@@ -229,9 +235,9 @@ The table of every secret, when to rotate it and what that costs is in
 [incident-response.md → Rotate secrets](incident-response.md#3-rotate-secrets-operator). The two
 that need care:
 
-- **`ENCRYPTION_KEY`** cannot be rotated in place: changing it makes every stored sign-in and signed
-  record unreadable, so everyone reconnects and allows again. Do it only when the store and the key
-  both leaked. See [security.md](security.md) on signed records.
+- **`ENCRYPTION_KEY`**: never change it on its own. With the old key in `ENCRYPTION_KEY_PREVIOUS`
+  everything keeps working while the stored records are written again
+  ([the steps](incident-response.md#replace-encryption_key)).
 - **`GOOGLE_OAUTH_CLIENT_SECRET`**: create a second secret on the same client in Google Cloud
   Console, put it in Vercel, redeploy, check sign-in works, then delete the old secret. Stored Drive
   sign-ins keep working because the client id did not change.
@@ -242,25 +248,27 @@ give a scraper the new one).
 ## Upgrade and roll back
 
 **Which version to run.** `main` gets every change as it lands (botrbac.com runs it). For a team, run a
-release instead: releases are tags (`v0.3.0`, …) listed on the repository's **Releases** page, each with
+release instead: releases are tags (`v0.4.0`, …) listed on the repository's **Releases** page, each with
 its notes from [CHANGELOG.md](../CHANGELOG.md). To hear about new ones, choose **Watch → Custom →
 Releases** on GitHub. To move your fork to a release rather than to the latest `main`:
 
 ```bash
 git fetch https://github.com/parthit/botrbac --tags
-git merge v0.3.0        # the release you chose
+git merge v0.4.0        # the release you chose
 git push                # Vercel deploys it
 ```
 
 Below 1.0 a release can change things you rely on; such changes are called out under **Changed** or
-**Removed** in its notes, and anything you must do is in an "Upgrade note".
+**Removed** in its notes, and anything you must do yourself is under
+**Upgrading** at the top of its section.
 
 - **Before upgrading:** note the commit you run (Vercel → **Deployments**: the production deployment
   shows its commit; on your computer, `git log -1 --oneline` in the checkout, or `botrbac --version`
   for an installed package), read [CHANGELOG.md](../CHANGELOG.md) from that commit forward, and look for "Upgrade note" sections in [self-hosting.md](self-hosting.md).
 - **Upgrade:** bring your fork up to date with this repository. On GitHub, open your fork and click
   **Sync fork → Update branch**; from a terminal, `git pull https://github.com/parthit/botrbac main`
-  and push. Vercel deploys on push. Then open `/health/ready` (it should say `{"status":"ok"}`), sign
+  and push. Vercel deploys on push when the project is connected to your fork (**Settings → Git**);
+  if it is not, run `vercel deploy --prod` in the checkout. Then open `/health/ready` (it should say `{"status":"ok"}`), sign
   in, and ask an assistant to list its allowed files.
 - **Roll back:** in Vercel → **Deployments**, open the last good deployment → **⋯ → Promote to
   Production** (or Instant Rollback). Environment variables are not rolled back with it.
@@ -270,22 +278,50 @@ Below 1.0 a release can change things you rely on; such changes are called out u
   ([self-hosting.md](self-hosting.md#upgrade-note-addresses-are-tied-to-google-accounts)).
 - Off Vercel: `git pull && uv sync --no-dev`, then restart the server process.
 
+## Tell people about a problem
+
+- **`/admin` → Notice to everyone** puts a short message on every signed-in person's Overview and on
+  `/status`. Use it for an outage at a service, planned work or an incident
+  ([what to write](incident-response.md#4-tell-people)).
+- **`/status`** is public and needs no sign-in: whether the site and its storage answer, the notice, and the
+  version. It is live, not a history, and it goes down with the site. If people depend on your copy, point an
+  outside monitor at `/health/ready` as well ([above](#health-checks)).
+
+## If you stop running it
+
+One person usually holds every key to a copy. If other people use it, settle this before you are away, ill or
+done with it.
+
+**Someone else can take over.** Name one person and check with them, once a year:
+
+- [ ] They know they are the one, and where this page is.
+- [ ] They can open the **hosting project** (Vercel team member, or a login to the server) and the **database**.
+- [ ] They can open the **Google Cloud project** (added as an owner under IAM), and the Notion, Microsoft and X
+      developer apps if you use them.
+- [ ] They can reach the **domain** and the mailbox in `CONTACT_EMAIL`.
+- [ ] They can get **`ENCRYPTION_KEY`** without you. Keep a copy outside the hosting project: a shared password
+      manager vault, or a sealed envelope. Without it the database and every backup are unreadable. With it and
+      the database one can act as your users, so give it to nobody who does not need it, and do not keep it
+      beside the backups.
+- [ ] They have opened a [backup](#back-up-and-restore-the-store) once, in an empty copy, with that key.
+
+**Handing over.** The new person sets `OWNER_EMAIL` to their address and redeploys. The admin's own records
+(lists, assistants, connected services, Vault) go with the setting, so before that you use **Settings →
+Delete my account**. Then [replace `ENCRYPTION_KEY`](incident-response.md#replace-encryption_key) and the other
+secrets you knew, and take yourself out of the projects above.
+
+**Closing it.** Post a notice with the date, at least two weeks ahead if you can. Point people to **Settings →
+Download (JSON)** and **Delete my account**. On the day: delete the OAuth clients (every stored sign-in stops
+working), then the database, its backups and the deployment. Leave the domain registered for a while, so
+nobody else can pick up the address people connected their assistants to.
+
 ## The hosted instance (botrbac.com)
 
-Plainly, so you can decide whether to use it or run your own:
-
-- **One person runs it**, in their spare time. There is no on-call rota, no support desk and **no
-  SLA**. It can be slow, down, or changed without notice. It runs the `main` branch.
-- **It runs on free tiers** of its hosting and database providers. Their limits are its limits, and
-  a busy month can exhaust them.
-- **What it holds about you:** your email address; an encrypted Google refresh token limited to the
-  files you picked (`drive.file`), and encrypted Notion, OneDrive, Gmail or X tokens if you connected those;
-  the list of items you allowed; your connected assistants and their hashed tokens; pairings,
-  mailbox messages and held files until they expire; and your Activity list (ids and decisions, plus
-  the names shown on your own Activity page). It does not hold your files' contents: they pass
-  through when an assistant reads them. The privacy policy at `/privacy` is the full statement.
-- **If the operator disappears**, the site would eventually stop answering, and nobody could delete
-  what it stores. You do not need the site to cut it off. Remove its access at each service, which
+- **One person runs it.** There is no on-call rota, support desk or SLA. It runs the `main` branch, on the
+  free tiers of its hosting and database providers, whose limits are its limits.
+- **What it holds about you** is in the privacy policy at `/privacy`, and in
+  [data and permissions at a glance](security.md#data-and-permissions-at-a-glance).
+- **If the site shuts down** or stops answering, you do not need it to cut it off. Remove its access at each service, which
   makes every token it holds for you useless (the services rename these menus now and then; look
   for "connected apps" or "third-party access"):
   - **Google** (Drive and Gmail): [myaccount.google.com/permissions](https://myaccount.google.com/permissions) →

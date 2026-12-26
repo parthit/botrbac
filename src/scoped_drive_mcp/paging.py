@@ -168,6 +168,16 @@ def window(
     return text[offset:end]
 
 
+def part_length(text: str, start: int, limit: int) -> int:
+    """How many characters to return from `start`: `limit`, or fewer so that a part with
+    more after it ends at the end of a line (when one is in its second half)."""
+    end = start + limit
+    if len(text) <= end:
+        return limit
+    newline = text.rfind("\n", start + limit // 2, end)
+    return newline + 1 - start if newline != -1 else limit
+
+
 def read_window(offset: object, max_chars: object, cap: int) -> tuple[int, int]:
     """Validate a read tool's `offset` and `max_chars`: (offset, limit). The limit can
     only be lowered below the server's cap, and the offset has a furthest point."""
@@ -200,8 +210,8 @@ READ_TO_THE_END = (
     "with byte_offset for its bytes (export_file for a Google file)."
 )
 READ_TO_THE_END_ONEDRIVE = (
-    "The rest of this file is further than it can be read in parts. Ask your human to "
-    "open it in OneDrive."
+    "The rest of this file is further than it can be read in parts. Use download_file with "
+    'service="onedrive" and byte_offset for its bytes.'
 )
 READ_TO_THE_END_NOTION = (
     "The rest of this page is further than it can be read in parts. Ask your human to "

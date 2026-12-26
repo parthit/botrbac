@@ -19,7 +19,6 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from scoped_drive_mcp import drop_storage
 from scoped_drive_mcp.drop_storage import (
-    BLOB_AT_REST,
     ENC_CLIENT,
     SEAL_OVERHEAD,
     BlobParts,
@@ -33,7 +32,7 @@ from scoped_drive_mcp.drop_storage import (
 )
 from scoped_drive_mcp.external import acting_as
 from tests.conftest import EVE, OWNER_EMAIL
-from tests.dash import client, csrf, login, mcp_call
+from tests.dash import client, csrf, login, mcp_call, post
 from tests.test_drop_pieces import PIECE, FakeBlob, _start
 from tests.test_drops import _drop_folders, _held
 from tests.test_external_sharing import _pair
@@ -168,9 +167,10 @@ def test_begin_hands_out_one_presigned_put_per_piece(setup, blob, signer) -> Non
     assert begun["key"] not in json.dumps(row)
     assert base64.b64decode(begun["key"]) == app.state.drops.blob.key_of(row)
     # The recipient reads it through the app too (an assistant's download_drop).
+    assert post(owner, f"/drops/{row['id']}/open").status_code == 303
     read = mcp_call(owner, "download_drop", role="viewer", drop_id=row["id"])
     assert read["isError"] is False, read
-    assert base64.b64decode(read["structuredContent"]["content_base64"]) == data[:8]
+    assert base64.b64decode(read["structuredContent"]["content_base64"]) == data
 
 
 def test_a_direct_file_saves_to_drive_byte_for_byte(setup, blob, world) -> None:
@@ -178,6 +178,7 @@ def test_a_direct_file_saves_to_drive_byte_for_byte(setup, blob, world) -> None:
     data = b"direct bytes, 25 of them!"
     _direct_upload(eve, blob, data)
     [row] = _held(_app_)
+    assert post(owner, f"/drops/{row['id']}/open").status_code == 303
     saved = mcp_call(owner, "save_drop", role="editor", drop_id=row["id"])
     assert saved["isError"] is False, saved
     [folder] = _drop_folders(world)
@@ -277,7 +278,7 @@ def test_the_download_url_is_presigned_and_only_for_the_recipient(setup, blob, s
     assert r.status_code == 200
     body = r.json()
     path = BlobParts.path(row["id"], row["exp"], 1)
-    assert body["direct"] is True and body["url"].startswith("https://store.private.blob")
+    assert body["direct"] is True and urlsplit(body["url"]).netloc.startswith("store.private.blob")
     assert body["path"] == path
     assert signer.gets == [(path, 5 * 60)]
     # With the key, the recipient's page opens what it fetches from Blob.
@@ -384,6 +385,7 @@ def test_a_files_key_reaches_only_its_sender_and_its_recipient(setup, blob) -> N
     begun, _done = _direct_upload(eve, blob, b"k" * 12)
     [row] = _held(app)
     wrapped = row["key"]
+    assert post(owner, f"/drops/{row['id']}/open").status_code == 303
     # Not in the page, not in what an assistant sees, not in the saved record.
     page = owner.get("/sharing?tab=with-me").text
     assert wrapped not in page and begun["key"] not in page
@@ -414,17 +416,13 @@ def test_a_row_whose_key_does_not_open_is_refused(setup, blob) -> None:
     assert parts.get_piece(row, 0) == b"z" * 8
 
 
-def test_only_marked_rows_are_read_raw(blob) -> None:
-    """An unmarked row must still open as sealed: raw bytes there are refused. Rows an
-    earlier version marked blob-at-rest are still readable until they expire."""
+def test_pieces_are_never_read_raw(blob) -> None:
+    """Whatever the row says, bytes that do not open as sealed are refused."""
     parts = BlobParts(blob, "k" * 44)
     blob.blobs[BlobParts.path("a", 5, 0)] = b"\x00plain"
     blob.blobs[BlobParts.path("b", 5, 0)] = b"raw bytes"
-    assert (
-        parts.get_piece({"id": "b", "exp": 5, "parts": 1, "enc": BLOB_AT_REST}, 0) == b"raw bytes"
-    )
-    assert parts.get_piece({"id": "b", "exp": 5, "parts": 1}, 0) is None
-    assert parts.get_piece({"id": "b", "exp": 5, "parts": 1, "enc": ENC_CLIENT}, 0) is None
+    for mark in ({}, {"enc": ENC_CLIENT}, {"enc": "blob-at-rest"}):
+        assert parts.get_piece({"id": "b", "exp": 5, "parts": 1, **mark}, 0) is None
     assert parts.get_piece({"id": "a", "exp": 5, "parts": 1}, 0) is None
     sealed = {"id": "c", "exp": 5, "parts": 1}
     parts.put_piece("c", 5, 0, b"secret")

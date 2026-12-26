@@ -15,7 +15,7 @@
 </form>
 {%- endmacro %}
 {% block content %}
-<p class="muted small"><a href="/files?tab=vault">Files › Vault</a> ›</p>
+<p class="muted small"><a href="/files?tab=vault">Back to Vault</a></p>
 <h1>{{ key.name }}</h1>
 <p class="muted lead">An API key in your Vault that assistants use and never read. Sent to <code>{{ key.base_url }}</code> as <code>{{ key.sent_as() }}</code>, value version {{ key.version }}. Used {{ calls_today }} of {{ key.daily_cap }} times today.</p>
 {% if key.state != 'on' %}
@@ -26,9 +26,9 @@
 {% if users.using %}
 <p class="muted small" id="key-users">Usable by {% for a in users.using %}<b>{{ a.name }}</b>{% if not loop.last %}, {% endif %}{% endfor %}: <b>Keys</b> is on for {{ "it" if users.using | length == 1 else "them" }}.{% if users.could %} Not by {% for a in users.could %}<a href="/connections#features-{{ a.id }}">{{ a.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %} until you tick <b>Keys</b> on {{ "its card" if users.could | length == 1 else "their cards" }}.{% endif %}</p>
 {% elif users.could %}
-<div class="warn" role="status" id="key-no-users">No assistant can use this key yet: <b>Keys</b> is off for {{ "your assistant" if users.could | length == 1 else "all of them" }}. Tick <b>Keys</b> under <b>Also allow</b> for {% for a in users.could %}<a href="/connections#features-{{ a.id }}">{{ a.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</div>
+<div class="warn" role="status" id="key-no-users">No assistant can use this key yet: <b>Keys</b> is off for {{ "your assistant" if users.could | length == 1 else "all of them" }}. Tick <b>Keys</b> under <b>Extras</b> for {% for a in users.could %}<a href="/connections#features-{{ a.id }}">{{ a.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</div>
 {% elif users.chosen %}
-<div class="warn" role="status" id="key-no-users">No assistant can use this key yet: none is chosen for it. Choose under <b>Who can use</b> on <a href="/files?tab=vault#vault-{{ key.id }}">Files › Vault</a>.</div>
+<div class="warn" role="status" id="key-no-users">No assistant can use this key yet: none is chosen for it. Choose under <b>Who can use</b> on <a href="/files?tab=vault#vault-{{ key.id }}">Vault</a>.</div>
 {% else %}
 <div class="warn" role="status" id="key-no-users">No assistant can use this key yet: none is connected. <a href="/connections#assistants">Connect one</a>, then tick <b>Keys</b> on its card.</div>
 {% endif %}
@@ -36,7 +36,7 @@
 
 <h2 id="waiting">Waiting for you <span class="count{{ '' if asked else ' neutral' }}">{{ asked | length }}</span></h2>
 {% if asked %}
-<p class="muted small">An assistant asked for these. Each is outside what this key takes without asking. Approving one lets every assistant that may use this key call it, with any values.</p>
+<p class="muted small">An assistant asked for these, or wrote them down and never called them before the key locked itself. Approving one lets every assistant that may use this key call it, with any values.</p>
 <table class="cards">
   <thead><tr><th>Endpoint</th><th>Asked by</th><th>Action</th></tr></thead>
   <tbody>
@@ -68,7 +68,7 @@
 </form>
 </div>
 {% if closed %}
-<p id="key-locked"><span class="pill">Locked</span> Only the endpoints under <b>Found</b> pass. Anything new asks you first.{% if not key.locked %} It locked by itself: a key takes new endpoints for 7 days after you add or unlock it.{% endif %}</p>
+<p id="key-locked"><span class="pill">Locked</span> Only the endpoints under <b>Found</b> pass. Anything new asks you first.{% if not key.locked %} It locked by itself: a key takes new endpoints for 7 days after you add or unlock it. Endpoints nobody had called by then wait for you above.{% endif %}</p>
 <form method="post" action="/keys/{{ key.id }}/lock">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="locked" value="off">
@@ -144,5 +144,5 @@
 {% endif %}
 
 <h2 id="key-vault">The key itself</h2>
-<p class="muted small">Save a new value, choose which assistants can use it, pause it or delete it under <a href="/files?tab=vault#vault-{{ key.id }}">Files › Vault</a>. Its endpoints, limits and notes stay when you save a new value, and go when you delete it. Every call made with it is on <a href="/activity">Activity</a>.</p>
+<p class="muted small">Save a new value, choose which assistants can use it, pause it or delete it under <a href="/files?tab=vault#vault-{{ key.id }}">Vault</a>. Its endpoints, limits and notes stay when you save a new value, and go when you delete it. Every call made with it is on <a href="/activity">Activity</a>.</p>
 {% endblock %}

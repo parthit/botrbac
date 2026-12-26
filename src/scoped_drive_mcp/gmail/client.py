@@ -5,7 +5,7 @@ Connecting Gmail is its own Google OAuth flow, with its own OAuth client
 restricted, so keeping them on a separate Google Cloud project leaves the Drive project's
 verification untouched (docs/gmail.md). The scope asked for is `gmail.readonly`: it
 reaches the whole mailbox, so it is the outer limit only. Bot RBAC's label allowlist
-(chosen on Files → From Gmail) is the inner limit assistants are held to.
+(chosen on Files → Gmail) is the inner limit assistants are held to.
 
 A person who chooses "Let assistants write drafts" is also asked for `gmail.compose`, the
 narrowest scope Google offers that can create a draft. Google lets that scope send mail
@@ -231,6 +231,7 @@ class GmailOAuth:
 
 
 class GmailApi(Protocol):
+    def close(self) -> None: ...
     def profile(self) -> dict[str, Any]: ...
     def labels(self) -> dict[str, Any]: ...
     def label(self, label_id: str) -> dict[str, Any]: ...
@@ -355,13 +356,14 @@ def _error_code(data: object) -> str:
 
 
 class _TextOnly(HTMLParser):
-    """The visible text of an HTML body. Scripts, styles and the head are dropped; links
+    """The visible text of an HTML body. Scripts, styles and the title are dropped; links
     are kept as text, with their address after them. Nothing is fetched."""
 
     _BLOCK = frozenset(
         {"p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "blockquote"}
     )
-    _SKIP = frozenset({"script", "style", "head", "title"})
+    # Not "head": its end tag is optional, and all of its text is in these three.
+    _SKIP = frozenset({"script", "style", "title"})
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)

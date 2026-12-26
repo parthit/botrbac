@@ -26,7 +26,7 @@
 {% call batch_bar("batch-shared", "/sharing?tab=by-me", "Stop sharing several") %}
   <button class="danger" type="submit" name="action" value="unshare"
     data-batch-ask="Stop sharing {n} with paired people?"
-    data-batch-note="Their assistants can no longer read these. Anything already read is not recalled. What your own assistants can use doesn’t change: that is on Files › Allowed."
+    data-batch-note="Their assistants can no longer read these. Anything already read is not recalled. What your own assistants can use doesn’t change: that is on Files, Allowed."
     data-batch-warn="shared">Stop sharing<span data-batch-n></span></button>
 {% endcall %}
 <label class="batch-all-row" data-batch-reveal hidden>{{ batch_all("batch-shared") }} Select all</label>

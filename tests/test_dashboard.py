@@ -10,11 +10,10 @@ import pytest
 from scoped_drive_mcp import oauth as google_oauth
 from scoped_drive_mcp import ratelimit
 from scoped_drive_mcp.config import Settings
-from scoped_drive_mcp.dashboard import describe_mime
 from scoped_drive_mcp.drive_client import FOLDER_MIME, DriveNotFoundError
 from scoped_drive_mcp.grants import GrantError, GrantService
 from scoped_drive_mcp.mcp_oauth import McpOAuth, done_redirect
-from scoped_drive_mcp.pages.common import MAX_BREADCRUMBS
+from scoped_drive_mcp.pages.common import MAX_BREADCRUMBS, describe_mime
 from scoped_drive_mcp.pages.common import SECURE_SESSION_COOKIE as SESSION_COOKIE
 from scoped_drive_mcp.ratelimit import client_ip
 from scoped_drive_mcp.server import build_app
@@ -142,7 +141,6 @@ def test_home_page_links_to_github(c) -> None:
     assert hero.index("Sign in with Google") < hero.index('href="/docs/how-it-works"')
     assert 'id="how"' in r.text
     assert f'class="nav-github" {repo}' in r.text
-    assert "Read the code that checks every call." in r.text
 
 
 def test_home_page_has_a_large_share_image(c) -> None:
@@ -164,7 +162,6 @@ def test_home_page_calls_to_action_are_tracked(c) -> None:
         "Sign in: header",
         "Guides: header",
         "FAQ: header",
-        "GitHub: closing",
         "FAQ: closing",
     ):
         assert f'data-track="{name}"' in r.text, name
@@ -188,7 +185,7 @@ def test_login_page_is_public(c) -> None:
         (
             "/",
             (
-                "Give each AI agent a role",
+                "Bot RBAC sits between your AI assistants and your files.",
                 "OneDrive files you allow",
                 "Google Drive",
                 ">Privacy policy</a>",
@@ -230,6 +227,34 @@ def test_dashboard_not_configured(world) -> None:
     health = c.get("/health").json()
     assert health == {"status": "ok"}
     assert "SESSION_SECRET" not in str(health)
+
+
+def test_setup_page_lists_every_step_in_order_and_no_value(world) -> None:
+    app = build_app(
+        make_settings(owner_email=None, google_oauth_client_secret=None),
+        world.as_user(OWNER_EMAIL),
+        store=MemoryStore(),
+    )
+    page = client(app).get("/").text
+    order = ["The site’s address", "The admin", "Google sign-in", "The two secrets", "A database"]
+    places = [page.index(f"<b>{title}</b>") for title in order]
+    assert places == sorted(places)
+    assert "2 steps are left" in page
+    assert "/auth/callback" in page
+    settings = make_settings()
+    for secret in (settings.session_secret, settings.encryption_key):
+        assert secret is not None and secret.get_secret_value() not in page
+
+
+def test_every_required_setting_has_a_setup_step() -> None:
+    from scoped_drive_mcp.config import Settings
+    from scoped_drive_mcp.setup_check import setup_steps
+
+    empty = Settings()
+    named = {name for step in setup_steps(empty, on_vercel=True) for name in step.names}
+    for missing in empty.missing_settings():
+        assert named & set(missing.split(" / ")), missing
+    assert not any(step.done for step in setup_steps(empty, on_vercel=True))
 
 
 def test_setup_page_says_where_to_set_the_missing_names(world, monkeypatch) -> None:
@@ -557,7 +582,7 @@ _FORM_POST_KEEPS_ORIGIN = frozenset(
     }
 )
 _LOGOUT_FORM = re.compile(
-    r'<form class="inline" method="post" action="/logout">\s*'
+    r'<form class="nav-signout" method="post" action="/logout">\s*'
     r'<input type="hidden" name="csrf" value="([^"]+)">'
 )
 
@@ -590,7 +615,7 @@ def test_logout_form_post_as_the_browser(owner_c) -> None:
     login(owner_c)
     denied = owner_c.post("/logout", headers={"Origin": origin})
     assert denied.status_code == 403
-    assert "reload the page and try again" in denied.text
+    assert "reload it and try again" in denied.text
     assert "Back to home" in denied.text
     assert owner_c.get("/overview").status_code == 200
 
@@ -631,12 +656,14 @@ def test_a_copied_session_cookie_stops_working_when_its_session_ends(
 def test_a_session_ends_when_its_time_is_up_however_fresh_the_cookie() -> None:
     now = [1000.0]
     directory = TenantDirectory(MemoryStore(clock=lambda: now[0]), OWNER_EMAIL, None)
+    directory.remember_user(EVE)
+    directory.remember_user(OWNER_EMAIL)
     sid = directory.open_session(EVE, 100)
-    assert directory.session_alive(sid, EVE)
-    assert not directory.session_alive(sid, OWNER_EMAIL)
-    assert not directory.session_alive("made-up", EVE)
+    assert directory.signed_in(sid, EVE)
+    assert not directory.signed_in(sid, OWNER_EMAIL)
+    assert not directory.signed_in("made-up", EVE)
     now[0] += 101
-    assert not directory.session_alive(sid, EVE)
+    assert not directory.signed_in(sid, EVE)
 
 
 def test_session_for_other_owner_is_ignored(p2_app, world, memstore, oauth) -> None:
@@ -986,8 +1013,8 @@ def test_files_tab_says_where_files_come_from(owner_c) -> None:
     and choosing a file is not the same as allowing it."""
     page = unescape(owner_c.get("/files").text)
     tabs = page[page.index('<nav class="tabs" aria-label="Files">') :].split("</nav>", 1)[0]
-    assert ">From Google Drive</a>" in tabs and "All files" not in tabs
-    assert "is allowed for your assistants straight away" in page
+    assert ">Google Drive</a>" in tabs and "All files" not in tabs
+    assert "Items you add are allowed right away." in page
 
 
 def test_grant_errors_are_shown(owner_c) -> None:
@@ -1034,13 +1061,13 @@ def test_row_actions_answer_json_so_only_the_row_updates(owner_c) -> None:
     assert r.json() == {
         "ok": True,
         "kind": "ok",
-        "message": "Allowed “Projects” for the assistant.",
+        "message": "Allowed “Projects” for your assistants.",
         "changed": True,
         # The Allowed tab's number, so the page can update it without a reload.
         "allow_count": 1,
     }
     # No flash left behind for the next full page load.
-    assert "for the assistant." not in owner_c.get("/files?tab=allowed").text.split("<h1>")[0]
+    assert "for your assistants." not in owner_c.get("/files?tab=allowed").text.split("<h1>")[0]
     assert "Projects" in owner_c.get("/files?tab=allowed").text
 
     r = _post_json(owner_c, "/revoke", file_id="proj", next="/browse")
@@ -1064,7 +1091,7 @@ def test_revoke_json_reports_change_when_drive_cleanup_fails(owner_c, monkeypatc
 
     def half_revoke(self, file_id):
         real_revoke(self, file_id)
-        raise GrantError("Removed from the allowlist, but Google did not remove the bot's sharing.")
+        raise GrantError("Removed from the list, but Google did not end its sharing.")
 
     monkeypatch.setattr(GrantService, "revoke", half_revoke)
     r = _post_json(owner_c, "/revoke", file_id="proj", next="/browse")
@@ -1117,7 +1144,7 @@ def test_activity_page(owner_c) -> None:
     mcp_call(owner_c, "read_file", file_id="loose-doc")
     mcp_call(owner_c, "read_file", file_id="priv-secret")
     page = owner_c.get("/activity").text
-    assert "You allowed “Loose memo” for your assistant." in page
+    assert "You allowed “Loose memo” for your assistants." in page
     assert "Your assistant (viewer token) read “Loose memo”." in page
     # A denied read names the file from the access request it filed.
     assert (
@@ -1181,10 +1208,11 @@ def test_activity_is_capped(p2_app) -> None:
 
 
 def test_overview_and_health_report_status(owner_c) -> None:
+    # Nothing is allowed yet, so an assistant would have nothing to open.
+    assert f"{BASE_URL}/mcp" not in owner_c.get("/overview").text
+    post(owner_c, "/grant", file_id="proj")
     page = owner_c.get("/overview").text
     assert f"{BASE_URL}/mcp" in page
-    assert "never sign in to Google as you" in page
-    assert "files and folders you allow" in page
     assert "Assistant acts as" not in page
     # Operator notes moved from Overview to Settings, admin only.
     assert "make_token.py" not in page
@@ -1195,13 +1223,9 @@ def test_overview_and_health_report_status(owner_c) -> None:
 
 def test_non_admin_overview_hides_operator_notes(c) -> None:
     login(c, "eve-code")
-    page = c.get("/overview").text
-    assert "never sign in to Google as you" in page
-    assert "files and folders you allow" in page
+    page = c.get("/overview").text + c.get("/connections").text
     # One MCP address for every client.
-    assert page.count(f'data-copy="{BASE_URL}/mcp"') == 1
-    for name in ("Claude", "ChatGPT", "Dots", "Grok", "Muse", "Cursor"):
-        assert f"<b>{name}</b>" in page
+    assert set(re.findall(r'data-copy="(https?://[^"]*)"', page)) == {f"{BASE_URL}/mcp"}
     for operator_note in ("make_token.py", "UPSTASH_REDIS_REST_URL", "Vercel", "BOT_EMAIL"):
         assert operator_note not in page
     settings_page = c.get("/connections").text
@@ -1211,7 +1235,7 @@ def test_non_admin_overview_hides_operator_notes(c) -> None:
 def test_mailbox_empty_state_is_plain_language(owner_c) -> None:
     page = owner_c.get("/sharing?tab=people").text
     assert "request_link" not in page
-    assert "ask your assistant to start a pairing" in page
+    assert "you both approve" in page
     assert "Invite someone" in page
 
 
@@ -1252,4 +1276,4 @@ def test_row_action_messages_carry_no_bidi_controls(owner_c, world) -> None:
         headers={"accept": "application/json"},
     )
     assert r.status_code == 200
-    assert r.json()["message"] == "Allowed \u201cinvoicegpj.exe\u201d for the assistant."
+    assert r.json()["message"] == "Allowed \u201cinvoicegpj.exe\u201d for your assistants."

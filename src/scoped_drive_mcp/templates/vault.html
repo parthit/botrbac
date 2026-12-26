@@ -1,16 +1,9 @@
 {% extends "base.html" %}
-{% from "_tabs.html" import files_tabs %}
 {% block title %}Vault{% endblock %}
 {% block content %}
-<h1>Files</h1>
-{{ files_tabs('vault', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab) }}
-<p class="muted lead" id="vault-lead">Keep an API key, a password or a small file here. Assistants with <b>Vault</b> on under <a href="/connections#assistants">Connections</a> see each item’s <b>name and description</b>, and get a value only when they ask for that item and say why. Every request is in the log below.</p>
-<p class="warn small" id="vault-caution"><b>A value an assistant reads is in that assistant’s hands.</b> Its maker may process it, and it can end up in the conversation. Store keys you can replace, with as little power as the job needs, and replace one when in doubt.</p>
-<details class="disclosure-form" id="vault-how"><summary>How Vault works</summary>
-<p class="muted small" id="vault-stored">Values are encrypted in storage and are never shown on this page again.</p>
-<p class="muted small" id="vault-saving">An assistant you turn <b>Save to Vault</b> on for can add items, such as a key it made for you. It can read back what it saved; your other assistants can’t until you turn that item on for them under <b>Who can read</b>. It can never change or delete an item.</p>
-</details>
-{% if keys_offered %}<p class="muted small" id="vault-keys">An API key can also be kept as one that assistants <b>use and never read</b>: they call its API through Bot RBAC, which adds the key and sends it only to the base URL you give. Such a key needs <b>Keys</b>, not Vault, turned on for the assistant: tick <b>Keys</b> on its card under <a href="/connections#assistants">Connections</a>. <a href="{{ site.repo_url }}/blob/main/docs/keys.md" rel="noopener">How Keys work</a>.</p>{% endif %}
+<h1>Vault</h1>
+<p class="muted lead" id="vault-lead">Encrypted. Assistants with <b>Vault</b> on under <a href="/connections#assistants">Connections</a> see names and descriptions, and get a value only when they ask for it.</p>
+<p class="warn small" id="vault-caution"><b>A value an assistant reads is in that assistant’s hands.</b> Store keys you can replace.</p>
 
 <div class="card" id="vault-add">
   <h2>Add an item</h2>
@@ -19,33 +12,43 @@
     <label>Name
       <input type="text" name="name" required maxlength="{{ max_name }}" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" placeholder="STRIPE_TEST_KEY" autocapitalize="off" spellcheck="false" aria-describedby="vault-name-help">
     </label>
-    <p class="muted small" id="vault-name-help">Letters, digits, dots, dashes and underscores. Assistants see this.</p>
+    <p class="muted small" id="vault-name-help">Letters, digits, dots, dashes, underscores.</p>
     <label>Description
       <input type="text" name="description" maxlength="{{ max_description }}" placeholder="Test-mode key for the billing sandbox. Read only." aria-describedby="vault-description-help">
     </label>
-    <p class="muted small" id="vault-description-help">What it is and when to use it. Assistants see this too, so leave the secret itself out.</p>
+    <p class="muted small" id="vault-description-help">Assistants see this, so leave the secret out.</p>
     <label>Value
       <textarea name="value" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
     </label>
-    <label>Or a file <span class="muted">(up to {{ max_kb }} KB)</span>
+    <label><span>Or a file <span class="muted">(up to {{ max_kb }} KB)</span></span>
       <input type="file" name="file">
     </label>
     {% if keys_offered %}
     <fieldset id="vault-use">
       <legend>Assistants can</legend>
-      <label class="check"><input type="radio" name="use" value="read" checked> <span>Read it <span class="muted hint">an assistant with Vault on gets the value when it asks, and each read is logged</span></span></label>
-      <label class="check"><input type="radio" name="use" value="api"> <span>Use it for API calls, never read it <span class="muted hint">an API key: an assistant with Keys on calls the API through Bot RBAC and never gets the value. This can’t be changed later</span></span></label>
+      <label class="check"><input type="radio" name="use" value="read" checked> <span>Read it</span></label>
+      <label class="check"><input type="radio" name="use" value="api"> <span>Use it for API calls, never read it <span class="muted hint">needs <b>Keys</b> on for the assistant; can’t be changed later</span></span></label>
     </fieldset>
-    <label>Base URL <span class="muted">(only for a key used for API calls)</span>
+    <div class="api-only">
+    <label>Base URL
       <input type="url" name="base_url" maxlength="1024" placeholder="https://api.example.com/v1" aria-describedby="vault-base-help">
     </label>
-    <p class="muted small" id="vault-base-help">The key is only ever sent to this host, and only to paths below this one. It must be https. A new key takes read calls (GET and HEAD) only, at most {{ default_cap }} a day; you change that on its page.</p>
-    <label>Sent as <span class="muted">(only for a key used for API calls)</span>
+    <p class="muted small" id="vault-base-help">The key is sent only here and to paths below it. Starts with read calls only, {{ default_cap }} a day.</p>
+    <label>Sent as
       <select name="auth">
         {% for a in auth_choices %}<option value="{{ a }}">{% if a == 'bearer' %}Authorization: Bearer (most APIs){% else %}{{ a }} header{% endif %}</option>{% endfor %}
       </select>
     </label>
+    </div>
     {% endif %}
+    <fieldset id="vault-who">
+      <legend>Who can {{ 'use' if keys_offered else 'read' }} it</legend>
+      <label class="check"><input type="radio" name="who" value="all" checked> <span>Every assistant with Vault{{ ' or Keys' if keys_offered }} on</span></label>
+      <label class="check"><input type="radio" name="who" value="chosen"> <span>Only these</span></label>
+      {% for a in apps %}
+      <label class="check"><input type="checkbox" name="reader" value="{{ a.id }}"> <span>{{ a.name }}</span></label>
+      {% endfor %}
+    </fieldset>
     <label>Keep it for
       <select name="keep_for">
         <option value="">Until I delete it</option>
@@ -55,15 +58,15 @@
         <option value="30d">30 days</option>
       </select>
     </label>
-    <label>Reads allowed <span class="muted">(empty: no limit)</span>
+    <label><span>Reads allowed <span class="muted">(empty: no limit)</span></span>
       <input type="number" name="max_reads" min="1" max="{{ max_reads }}" inputmode="numeric" aria-describedby="vault-reads-help">
     </label>
-    <p class="muted small" id="vault-reads-help">When the time or the reads run out, the value is erased. One item is handed out at most {{ reads_per_hour }} times an hour.</p>
+    <p class="muted small" id="vault-reads-help">The value is erased when either runs out. At most {{ reads_per_hour }} reads an hour.</p>
     <div class="actions"><button class="primary" type="submit">Save item</button></div>
   </form>
 </div>
 
-<h2>Items <span class="count neutral">{{ rows | length }}</span></h2>
+<h2>Items{% if rows %} <span class="count neutral">{{ rows | length }}</span>{% endif %}</h2>
 {% if rows %}
 <table class="cards" id="vault-items">
   <thead><tr><th>Item</th><th>Value</th><th>Reads</th><th>Status</th><th>Action</th></tr></thead>
@@ -87,7 +90,7 @@
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="danger" type="submit">Delete<span class="sr-only"> {{ i.name }}</span></button>
       </form>
-      <details class="disclosure-form"><summary>Who can {{ 'use' if i.api else 'read' }}<span class="sr-only"> {{ i.name }}</span></summary>
+      <details class="disclosure-form"><summary class="btn">Who can {{ 'use' if i.api else 'read' }}<span class="sr-only"> {{ i.name }}</span></summary>
         <form class="stack" method="post" action="/vault/{{ i.id }}/readers">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <label class="check"><input type="radio" name="who" value="all"{% if i.readers is none %} checked{% endif %}> <span>Every assistant with {{ 'Keys' if i.api else 'Vault' }} on</span></label>
@@ -98,10 +101,13 @@
           {% else %}
           <p class="muted small">No assistant or computer is connected yet.</p>
           {% endfor %}
+          {% for a in r.agents %}
+          <label class="check"><input type="checkbox" name="reader" value="{{ a.id }}" checked> <span>{{ a.name }}</span></label>
+          {% endfor %}
           <div class="actions"><button type="submit">Save who can {{ 'use' if i.api else 'read' }}</button></div>
         </form>
       </details>
-      <details class="disclosure-form"><summary>New value<span class="sr-only"> for {{ i.name }}</span></summary>
+      <details class="disclosure-form"><summary class="btn">New value<span class="sr-only"> for {{ i.name }}</span></summary>
         <form class="stack" method="post" action="/vault/{{ i.id }}/replace" enctype="multipart/form-data" autocomplete="off">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <label>Value
@@ -122,7 +128,7 @@
             </select>
           </label>
           {% if not i.api %}
-          <label>Reads allowed <span class="muted">(empty: no limit)</span>
+          <label><span>Reads allowed <span class="muted">(empty: no limit)</span></span>
             <input type="number" name="max_reads" min="1" max="{{ max_reads }}" inputmode="numeric">
           </label>
           {% endif %}
@@ -161,7 +167,7 @@
   {% endfor %}
   </tbody>
 </table>
-<p class="muted small">The newest 100. The reason is what the assistant wrote, not something Bot RBAC checked. Requests for an id that doesn’t exist are on <a href="/activity">Activity</a>.</p>
+<p class="muted small">The newest 100. The reason is the assistant’s own words, not checked.</p>
 {% else %}
 <p class="muted" id="vault-log-empty">No assistant has asked for a value yet.</p>
 {% endif %}

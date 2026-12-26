@@ -274,13 +274,14 @@ class OneDriveOAuth:
 
 
 class OneDriveApi(Protocol):
+    def close(self) -> None: ...
     def account(self) -> OneDriveAccount: ...
     def get_item(self, item_id: str) -> dict[str, Any]: ...
     def children(self, item_id: str | None, cursor: str | None = None) -> dict[str, Any]: ...
     def search(
         self, query: str, cursor: str | None = None, folder_id: str | None = None
     ) -> dict[str, Any]: ...
-    def download(self, item_id: str, limit: int) -> bytes: ...
+    def download(self, item_id: str, limit: int, start: int = 0) -> bytes: ...
     def create_folder(self, parent_id: str, name: str) -> dict[str, Any]: ...
     def upload_new(self, parent_id: str, name: str, data: bytes) -> dict[str, Any]: ...
     def replace_content(
@@ -459,22 +460,23 @@ class HttpOneDriveApi:
             "PATCH", f"/me/drive/items/{item_id}", json={"name": name}, if_match=if_match
         )
 
-    def download(self, item_id: str, limit: int) -> bytes:
-        """Up to `limit` bytes of a file. Graph answers with a redirect to a short-lived,
-        pre-authorized download address; that address is fetched without the token, with
-        a capped number of further redirects. Bodies are streamed and cut at `limit`."""
+    def download(self, item_id: str, limit: int, start: int = 0) -> bytes:
+        """Up to `limit` bytes of a file, from byte `start`. Graph answers with a
+        redirect to a short-lived, pre-authorized download address; that address is fetched
+        without the token, with a capped number of further redirects. Bodies are streamed
+        and cut at `limit`."""
         try:
-            return self._download(item_id, limit)
+            return self._download(item_id, limit, start)
         except httpx.TooManyRedirects:
             raise OneDriveApiError(0, "too_many_redirects") from None
         except httpx.HTTPError:
             raise OneDriveApiError(0, "unreachable") from None
 
-    def _download(self, item_id: str, limit: int) -> bytes:
+    def _download(self, item_id: str, limit: int, start: int = 0) -> bytes:
         path = f"/me/drive/items/{item_id}/content"
         with self._client.stream("GET", path, follow_redirects=False) as resp:
             if resp.status_code == 200:
-                return _read_capped(resp, limit)
+                return _read_capped(resp, limit, skip=start)
             if resp.status_code not in (301, 302, 303, 307, 308):
                 resp.read()
                 self._raise(resp)
@@ -490,11 +492,25 @@ class HttpOneDriveApi:
                 # Every hop, not only the first, must stay on https.
                 event_hooks={"request": [_https_only]},
             ) as plain,
-            plain.stream("GET", location) as body,
+            plain.stream(
+                "GET", location, headers={"Range": f"bytes={start}-"} if start else {}
+            ) as body,
         ):
+            if start and body.status_code == 416:
+                return b""  # past the end
+            if start and body.status_code == 206:
+                if not (body.headers.get("content-range") or "").startswith(f"bytes {start}-"):
+                    raise OneDriveApiError(206, "wrong_range")
+                return _read_capped(body, limit)
             if body.status_code != 200:
                 raise OneDriveApiError(body.status_code, "download_failed")
-            return _read_capped(body, limit)
+            # A host that ignored the range sends the whole file.
+            return _read_capped(body, limit, skip=start)
+
+
+# How much of a body is read and thrown away to reach a later part, when a download host
+# sent the whole file instead of the range it was asked for.
+MAX_SKIP = 64 * 1024 * 1024
 
 
 def _https_only(request: httpx.Request) -> None:
@@ -502,10 +518,14 @@ def _https_only(request: httpx.Request) -> None:
         raise OneDriveApiError(0, "bad_download_url")
 
 
-def _read_capped(resp: httpx.Response, limit: int) -> bytes:
+def _read_capped(resp: httpx.Response, limit: int, skip: int = 0) -> bytes:
+    """At most `limit` bytes of a body, after leaving out the first `skip`."""
+    if skip > MAX_SKIP:
+        raise OneDriveApiError(resp.status_code, "no_ranges")
     out = bytearray()
     for chunk in resp.iter_bytes():
-        out.extend(chunk)
+        out.extend(chunk[skip:])
+        skip = max(0, skip - len(chunk))
         if len(out) >= limit:
             break
     return bytes(out[:limit])

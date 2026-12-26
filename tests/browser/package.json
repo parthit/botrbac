@@ -1,0 +1,10 @@
+{
+  "name": "botrbac-browser-tests",
+  "private": true,
+  "license": "MIT",
+  "description": "What the browser tests need. Apart from the root package.json so a deploy never installs it.",
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.66.1"
+  }
+}

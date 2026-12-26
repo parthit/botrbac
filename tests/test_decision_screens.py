@@ -18,19 +18,19 @@ def test_every_card_says_what_the_provider_opens_and_what_assistants_get() -> No
 def test_a_provider_that_opens_the_whole_account_says_so_in_its_first_row() -> None:
     # Microsoft, X and Gmail cannot narrow their grant, so Bot RBAC's list is the only limit.
     for key in ("onedrive", "twitter", "gmail"):
-        assert "can't limit" in CONNECTIONS[key].facts[0][1], key
+        assert "can’t limit" in CONNECTIONS[key].facts[0][1], key
     assert "Advanced" in GMAIL.warning and "hasn’t verified" in GMAIL.warning
 
 
-def test_optional_switches_start_closed_while_all_are_unticked(p2_app) -> None:
+def test_optional_switches_are_shown_and_start_unticked(p2_app) -> None:
     owner_c = client(p2_app)
     assert login(owner_c).status_code == 303
     client_id = register(owner_c, GROK).json()["client_id"]
     _verifier, params = auth_params(client_id, GROK)
     page = owner_c.get("/oauth/authorize", params=params).text
-    tag = page[page.index("<details", page.index('id="consent-features"') - 400) :]
-    tag = tag[: tag.index(">") + 1]
-    assert 'id="consent-more"' in tag and " open" not in tag
+    assert "<details" not in page.split('name="decision" value="allow"')[0].split('name="role"')[1]
+    switches = page.split('id="consent-features"', 1)[1].split("</fieldset>", 1)[0]
+    assert 'type="checkbox"' in switches and " checked" not in switches
     assert "The connection ends after 30 days" in page
 
 

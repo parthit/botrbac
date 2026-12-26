@@ -14,7 +14,7 @@ or deletes a post.
 
 ## What assistants may do
 
-On **Files → From X**, under **What your assistants may do on X**, the person ticks the actions their
+On **Files → X**, under **What your assistants may do on X**, the person ticks the actions their
 assistants may take. Only actions this deployment offers are shown.
 
 | Action | Tools | Starts | Needs |
@@ -30,16 +30,17 @@ assistants may take. Only actions this deployment offers are shown.
   the action's name, and the assistant is told to ask the person rather than try another way.
 - **Assistants can see the list.** `twitter_list_allowed` (and `list_allowed` under `services.x`) returns
   `actions`, e.g. `{"read": true, "search": true, "post": false, "reply": true}`. An action is `true` only
-  when it is ticked, the X connection was granted what it needs, and the calling assistant's role and own
+  when it is ticked, the X connection was granted what it needs, and the calling assistant's access level and own
   switches allow it.
-- **It adds to roles, never replaces them.** Writes still need an editing connection (**Read and edit** or
+- **It adds to the access level, never replaces it.** Writes still need an editing connection (**Read and edit** or
   **Full**). A ticked write does nothing for a read-only assistant.
 - **Then per assistant.** Under **Connections → Assistants**, each connected app has two switches (also on
   its consent page): **X (Twitter)**, whether it reaches X at all, and **Act on X for you**, whether it may
   use the write actions ticked here. So Claude can post while Cursor only reads and Grok can't see X.
   An app without **X (Twitter)** has no `twitter_` tools; one without **Act on X for you** has no
-  write tools. **Act on X for you** always starts unticked, also for apps connected before it existed.
-  Pre-shared `API_TOKENS` have no switches: only their role and this list apply.
+  write tools. Both start unticked when you approve a new assistant. Assistants approved before the switches existed keep
+  **X (Twitter)** and start without **Act on X for you**.
+  Pre-shared `API_TOKENS` have no switches: only their access level and this list apply.
 - **The allowed accounts and lists stay visible.** `twitter_list_allowed` lists them even with Read and
   Search off, so an assistant can tell the person what it could reach; it can't read any post.
 - **A choice outlives the setting.** If the operator turns `TWITTER_ALLOW_POST` or `TWITTER_ALLOW_ENGAGE`
@@ -56,7 +57,7 @@ X's permissions cover the whole account: `tweet.read`, `users.read`, `list.read`
 anything the person's X account can see. X can't limit that to some accounts, so **Bot RBAC's X allowlist
 is the only limit on assistants**, like OneDrive's.
 
-On **Files → From X**, the person allows:
+On **Files → X**, the person allows:
 
 - **Accounts**, by typing an `@handle` or an `x.com/handle` link. Bot RBAC looks the account up and stores
   its numeric id, never the handle, so an account that changes its handle stays the same entry, and a handle
@@ -68,13 +69,20 @@ On **Files → From X**, the person allows:
   accounts' posts then show in `twitter_read_timeline` for it (they still can't be read alone, searched,
   replied to, liked or reposted unless the account is allowed too). Allow a list you don't own only if you
   trust its owner.
-- **Everyone you follow**, or **your followers**, at once, with **Allow everyone you follow** and
-  **Allow your followers**. Each account is added as its own entry (by id, as above), from X's list at that
-  moment: it is a copy, not a live link. Someone followed later isn't added until the button is pressed
-  again, and someone unfollowed stays allowed until removed. Accounts already allowed are left as they are.
-  One press adds at most 1,000 accounts (one page from X); the page says when X listed more. Anyone can
-  follow an account, so the followers button asks first. This needs X's `follows.read` scope: a
-  connection made before it was asked for shows a note to choose **Connect X** again.
+- **Everyone you follow**, with **Sync who you follow**. It adds each account you follow as its own entry
+  (by id, as above) and removes the ones an earlier sync added that you no longer follow. It runs only when
+  you press it, so press it again after you follow or unfollow someone.
+  - Accounts you allowed yourself, by handle or with **Allow your followers**, are never removed by a sync,
+    even if you also follow them. To keep an account a sync added, allow it by its handle.
+  - Accounts added by **Allow everyone you follow**, before this button replaced it, aren't marked as coming
+    from your follows, so a sync keeps them. To have syncs manage them, choose **Remove all accounts**, then
+    **Sync who you follow**, then add back any you don't follow.
+  - One sync reads at most 1,000 accounts. If you follow more, or X's answer is incomplete, it adds what it
+    read and removes nothing; the page says so.
+- **Your followers**, at once, with **Allow your followers**. It only adds, up to 1,000 accounts. Anyone can
+  follow an account, so the button asks first.
+- Both need X's `follows.read` scope: a connection made before it was asked for shows a note to choose
+  **Connect X** again.
 - **Remove all accounts** takes every allowed account off the list at once; allowed lists stay.
 
 What each tool may read:
@@ -91,7 +99,7 @@ link; a handle is looked up at X and compared by id. A post seen in an allowed l
 is not an allowed account can't be read alone with `twitter_read_post`.
 
 `list_allowed` shows the same accounts and lists under `services.x`. `twitter_read_timeline` and
-`twitter_search` return up to 100 posts in one call and have no further pages. Named roles
+`twitter_search` return up to 100 posts in one call and have no further pages. File lists
 (`/mcp/role/<role>`) carry Drive tools only, so the X tools are not available through one.
 
 Something not allowed and something that does not exist get the same `twitter_not_allowed` answer. Post
@@ -149,8 +157,8 @@ page say Bot RBAC never posts.
 | `twitter_create_post(text, reply_to?)` | A public post on the person's account, or a reply to a post by an allowed account |
 
 - **Who.** With the setting on, only `editor` and `admin` connections (**Read and edit** and **Full**) have
-  this tool. Read-only connections do not see it and are refused if they call it.
-- **The person ticks it.** **Post** and **Reply** start off on Files → From X; a call for one that is off
+  this tool. Read only connections do not see it and are refused if they call it.
+- **The person ticks it.** **Post** and **Reply** start off on Files → X; a call for one that is off
   answers `twitter_action_off`.
 - **The person approves too.** X's screen asks the person to allow posting. If they did not (or connected
   before posting was turned on), the tool answers `twitter_cannot_post` and they choose **Connect X** again.
@@ -212,7 +220,7 @@ answers `twitter_rate_limited` or `twitter_not_allowed` and nothing else changes
 1. Set the app's permissions to **Read and write** in the X developer portal.
 2. Set `TWITTER_ALLOW_ENGAGE=1` and redeploy. This registers `twitter_like` and `twitter_repost` for `editor`
    and `admin` connections, and Connect X then asks for `tweet.write` and `like.write`.
-3. Each person chooses **Connect X** again and approves, then ticks **Like** or **Repost** on Files → From X.
+3. Each person chooses **Connect X** again and approves, then ticks **Like** or **Repost** on Files → X.
 
 ### Turning posting on
 
@@ -220,7 +228,7 @@ answers `twitter_rate_limited` or `twitter_not_allowed` and nothing else changes
 2. Set `TWITTER_ALLOW_POST=1` and redeploy. This registers `twitter_create_post` for `editor` and `admin`
    connections, and Connect X then asks for `tweet.write`.
 3. Each person who already connected chooses **Connect X** again on **Connections → Services** and approves
-   posting, then ticks **Post** or **Reply** on Files → From X.
+   posting, then ticks **Post** or **Reply** on Files → X.
 
 To turn it off again, unset `TWITTER_ALLOW_POST` (the tool disappears). Existing connections keep a token
 that X would accept for posting, but nothing on the server can use it; reconnecting drops the permission.

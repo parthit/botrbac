@@ -48,6 +48,9 @@ class Connection:
     rows (what the provider opens to Bot RBAC, what assistants get, what never happens)."""
     warning: str = ""
     """Something the person meets on the provider's side before its consent screen."""
+    whole: str = ""
+    """For a service that can't be limited on its own side: said on its card while it is
+    connected, when `facts` no longer show."""
 
     def scopes_too_wide(self, granted: Iterable[str]) -> bool:
         """True when Google granted anything outside `allowed_scopes`."""
@@ -66,9 +69,9 @@ GOOGLE_DRIVE = Connection(
         (
             "Google gives Bot RBAC",
             (
-                "To see, edit, create, and delete only the specific Google Drive files you use "
-                "with this app: files you pick in Google's file picker and files the app creates."
-                " The rest of your Drive stays closed."
+                "Only files you pick, and files Bot RBAC creates. Google words it as: "
+                '"See, edit, create, '
+                'and delete only the specific Google Drive files you use with this app".'
             ),
         ),
         (
@@ -90,7 +93,7 @@ NOTION = Connection(
     facts=(
         (
             "Notion gives Bot RBAC",
-            "Read access to the pages you share on Notion's screen, and what is inside them.",
+            "Read access to the pages you share on Notion’s screen, and what is inside them.",
         ),
         (
             "Your assistants get",
@@ -111,7 +114,7 @@ NOTION_WITH_CREATE = replace(
     facts=(
         (
             "Notion gives Bot RBAC",
-            "The pages you share on Notion's screen, and what is inside them.",
+            "The pages you share on Notion’s screen, and what is inside them.",
         ),
         (
             "Your assistants get",
@@ -132,6 +135,7 @@ ONEDRIVE = Connection(
     key="onedrive",
     name="OneDrive",
     provider="microsoft",
+    whole="Microsoft gives Bot RBAC your whole OneDrive. Your Allowed list is the only limit.",
     scopes=ONEDRIVE_SCOPES,
     required_scope=ONEDRIVE_REQUIRED_SCOPE,
     allowed_scopes=ONEDRIVE_ALLOWED_SCOPES,
@@ -140,7 +144,7 @@ ONEDRIVE = Connection(
         (
             "Microsoft gives Bot RBAC",
             (
-                "Read and edit on your whole OneDrive, and your name. Microsoft can't limit that "
+                "Read and edit on your whole OneDrive, and your name. Microsoft can’t limit that "
                 "to some files."
             ),
         ),
@@ -167,6 +171,7 @@ TWITTER = Connection(
     key="twitter",
     name="X (Twitter)",
     provider="twitter",
+    whole="X gives Bot RBAC all your X account can see. Your Allowed list is the only limit.",
     scopes=TWITTER_READ_SCOPES,
     required_scope="tweet.read",
     allowed_scopes=frozenset(TWITTER_READ_SCOPES),
@@ -175,7 +180,7 @@ TWITTER = Connection(
         (
             "X gives Bot RBAC",
             (
-                "Reading posts, accounts and lists your X account can see. X can't limit that to "
+                "Reading posts, accounts and lists your X account can see. X can’t limit that to "
                 "some accounts."
             ),
         ),
@@ -202,7 +207,7 @@ TWITTER_WITH_POST = replace(
             "X gives Bot RBAC",
             (
                 "Reading posts, accounts and lists your X account can see, and posting for you. X"
-                " can't limit reading to some accounts."
+                " can’t limit reading to some accounts."
             ),
         ),
         (
@@ -238,7 +243,7 @@ def twitter_connection(allow_post: bool, allow_engage: bool) -> Connection:
                 "X gives Bot RBAC",
                 (
                     "Reading posts, accounts and lists your X account can see, posting, and "
-                    "liking posts. X can't limit reading to some accounts."
+                    "liking posts. X can’t limit reading to some accounts."
                 ),
             ),
             (
@@ -261,6 +266,7 @@ GMAIL = Connection(
     key="gmail",
     name="Gmail",
     provider="gmail",
+    whole="Google gives Bot RBAC all your email. The labels you allow are the only limit.",
     scopes=GMAIL_SCOPES,
     required_scope=GMAIL_READONLY_SCOPE,
     allowed_scopes=GMAIL_ALLOWED_SCOPES,
@@ -268,7 +274,7 @@ GMAIL = Connection(
     facts=(
         (
             "Google gives Bot RBAC",
-            "Read access to your email. Google can't limit that to some messages.",
+            "Read access to your email. Google can’t limit that to some messages.",
         ),
         (
             "Your assistants get",
@@ -284,7 +290,7 @@ GMAIL = Connection(
         ),
     ),
     warning=(
-        "Google first shows “Google hasn’t verified this app”: this deployment's Gmail access"
+        "Google first shows “Google hasn’t verified this app”: this deployment’s Gmail access"
         " is not verified by Google. To continue, choose Advanced, then Go to the app."
     ),
 )

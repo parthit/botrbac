@@ -1,11 +1,9 @@
 {% extends "base.html" %}
 {% from "_icons.html" import empty_icon %}
-{% from "_tabs.html" import activity_tabs %}
 {% block title %}Activity{% endblock %}
 {% block content %}
 <h1>Activity</h1>
-{{ activity_tabs('log', mailbox_tab) }}
-<p class="muted lead">Everything done with your files, newest first. File contents and search text are never recorded.</p>
+<p class="muted lead">The last 500 things done with your files. File contents and search text are never recorded.</p>
 <nav class="activity-filters" aria-label="Filter activity">
   <span class="filter-label">Show</span>
   {% for key, label, href, count in filters %}
@@ -51,4 +49,5 @@
   <p>Allow a file or connect an assistant, and events will show up here. File contents are not written to this log.</p>
 </div>
 {% endif %}
+{% if terminal_tab %}<p class="muted small">What coding agents did on your computers is under <a href="/terminal/activity">Terminal activity</a>.</p>{% endif %}
 {% endblock %}

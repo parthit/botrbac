@@ -170,7 +170,7 @@ class GrantService:
                 raise GrantError("That shortcut has no target.")
             meta = self.owner_meta(str(target))
             if meta is None:
-                raise GrantError("The shortcut's target was not found in your Drive.")
+                raise GrantError("The shortcut’s target was not found in your Drive.")
         if meta.get("trashed"):
             raise GrantError("That item is in the trash.")
         item_id = str(meta["id"])
@@ -269,7 +269,7 @@ class GrantService:
         validate_drive_id(file_id)
         entry = self.allowlist.get(file_id)
         if entry is None:
-            raise GrantError("That item is not in the allowlist.")
+            raise GrantError("That item is not on the list.")
         self.allowlist.remove(file_id)
         self._on_change()
         self._access_changed(file_id)
@@ -283,8 +283,8 @@ class GrantService:
                     self._revoke_action, "error", file_id=file_id, reason=type(exc).__name__
                 )
                 raise GrantError(
-                    "Removed from the allowlist, but Google did not remove the bot's sharing. "
-                    "Remove the bot from this item's Share dialog in Drive."
+                    "Removed from the list, but Google did not end its sharing. "
+                    "Remove it in the item’s Share dialog in Drive."
                 ) from None
         audit_owner(self._revoke_action, file_id=file_id)
 
@@ -310,7 +310,7 @@ class GrantService:
             target = (meta.get("shortcutDetails") or {}).get("targetId")
             meta = self.owner_meta(str(target)) if target else None
             if meta is None:
-                raise GrantError("The shortcut's target was not found in your Drive.")
+                raise GrantError("The shortcut’s target was not found in your Drive.")
         item_id = str(meta["id"])
         if self.allowlist.get(item_id) is not None:
             raise GrantError("That item is on the list itself. Remove it first.")
@@ -543,6 +543,37 @@ class GrantService:
         self.requests.decide(req, APPROVED, granted_id=entry.id, granted_name=entry.name)
         audit_owner("approve_request", request_id=req.id, file_id=entry.id)
         return entry
+
+    def already_open(self, req: AccessRequest, extra: dict[str, str] | None = None) -> str | None:
+        """The allowed item through which assistants can use what this request names: the
+        item itself, or a folder above it. None when it is closed. An item kept out of its
+        folder is closed."""
+        if not req.file_id or req.file_id in self.allowlist.kept_out.ids():
+            return None
+        own = self.allowlist.entries().get(req.file_id)
+        if own is not None and _live(own):
+            return own.name or own.id
+        found = self.covering_entry(req.file_id, extra)
+        return found[1] if found else None
+
+    def denied_inside(self, folder_id: str, asked_for: str | None = None) -> list[str]:
+        """Names of items denied before that sit directly in this folder: allowing it opens
+        them too. Folders further down are not looked at. `asked_for` is left out."""
+        denied = {
+            r.file_id: r.file_name or "an item"
+            for r in self.requests.recent()
+            if r.status == DENIED and not r.is_onedrive and r.file_id and r.file_id != asked_for
+        }
+        if not denied:
+            return []
+        listed = self.owner_drive().list_files(
+            q=f"'{validate_drive_id(folder_id)}' in parents and trashed=false",
+            fields="id",
+            page_size=200,
+        )
+        ids = [str(f.get("id")) for f in listed.get("files") or []]
+        kept_out = self.allowlist.kept_out.ids()
+        return [f"“{denied[i]}”" for i in ids if i in denied and i not in kept_out]
 
     def deny(self, req: AccessRequest) -> None:
         if req.status != "pending":

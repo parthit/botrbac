@@ -9,7 +9,7 @@ import re
 import time
 from typing import Any
 
-from ..auth import current_actor
+from ..auth import current_actor, require_actor
 from ..observability import note_store_op
 from . import page_reads
 from .keys import (
@@ -25,9 +25,20 @@ from .keys import (
     TWITTER_ACTIONS_KEY,
     TWITTER_ALLOWLIST_KEY,
 )
-from .protocol import Budget, KeyValueStore, Once, OverNote, Read, log_row, read_many
+from .protocol import (
+    Budget,
+    HashValue,
+    KeyValueStore,
+    NewRow,
+    Once,
+    OverNote,
+    Read,
+    log_row,
+    log_rows,
+    read_many,
+)
 
-# One logger name for the whole package, the one `store.py` logged under.
+# One logger name for the whole package, which log searches use.
 logger = logging.getLogger("scoped_drive_mcp.store")
 
 
@@ -76,7 +87,14 @@ class PrefixedStore:
 
         return read
 
-    # The two calls that name more than one key.
+    def scan_keys(self, prefix: str = "", kind: str | None = None) -> list[str]:
+        """Every live key that starts with `prefix`, without this view's own prefix. Reads
+        the whole key space, so only account erasure and key rotation use it."""
+        note_store_op()
+        found = self.inner.scan_keys(self.prefix + prefix, kind)  # type: ignore[attr-defined]
+        return [key[len(self.prefix) :] for key in found]
+
+    # The calls that name more than one key.
     def read_many(self, reads: list[Read]) -> list[str | None]:
         full = [(self.prefix + key, field) for key, field in reads]
 
@@ -112,6 +130,14 @@ class PrefixedStore:
             over=None if over is None else (self.prefix + over[0], over[1]),
         )
 
+    def log_rows(self, rows: list[NewRow], ex: int, also: HashValue | None = None) -> list[bool]:
+        note_store_op()
+        if self._root:
+            page_reads.changed()
+        at = self.prefix.__add__
+        full = [(at(once), mark, tuple(map(at, keys)), row) for once, mark, keys, row in rows]
+        return log_rows(self.inner, full, ex, also and (at(also[0]), *also[1:]))
+
 
 # ---- signed records ---------------------------------------------------------
 #
@@ -141,11 +167,14 @@ _SIGNED_HASHES = frozenset(
         # The Vault (item_vault.py): each item's facts, among them whether it is paused,
         # when it ends and how many reads it has left.
         "items:index",
+        # People whose sent files this person's assistants may open without being asked.
+        "drops:trusted",
     }
 )
 # Single records signed like the hashes above. `drops:folder` is the one folder a saved
 # held file may be written into: the whole allowlist of the save guard.
-_SIGNED_KEYS = frozenset({"drops:folder"})
+# `site:notice` is what every page shows from the admin (site_notice.py).
+_SIGNED_KEYS = frozenset({"drops:folder", "site:notice"})
 # Mail and held files: who a message is for, and which pieces are a held file. The text
 # and the pieces are encrypted, but the server decrypts them for whoever the record
 # names, so the record itself must be one a store writer cannot rewrite or copy to
@@ -223,6 +252,16 @@ def signs(key: str) -> bool:
     )
 
 
+# Records that were signed from the day they existed: refused unsigned even with
+# REQUIRE_SIGNED_RECORDS off, so a hand-written download link or a swapped piece of a
+# file never reads as real.
+_NEVER_UNSIGNED_PREFIXES = ("bridge:att:", "bridge:attpart:", "bridge:attdl:", "items:")
+
+
+def _never_unsigned(key: str) -> bool:
+    return _TENANT_PREFIX.sub("", key, count=1).startswith(_NEVER_UNSIGNED_PREFIXES)
+
+
 def _unsigned_still_read(key: str, now: float) -> bool:
     """Whether an unsigned `key` is one of the kinds signed only since mail and held
     files were, and the time for reading those unsigned has not run out."""
@@ -230,10 +269,36 @@ def _unsigned_still_read(key: str, now: float) -> bool:
         return False
     name = _TENANT_PREFIX.sub("", key, count=1)
     return (
-        name in _SIGNED_KEYS
+        name == "drops:folder"
         or name in _SIGNED_CONTENT_HASHES
         or name.startswith(_SIGNED_CONTENT_PREFIXES)
     )
+
+
+class KeyRing(str):
+    """ENCRYPTION_KEY, together with the keys it replaced (ENCRYPTION_KEY_PREVIOUS).
+
+    It is the current key wherever a string is expected, so everything that encrypts or
+    signs does it with the current key. What opens a record (`purpose_fernet`,
+    `ring_fernet`, SignedStore, the Blob pieces) also tries `previous`, newest first.
+    With no previous key nothing but the current one opens anything."""
+
+    previous: tuple[str, ...]
+
+    def __new__(cls, current: str, previous: tuple[str, ...] = ()) -> "KeyRing":
+        # As it was given: what is derived from it must not change with this class.
+        ring = super().__new__(cls, current)
+        ring.previous = tuple(
+            key
+            for key in dict.fromkeys(k.strip() for k in previous)
+            if key and key != current.strip()
+        )
+        return ring
+
+
+def previous_keys(encryption_key: str) -> tuple[str, ...]:
+    """The keys `encryption_key` replaced, newest first; none for a plain string."""
+    return encryption_key.previous if isinstance(encryption_key, KeyRing) else ()
 
 
 def signing_key(encryption_key: str) -> bytes:
@@ -249,14 +314,29 @@ def purpose_fernet(encryption_key: str, purpose: str) -> Any:
     gets its own derived key, so no other feature can be made to decrypt a vault record,
     or to produce one, for someone who can write to the store.
     """
-    from cryptography.fernet import Fernet
+    from cryptography.fernet import Fernet, MultiFernet
 
-    digest = hmac.new(
-        encryption_key.strip().encode(),
-        f"botrbac {purpose} encryption v1".encode(),
-        hashlib.sha256,
-    ).digest()
-    return Fernet(base64.urlsafe_b64encode(digest))
+    def derived(key: str) -> Fernet:
+        digest = hmac.new(
+            key.strip().encode(),
+            f"botrbac {purpose} encryption v1".encode(),
+            hashlib.sha256,
+        ).digest()
+        return Fernet(base64.urlsafe_b64encode(digest))
+
+    current, older = derived(encryption_key), previous_keys(encryption_key)
+    return MultiFernet([current, *map(derived, older)]) if older else current
+
+
+def ring_fernet(encryption_key: str) -> Any:
+    """ENCRYPTION_KEY used as it is (the sign-in vault), which also opens what the keys
+    it replaced encrypted."""
+    from cryptography.fernet import Fernet, MultiFernet
+
+    current, older = Fernet(encryption_key.strip().encode()), previous_keys(encryption_key)
+    if not older:
+        return current
+    return MultiFernet([current, *(Fernet(key.encode()) for key in older)])
 
 
 def _looks_signed(raw: str) -> bool:
@@ -280,11 +360,20 @@ class SignedStore:
     `sign_existing_records`, one compare-and-swap each, so a change made at the same
     moment is never undone. Every other key passes straight through."""
 
-    def __init__(self, inner: KeyValueStore, key: bytes, *, require: bool = False):
+    def __init__(
+        self,
+        inner: KeyValueStore,
+        key: bytes,
+        *,
+        require: bool = False,
+        previous: tuple[bytes, ...] = (),
+    ):
         self.inner = inner
         self.kind = getattr(inner, "kind", "custom")
         self.require = require
         self._key = key
+        # Signing keys made from ENCRYPTION_KEY_PREVIOUS: they check, and never sign.
+        self._previous = previous
         self.refused = 0
 
     def __getattr__(self, name: str) -> Any:
@@ -297,10 +386,28 @@ class SignedStore:
         digest = hmac.new(self._key, b"botrbac signing key id v1", hashlib.sha256).digest()
         return base64.urlsafe_b64encode(digest[:9]).decode()
 
-    def _mac(self, key: str, field: str | None, value: str) -> str:
+    def _mac(self, key: str, field: str | None, value: str, by: bytes | None = None) -> str:
         message = "\x00".join((key, field or "", value)).encode()
-        digest = hmac.new(self._key, message, hashlib.sha256).digest()
+        digest = hmac.new(self._key if by is None else by, message, hashlib.sha256).digest()
         return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+    def _signed_by_earlier(self, key: str, field: str | None, mac: str, value: str) -> bool:
+        return any(
+            hmac.compare_digest(mac.encode(), self._mac(key, field, value, old).encode())
+            for old in self._previous
+        )
+
+    def resign(self, key: str, field: str | None, raw: str) -> str | None:
+        """`raw` signed with the current key, when it holds a good signature made with an
+        earlier one (ENCRYPTION_KEY_PREVIOUS); None when there is nothing to do."""
+        if not signs(key) or not _looks_signed(raw):
+            return None
+        mac, _, value = raw[len(SIGNED_MARK) :].partition(".")
+        if hmac.compare_digest(mac.encode(), self._mac(key, field, value).encode()):
+            return None
+        if not self._signed_by_earlier(key, field, mac, value):
+            return None
+        return self._seal(key, field, value)
 
     def _seal(self, key: str, field: str | None, value: str) -> str:
         return f"{SIGNED_MARK}{self._mac(key, field, value)}.{value}"
@@ -313,14 +420,40 @@ class SignedStore:
             mac, _, value = raw[len(SIGNED_MARK) :].partition(".")
             if hmac.compare_digest(mac.encode(), self._mac(key, field, value).encode()):
                 return value
+            if self._signed_by_earlier(key, field, mac, value):
+                return value
             self.refused += 1
             logger.warning("stored record failed its signature check and was ignored")
             return None
-        if self.require and not _unsigned_still_read(key, time.time()):
+        if (self.require and not _unsigned_still_read(key, time.time())) or _never_unsigned(key):
             self.refused += 1
             logger.warning("unsigned stored record ignored (REQUIRE_SIGNED_RECORDS is on)")
             return None
         return raw
+
+    # For the rotation pass (key_rotation.py), which works on records as they are stored.
+    def ring_id(self) -> str:
+        """Which keys are in use, current and previous, safe to store in the open."""
+        digests = b"".join(
+            hmac.new(key, b"botrbac signing key id v1", hashlib.sha256).digest()
+            for key in (self._key, *self._previous)
+        )
+        return hashlib.sha256(digests).hexdigest()[:24]
+
+    @staticmethod
+    def is_signed(raw: str) -> bool:
+        return _looks_signed(raw)
+
+    def sealed(self, key: str, field: str | None, value: str) -> str:
+        return self._seal(key, field, value)
+
+    def verified(self, key: str, field: str | None, raw: str) -> str | None:
+        """What `raw` says. None for a signed record whose signature no key matches."""
+        if not signs(key) or not _looks_signed(raw):
+            return raw
+        mac, _, value = raw[len(SIGNED_MARK) :].partition(".")
+        good = hmac.compare_digest(mac.encode(), self._mac(key, field, value).encode())
+        return value if good or self._signed_by_earlier(key, field, mac, value) else None
 
     def get(self, key: str) -> str | None:
         raw = self.inner.get(key)
@@ -395,6 +528,13 @@ class SignedStore:
         if any(signs(name) for name in touched):
             raise ValueError("log_row cannot write a signed record")
         return log_row(self.inner, key, value, max_items, once=once, budgets=budgets, over=over)
+
+    def log_rows(self, rows: list[NewRow], ex: int, also: HashValue | None = None) -> list[bool]:
+        """Passed on as it is, and refused for a signed key as `log_row` is."""
+        touched = [key for once, _, lists, _ in rows for key in (once, *lists)]
+        if any(signs(name) for name in (*touched, *(also or ())[:1])):
+            raise ValueError("log_rows cannot write a signed record")
+        return log_rows(self.inner, rows, ex, also)
 
     def replace_raw(self, key: str, raw: str, new: str) -> bool:
         """Replace the stored record only if it is still exactly `raw`, as stored and
@@ -510,15 +650,19 @@ class ActorStore:
     The actor comes from `current_actor`. When it is unset, or it is the admin, keys stay
     where they are today (`allowlist`, `vault:...`). Other people get a prefix on this
     already-prefixed store, so the full key is `sdm:u:eve@example.com:allowlist`.
+
+    With `strict` an unset actor raises instead (NoActorError): the running app uses it,
+    so a path that forgot to say whose data it is after cannot read the admin's.
     """
 
-    def __init__(self, inner: KeyValueStore, admin_email: str | None):
+    def __init__(self, inner: KeyValueStore, admin_email: str | None, *, strict: bool = False):
         self.inner = inner
         self.admin_email = admin_email
+        self.strict = strict
         self.kind = getattr(inner, "kind", "custom")
 
     def _key(self, key: str) -> str:
-        actor = current_actor.get()
+        actor = require_actor() if self.strict else current_actor.get()
         if not actor or actor == self.admin_email:
             return key
         return tenant_prefix(actor) + key
@@ -612,3 +756,8 @@ class ActorStore:
             budgets=tuple((self._key(counter), ex, limit) for counter, ex, limit in budgets),
             over=None if over is None else (self._key(over[0]), over[1]),
         )
+
+    def log_rows(self, rows: list[NewRow], ex: int, also: HashValue | None = None) -> list[bool]:
+        at = self._key
+        full = [(at(once), mark, tuple(map(at, keys)), row) for once, mark, keys, row in rows]
+        return log_rows(self.inner, full, ex, also and (at(also[0]), *also[1:]))

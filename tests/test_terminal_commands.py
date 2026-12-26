@@ -87,7 +87,7 @@ def test_bare_word_says_use_cmd() -> None:
         ("env - gh", ["env", "gh"]),
         ("/usr/bin/gh api x", ["gh"]),
         ("ls | grep x; cat a > out.txt", ["ls", "grep", "cat"]),
-        ("env -i A=1 xargs -n1 gh", ["env", "xargs", "gh"]),
+        ("env -i A=1 xargs -n1 gh issue view", ["env", "xargs", "gh"]),
         ("gh > out.txt ; rm x", ["gh", "rm"]),
         ("git log || echo none & wait", ["git", "echo", "wait"]),
         ("git status\ngh pr list", ["git", "gh"]),

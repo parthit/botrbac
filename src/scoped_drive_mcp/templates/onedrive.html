@@ -3,22 +3,17 @@
 {% block title %}Files from OneDrive{% endblock %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('onedrive', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab) }}
+{{ files_tabs('onedrive', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
 {% if not onedrive_connected %}
 <div class="card empty" id="onedrive-connect">
   <h2>OneDrive isn’t connected</h2>
   <p>Connect OneDrive with your Microsoft account. Then come back here and <b>Allow</b> the files and folders your assistants may use. Assistants that may read see only what you allow; assistants that may edit can also add and change files inside it.</p>
   <p class="muted small">A school or work account may need your IT administrator to approve Bot RBAC first.</p>
-  <form method="post" action="/connect/onedrive">
+  <form class="actions" method="post" action="/connect/onedrive">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="next" value="/files?tab=onedrive">
     <button class="primary" type="submit">Connect OneDrive</button>
-  </form>
-  <form method="post" action="/connect/onedrive" id="onedrive-connect-read-only">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="next" value="/files?tab=onedrive">
-    <input type="hidden" name="access" value="read">
-    <button type="submit">Connect for reading only</button>
+    <button type="submit" name="access" value="read" id="onedrive-connect-read-only">Connect for reading only</button>
   </form>
   <p class="muted small">Reading only asks Microsoft just to read your files, and no assistant can add or change anything. Use it if you only want assistants to read, or if your school or work account doesn’t let you approve editing.</p>
 </div>

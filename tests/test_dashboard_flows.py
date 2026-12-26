@@ -90,7 +90,7 @@ def test_approve_from_the_list_allows_that_file_only_and_returns_to_the_list(own
     done = post(owner, f"/requests/{rid}/approve", next="/requests")
     assert done.status_code == 303 and done.headers["location"] == "/requests"
     page = owner.get("/requests").text
-    assert "Approved: “other.txt” is on your Allowed list, which every assistant" in page
+    assert "Approved: “other.txt” is on your Allowed list. Ask the assistant to try again" in page
     assert "/approve" not in _row(page, rid)
     assert mcp_call(owner, "read_file", file_id="priv-other").get("isError") is not True
     # Its folder and the file next to it are still closed.
@@ -170,7 +170,9 @@ def test_consent_page_has_no_dashboard_menu_and_no_leftover_messages(owner) -> N
     assert 'id="site-nav"' not in header and "nav-toggle" not in header
     assert 'href="/files"' not in header and "Sign out" not in header
     assert 'class="brand"' in header
-    assert "Loose memo" not in page.text and 'class="flash ok' not in page.text
+    assert page.text.count("Loose memo") == 1 and 'class="flash ok' not in page.text
+    # What is on the list is named, so the person knows what they are opening.
+    assert "The one item on <b>your Allowed list</b> (Loose memo)" in page.text
     # Everything the decision needs is still on the page.
     assert f"Signed in as <b>{OWNER_EMAIL}</b>" in page.text
     assert "Use a different account" in page.text
@@ -192,18 +194,17 @@ def test_consent_can_still_be_answered(owner) -> None:
 
 
 def test_settings_nav_label_heading_and_current_page_agree(owner) -> None:
-    # Connections is a top-level page; Settings is an icon button beside Help, before the
-    # account menu.
+    # Connections is a top-level page; Settings is an icon button beside Help and
+    # Sign out.
     page = owner.get("/connections").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
-    menu = nav.split('class="account-menu"')[1]
-    end = nav.split('class="nav-end"')[1].split('<details class="account')[0]
+    end = nav.split('class="nav-end"')[1]
     on = r'<a href="/connections" class="on" aria-current="page"><svg[^>]*>.*?</svg>Connections</a>'
     assert re.search(on, nav)
     assert 'href="/settings" title="Settings" >' in end
     assert '<span class="nav-icon-label">Settings</span>' in end
-    assert 'href="/docs" title="Guides and help"' in end and 'href="/settings' not in menu
-    assert '<details class="account">' in nav
+    assert 'href="/docs" title="Guides and help"' in end
+    assert 'action="/logout"' in end and "<details" not in nav
     assert "<h1>Connections</h1>" in page and "<title>Connections · Bot RBAC</title>" in page
     settings = owner.get("/settings").text
     snav = settings.split('id="site-nav"')[1].split("</nav>")[0]

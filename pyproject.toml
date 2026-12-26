@@ -1,6 +1,6 @@
 [project]
 name = "botrbac"
-version = "0.3.0"
+version = "0.4.0"
 description = "Access control for AI agents: roles for coding agents on your computer, and an MCP server that opens only the Google Drive, Notion and OneDrive items you allow"
 # The description PyPI shows is made from README.md by hatch_build.py.
 dynamic = ["readme"]
@@ -40,6 +40,8 @@ dependencies = [
 server = [
     "google-api-python-client>=2.150",
     "google-auth>=2.35",
+    # The Drive client's own time limit. Already installed through google-api-python-client.
+    "google-auth-httplib2>=0.2",
     "google-auth-oauthlib>=1.2",
     "pydantic-settings>=2.6",
     # `botrbac serve` reads its env file with it. Already installed through pydantic-settings.
@@ -59,6 +61,8 @@ server = [
     "vercel-blob>=0.6.2",
     # Workload Authorization Grants (wag.py) are JWTs. Already installed through mcp.
     "pyjwt[crypto]>=2.10",
+    # The time zones hours.py reads: a serverless image may come without the system's.
+    "tzdata>=2026.1",
 ]
 # `botrbac vm fs`, the sandbox's rules-checked filesystem (prototype). Needs libfuse.
 vm = ["mfusepy>=3.2,<4"]
@@ -90,6 +94,9 @@ dev = [
 
 [tool.uv]
 default-groups = ["dev", "site"]
+# The one tool that builds the packages, at a version that was tried. The range below stays
+# for people who build with something else.
+build-constraint-dependencies = ["hatchling==1.33.0"]
 
 [build-system]
 # The SPDX `license` string and `license-files` (PEP 639) need hatchling 1.27 or newer.
@@ -99,11 +106,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/scoped_drive_mcp", "src/botrbac_cli"]
 # Hatchling writes the newest metadata version it knows (2.5 today), which upload tools a
-# few months old refuse. Nothing here needs more than 2.4 (the PEP 639 licence fields).
+# few months old refuse. Nothing here needs more than 2.4 (the PEP 639 license fields).
 core-metadata-version = "2.4"
 
 # The source distribution on PyPI: the code and what describes it (hatchling adds
-# pyproject.toml, the readme and the licence). The tests, docs, audits and the repository's
+# pyproject.toml, the readme and the license). The tests, docs, audits and the repository's
 # own tooling stay in the repository.
 [tool.hatch.build.targets.sdist]
 include = ["/src", "/CHANGELOG.md", "/README.md", "/hatch_build.py"]
@@ -125,10 +132,10 @@ filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
 
-# Line coverage of src/, measured by the parallel test run (`--cov` in scripts/check and CI) and
-# only there: the serial wall_clock run is not traced, because tracing slows the very code whose
-# time those tests bound. Code reached only by that run (tests/test_extract.py is all wall_clock)
-# needs a test outside it to count.
+# Line coverage of src/, measured by the parallel test run (`--cov` in scripts/check, and in CI's
+# Python 3.14 job, where measuring is cheap) and only there: the serial wall_clock run is not
+# traced, because tracing slows the very code whose time those tests bound. Code reached only by
+# that run (tests/test_extract.py is all wall_clock) needs a test outside it to count.
 [tool.coverage.run]
 source = ["src"]
 branch = true
@@ -156,7 +163,7 @@ warn_unreachable = true
 
 # Libraries that ship neither inline types nor a py.typed marker: what they return is Any.
 [[tool.mypy.overrides]]
-module = ["defusedxml.*", "googleapiclient.*", "olefile.*", "openpyxl.*"]
+module = ["defusedxml.*", "google_auth_httplib2.*", "googleapiclient.*", "olefile.*", "openpyxl.*"]
 ignore_missing_imports = true
 
 [tool.ruff]

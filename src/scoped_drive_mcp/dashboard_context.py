@@ -24,7 +24,7 @@ from .mcp_oauth import McpOAuth
 from .oauth import OAuthClient
 from .pages.common import FolderMemo, OwnerNotConnectedError
 from .request_memo import DRIVE_SIGN_IN, recall
-from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, TokenVault
+from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, KeyValueStore, TokenVault
 
 
 @dataclass
@@ -43,6 +43,9 @@ class DashboardContext:
     directory: Any = None
     drive_router: Any = None
     mailbox: Any = None
+    # Whether this person's assistants use plans, the board, checkouts or a wake-up
+    # (tool_listing.TeamworkUse).
+    teamwork: Any = None
     # This person's named roles (agent_roles.py). None hides the Roles section.
     agent_roles: Any = None
     # The list other people's assistants may read (external.py). None disables Sharing.
@@ -90,6 +93,10 @@ class DashboardContext:
     # Browser push notifications (webpush.PushNotifier). None when VAPID keys are not set:
     # Settings then shows nothing about them.
     pusher: Any = None
+    # The admin's message to everyone (site_notice.SiteNotice), and moving stored records
+    # to a new ENCRYPTION_KEY (key_rotation.KeyRotation), only while an old one is set.
+    notice: Any = None
+    key_rotation: Any = None
     _owner_clients: dict[str, tuple[str, OwnerDriveClient]] = field(
         default_factory=dict, repr=False
     )
@@ -103,6 +110,12 @@ class DashboardContext:
     # actor -> (refresh token, that person's memo). Keyed like _owner_clients, so one
     # person's folder names never reach another, and a new connection starts empty.
     _folder_memos: dict[str, tuple[str, FolderMemo]] = field(default_factory=dict, repr=False)
+
+    def actor_store(self) -> KeyValueStore:
+        """The signed-in person's own store."""
+        if self.directory is None:
+            return self.store
+        return self.directory.actor_store(strict=bool(self.settings.owner_email))
 
     def _admin_actor(self) -> bool:
         actor = current_actor.get()
@@ -193,9 +206,6 @@ class DashboardContext:
             audit_actions=("share_external", "unshare_external"),
         )
 
-    def ext_ids(self) -> set[str]:
-        return set(self.ext_allowlist.entries()) if self.ext_allowlist is not None else set()
-
     def visible_root_folder_id(self) -> str | None:
         """The deployment root is the admin's folder. Other people do not see its id."""
         if self._admin_actor():
@@ -273,6 +283,29 @@ class DashboardContext:
         if self.notion is not None:
             total += len(self.notion.allowlist.entries())
         return total
+
+    def allowed_names(self) -> tuple[int, list[str]]:
+        """How many items an assistant would get, and the names of the newest two."""
+        drive = sorted(
+            self.allowlist.entries().values(), key=lambda e: e.granted_at or "", reverse=True
+        )
+        return self.allowed_total(len(drive)), [e.name for e in drive if e.name][:2]
+
+    def nothing_allowed(self) -> bool:
+        """Whether this person's assistants can open nothing at all yet."""
+        return not self.allowed_total() and not self.visible_root_folder_id()
+
+    def sources_in_use(self) -> frozenset[str]:
+        """Which optional parts of Files this person uses: a connected service, or anything
+        in the Vault. The others are listed under More services."""
+        used = {
+            "notion": lambda: self.notion_record() is not None,
+            "onedrive": lambda: self.onedrive_record() is not None,
+            "twitter": lambda: self.twitter_record() is not None,
+            "gmail": lambda: self.gmail_record() is not None,
+            "vault": lambda: self.item_vault is not None and bool(self.item_vault.items()),
+        }
+        return frozenset(key for key, check in used.items() if check())
 
     def connection_rows(self) -> list[dict[str, Any]]:
         """Each connection offered here and whether this person has finished it."""

@@ -21,7 +21,7 @@ guide for servers that accept it](https://platform.claude.com/docs/en/managed-ag
 | Who shows in Activity   | The app                                        | The connection, and each call names the agent (`agent`)            |
 | Role, switches, Rename, Disconnect | On its card                         | The same, on its card                                              |
 
-Everything else is unchanged: the allowlist, roles and named roles, the switches (Mailbox, Shared with me,
+Everything else is unchanged: the allowlist, roles and file lists, the switches (Mailbox, Shared with me,
 X, Gmail), rate limits and the activity log all treat it like any other connection.
 
 ## Set it up (Claude Managed Agents)
@@ -29,10 +29,10 @@ X, Gmail), rate limits and the activity log all treat it like any other connecti
 1. In Claude, add a workload authorization grant credential to the agent's vault and copy its **issuer URL**.
    It starts with `https://identity.anthropic.com/issuers/`. Claude's own steps:
    [Workload authorization grants](https://platform.claude.com/docs/en/managed-agents/accept-workload-authorization-grants).
-2. In Bot RBAC, open **Connections → Assistants → Advanced: agents that run without you → Trust an issuer** (at the end of the tab).
+2. In Bot RBAC, open **Connections → Assistants → Agents that run without you → Trust an issuer** (at the end of the tab).
    Paste the issuer URL and choose:
    - what the agents can do (**Read only** by default);
-   - optionally a named role, to limit them to that role's files. The agent then uses the role's
+   - optionally a file list, to limit them to that role's files. The agent then uses the role's
      address, `/mcp/role/<role>`;
    - optionally **only these agents**: agent ids (`agent_…`) or full `sub` values, one per line.
      A line matches a grant's `agent_id` or its whole `sub`. Empty lets every agent of that issuer in,

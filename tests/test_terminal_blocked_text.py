@@ -15,7 +15,7 @@ ROLES = [
     {"id": "dev", "name": "Dev", "patterns": ["claude-code/*", "cmd/git", "cmd/ls"]},
     {"id": "reviewer", "name": "Reviewer", "patterns": ["claude-code/Read", "claude-code/Bash"]},
     {"id": "gitonly", "name": "Git only", "patterns": ["claude-code/*", "cmd/git"]},
-    {"id": "full", "name": "Full access", "patterns": ["*"]},
+    {"id": "full", "name": "No limits", "patterns": ["*"]},
     {"id": "none", "name": "No tools", "patterns": [], "builtin": True},
 ]
 
@@ -74,10 +74,10 @@ def test_a_narrowed_run_blames_the_role_that_refused(monkeypatch) -> None:
     assert "this computer's role" not in text  # the computer's role already allows it
 
     # Asking for a wider role inside changes nothing, and the message still names Reviewer.
-    _enter(monkeypatch, "Full access")
+    _enter(monkeypatch, "No limits")
     assert "is not in role 'Reviewer', a role this run was narrowed to" in _call("Edit")
     row = AuditQueue().pending()[-1]
-    assert row["reason"] == "not in role 'Reviewer'" and row["role"] == "Full access"
+    assert row["reason"] == "not in role 'Reviewer'" and row["role"] == "No limits"
     # What the computer's role refuses is still the computer's role's to fix.
     text = _call("mcp__slack__post")
     assert "slack/post is not in role 'Dev'" in text and "this computer's role" in text
@@ -113,11 +113,11 @@ def test_a_session_from_an_older_botrbac_still_decides(monkeypatch) -> None:
 
     started = session.start("Reviewer", "claude")
     old = {k: v for k, v in started.items() if k != "role_names"}
-    state.write_json(f"sessions/{old['id']}.json", old, private=True)
+    state.write_json(f"sessions/{old['id']}.json", old)
     monkeypatch.setenv(policy.SESSION_ENV, old["id"])
     assert "is not in role 'Reviewer', a role this run" in _call("Edit")
     assert policy.Enforcer().decide("claude-code/Read").allowed
-    assert session.start("Full access", "claude")["role_names"] == ["Reviewer", "Full access"]
+    assert session.start("No limits", "claude")["role_names"] == ["Reviewer", "No limits"]
 
 
 def test_no_login_or_a_revoked_session_does_not_ask_for_a_wider_role(monkeypatch) -> None:
@@ -151,9 +151,9 @@ def test_run_says_a_nested_session_only_narrows(monkeypatch, capfd) -> None:
 
 def test_nested_run_and_roles_show_the_narrowing(monkeypatch, capsys) -> None:
     _enter(monkeypatch, "Reviewer")
-    session.run("Full access", ["true"], None, None)
+    session.run("No limits", ["true"], None, None)
     err = capsys.readouterr().err
-    assert "as 'Full access', inside 'Reviewer' within this terminal's role 'Dev'" in err
+    assert "as 'No limits', inside 'Reviewer' within this terminal's role 'Dev'" in err
     assert "A run only narrows: a tool must be in all of them." in err
 
     monkeypatch.setattr(policy, "refresh", lambda api: None)
@@ -178,7 +178,7 @@ def test_an_unreadable_command_lists_only_what_every_role_allows(monkeypatch) ->
     assert "The shell here runs only: git." in text  # not ls (Wide) and not npm (Dev)
     assert "running cmd/npm is not in role 'Dev'" in _call("Bash", "npm test")
     # A role with no cmd/ patterns in between does not limit the shell.
-    _enter(monkeypatch, "Full access")
+    _enter(monkeypatch, "No limits")
     assert check(
         "claude-code",
         json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}}),

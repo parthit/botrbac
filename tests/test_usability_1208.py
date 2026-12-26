@@ -22,9 +22,9 @@ import pytest
 from pydantic import ValidationError
 
 from scoped_drive_mcp.config import Settings, setting_name
-from scoped_drive_mcp.dashboard import TEMPLATES_DIR
 from scoped_drive_mcp.mcp_oauth import REFRESH_TTL
 from scoped_drive_mcp.server import build_app
+from scoped_drive_mcp.static_assets import TEMPLATES_DIR
 from tests import dash
 from tests.conftest import BASE_URL, EVE, OWNER_EMAIL, make_settings
 from tests.test_external_sharing import _pair, people  # noqa: F401 - fixture
@@ -181,9 +181,9 @@ def test_csrf_refusal_says_which_check_failed(p2_app, world) -> None:
     )
     assert other.status_code == 403
     assert "different web address" in other.text and BASE_URL in other.text
-    assert "open too long" not in other.text
+    assert "page is out of date" not in other.text
     stale = owner.post("/grant", data={"csrf": "old", "file_id": "proj"})
-    assert stale.status_code == 403 and "open too long" in stale.text
+    assert stale.status_code == 403 and "page is out of date" in stale.text
     assert world.files["proj"].permissions == []
 
 
@@ -233,7 +233,7 @@ def test_vercel_without_cron_secret_says_so(monkeypatch, caplog, world) -> None:
 def test_agent_setup_sets_cron_secret() -> None:
     setup = (ROOT / "docs" / "agent-setup.md").read_text()
     assert "make_secrets.py --cron --write-env .env" in setup
-    assert "`CRON_SECRET`" in setup.split("### E.")[1].split("### F.")[0]
+    assert "CRON_SECRET" in setup.split("### E.")[1].split("### F.")[0]
     for reason in ('"misconfigured"', '"storage_missing"'):
         assert reason in setup
         assert reason in (ROOT / "docs" / "self-hosting.md").read_text()
@@ -303,4 +303,3 @@ def test_each_connection_says_when_it_ends(world, memstore, oauth) -> None:
     day = dt.datetime.fromtimestamp(grant.ends_at, dt.UTC)
     assert "ends on <time datetime=" in page
     assert f"{day:%b} {day.day}, {day.year}</time>" in page
-    assert "ends 30 days after you approve it" in page
