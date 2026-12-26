@@ -68,7 +68,10 @@ class Worker {
     const expression = `(${fn})(...${JSON.stringify(args)})`;
     const answer = new Promise((ok) => this.waiting.set(id, ok));
     this.ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
-    const { result, error } = await answer;
+    // A tab that crashed never answers: fail here instead of hanging until CI gives up.
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("no answer in 60 seconds (did the tab crash?)")), 60_000); });
+    const { result, error } = await Promise.race([answer, late]).finally(() => clearTimeout(timer));
     if (error) throw new Error(error.message);
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || "threw");
     return result.result.value;
