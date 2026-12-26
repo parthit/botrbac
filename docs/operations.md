@@ -247,13 +247,13 @@ give a scraper the new one).
 ## Upgrade and roll back
 
 **Which version to run.** `main` gets every change as it lands (botrbac.com runs it). For a team, run a
-release instead: releases are tags (`v0.3.0`, …) listed on the repository's **Releases** page, each with
+release instead: releases are tags (`v0.4.0`, …) listed on the repository's **Releases** page, each with
 its notes from [CHANGELOG.md](../CHANGELOG.md). To hear about new ones, choose **Watch → Custom →
 Releases** on GitHub. To move your fork to a release rather than to the latest `main`:
 
 ```bash
 git fetch https://github.com/parthit/botrbac --tags
-git merge v0.3.0        # the release you chose
+git merge v0.4.0        # the release you chose
 git push                # Vercel deploys it
 ```
 

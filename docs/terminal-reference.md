@@ -34,6 +34,11 @@ from git whatever the setting ([settings.md](settings.md#reference-all-environme
 existing install forward (or back) to it, and skips the steps that are already done. `uv tool upgrade` and
 `pipx upgrade` do not move a pinned install: it stays on its commit until the installer runs again.
 
+**Out of date.** The Terminal page marks a computer whose botrbac is an older release than the site's, and
+`botrbac doctor` says the same there. The two compare releases with each other only; nothing asks PyPI or GitHub. Two
+commits of one release count as the same. From 0.4.0 on, a computer sends its release each time it fetches its role; an older one sent it
+only at login, so it stays marked until it is updated. It is the computer's own word: a hint, not a check.
+
 **Installed before 0.2.0?** The package was then named `scoped-drive-mcp` (the command was always
 `botrbac`), and `uv tool list` or `pipx list` still shows it under that name. The site's install command
 moves it over: it installs `botrbac` over the old package, and only once that has worked removes

@@ -368,7 +368,7 @@ class Terminals:
         self.store.set(f"term:terminal:{terminal.id}", json.dumps(asdict(terminal)))
 
     def touch(self, terminal_id: str, **seen: Any) -> None:
-        """What the terminal itself reports (last_seen, queued, unguarded). Kept apart from
+        """What the terminal itself reports (last_seen, version, unguarded). Kept apart from
         the record the person edits, so a terminal checking in can never undo a role
         change or a rename made on the website at the same moment."""
         allowed = {
@@ -377,6 +377,7 @@ class Terminals:
             if k
             in (
                 "last_seen",
+                "version",
                 "queued",
                 "unguarded",
                 "hook_missing",

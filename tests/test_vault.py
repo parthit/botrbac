@@ -4,6 +4,7 @@ request for one is."""
 
 import base64
 import json
+import threading
 from dataclasses import replace
 
 import pytest
@@ -11,6 +12,7 @@ from cryptography.fernet import Fernet
 
 from scoped_drive_mcp.hours import Hours
 from scoped_drive_mcp.item_vault import (
+    ADDING_KEY,
     INDEX_KEY,
     LOG_KEY,
     MAX_ITEMS,
@@ -119,6 +121,52 @@ def test_names_are_unique_whatever_the_case(vault) -> None:
     with pytest.raises(VaultError) as exc:
         vault.add("API_KEY", text="two")
     assert exc.value.code == "name_taken"
+
+
+def test_a_name_is_taken_once_when_two_are_added_at_the_same_moment(clock) -> None:
+    """An assistant saves a name while the person's own item of that name is half added:
+    its name was checked, and nothing lists it yet."""
+    refusals: list[str] = []
+
+    def assistant_saves() -> None:
+        try:
+            vault.save_for_assistant("API_KEY", "", SAVER, text="theirs")
+        except VaultError as exc:
+            refusals.append(exc.code)
+
+    other = threading.Thread(target=assistant_saves)
+
+    class Meanwhile(MemoryStore):
+        def set(self, key: str, value: str, ex: int | None = None) -> None:
+            if key.startswith(VALUE_PREFIX) and other.ident is None:
+                other.start()
+                other.join(0.3)  # long enough to finish, were it not made to wait
+            super().set(key, value, ex)
+
+    store = Meanwhile()
+    vault = ItemVault(store, KEY, owner=lambda: "owner@example.com", now=clock)
+    mine = vault.add("Api_Key", text="mine")
+    other.join(10)
+    assert refusals == ["name_taken"]
+    assert [i.id for i in vault.items()] == [mine.id]
+    assert store.get(ADDING_KEY) is None
+
+
+def test_adding_gives_up_when_another_add_never_ends(store, clock) -> None:
+    waits: list[float] = []
+    vault = ItemVault(store, KEY, owner=lambda: "a@example.com", now=clock, sleep=waits.append)
+    store.set_if_absent(ADDING_KEY, "someone else", ex=30)
+    with pytest.raises(VaultError) as exc:
+        vault.add("K", text="v")
+    assert exc.value.code == "busy" and waits
+    assert vault.items() == [] and store.get(ADDING_KEY) == "someone else"
+
+
+def test_an_add_that_is_refused_lets_the_next_one_in(vault, store) -> None:
+    vault.add("K", text="v")
+    with pytest.raises(VaultError):
+        vault.add("k", text="v")
+    assert store.get(ADDING_KEY) is None
 
 
 def test_limits_on_size_and_count(vault) -> None:

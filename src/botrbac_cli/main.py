@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import __version__, policy, runs, state
+from . import __version__, policy, runs, state, versions
 from .api import (
     DEFAULT_SERVER,
     NOT_LOGGED_IN,
@@ -653,6 +653,19 @@ def _doctor_checks(lines: list[str]) -> list[dict[str, Any]]:
     return checks
 
 
+def _version_lines(creds: Any, cached: Any) -> list[str]:
+    """Whether botrbac here is an older release than the website this computer uses."""
+    site = cached["policy"].get("site_version") if creds and cached else None
+    if not versions.older(__version__, site):
+        return []
+    server = str(creds.get("server") or "")
+    return [
+        f"! botrbac {__version__} is older than {server}, which runs {site}: it can miss "
+        "security fixes",
+        f"    fix: run the install command from {server}/terminal again",
+    ]
+
+
 def _shell_lines() -> list[str]:
     """What the role in force leaves open although it lists programs for the shell."""
     try:
@@ -740,6 +753,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         first = "" if creds else "botrbac login, then "
         say(f"    fix: {first}botrbac sync (needs internet)")
         problems += 1
+    for line in _version_lines(creds, cached):
+        say(line)
     for line in _shell_lines():
         say(line)
     servers = load_servers()

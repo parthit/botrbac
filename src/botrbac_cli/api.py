@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from . import __version__, identity, state
+from . import __version__, identity, state, versions
 
 # What `botrbac login` connects to without --server or BOTRBAC_SERVER.
 DEFAULT_SERVER = "https://botrbac.com"
@@ -182,7 +182,10 @@ class Api:
     ) -> dict[str, Any]:
         """`sign`: the exact body to send, signed with this terminal's key."""
         for attempt in (0, 1):
-            headers = {"Authorization": f"Bearer {self._token(force_refresh=attempt == 1)}"}
+            headers = {
+                "Authorization": f"Bearer {self._token(force_refresh=attempt == 1)}",
+                versions.HEADER: __version__,
+            }
             if sign is not None:
                 headers["Content-Type"] = "application/json"
                 headers.update(identity.sign_request(method, path, sign))

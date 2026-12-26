@@ -257,7 +257,7 @@ Everything is in [docs/](docs/README.md), which lists every page by what you are
 
 ## Project status
 
-Version 0.3.0. Releases are tags on `main` ([how a release is made](docs/maintainers/releasing.md)). The hosted site
+Version 0.4.0. Releases are tags on `main` ([how a release is made](docs/maintainers/releasing.md)). The hosted site
 runs the `main` branch of this repository, which can be ahead of the newest tag. Behaviour, tools and environment variables can still change
 between commits, so if you run your own copy, note the commit you deployed and read
 [CHANGELOG.md](CHANGELOG.md) before you update. How to update, and roll back:

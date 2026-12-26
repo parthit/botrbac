@@ -58,6 +58,7 @@ OWN = {
     "gmail:drafts:*",
     "guestdeny:*",
     "inbox:read",
+    "items:adding",
     "items:index",
     "items:log",
     "items:log:other",

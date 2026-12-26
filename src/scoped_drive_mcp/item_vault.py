@@ -20,6 +20,7 @@ How an item is stored (key names below one person's prefix):
                            person, or an older value put back under the item's current
                            facts, is refused. A value with an end date is stored with
                            that expiry, so the store drops it then by itself.
+    items:adding           held for the moment an item is added, one at a time.
     items:log              list, newest first: who was given which item's value.
     items:log:other        list, newest first: refusals, saves, and an assistant reading
                            what it saved itself.
@@ -27,13 +28,15 @@ How an item is stored (key names below one person's prefix):
 
 import base64
 import binascii
+import contextlib
 import hashlib
 import json
 import logging
 import re
 import secrets
+import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -48,6 +51,11 @@ logger = logging.getLogger(__name__)
 
 INDEX_KEY = "items:index"
 VALUE_PREFIX = "items:value:"
+# Held while an item is added: the check that its name is free and the write are one step.
+ADDING_KEY = "items:adding"
+ADDING_TTL = 30  # an add that crashed lets go after this many seconds
+ADDING_TRIES = 20
+ADDING_WAIT = 0.1
 LOG_KEY = "items:log"
 # Refusals, saves, and what an assistant read back of its own: an assistant can make these
 # in any number, so they never share a list with the reads of the person's items.
@@ -347,8 +355,10 @@ class ItemVault:
         owner: Callable[[], str],
         *,
         now: Callable[[], str] = utc_now,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.store = store
+        self._sleep = sleep
         self._fernet = purpose_fernet(encryption_key, "vault item")
         # Whose Vault this call is for. Written into each encrypted value.
         self._owner = owner
@@ -549,6 +559,30 @@ class ItemVault:
             )
         return KIND_TEXT, text, size, "", ""
 
+    @contextlib.contextmanager
+    def _adding(self) -> Iterator[None]:
+        """One add at a time in this Vault: a person and their assistant adding the same
+        name at once would both find it free. Waited on briefly, then refused as busy."""
+        token = secrets.token_hex(8)
+        for attempt in range(ADDING_TRIES):
+            if self.store.set_if_absent(ADDING_KEY, token, ex=ADDING_TTL):
+                break
+            if attempt < ADDING_TRIES - 1:
+                self._sleep(ADDING_WAIT)
+        else:
+            raise VaultError(
+                "busy", "Another item is being saved right now. Try again in a moment."
+            )
+        try:
+            yield
+        finally:
+            try:
+                if self.store.get(ADDING_KEY) == token:
+                    self.store.delete(ADDING_KEY)
+            except Exception:
+                # It lets go by itself. The item is saved, or its own error is on its way.
+                logger.warning("could not release the vault's add lock", exc_info=True)
+
     def add(
         self,
         name: str,
@@ -569,38 +603,39 @@ class ItemVault:
                 "invalid_input",
                 "An API key is typed as text, and has no number of reads: it is never read.",
             )
-        existing = self._load()
-        if len(existing) >= MAX_ITEMS:
-            raise VaultError(
-                "vault_full", f"The Vault holds at most {MAX_ITEMS} items. Delete one first."
+        with self._adding():
+            existing = self._load()
+            if len(existing) >= MAX_ITEMS:
+                raise VaultError(
+                    "vault_full", f"The Vault holds at most {MAX_ITEMS} items. Delete one first."
+                )
+            name = self._check_name(name, existing)
+            kind, value, size, filename, mime = self._value(text, data, filename, mime)
+            now = self._now()
+            item = VaultItem(
+                id="vi_" + secrets.token_urlsafe(16),
+                name=name,
+                description=_clean(description, MAX_DESCRIPTION),
+                kind=kind,
+                filename=filename,
+                mime=mime,
+                size=size,
+                created_at=now,
+                updated_at=now,
+                expires_at=expires_at,
+                reads_left=max_reads,
+                saved_by=saved_by,
+                readers=readers,
+                api=dict(api) if api is not None else None,
             )
-        name = self._check_name(name, existing)
-        kind, value, size, filename, mime = self._value(text, data, filename, mime)
-        now = self._now()
-        item = VaultItem(
-            id="vi_" + secrets.token_urlsafe(16),
-            name=name,
-            description=_clean(description, MAX_DESCRIPTION),
-            kind=kind,
-            filename=filename,
-            mime=mime,
-            size=size,
-            created_at=now,
-            updated_at=now,
-            expires_at=expires_at,
-            reads_left=max_reads,
-            saved_by=saved_by,
-            readers=readers,
-            api=dict(api) if api is not None else None,
-        )
-        # The value first: an item whose value is not there yet is never listed.
-        self._put(item, value)
-        try:
-            self._save(item)
-        except BaseException:
-            # No item names it, so nobody could ever delete it.
-            self.store.delete(VALUE_PREFIX + item.id)
-            raise
+            # The value first: an item whose value is not there yet is never listed.
+            self._put(item, value)
+            try:
+                self._save(item)
+            except BaseException:
+                # No item names it, so nobody could ever delete it.
+                self.store.delete(VALUE_PREFIX + item.id)
+                raise
         return item
 
     def replace_value(
