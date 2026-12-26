@@ -30,7 +30,7 @@ turn.on("message", () => packets++);
 await new Promise((ok) => turn.bind(0, "127.0.0.1", ok));
 const botrbac = botrbacHome();
 botrbac.role(["*"]);
-const { guard, agent, close, stopGuard, profile } = await launch({
+const { guard, agent, close, stopGuard, openTab, profile } = await launch({
   link: botrbac.link,
   flags: [`--unsafely-treat-insecure-origin-as-secure=http://sw.test:${PORT}`],
 });
@@ -347,11 +347,23 @@ PARTS["new-tabs"] = async () => {
   await step("only these sites: a tab the person opens meanwhile is not held", async () => {
     // As from a bookmark or the address bar: no page asked for it. Chrome holds every new
     // tab until it is known who opened it, and loads it again once it is.
-    const mine = await A("open", OTHER + "mine");
+    const known = new Set(await tabs());
+    await openTab(OTHER + "mine");
     await sleep(SETTLE);
+    const [mine, ...more] = (await tabs()).filter((id) => !known.has(id));
+    assert.deepEqual(more, []);
     assert.equal(await read(mine, () => location.href), OTHER + "mine");
     assert.equal(await read(mine, () => document.title), "Inbox · Example Mail");
     assert.deepEqual((await held()).map((h) => h.id), [tab]);
+  });
+  await step("only these sites: a tab an extension opens for the person is not held either", async () => {
+    // A password manager's "open and fill", say. From Chrome 161 its page names the extension
+    // as what asked for it, so Tab Guard waits its full second and a half before letting it go.
+    const mine = await A("open", OTHER + "theirs");
+    await sleep(1500 + SETTLE);
+    assert.equal(await read(mine, () => location.href), OTHER + "theirs");
+    assert.equal(await read(mine, () => document.title), "Inbox · Example Mail");
+    assert.deepEqual(await taken(), [tab]);
   });
   await A("detach", tab);
   await sleep(SETTLE);
