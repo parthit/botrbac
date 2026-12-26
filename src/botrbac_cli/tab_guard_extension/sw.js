@@ -294,6 +294,11 @@ async function adopt(tabId) {
   }
 }
 
+// From Chrome 161 a tab an extension opens (chrome.tabs.create) names that extension as what
+// asked for its page; before, nothing was named. A frame an extension put in a held page is
+// named the same way, so such a tab is not let go at once like the address bar's: it waits
+// NEW_TAB_MS for Chrome to say a page opened it.
+const byWebPage = (initiator) => Boolean(initiator) && !initiator.startsWith("chrome-extension://");
 const settled = new Map(); // tabId -> when a new tab turned out to be the person's own
 async function release(tabId, replay = false) {
   const entry = guarded.get(tabId);
@@ -309,10 +314,11 @@ async function release(tabId, replay = false) {
   if (entry.pending) {
     // A new tab that no page in a held tab opened. If Chrome refused its first page while
     // it was held, load that page again: when Chrome said who opened it (`replay`), or
-    // when no page asked for it at all (the address bar, a bookmark, another program).
-    if (replay && tab) settled.set(tabId, Date.now());
+    // when no web page asked for it (the address bar, a bookmark, another program, an extension).
     const again = entry.replay;
-    if (tab && again && (replay || !again.initiator)) await chrome.tabs.update(tabId, { url: again.url }).catch(() => {});
+    const reload = replay || Boolean(again && !byWebPage(again.initiator));
+    if (tab && reload) settled.set(tabId, Date.now());
+    if (tab && again && reload) await chrome.tabs.update(tabId, { url: again.url }).catch(() => {});
     return;
   }
   if (entry.opener === null && !entry.blocked) await log("released", { tabId, host: hostOf(tab?.url || "") });

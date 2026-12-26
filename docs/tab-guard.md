@@ -260,7 +260,8 @@ In detail:
   belong to no tab (a shared worker, the browser's own) are held only when a site the tab has been on
   makes them.
 - **A new tab is held for a moment.** While an assistant holds a tab, a tab you open is held until
-  Chrome says it is yours, which is at once for a link and up to a second and a half for a new tab page.
+  Chrome says it is yours, which is at once for a link and up to a second and a half for a new tab page
+  or, from Chrome 161, a tab another extension opens.
   If its first page was refused in that moment, it is loaded again by itself. A link you open yourself
   from the assistant's tab is held like the assistant's.
 - **It does not hide parts of a page.** On a site the assistant may use, it reads everything you can.
