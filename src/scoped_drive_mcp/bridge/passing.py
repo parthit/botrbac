@@ -33,6 +33,7 @@ from .common import (
     _self_addr,
     current_assistant,
     no_such_pairing,
+    split_address,
 )
 
 
@@ -98,11 +99,11 @@ class PassingMixin:
         for name in ("passed", "passed_in", "passing_off"):
             message.pop(name, None)
         ids = message.get("file_ids")
-        owner, sep, grant_id = str(message["to"]).partition("#")
-        sender_owner, sender_sep, _grant = str(message["from"]).partition("#")
+        owner, grant_id = split_address(str(message["to"]))
+        sender_owner, sender_grant = split_address(str(message["from"]))
         if not ids or self.can_open is None or self.access_of is None:
             return
-        if not sep or not sender_sep or owner != sender_owner:
+        if not grant_id or not sender_grant or owner != sender_owner:
             return
         access = self.access_of(grant_id)
         if access is None or access.agent_role is None:

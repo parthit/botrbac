@@ -18,7 +18,7 @@ from scoped_drive_mcp.account_erase import (
 from scoped_drive_mcp.auth import current_actor
 from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
 from scoped_drive_mcp.bridge.attachments import AttachmentRights
-from scoped_drive_mcp.bridge.common import counted_as, split_address
+from scoped_drive_mcp.bridge.common import Access, counted_as, split_address
 from scoped_drive_mcp.bridge.mail import WAITS_PER_ACCOUNT
 from scoped_drive_mcp.store import (
     EXTERNAL_ALLOWLIST_KEY,
@@ -30,7 +30,7 @@ from scoped_drive_mcp.store import (
 from scoped_drive_mcp.tools.mailbox import reader_rights_lookup
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, login, post, sign_in
-from tests.mail import READER, SENDER, cross_pair, self_pair
+from tests.mail import READER, SENDER, THIRD, cross_pair, self_pair
 from tests.test_account_erase import (  # noqa: F401
     CAROL,
     KEY,
@@ -149,6 +149,8 @@ def test_a_name_that_is_somebody_elses_id_deletes_nothing() -> None:
             f"term:nonce:t_3:{own_id}",
         ):
             store.set(key, "1")
+        passed = json.dumps({"to": f"{CAROL}#grant3", "msg_id": "msg3"})
+        store.set(f"bridge:passed:{CAROL}#grant3:{own_id}", passed)
     before = snapshot(store)
     put(store, shared(EVE, "1"))
     store.set("bridge:queued:bridge:threadmsgs:link1:thr3:msg1", "1")
@@ -460,3 +462,78 @@ def test_a_download_links_reader_is_looked_up_by_the_whole_address(email: str) -
     # Not with somebody else's app, nor without one.
     assert lookup(f"y{email}#g1", None) is None
     assert lookup(email, None) is None and asked == ["g1", "g1"]
+
+
+# ---- files passed with a message (bridge/passing.py) -------------------------------------
+
+
+def _passes(box: Mailbox, email: str) -> bool:
+    """Whether the assistant that got the message may open the file named in it."""
+    return box.was_passed(email, READER.grant_id, "doc")
+
+
+def _pass_a_file(box: Mailbox, email: str) -> dict:
+    link = self_pair(box, email=email)
+    with as_assistant(SENDER):
+        return box.send_message(email, link, "here", file_ids=["doc", "not-the-senders"])
+
+
+def _passing_box(store: MemoryStore) -> tuple[Mailbox, TenantDirectory, list[str]]:
+    """Every reader is limited to a file list, and the sender can open only `doc`."""
+    box, directory = _box(store)
+    asked: list[str] = []
+
+    def access(grant_id: str) -> Access | None:
+        asked.append(grant_id)
+        return Access("viewer", "folder-b") if grant_id == READER.grant_id else None
+
+    box.access_of = access
+    box.can_open = lambda file_id: file_id == "doc"
+    return box, directory, asked
+
+
+@pytest.mark.parametrize("email", [EVE, f"x|{EVE}", f"x#{EVE}", f"a|b#c|{EVE}"])
+def test_a_file_is_passed_to_that_persons_assistant_and_nobody_else(email: str) -> None:
+    box, _directory, asked = _passing_box(MemoryStore())
+    sent = _pass_a_file(box, email)
+    assert sent["opened_for_reader"] == ["doc"]
+    assert READER.grant_id in asked and not [g for g in asked if "@" in g]
+    assert _passes(box, email)
+    assert not box.was_passed(email, READER.grant_id, "not-the-senders")
+    for grant_id in (SENDER.grant_id, THIRD.grant_id, f"{EVE}#{READER.grant_id}", ""):
+        assert not box.was_passed(email, grant_id, "doc")
+    for other in (*PEOPLE, "x", OWNER_EMAIL):
+        assert other == email or not _passes(box, other)
+
+
+@pytest.mark.parametrize("email", [f"x|{EVE}", f"x#{EVE}"])
+def test_a_file_is_not_passed_between_people_or_to_no_assistant(email: str) -> None:
+    box, _directory, _asked = _passing_box(MemoryStore())
+    link = self_pair(box, email=email)
+    me = f"{email}#{SENDER.grant_id}"
+    for sender, to in (
+        (me, f"{EVE}#{READER.grant_id}"),
+        (me, f"x@example.com#{READER.grant_id}"),
+        # The same up to the first "#", and another person.
+        (me, f"x#other@example.com#{READER.grant_id}"),
+        (me, email),
+        (email, f"{email}#{READER.grant_id}"),
+    ):
+        message = {"link_id": link, "from": sender, "to": to, "file_ids": ["doc"]}
+        box._choose_passed(message)
+        assert "passed" not in message, (sender, to)
+
+
+@pytest.mark.parametrize("gone", [EVE, f"x|{EVE}", f"x#{EVE}"])
+def test_what_was_passed_goes_with_its_person_only(gone: str) -> None:
+    store = MemoryStore()
+    box, directory, _asked = _passing_box(store)
+    people = [EVE, f"x|{EVE}", f"x#{EVE}"]
+    for email in people:
+        assert _pass_a_file(box, email)["opened_for_reader"] == ["doc"]
+    assert erase_records(directory, gone).complete
+    assert {email: _passes(box, email) for email in people} == {e: e != gone for e in people}
+    left = store.scan_keys("bridge:passed:")
+    assert sorted(left) == sorted(
+        f"bridge:passed:{e}#{READER.grant_id}:doc" for e in people if e != gone
+    )
