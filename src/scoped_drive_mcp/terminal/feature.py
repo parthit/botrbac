@@ -24,7 +24,7 @@ from starlette.responses import (
 )
 from starlette.routing import Route
 
-from botrbac_cli import chain, sealing, signing
+from botrbac_cli import __version__, chain, sealing, signing, versions
 from botrbac_cli.api import DEFAULT_SERVER
 from botrbac_cli.identity import VAULT_LIST_PATH, VAULT_READ_PATH
 from botrbac_cli.patterns import allows
@@ -392,6 +392,9 @@ class TerminalFeature:
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
         body["version"] = digest[:16]
         body["issued_at"] = time.time()
+        # Not part of `version` above, which names the role. `botrbac doctor` compares it
+        # with the release on the computer.
+        body["site_version"] = __version__
         if self._signing_key is not None:
             # The CLI checks this against the key it pinned at login, so an edited
             # policy cache on the computer blocks every tool instead of widening a role.
@@ -569,7 +572,12 @@ class TerminalFeature:
             terminal = await caller(request)
             if isinstance(terminal, Response):
                 return terminal
-            await _run(self.terminals.touch, terminal.id, last_seen=time.time())
+            seen: dict[str, Any] = {"last_seen": time.time()}
+            # Before 0.4.0 a computer named its release only at login, which then stands.
+            version = versions.release(request.headers.get(versions.HEADER))
+            if version:
+                seen["version"] = version
+            await _run(self.terminals.touch, terminal.id, **seen)
             body = await _run(self.policy_for, terminal)
             return JSONResponse(body, headers={"cache-control": "no-store"})
 
@@ -825,6 +833,7 @@ class TerminalFeature:
                 install_cmds={a: install_command(site, a) for a, _ in AGENTS},
                 unhooked=unhooked,
                 agent_name=present.agent_name,
+                outdated=lambda t: versions.older(t.version, __version__),
             )
 
         async def device_page(request: Request) -> Response:
