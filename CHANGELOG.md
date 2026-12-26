@@ -22,7 +22,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - Terminal: **Protected files** reads a command the same way in every agent's shell. Before, Cursor's shell was not read as
   one, nor was any tool of the agent's own that botrbac does not know by name, so there `rm -rf ~/.cursor` and
   `echo x >> ~/.bashrc` passed under a role that allows the shell. A relative path is also read against the folder the
-  call says it runs in, and a Codex patch against the files its headers name.
+  call says it runs in, and a Codex patch against the files its headers name, also when a header is indented. A role
+  that lists programs now also limits Codex's `exec_command`, which got past it.
+- Terminal: a tool that calls itself the gateway's is refused when an agent's MCP file cannot be read or parsed, and the
+  refusal names the file. A file with a byte order mark could hide a server that takes the gateway's name. If the gateway's
+  tools are refused after you upgrade, correct the file it names.
 - **Keys:** blocking an endpoint, forgetting it, or going back to read calls only now holds even when a call to it is
   still waiting for an answer. Before, that call's end could switch it back on.
 
@@ -63,6 +67,10 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- The privacy policy lists what it left out: the folder, git repository, branch and commit on Terminal activity, the
+  endpoints and notes kept about an API key, what assistants say they are doing and have checked out, and the address
+  you send Terminal activity to. It says which records are not encrypted, states this server's own times for sent files
+  and Terminal activity, and says the limit counts left after deleting an account last up to 40 days, not 15.
 - Mailbox plans: two step updates on one plan at the same moment no longer lose one of them. On a
   serverless deployment the two can land on different servers, where the process lock did not reach;
   each save is now a compare-and-set in the store that reads the plan again when it changed meanwhile.
@@ -99,7 +107,13 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - `list_folder` keeps one order across pages, so a long folder no longer repeats or skips items.
 - Activity says that a connection ended because connections last 30 days.
 - Ctrl-C under `botrbac run` and `botrbac vm run` goes to the agent. It used to be killed a moment later, in the middle
-  of what it was saving.
+  of what it was saving. An interrupt that does not come from the keyboard (`kill -INT` in a script) still ends the run,
+  after the agent has had 3 seconds to finish.
+- `botrbac wrap` and `botrbac hooks install` work on a settings file that holds half of an emoji, which an agent leaves
+  when it cuts a long text short, and on one that starts with a byte order mark.
+- Two `botrbac wrap` or `botrbac servers add` commands at the same moment no longer lose one server.
+- One wrong entry in `config.json` no longer keeps the gateway from starting the other servers: it says which one it
+  skipped.
 - `botrbac servers add` and `botrbac wrap` no longer drop your other servers when `config.json` is damaged: they name the
   file and how to fix it, and leave it alone. `wrap` saves your servers before it changes the agent's file.
 - A second backup of an agent's settings in the same second no longer replaces the first, which held your own file.

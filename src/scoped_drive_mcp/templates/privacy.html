@@ -122,15 +122,16 @@
   <p>File contents are read from Drive only to answer that request. This server does not
      build a database of your files, and does not write contents or search text to the
      activity log. It holds a file only when you or an assistant hand it one: see
-     “Files held for a while” below.</p>
+     “Files held for a while” under <a href="#stored">What we store</a>.</p>
 
-  <h2>What we store</h2>
+  <h2 id="stored">What we store</h2>
   <p>Always:</p>
   <ul>
     <li>Your email address and the Google account number it belongs to, until you delete your account.</li>
     <li>The Google refresh token from connecting Google Drive, encrypted at rest, so the server can keep calling Drive
         after you close the browser. It is stored in Redis (Upstash) or Postgres, whichever
         this deployment uses.</li>
+    <li>The sign-in for each other service you connect (Notion, OneDrive, Gmail, X), encrypted the same way.</li>
     <li>Your Allowed list: the id, name and type of each file, folder, page, label or account.
         These are not encrypted by us.</li>
     <li>Access requests, kept for 7 days: a request id, the file id, a short description,
@@ -140,7 +141,8 @@
         of some items. The same lines go to the host’s logs without those names. They do not include file contents. For a
         connection that was refused before anyone signed in, the line also has the name
         the app gave for itself (its user agent) and, on Vercel, the two-letter country
-        Vercel reports. The caller’s IP address is not written to it.</li>
+        Vercel reports. The caller’s IP address is not written to it: it is kept
+        apart, for minutes, to limit how fast one address can call.</li>
     <li>A signed session cookie in your browser for about 8 hours. Signing out deletes
         that cookie. The server keeps a matching record for the same time, so you can sign out
         everywhere. It does not contain your files, and signing out does not delete the
@@ -159,32 +161,38 @@
         it. Not encrypted by us.</li>
     <li><b>Vault and Keys.</b> The values you save, such as a password, an API key or a small
         file, until you delete them or the end you set. Their names, descriptions and
-        web addresses are not encrypted. The last 1,000 times a value was handed out and the last 1,000 other
-        requests are kept: which assistant, when, and the reason it gave, never the value. A saved API key is sent only to the web address you
-        saved it for.</li>
+        web addresses are not encrypted, nor are the endpoints and notes your assistants save about
+        an API key, which go when you delete the key. The last
+        1,000 times a value was handed out and the last 1,000 other requests are kept, not encrypted:
+        which assistant, when, and the reason it gave, never the value. A saved API key is sent only to
+        the web address you saved it for.</li>
     <li><b>Files held for a while.</b> A file someone you paired with sends you, until you save or
-        delete it or its time runs out (a day, unless the person running this server set another).
+        delete it, or for {{ drop_hours }} hours.
         A file one of your assistants attaches to a message, for as long as the message. A large
         file being uploaded in parts waits in private storage, not encrypted by us, until the upload
-        is finished or cancelled, or for 15 minutes. Your activity log keeps the name and size
-        of a file your assistant sent.</li>
-    <li><b>Terminal.</b> Each computer you add, and what its coding agents did: time, tool name,
-        and whether it was allowed. Commands and prompts are kept only if you turn on
-        <b>Record commands</b>. Kept for 180 days or 20,000 rows, whichever comes first, unless the
-        person running this server set another length. The times and tool names are not encrypted.</li>
+        is finished or cancelled, or for 15 minutes. File names and sizes are
+        not encrypted. Your activity log keeps the name and size of a file your assistant sent.</li>
+    <li><b>Terminal.</b> Each computer you add: its name, system and coding agents. What those agents
+        did: time, tool name, whether it was allowed, how it ended, the working folder, and the git
+        repository, branch and commit. None of this is encrypted by us. Commands and prompts are
+        kept only if you turn on <b>Record commands</b>; they can hold secrets and file text, and are
+        encrypted. Kept for {{ terminal_days }} days or {{ "{:,}".format(terminal_rows) }} rows, whichever comes first.</li>
     <li><b>Tab Guard.</b> The sites you listed, and the site name (never the full address) when
-        something was blocked. Kept with the Terminal rows.</li>
-    <li><b>Notifications.</b> The address your browser gives for push messages, until you turn them
-        off. A push message carries no file name. An email about a request says which app is
+        something was blocked. Kept with the Terminal rows, not encrypted by us.</li>
+    <li><b>Notifications.</b> The address and keys your browser gives for push messages, until you turn them
+        off or the browser ends them. Not encrypted by us. A push message carries no file name. An email about a request says which app is
         asking and for which service, and never names the file.</li>
     <li><b>Wake-ups.</b> The address and key an assistant gave for being told about new mail,
-        until it is cleared. It is sent message ids and the time, never the text.</li>
+        until it is cleared. The key is encrypted, the address is not. It is sent message ids and the time, never the text.</li>
     <li>Mailbox text between two of your own assistants, kept for 14 days. The text is
-        encrypted with the same key as the refresh token. Another person’s assistant can’t
+        encrypted with the same key as the refresh token; the subject and the assistants’ names are
+        not. Another person’s assistant can’t
         send text to yours.</li>
     <li>Shared notes and plans between your own assistants. A note is kept for 14 days unless
         the assistant sets another time, at most 30; a plan for 30 days after its last
-        change. Encrypted the same way.</li>
+        change. Encrypted the same way, except a note’s name.</li>
+    <li>What an assistant says it is for and doing now, kept for 90 days after it last said so, and
+        the files it checked out, with its note. Not encrypted by us.</li>
     <li>Requests a person you are paired with sends you from their dashboard, and yours
         to them: who asked, when, and the text, kept for 14 days. The text is encrypted the
         same way and is not shown to any assistant.</li>
@@ -204,7 +212,8 @@
      or for at most 15 minutes.</p>
   <p>A person you paired with, and their assistants, receive the files you share with them or
      send them. If you let an assistant use a saved API key, the service that key is for
-     receives the key and what the assistant sends it.</p>
+     receives the key and what the assistant sends it. If you send Terminal activity to another
+     system, the address you gave receives each new row, with commands only if you include them.</p>
   <p>If you turn on push notifications, your browser’s maker (Google, Apple, Mozilla or Microsoft)
      delivers them. If this server sends email, its mail provider delivers it.</p>
   <p>Vercel also measures how fast pages load and how many times each page is viewed
@@ -243,7 +252,7 @@
         held files, activity and settings. People you were paired with keep the lines in
         their own activity that mention you and the files they saved, and backups made by
         the person running this server keep an old copy until those are deleted.
-        Counts of how much you used the limits stay for up to 15 days, under a code instead of
+        Counts of how much you used the limits stay for up to 40 days, under a code instead of
         your address, so deleting an account does not reset them.</li>
     <li>Download your data in Settings, as one JSON file. It holds no password, token or
         value from your Vault.</li>
@@ -253,6 +262,9 @@
         for that connection.</li>
     <li>Disconnect Google Drive in Connections. That deletes the stored refresh
         token and asks Google to revoke it.</li>
+    <li>Disconnect Notion, OneDrive, Gmail or X in Connections. That deletes the stored sign-in
+        for that service.</li>
+    <li>Delete a saved password, key or other value in Vault.</li>
     <li>Remove Bot RBAC at
         <a href="https://myaccount.google.com/permissions">Google Account permissions</a>.
         Google then stops accepting this app’s sign-in, so the stored refresh token can
@@ -264,6 +276,6 @@
   <p>Bot RBAC is not directed at children under 13 and does not knowingly collect
      their information.</p>
   <p>See also the <a href="/terms">terms of service</a>.</p>
-  <p class="muted">Last updated December 25, 2026.</p>
+  <p class="muted">Last updated December 26, 2026.</p>
 </div>
 {% endblock %}

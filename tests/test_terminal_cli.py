@@ -483,6 +483,33 @@ async def test_gateway_starts_and_says_why_when_its_list_is_damaged(botrbac_home
     assert "config.json" in log.read_text() and "Traceback" not in log.read_text()
 
 
+@pytest.mark.anyio
+async def test_one_bad_entry_does_not_stop_the_other_servers(botrbac_home, tmp_path) -> None:
+    log_in_offline()
+    cache_policy(["github/get_*"])
+    bad = {"empty": None, "args": {"command": "npx", "args": "x"}}
+    state.write_json("config.json", {"servers": {**bad, **UPSTREAM}})
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "botrbac_cli", "gateway", "--agent", "stdio-test"],
+        env={**os.environ, "BOTRBAC_HOME": str(botrbac_home)},
+    )
+    log = tmp_path / "agent.log"
+    with log.open("w") as errlog:
+        async with (
+            stdio_client(params, errlog=errlog) as (read, write),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            tools = await session.list_tools()
+    assert [t.name for t in tools.tools] == ["github__get_issue"]
+    said = log.read_text()
+    assert "its server 'empty' is not an object" in said
+    assert "the args of its server 'args' are not a list" in said
+    # A command that would write the list back still refuses it.
+    assert main(["servers", "add", "new", "--", "npx"]) == 1
+
+
 def test_name_clashes_keep_the_first_tool(capsys) -> None:
     cache_policy(["*"])
     gateway = Gateway(policy.Enforcer(), AuditQueue())

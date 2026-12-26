@@ -1,7 +1,8 @@
 name: Release
 
-# Pushing a tag vX.Y.Z publishes that version: to PyPI as `botrbac`, and as a GitHub release
-# with that version's CHANGELOG.md section as its notes. Then the MCP Registry gets the new version. docs/maintainers/releasing.md is the runbook,
+# A tag vX.Y.Z publishes that version: to PyPI as `botrbac`, and as a GitHub release
+# with that version's CHANGELOG.md section as its notes. tag-release.yml makes the tag when a
+# release pull request is merged, and starts this on it; pushing a tag by hand does the same. Then the MCP Registry gets the new version. docs/maintainers/releasing.md is the runbook,
 # including the one-time setup on PyPI and GitHub that this workflow depends on.
 #
 # No secrets: PyPI trusts this workflow through Trusted Publishing (OIDC), limited to the
@@ -9,6 +10,8 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # A tag a workflow made starts nothing by itself (GitHub's rule), so tag-release.yml asks.
+  workflow_dispatch:
 
 permissions: {}
 
@@ -20,6 +23,8 @@ jobs:
   # The tag names a commit on main whose version, lock file and changelog all say the same.
   verify:
     name: Tag matches the version
+    # Started by hand on a branch, even one named like a tag, this does nothing.
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

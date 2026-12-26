@@ -42,6 +42,27 @@ def load_config() -> dict[str, Any]:
     return {"servers": (state.read_json("config.json") or {}).get("servers") or {}}
 
 
+def servers_to_run() -> dict[str, Any]:
+    """The servers in config.json that can be started. Only for running them: one bad entry
+    must not stop the others, and the agent's log says which was left out."""
+    try:
+        return dict(load_config()["servers"])
+    except state.Damaged as exc:
+        data = state.read_json("config.json")
+        servers = data.get("servers") if isinstance(data, dict) else None
+        if not isinstance(servers, dict):
+            print(f"botrbac: {exc}", file=sys.stderr)
+            return {}
+    usable = {}
+    for name, spec in servers.items():
+        why = state.server_problem(name, spec)
+        if why:
+            print(f"botrbac: {state.Damaged('config.json', why)} It was skipped.", file=sys.stderr)
+        else:
+            usable[name] = spec
+    return usable
+
+
 @dataclass
 class Upstream:
     name: str
@@ -421,13 +442,8 @@ async def serve(agent: str | None, api: Any) -> None:
     if api is not None and gateway.enforcer.stale():
         await asyncio.to_thread(policy.refresh, api)
     async with AsyncExitStack() as stack:
-        try:
-            servers = load_config()["servers"]
-        except state.Damaged as exc:
-            # The agent keeps the Vault tools; its log says why the others are missing.
-            print(f"botrbac: {exc}", file=sys.stderr)
-            servers = {}
-        await gateway.connect(stack, servers)
+        # Without any server the agent still has the Vault tools.
+        await gateway.connect(stack, servers_to_run())
         app = gateway.server()
         syncer = asyncio.create_task(gateway.keep_synced())
         try:

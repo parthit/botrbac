@@ -96,21 +96,62 @@ def is_gateway(spec: Any) -> bool:
     return "botrbac_cli" in args and "gateway" in args
 
 
+class UnreadableConfig(ValueError):
+    """An agent's config is there, and botrbac cannot tell which servers it holds."""
+
+
 def servers_in(config: AgentConfig) -> dict[str, Any]:
-    """name -> spec, for every server block in the file (Claude's per-project ones too)."""
+    """`read_servers` for telling a person about their files: a file that cannot be read
+    has none. Never for a decision, where "none" would allow the call."""
     try:
-        text = config.path.read_text(encoding="utf-8")
-        data = _table(tomllib.loads(text) if config.kind == "codex" else json.loads(text))
-    except (OSError, ValueError):  # ValueError: not UTF-8, not JSON or not TOML
+        return read_servers(config)
+    except UnreadableConfig:
         return {}
-    found = dict(_table(data.get("mcp_servers" if config.kind == "codex" else "mcpServers")))
-    for project in _table(data.get("projects")).values():
-        found.update(_table(_table(project).get("mcpServers")))
+
+
+def read_servers(config: AgentConfig) -> dict[str, Any]:
+    """name -> spec, for every server block in the file (Claude's per-project ones too).
+    None when there is no file. Raises UnreadableConfig when there is one and it cannot be
+    read: the agent may still have found a server in it."""
+    try:
+        # As Node reads a file: a byte that is not UTF-8 does not hide the rest of it.
+        text = config.path.read_bytes().decode("utf-8-sig", errors="replace")
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    except OSError as exc:
+        raise UnreadableConfig(f"{config.path} cannot be read ({exc.strerror})") from exc
+    if not text.strip():
+        return {}
+    codex = config.kind == "codex"
+    try:
+        data = tomllib.loads(text) if codex else _read_json(text)
+    except ValueError as exc:
+        raise UnreadableConfig(f"{config.path} is not valid {'TOML' if codex else 'JSON'}") from exc
+    try:
+        found = dict(_table(_table(data).get("mcp_servers" if codex else "mcpServers")))
+        for project in _table(_table(data).get("projects")).values():
+            found.update(_table(_table(project).get("mcpServers")))
+    except TypeError as exc:
+        raise UnreadableConfig(f"{config.path} has a shape botrbac does not know") from exc
     return {str(k): v for k, v in found.items() if isinstance(v, dict)}
 
 
+# A string, kept whole, or a comment: Gemini CLI allows comments in its settings.
+_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*.*?\*/', re.DOTALL)
+
+
+def _read_json(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except ValueError:
+        return json.loads(_COMMENT.sub(lambda m: m[0] if m[0].startswith('"') else " ", text))
+
+
 def _table(value: Any) -> dict[str, Any]:
-    return value if isinstance(value, dict) else {}
+    """`value` as a table, {} when it is not set. TypeError when it is something else."""
+    if value is not None and not isinstance(value, dict):
+        raise TypeError
+    return value or {}
 
 
 def unguarded(cwd: Path | None = None) -> list[tuple[AgentConfig, str]]:
@@ -147,20 +188,49 @@ def gateway_entry(agent: str) -> dict[str, Any]:
     return {"command": command[0], "args": [*command[1:], "gateway", "--agent", agent]}
 
 
-def _upstreams() -> dict[str, Any]:
-    """The servers the gateway has now. Raises state.Damaged when config.json cannot be
-    read: what is written next must not leave them out."""
+Found = list[tuple[str, dict[str, Any]]]  # a server's name in the agent's file, its upstream
+
+
+def _keep_servers(found: Found, dry_run: bool) -> list[tuple[str, str]]:
+    """Put these servers behind the gateway, next to the ones it has. Returns each one's
+    old name and its name there. The names are chosen where the file is changed: two `wrap`
+    runs at once must not both take a free one.
+
+    Raises state.Damaged when config.json cannot be read: what is written next must not
+    leave its servers out."""
     state.require_intact("config.json")
-    return dict((state.read_json("config.json") or {}).get("servers") or {})
-
-
-def keep_servers(servers: dict[str, Any]) -> None:
-    """Put these servers behind the gateway, next to the ones it has."""
+    moved: list[tuple[str, str]] = []
 
     def change(data: dict[str, Any]) -> None:
-        data["servers"] = {**(data.get("servers") or {}), **servers}
+        servers = dict(data.get("servers") or {})
+        moved.extend((name, _place(name, upstream, servers)) for name, upstream in found)
+        if found:
+            data["servers"] = servers
+
+    if dry_run:
+        change(dict(state.read_json("config.json") or {}))
+    else:
+        state.update_json("config.json", change)
+        if len(moved) != len(found):  # damaged at this very moment: nothing was kept
+            state.require_intact("config.json")
+            raise ValueError("botrbac's config.json changed; nothing was moved. Run this again")
+    return moved
+
+
+def add_server(name: str, spec: dict[str, Any]) -> dict[str, Any]:
+    """Put one server behind the gateway under exactly this name. Returns the server that
+    has the name afterwards: `spec`, or the one that was there first."""
+    state.require_intact("config.json")
+    holder: dict[str, Any] = {}
+
+    def change(data: dict[str, Any]) -> None:
+        servers = dict(data.get("servers") or {})
+        holder.update(servers.setdefault(name, spec))
+        data["servers"] = servers
 
     state.update_json("config.json", change)
+    state.require_intact("config.json")
+    return holder
 
 
 def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
@@ -175,9 +245,8 @@ def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
     before = json.dumps(data)
     if any(not isinstance(data.get(key) or {}, dict) for key in ("mcpServers", "projects")):
         raise ValueError(f"{config.path} has a shape botrbac does not know; it was left as it is")
-    upstreams = _upstreams()
     gateway = _gateway_step(_table(data.get("mcpServers")).get(GATEWAY_NAME), config.agent)
-    moved: list[tuple[str, str]] = []
+    found: Found = []
     kept: list[str] = []
     assumed_http: list[str] = []
     blocks = [data]
@@ -199,10 +268,15 @@ def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
                 continue
             if "url" in upstream and not spec.get("type") and not spec.get("httpUrl"):
                 assumed_http.append(name)
-            moved.append((name, _place(name, upstream, upstreams)))
+            found.append((name, upstream))
         if block is data:
             remaining[GATEWAY_NAME] = gateway_entry(config.agent)
         block["mcpServers"] = remaining
+    changed = json.loads(before) != data
+    text = json_text(data)
+    # The gateway's list first: if the second write fails, no server is lost, and running
+    # this again finds the same entries there.
+    moved = _keep_servers(found, dry_run or not changed)
     result = {
         "file": str(config.path),
         "moved": moved,
@@ -211,12 +285,9 @@ def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
         "gateway": gateway,
         "backup": None,
     }
-    if dry_run or json.loads(before) == data:
-        return result
-    # The gateway's list first: if the second write fails, no server is lost.
-    keep_servers({new: upstreams[new] for _old, new in moved})
-    result["backup"] = backup_file(config.path)
-    write_atomic(config.path, json_text(data))
+    if changed and not dry_run:
+        result["backup"] = backup_file(config.path)
+        write_atomic(config.path, text)
     return result
 
 
@@ -234,8 +305,8 @@ def _wrap_codex(config: AgentConfig, dry_run: bool) -> dict[str, Any]:
     their TOML)."""
     before = _read_toml(config.path)
     servers = servers_in(config)
-    upstreams = _upstreams()
-    moved, kept = [], []
+    found: Found = []
+    kept = []
     for name, spec in servers.items():
         if is_gateway(spec):
             continue
@@ -243,7 +314,8 @@ def _wrap_codex(config: AgentConfig, dry_run: bool) -> dict[str, Any]:
         if upstream is None:
             kept.append(name)
             continue
-        moved.append((name, _place(name, upstream, upstreams)))
+        found.append((name, upstream))
+    moved = _keep_servers(found, dry_run)
     result: dict[str, Any] = {
         "file": str(config.path),
         "moved": moved,
@@ -257,10 +329,7 @@ def _wrap_codex(config: AgentConfig, dry_run: bool) -> dict[str, Any]:
         # A table of the person's own already uses the gateway's name: say so rather
         # than silently leave Codex without the gateway.
         result["name_taken"] = True
-    if dry_run:
-        return result
-    keep_servers({new: upstreams[new] for _old, new in moved})
-    if GATEWAY_NAME not in servers:
+    if GATEWAY_NAME not in servers and not dry_run:
         entry = gateway_entry("codex")
         args = ", ".join(json.dumps(a) for a in entry["args"])
         block = (
@@ -374,7 +443,7 @@ def read_settings(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8") or "{}")
+        data = json.loads(path.read_text(encoding="utf-8-sig") or "{}")
     except ValueError as exc:
         raise ValueError(f"{path} is not valid JSON; it was left as it is") from exc
     if not isinstance(data, dict):
@@ -383,8 +452,15 @@ def read_settings(path: Path) -> dict[str, Any]:
 
 
 def json_text(data: dict[str, Any]) -> str:
-    """Settings as botrbac writes them back. Letters stay letters: é, not \\u00e9."""
-    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    """Settings as botrbac writes them back. Letters stay letters: é, not \\u00e9. Half of
+    an emoji, which JavaScript leaves when it cuts a text short, cannot be written as
+    UTF-8: then every letter is escaped, which reads back the same."""
+    text = json.dumps(data, indent=2, ensure_ascii=False)
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        text = json.dumps(data, indent=2)
+    return text + "\n"
 
 
 def write_atomic(path: Path, text: str) -> None:
