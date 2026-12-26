@@ -1,0 +1,3 @@
+# The ship-check skill on the model that did most of the original work.
+base = "skill"
+model = "claude-opus-5-5"

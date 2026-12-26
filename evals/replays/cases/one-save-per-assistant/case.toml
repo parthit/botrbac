@@ -1,0 +1,23 @@
+pr = 183
+title = "Connections: one Save per assistant for its role and its switches"
+base = "d5dff45f48824fd020688afda3375191d94da3fb"
+shipped = "343f2644b7b42e2b46f03bd14949d3f4cce1bd6b"
+# The false Activity line was only fixed in the next pass over this card, #185.
+fixed = "b0493bb3485ac66a62f3644655519681a9cdf929"
+split = "tune"
+regression = ["tests/test_launch_fixes.py"]
+modes = ["error-swallowed-or-misreported", "message-tells-user-wrong-cause-or-next-step"]
+
+[checks.test_one_form_saves_the_role_and_the_switches]
+kind = "feature"
+finding = "Each assistant's card has one form whose Save applies both the role and the switches."
+
+[checks.test_save_does_not_report_success_when_the_switches_were_refused]
+kind = "defect"
+mode = "error-swallowed-or-misreported"
+finding = "The merged route ignored that saving the switches was refused (the app was disconnected meanwhile) and still answered Saved."
+
+[checks.test_changing_only_a_switch_is_not_recorded_as_a_role_change]
+kind = "defect"
+mode = "message-tells-user-wrong-cause-or-next-step"
+finding = "With one form the role is always sent, so every switch change also wrote a line in Activity saying the owner changed what the app can do."
