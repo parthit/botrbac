@@ -143,7 +143,9 @@ the maintainer, on your own copy it is you ([what it does not protect against](#
 Deleting an account, whether its person does it or the admin with **Reset**, runs one routine. It ends
 the sessions, assistants, terminals and service connections, then deletes every record kept for that
 address, the account's link in other people's pairings, and its tie to a Google account last. If a step
-fails the page says so, and running it again goes on where it stopped. A test fails when a new kind of
+fails the page says so, and running it again goes on where it stopped. Until it is done it remembers which
+services did not confirm that access ended, so the last page still names them. Records are matched by the
+whole address: `x|eve@example.com` and `x#eve@example.com` are not `eve@example.com`. A test fails when a new kind of
 record is added to the store and that routine does not know it. What stays: lines in other people's Activity,
 files they saved, a digest of the address on the count of Blob uploads until it expires, and backups the
 operator made. The privacy policy at `/privacy` on each server is the full statement for that server.

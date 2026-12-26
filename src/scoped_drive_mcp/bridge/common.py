@@ -328,8 +328,16 @@ def counted_as(you: str) -> str:
     """One person in the name of a counter: a digest of their address, the same for all their
     assistants. Deleting an account takes every record that holds the address, and must not
     hand a new allowance to whoever signs up with it again; these expire by themselves."""
-    person = you.split("#", 1)[0]
+    person = split_address(you)[0]
     return hashlib.sha256(f"account-counter\x00{person}".encode()).hexdigest()[:32]
+
+
+def split_address(address: str) -> tuple[str, str | None]:
+    """The person and, for one of their assistants, its grant id, from a mailbox address
+    (`email` or `email#grant`). An email may have a "#" of its own before its "@" (store/
+    wrappers.py `usable_email`), so only one after that divides the two."""
+    mark = address.find("#", address.find("@") + 1)
+    return (address, None) if mark < 0 else (address[:mark], address[mark + 1 :])
 
 
 def _self_addr(email: str, grant_id: str) -> str:

@@ -41,6 +41,7 @@ OWN = {
     "api_key_endpoints",
     "api_key_notes",
     "api_keys",
+    "delete:unconfirmed",
     "dropdeny:*",
     "drops:folder",
     "drops:index",
@@ -257,7 +258,9 @@ def shared(email: str, n: str) -> Rows:
         "bridge:att:*": [(f"bridge:att:{att}", s, file)],
         "bridge:attpart:*": [(f"bridge:attpart:{att}:0", s, "sealed bytes")],
         "bridge:attbytes:*": [(f"bridge:attbytes:{email}:2026-12-21", s, "10")],
-        "bridge:attdl:*": [(f"bridge:attdl:{_digest('dl' + n)}", s, json.dumps({"att_id": att}))],
+        "bridge:attdl:*": [
+            (f"bridge:attdl:{_digest('dl' + n)}", s, json.dumps({"a": att, "r": me, "e": 9999}))
+        ],
         "bridge:task:*": [(f"bridge:task:{link}:{thread}", s, json.dumps({"text": "theirs"}))],
         "bridge:tasks:*": [(f"bridge:tasks:{link}", "list", thread)],
         "bridge:plan:*": [(f"bridge:plan:{link}:pl{n}", s, json.dumps({"title": "theirs"}))],

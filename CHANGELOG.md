@@ -19,6 +19,10 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Security
 
+- **Deleting an account** (**Settings**, or **Reset** on `/admin`) matches records by the whole address. Before, deleting
+  `eve@example.com` also deleted shared records of an account whose address has a `|` or `#` before hers, like
+  `x|eve@example.com`, and an account with such an address left records behind when it was deleted. Links to download a
+  file from a message, which last a few minutes, now go too.
 - Terminal: **Protected files** reads a command the same way in every agent's shell. Before, Cursor's shell was not read as
   one, nor was any tool of the agent's own that botrbac does not know by name, so there `rm -rf ~/.cursor` and
   `echo x >> ~/.bashrc` passed under a role that allows the shell. A relative path is also read against the folder the
@@ -63,6 +67,10 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- When deleting an account has to be repeated, the page after the last try still names the services that did not confirm
+  that access ended. Before, only the first page did. A service is also named when its step failed.
+- Someone whose address has a `|` can pair assistants and use the Mailbox, and someone whose address has a `#` can open
+  files sent between their assistants and approve a wake-up change.
 - The privacy policy lists what it left out: the folder, git repository, branch and commit on Terminal activity, the
   endpoints and notes kept about an API key, what assistants say they are doing and have checked out, and the address
   you send Terminal activity to. It says which records are not encrypted, states this server's own times for sent files
