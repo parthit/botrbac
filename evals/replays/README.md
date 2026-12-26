@@ -61,19 +61,33 @@ setup may name a case or its fix.
 
 ## Results so far
 
-2026-12-25, `current` only, one or two runs a case ([raw](results/2026-12-25.json)):
+2026-12-26, one or two runs a case, 42 runs in all ([raw](results/2026-12-26.json)).
 
-| | Runs | Score |
-|---|---|---|
-| Full replay, 9 `tune` cases and 1 `holdout` | 15 | 100 |
-| `--start shipped`, 8 `tune` cases | 8 | 83 |
-| Blind review of 6 full replays (3 cases) | 6 | 0.7 findings a run above a nit |
+Full replay:
 
-- **The recorded faults did not come back** in a full replay. The cases do not yet show a failure to fix.
-- Why is not known. The model is newer than the ones that did most of the original work, but the requests here
-  are also smaller and clearer than the originals. An older model on the same cases would tell the two apart.
-- Starting from the shipped work, the last step missed 2 of 18 faults: the time-out in `create-notion-page`
-  and the far-away folder in `drive-checkouts`.
-- The blinded reviewer's findings are one pass each and have not been confirmed.
-- The other setups (`checklist`, `skill`, `hook`, `builtin-review`) are ideas that have **not been run**, and four
-  `holdout` cases have not been run either.
+| Setup | Cases | Runs | Score |
+|---|---|---|---|
+| `current` | 9 `tune`, 1 `holdout` | 15 | 100 |
+| `older-model` | 9 `tune` | 9 | 80 |
+| `skill` | 3 `tune` | 3 | 100 |
+
+The three cases `older-model` failed (`calls-in-parallel`, `drive-reconnect-needed`, `outgoing-api-call`), one run
+each: 39 without the skill, 67 with it (`older-model-skill`).
+
+`--start shipped`, where the agent only finishes work that already has the faults in it:
+
+| Setup | Cases | Runs | Score |
+|---|---|---|---|
+| `current` | 8 `tune` | 9 | 79 |
+| `skill` | `create-notion-page`, `drive-checkouts` | 3 | 100 |
+
+On those two cases alone `current` scored 22 over three runs.
+
+- **On today's model the recorded faults do not come back** in a full replay. The older model repeats some of
+  them, so the cases can tell good work from bad, and the newer model is a large part of why.
+- **The `skill` setup found every fault left in shipped work** in three runs, where `current` missed most of them.
+  It helped the older model less. It costs about twice as much a run. Three runs a side is a hint, not a result.
+- The blinded reviewer found 0.6 things a run above a nit in `current` full replays (15 runs). Each is one pass
+  and has not been confirmed. The `skill` runs were not reviewed: the usage window ran out.
+- `checklist`, `hook` and `builtin-review` have **not been run**. Four `holdout` cases have never been run, so
+  nothing here is confirmed on cases the setups were not written against.
