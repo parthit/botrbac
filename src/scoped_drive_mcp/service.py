@@ -974,9 +974,8 @@ class DriveService:
         result["byte_count"] = len(data)
         return result
 
-    def _export_target(self, file_id: str, fmt: Any) -> tuple[dict[str, Any], str, str]:
-        """(meta, short format, export mime) for a Google file in scope."""
-        meta = self._get_readable(file_id)
+    def _export_target(self, meta: dict[str, Any], fmt: Any) -> tuple[str, str]:
+        """(short format, export mime) for a Google file the caller was let read."""
         mime = meta.get("mimeType", "")
         choices = EXPORT_CHOICES.get(mime)
         if choices is None:
@@ -989,7 +988,7 @@ class DriveService:
         if not isinstance(fmt, str) or fmt.strip().lower().lstrip(".") not in choices:
             raise InvalidInputError(f"format must be one of: {', '.join(choices)}")
         fmt = fmt.strip().lower().lstrip(".")
-        return meta, fmt, choices[fmt]
+        return fmt, choices[fmt]
 
     def _export_bytes(self, file_id: str, export_mime: str) -> bytes:
         try:
@@ -1003,7 +1002,8 @@ class DriveService:
         """A Google Doc, Sheet or Slides exported by Drive (PDF, Office and other formats),
         as base64 under the same cap as download_file. A larger export returns no bytes:
         save_export writes it to Drive instead."""
-        meta, fmt, export_mime = self._export_target(file_id, format)
+        meta = self._get_readable(file_id)
+        fmt, export_mime = self._export_target(meta, format)
         data = self._export_bytes(file_id, export_mime)
         limit = min(self.max_bytes, DOWNLOAD_BYTE_CAP)
         result: dict[str, Any] = {
@@ -1033,7 +1033,9 @@ class DriveService:
     ) -> dict[str, Any]:
         """Export a Google Doc, Sheet or Slides and save the result as a new file. Without
         parent_id it goes next to the original, when that folder is in scope."""
-        meta, fmt, export_mime = self._export_target(file_id, format)
+        # Not `_get_readable`: a copy of a passed file would outlive what passed it.
+        meta = self._get_in_scope(file_id)
+        fmt, export_mime = self._export_target(meta, format)
         if name is None:
             base = str(meta.get("name") or "Untitled")
             name = f"{base[: MAX_NAME_LEN - len(fmt) - 1]}.{fmt}"

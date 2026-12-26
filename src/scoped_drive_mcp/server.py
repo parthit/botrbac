@@ -1469,6 +1469,9 @@ def build_app(
         """Whether the calling assistant's own list has this file (not a folder), so a
         message naming it passes it on. Drive not answering passes nothing, and never
         stops the message."""
+        if not may_call_now(current_principal.get(), "read_file"):
+            # Outside its hours for Files it cannot open the file, so it cannot pass it.
+            return False
         try:
             return not guard.assert_in_scope(file_id).is_folder
         except Exception:  # noqa: BLE001 - the message still goes, without the file
@@ -1480,8 +1483,8 @@ def build_app(
         principal = current_principal.get()
         if principal is None or not principal.grant_id or not principal.email:
             return False
-        if current_agent_role.get() is None or not may_call(principal, "list_inbox"):
-            # Not limited to a file list, or its owner turned its mailbox off.
+        if current_agent_role.get() is None or not may_call_now(principal, "list_inbox"):
+            # Not limited to a file list, or its mailbox is off or outside its hours.
             return False
         if not mailbox.was_passed(principal.email, principal.grant_id, file_id):
             return False

@@ -132,10 +132,11 @@ them under `opened_for_reader`, and each is a line on **Activity**.
 
 - Only a file the sender's own list has is passed: naming one it cannot open passes nothing, and a file it was
   itself passed cannot be passed on. Folders are not passed, nor are Notion, OneDrive or other items.
-- The reader may read, download and export it, whatever its level. It cannot change, rename or trash it, and the
-  file does not show up when it lists or searches.
+- The reader may read, download and export it, whatever its level. It cannot change, rename or trash it, nor
+  save a copy with `save_export`, and the file does not show up when it lists or searches.
 - It ends when the message expires (14 days) or is deleted, when you turn the pairing or the reader's mailbox off,
-  and when you take the file off your Allowed list or keep it out of a folder.
+  or disconnect the sender, and when you take the file off your Allowed list or keep it out of a folder. Outside its
+  [hours](hours.md) for Files an assistant can neither pass a file nor open one; outside those for Mailbox it opens none.
 
 This hands over the file in Drive, at any size the read tools take. To send a copy, or something that is not in Drive,
 use [attachments](tools.md#files-on-messages-attachments).
