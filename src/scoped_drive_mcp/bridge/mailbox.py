@@ -12,8 +12,6 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from cryptography.fernet import Fernet
-
 from ..store import KeyValueStore, purpose_fernet
 from ..wake import WakeSettings
 from .attachments import AttachmentMixin, AttachmentRights
@@ -59,9 +57,6 @@ class Mailbox(
         # store for a vault record would be decrypted and shown, and a message could be
         # written that the vault accepts.
         self._fernet = purpose_fernet(encryption_key, "mailbox") if encryption_key else None
-        # Mail saved before that was encrypted with ENCRYPTION_KEY itself. It is still
-        # read until it expires (MESSAGE_TTL), see `_open_body`.
-        self._legacy_fernet = Fernet(encryption_key.strip().encode()) if encryption_key else None
         # Attachments have their own key too (attachments.py).
         self._att_fernet = (
             purpose_fernet(encryption_key, "mailbox-attachments") if encryption_key else None

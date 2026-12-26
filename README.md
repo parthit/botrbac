@@ -81,8 +81,8 @@ account.
 
 ## What to know before you trust it
 
-- **It is new.** The repository is a few weeks old, at version 0.4.0, and one person maintains it and
-  runs the hosted site. No external security audit has been done. The reports in
+- **It is new.** Version 0.1.0 is from November 30, 2026, and one person maintains it and runs the hosted
+  site. No external security audit has been done. The reports in
   [docs/audits/](docs/audits/README.md) are self-reviews, not independent audits.
 - **Google keeps the rest of your Drive closed.** Bot RBAC asks Google only for the files you pick in
   Google's own file picker (`drive.file`). Google enforces that, so a bug in this server, a leaked token, or
@@ -205,7 +205,7 @@ tunnel. The test suite needs no Google account: `uv run pytest -q -n auto`.
 
 ## Also included
 
-Extras, all built on the same check. Skip them when you judge the core.
+Extras, all built on the same check.
 
 | Extra | What it adds | Status |
 | --- | --- | --- |
@@ -278,8 +278,8 @@ map of the code. Report vulnerabilities privately ([SECURITY.md](SECURITY.md)). 
 
 Bot RBAC is licensed under the [MIT License](LICENSE).
 
-It installs third-party packages under their own licences. Most are permissive (MIT, BSD, Apache-2.0).
+It installs third-party packages under their own licenses. Most are permissive (MIT, BSD, Apache-2.0).
 Two are not: [psycopg](https://www.psycopg.org/) (the Postgres driver, `psycopg` and `psycopg-binary`) is
 LGPL-3.0-only, and [certifi](https://github.com/certifi/python-certifi) is MPL-2.0. Both are used as
 unmodified dependencies installed from PyPI; no code from them is copied into this repository. If you
-redistribute a bundle that includes them, their licence terms apply to those parts.
+redistribute a bundle that includes them, their license terms apply to those parts.

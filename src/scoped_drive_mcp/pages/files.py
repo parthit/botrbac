@@ -16,7 +16,12 @@ from ..access import PENDING
 from ..agent_roles import AgentRoleError
 from ..audit import audit_owner
 from ..auth import current_actor
-from ..drive_client import FOLDER_MIME, SHORTCUT_MIME, DriveNotFoundError
+from ..drive_client import (
+    FOLDER_MIME,
+    SHORTCUT_MIME,
+    DriveNotFoundError,
+    is_connection_ended,
+)
 from ..errors import report_exception
 from ..grants import OWNER_FIELDS, GrantError, GrantService, NotCoveredError
 from ..oauth import OAuthError
@@ -41,7 +46,6 @@ from .common import (
     fetch_metas,
     fetch_parents,
     icon_kind,
-    is_connection_ended,
     lookup_folders,
     normalize_page_token,
 )
@@ -406,7 +410,7 @@ def file_pages(kit: Kit) -> FilePages:
                     for fid, meta in fetch_metas(drive, ask, OWNER_FIELDS).items():
                         if isinstance(meta, Exception):
                             # Not kept: meta_of asks again, and a second failure is the
-                            # page's Drive error, as it was.
+                            # page's Drive error.
                             continue
                         metas[fid] = meta
                         if meta is not None:
@@ -622,8 +626,8 @@ def file_pages(kit: Kit) -> FilePages:
         except (InvalidInputError, OwnerNotConnectedError):
             raise
         except Exception as exc:
-            # The picker has to stay on the page. A Drive failure used to replace the
-            # whole screen, which also removed the only way to approve a file.
+            # A Drive failure keeps the page, so the picker stays usable: it is the only way
+            # to approve a file.
             report_exception(exc, where="browse")
             if page_token:
                 # Most often a page link that went stale (Back, or a bookmark). Show the
@@ -685,7 +689,7 @@ def file_pages(kit: Kit) -> FilePages:
         # The answer holds a Google access token and only this site's own page script
         # asks for it. A browser says where a request came from; one another site made
         # it send is refused before Google is asked for anything. (Browsers that send no
-        # such header are served as before.)
+        # such header are served.)
         if request.headers.get("sec-fetch-site", "same-origin").strip().lower() not in (
             "same-origin",
             "none",
@@ -763,7 +767,7 @@ def file_pages(kit: Kit) -> FilePages:
         cover = await still_covered(grants, file_id, root_cover())
         if cover:
             message = (
-                f"Put “{name}” back. The assistant can use it again because “{cover}” is allowed."
+                f"Put “{name}” back. Your assistants can use it again because “{cover}” is allowed."
             )
         elif cover is None:
             message = (
@@ -779,7 +783,7 @@ def file_pages(kit: Kit) -> FilePages:
 
     async def keep_out(request: Request, file_id: str, next_url: str) -> Response | None:
         """Remove on an item with no entry of its own: keep it out of the allowed folder
-        that includes it. None when no folder does, so the caller answers as before."""
+        that includes it. None when no folder does, so the caller answers."""
         try:
             kept, cover = await blocking(ctx.grants().keep_out, file_id, root_cover())
         except NotCoveredError:
@@ -790,7 +794,7 @@ def file_pages(kit: Kit) -> FilePages:
         return action_done(
             request,
             "ok",
-            f"Removed “{kept.name or 'it'}”. The assistant can no longer use it. "
+            f"Removed “{kept.name or 'it'}”. Your assistants can no longer use it. "
             f"“{cover}” stays allowed.{inside}",
             next_url,
         )
@@ -821,7 +825,7 @@ def file_pages(kit: Kit) -> FilePages:
         cover = await still_covered(grants, file_id, root_cover())
         name = (entry.name if entry else "") or "it"
         if cover is None:
-            message = f"Removed “{name}”. The assistant can no longer use it."
+            message = f"Removed “{name}”. Your assistants can no longer use it."
         elif cover:
             message = (
                 f"Removed “{name}”, but your assistants can still use it "
@@ -1137,7 +1141,7 @@ def file_pages(kit: Kit) -> FilePages:
             else:
                 message += f" Still readable through {folders}, which {stays} shared."
         if errors:
-            first = errors[0].replace("allowlist", "list")
+            first = errors[0]
             failed = plural(len(errors))
             if done:
                 message += f" {failed} could not be changed: {first}"

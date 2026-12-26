@@ -40,7 +40,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .. import state
+from .. import child, state
+from ..words import count
 from . import fslayers, netrules, vmsafe
 from .fsrules import FileRules, RuleError
 
@@ -378,7 +379,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         offset = 0
     try:
         with _role_file(args, layers):
-            status = subprocess.call(line)  # noqa: S603 - our own argument list, no shell
+            status = child.call(line)
     finally:
         if secret_dir is not None:
             shutil.rmtree(secret_dir, ignore_errors=True)
@@ -425,11 +426,11 @@ def _marks_fit(
     what = []
     if rules.has_marks:
         n = sum(1 for r in rules.rules if r.kind == "mark")
-        what.append(f"{n} fs/mark rule{'s' if n != 1 else ''}")
+        what.append(count(n, "fs/mark rule"))
     if kept and store is not None:
         what.append(
             "every file from earlier runs" if store.everything
-            else f"{len(store)} file{'s' if len(store) != 1 else ''} marked in earlier runs"
+            else f"{count(len(store), 'file')} marked in earlier runs"
         )  # fmt: skip
     print(f"Marked files: {' and '.join(what)}; once one is read, {after}", file=sys.stderr)
     return True
@@ -484,7 +485,7 @@ def _report_clone(out: Path, folder: Path) -> None:
     if not rows:
         print(f"botrbac: the agent changed no files. Your folder is unchanged ({out}).")
     else:
-        print(f"botrbac: the agent changed {len(rows)} file{'s' if len(rows) != 1 else ''}:")
+        print(f"botrbac: the agent changed {count(len(rows), 'file')}:")
         for row in rows[:50]:
             print("  " + printable(row.replace("\t", " ", 1)))
         if len(rows) > 50:
@@ -503,7 +504,7 @@ def _report_clone(out: Path, folder: Path) -> None:
 
 def _network_line(mode: str, net: netrules.NetRules) -> str:
     n = len(net.rules)
-    rules = f"{n} network rule{'s' if n != 1 else ''}"
+    rules = count(n, "network rule")
     return {
         "rules": f"Network: only through the proxy, {rules} (anything not allowed is refused)",
         "learn": f"Network: learn mode, every public host allowed and recorded ({rules})",
@@ -613,7 +614,7 @@ def _count(rules: FileRules) -> str:
     n = len(rules.rules)
     if n == 0:
         return "No file rules: the agent will see an empty folder"
-    return f"{n} file rule{'s' if n != 1 else ''}"
+    return count(n, "file rule")
 
 
 def cmd_confine(args: argparse.Namespace) -> int:
@@ -683,6 +684,13 @@ def cmd_fs(args: argparse.Namespace) -> int:
     )
     try:
         mount(ops, args.mountpoint, foreground=True)
+    except ModuleNotFoundError as exc:
+        print(
+            f"botrbac vm fs needs the `vm` extra, which this install does not have (missing: "
+            f"{exc.name}). The sandbox image has it: docs/sandbox-vm.md.",
+            file=sys.stderr,
+        )
+        return 1
     except RuntimeError:
         # libfuse reports an error when stopped by a signal after the unmount; that is the end.
         if os.path.ismount(args.mountpoint):
@@ -723,7 +731,7 @@ def cmd_marks(args: argparse.Namespace) -> int:
             print("Give paths, or --all", file=sys.stderr)
             return 2
         gone = store.clear(None if args.all else list(args.paths))
-        print(f"Forgot {gone} mark{'s' if gone != 1 else ''} for {folder}")
+        print(f"Forgot {count(gone, 'mark')} for {folder}")
         return 0
     if store.everything:
         print(f"Every file in {folder} counts as marked (the list was unreadable or too long).")
@@ -793,7 +801,7 @@ def cmd_clone_finish(args: argparse.Namespace) -> int:
               file=sys.stderr)  # fmt: skip
         return 1
     n = len(result.files)
-    print(f"botrbac: {n} changed file{'s' if n != 1 else ''} written to the patch", file=sys.stderr)
+    print(f"botrbac: {count(n, 'changed file')} written to the patch", file=sys.stderr)
     return 0
 
 
@@ -816,7 +824,10 @@ def cmd_apply(args: argparse.Namespace) -> int:
 
 def add_parser(sub: Any) -> None:
     p = sub.add_parser("vm", help="run an agent in a sandbox that sees files only through rules")
-    vm_sub = p.add_subparsers(dest="vm_cmd", required=True)
+    # The parts the sandbox starts itself (confine, egress, isolate, fs, note, clone-*) get
+    # no `help`, and this metavar instead of every name, so `vm --help` lists only commands
+    # a person runs.
+    vm_sub = p.add_subparsers(dest="vm_cmd", required=True, metavar="COMMAND")
 
     run = vm_sub.add_parser(
         "run",
@@ -899,7 +910,7 @@ def add_parser(sub: Any) -> None:
     apply.set_defaults(fn=cmd_apply)
 
     explain = vm_sub.add_parser("explain", help="what the rules let the agent do with paths")
-    explain.add_argument("--rules", required=True)
+    explain.add_argument("--rules", required=True, help="the fs/ rules file")
     explain.add_argument("paths", nargs="*", help="paths relative to the shared folder")
     explain.add_argument(
         "--host", action="append", metavar="HOST[:PORT]", help="what net/ rules say about a host"
@@ -915,7 +926,7 @@ def add_parser(sub: Any) -> None:
     why.set_defaults(fn=cmd_why)
 
     confine = vm_sub.add_parser(
-        "confine", help="(inside the sandbox) run a command with no namespaces or mounts"
+        "confine", description="Inside the sandbox: run a command with no namespaces or mounts."
     )
     confine.set_defaults(fn=cmd_confine)
 
@@ -930,7 +941,7 @@ def add_parser(sub: Any) -> None:
     lock.add_argument("--any-port", action="store_true", help="leave the ports out")
     lock.set_defaults(fn=cmd_network_lock)
 
-    egress = vm_sub.add_parser("egress", help="(inside the sandbox) the network proxy")
+    egress = vm_sub.add_parser("egress", description="Inside the sandbox: the network proxy.")
     egress.add_argument("--rules", required=True)
     egress.add_argument("--control", help="Unix socket that receives listening sockets")
     egress.add_argument("--listen", help="also listen on HOST:PORT (for tests)")
@@ -947,7 +958,8 @@ def add_parser(sub: Any) -> None:
 
     isolate = vm_sub.add_parser(
         "isolate",
-        help="(inside the sandbox, root) run a command in a namespace with only the proxy",
+        description="Inside the sandbox, as root: run a command in a namespace with only the "
+        "proxy.",
     )
     isolate.add_argument("--control", required=True, help="the proxy's Unix socket")
     isolate.add_argument("--port", type=int, default=3128)
@@ -955,7 +967,9 @@ def add_parser(sub: Any) -> None:
     isolate.add_argument("--trust-dir", help="where the proxy wrote the run's CA")
     isolate.set_defaults(fn=cmd_isolate)
 
-    fs = vm_sub.add_parser("fs", help="(inside the sandbox) serve the rules-checked filesystem")
+    fs = vm_sub.add_parser(
+        "fs", description="Inside the sandbox: serve the rules-checked filesystem."
+    )
     fs.add_argument("--root", required=True, help="the shared folder as root sees it")
     fs.add_argument("--mountpoint", required=True)
     fs.add_argument("--rules", required=True)
@@ -983,7 +997,9 @@ def add_parser(sub: Any) -> None:
     fs.set_defaults(fn=cmd_fs)
 
     note = vm_sub.add_parser(
-        "note", help="(inside the sandbox) an agent's hook: tell the sandbox a call began or ended"
+        "note",
+        description="Inside the sandbox: an agent's hook, telling the sandbox a call began or "
+        "ended.",
     )
     note.add_argument("--agent", default="claude-code")
     note.set_defaults(fn=cmd_note)
@@ -1003,7 +1019,7 @@ def add_parser(sub: Any) -> None:
         ("clone-bundle", cmd_clone_bundle, "bundle the agent's new commits, as the agent"),
         ("clone-finish", cmd_clone_finish, "write the patch of what the agent changed"),
     ]:
-        c = vm_sub.add_parser(name, help=f"(inside the sandbox) clone mode: {text}")
+        c = vm_sub.add_parser(name, description=f"Inside the sandbox, for vm run --clone: {text}.")
         c.add_argument("--state", required=True, help="root's folder for the snapshots")
         c.add_argument(
             "--work", required=True, help="the copy (clone-bundle: as the agent sees it)"

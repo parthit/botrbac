@@ -188,10 +188,13 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
-      # requirements.txt is uv.lock's deployed set (every package pinned, with its hashes),
-      # so pip-audit reads it as it is: no resolving, no pip. Fails on any known vulnerability.
+      # requirements.txt is uv.lock's deployed set and vm/requirements.txt the sandbox image's
+      # (every package pinned, with its hashes), so pip-audit reads them as they are: no
+      # resolving, no pip. Fails on any known vulnerability.
       - name: Python dependencies (pip-audit)
-        run: uvx pip-audit==2.10.1 -r requirements.txt --no-deps --disable-pip
+        run: >-
+          uvx pip-audit==2.10.1 -r requirements.txt -r vm/requirements.txt
+          --no-deps --disable-pip
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

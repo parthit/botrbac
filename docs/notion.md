@@ -37,13 +37,17 @@ only when the database's formula reads nothing but the row's own properties. Any
 names a relation, a rollup or such a formula, or one Bot RBAC cannot follow) reads as
 `[formula hidden: it may use pages that are not allowed]`.
 
+Content nested deeper than Bot RBAC reads is marked `[nested content not shown]`. When Notion's sign-in
+service is down while a token needs refreshing, tools answer `notion_unavailable` (try again later), not
+`notion_reconnect`.
+
 ## Tools
 
 | Tool | What it does |
 |---|---|
 | `notion_list_pages` | The allowed pages and databases |
 | `notion_read_page` | Text of an allowed page (or rows of a database). Takes an id or a Notion URL |
-| `notion_search` | Notion's search (titles only), filtered to what is allowed |
+| `notion_search` | Notion's search (titles only), filtered to what is allowed. It says when there was more than it read |
 
 Those three are read-only and available to every app role. All Notion tools are registered only when
 Notion is configured on the server.

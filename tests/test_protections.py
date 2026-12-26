@@ -169,17 +169,15 @@ def test_service_create_sets_exactly_the_checked_parent(drive, service: DriveSer
     assert drive.files[created["id"]].parents == ["sub-a"]
 
 
-def test_owner_permission_calls() -> None:
+def test_the_owner_client_can_end_a_share() -> None:
     client, service = _client(GoogleOwnerDriveClient)
-    assert client.create_permission("f1", "bot@example.com", "writer") == "f1"
     client.delete_permission("f1", "perm-1")
-    (_, m1, create), (_, m2, delete) = service.calls
-    assert (m1, m2) == ("create", "delete")
-    assert create["body"] == {"type": "user", "role": "writer", "emailAddress": "bot@example.com"}
-    assert create["sendNotificationEmail"] is False
+    ((_, method, delete),) = service.calls
+    assert method == "delete"
     assert delete == {"fileId": "f1", "permissionId": "perm-1", "supportsAllDrives": True}
 
 
 def test_bot_client_has_no_permission_methods() -> None:
-    assert not hasattr(GoogleDriveClient, "create_permission")
-    assert not hasattr(LazyBotDriveClient, "create_permission")
+    for name in ("create_permission", "delete_permission"):
+        assert not hasattr(GoogleDriveClient, name)
+        assert not hasattr(LazyBotDriveClient, name)

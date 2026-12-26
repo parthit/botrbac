@@ -14,7 +14,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .drop_storage import BLOB_API_HOST, BLOB_API_PATH
 
-# The name these lines were always logged under (they moved here from dashboard.py).
+# Logged under the dashboard's name, which log searches use.
 logger = logging.getLogger("scoped_drive_mcp.dashboard")
 
 # Connect Notion posts a form that redirects to Notion's consent screen, which may pass

@@ -15,7 +15,7 @@
     <li>If it is a work account, make sure your employer allows it.</li>
     <li>Don’t use it to break the law, to reach other people’s data, to send spam, or to get around the
         limits here. Good-faith security research is welcome; see
-        <a href="https://github.com/parthit/botrbac/blob/main/SECURITY.md">the security policy</a>.</li>
+        {% if site.repo_url.startswith("https://github.com/") %}<a href="{{ site.repo_url }}/blob/main/SECURITY.md" rel="noopener">the security policy</a>{% else %}the security policy in <a href="{{ site.repo_url }}" rel="noopener">the source repository</a>{% endif %}.</li>
   </ul>
   <h2>Your content</h2>
   <p>Your files stay yours, in the service they are in. You let us read and change them only as far as
@@ -42,8 +42,10 @@
      before it applies. If you keep using the service after that, you accept it.</p>
   <h2>The code</h2>
   <p>The code is open source under the
-     <a href="https://github.com/parthit/botrbac/blob/main/LICENSE">MIT license</a>, which covers running
+     <a href="{% if site.repo_url.startswith("https://github.com/") %}{{ site.repo_url }}/blob/main/LICENSE{% else %}https://opensource.org/license/mit{% endif %}" rel="noopener">MIT license</a>, which covers running
      your own copy. Bot RBAC is not made or endorsed by Google or any other service it connects to.</p>
-  <p class="muted">Last updated December 21, 2026.</p>
+  <h2 id="contact">Contact</h2>
+  <p>{% if site.contact %}Write to <a href="mailto:{{ site.contact }}">{{ site.contact }}</a>.{% else %}Write to the support email shown on the Google sign-in screen.{% endif %}</p>
+  <p class="muted">Last updated December 25, 2026.</p>
 </div>
 {% endblock %}
