@@ -10,8 +10,6 @@ import { PART_NAMES } from "./parts.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 // A fixed PORT, for debugging one of them, cannot be shared.
 const { PORT: _, ...env } = process.env;
-// TEMPORARY, to be reverted: finds out why a person's new tab sometimes keeps an error page.
-const probe = (more) => { Object.assign(env, more); return run("probe.mjs"); };
 
 function run(script, ...args) {
   const started = Date.now();
@@ -30,7 +28,7 @@ function run(script, ...args) {
   });
 }
 
-const passed = await Promise.all([probe({ N: "250" }), probe({ N: "250" }), probe({ N: "120", PRE: "1" })]);
+const passed = await Promise.all([...PART_NAMES.map((name) => run("run.mjs", name)), run("pages.mjs")]);
 const failed = passed.filter((ok) => !ok).length;
 console.log(failed ? `${failed} of ${passed.length} failed` : `all ${passed.length} passed`);
 process.exit(failed ? 1 : 0);
