@@ -3,6 +3,7 @@ denying one, and the activity log.
 """
 
 import re
+import time
 from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Any
@@ -42,6 +43,10 @@ from .kit import FormHandler, Handler, Kit
 
 # A connection tag on an Activity row (audit.app_tag).
 _APP_TAG = re.compile(r"[0-9a-f]{12}")
+# Requests denied in one go: as many as Inbox and Requests list.
+DENY_LIMIT = 100
+# Seconds spent asking whether a denied item is open some other way.
+OPEN_CHECK_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -53,6 +58,7 @@ class RequestPages:
     request_detail: Handler
     request_approve: FormHandler
     request_deny: FormHandler
+    requests_deny: FormHandler
     activity: Handler
 
 
@@ -374,6 +380,61 @@ def request_pages(kit: Kit) -> RequestPages:
             return after_decision(form, req, ok=False)
         return after_decision(form, req)
 
+    async def requests_deny(request: Request, form: dict[str, str]) -> Response:
+        """Deny the ticked requests (Inbox and Requests), each the way its own Deny does.
+        One that was decided meanwhile, or is gone, is skipped and keeps its decision."""
+        back = "/requests" if form.get("next") == "/requests" else "/inbox"
+        ids = list(dict.fromkeys(str(v) for v in (await request.form()).getlist("request") if v))
+        if not ids:
+            flash(request, "error", "Tick at least one request first.")
+            return RedirectResponse(back, status_code=303)
+        if len(ids) > DENY_LIMIT:
+            flash(request, "error", f"Choose at most {DENY_LIMIT} requests at a time.")
+            return RedirectResponse(back, status_code=303)
+
+        def run() -> tuple[int, list[str], bool]:
+            grants = ctx.grants()
+            denied = []
+            for rid in ids:
+                # Read just before it is decided, so an approval made meanwhile stands.
+                req = ctx.requests.get(rid)
+                if req is None:
+                    continue
+                try:
+                    grants.deny(req)
+                except GrantError:
+                    continue
+                denied.append(req)
+            still_open: list[str] = []
+            until = time.monotonic() + OPEN_CHECK_SECONDS
+            for req in denied:
+                if not req.file_id:
+                    continue
+                if time.monotonic() > until:
+                    return len(denied), still_open, False
+                through = already_open(req)
+                if through and through not in still_open:
+                    still_open.append(through)
+            return len(denied), still_open, True
+
+        done, still_open, checked = await blocking(run)
+        skipped = len(ids) - done
+        said = f"{done} {'request' if done == 1 else 'requests'} denied."
+        if skipped:
+            said += f" {skipped} already decided or expired."
+        if still_open:
+            names = ", ".join(f"“{name}”" for name in still_open[:3])
+            if len(still_open) > 3:
+                names += f" and {len(still_open) - 3} more"
+            said += (
+                f" Assistants can still open some of these: {names} on your Allowed list. "
+                "To close them, choose Remove in Files."
+            )
+        elif not checked:
+            said += " Items already on your Allowed list stay open: see Files, Allowed."
+        flash(request, "error" if still_open or not done else "ok", said)
+        return RedirectResponse(back, status_code=303)
+
     def activity_names(records: list[dict[str, Any]]) -> dict[str, Any]:
         """Names for the ids on this page, from what this person already has: their two
         lists, their requests, and (for a few ids) their own Drive. The log keeps ids only."""
@@ -510,5 +571,6 @@ def request_pages(kit: Kit) -> RequestPages:
         request_detail=request_detail,
         request_approve=request_approve,
         request_deny=request_deny,
+        requests_deny=requests_deny,
         activity=activity,
     )

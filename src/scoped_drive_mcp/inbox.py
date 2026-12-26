@@ -65,6 +65,8 @@ class InboxItem:
     quote_label: str = ""
     # An access request whose one-click Approve and Deny the Requests page also offers.
     request: Any = None
+    # The access request itself while it waits: several can be ticked and denied together.
+    asked: Any = None
     # Who asked, as Approve and Deny name them.
     who: str = ""
     # What the one-click Approve asks before it allows `request`'s item.
@@ -152,6 +154,8 @@ def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[Inbo
         mime = getattr(r, "mime_type", None)
         if mime and not r.is_onedrive:
             facts.insert(2, ("Type", _type_label(mime)))
+        if pending:
+            item.asked = r
         # Same rule as the Requests page (AccessRequest.one_click).
         if pending and r.one_click:
             item.request = r

@@ -18,7 +18,7 @@ something here doesn't match what you see, [open an issue](https://github.com/pa
 | Give an assistant another file | **Files → Add from Google Drive**, pick it in Google's window. Or let the assistant ask: approve its link |
 | Take a file away | **Files → Allowed → Remove**. The next request for it is refused within about 2 seconds |
 | Allow a whole folder | Pick the folder and allow it. Everything inside it is on your list. Google may still need you to pick some files in it ([below](#when-something-doesnt-work)) |
-| Approve or deny a request | Open the link the assistant showed you, or **Inbox**. Requests expire after 7 days |
+| Approve or deny a request | Open the link the assistant showed you, or **Inbox**. Tick several there to deny them together. Requests expire after 7 days |
 | Change what an assistant may do | **Connections → Assistants**, its card, **Access level**: Read only, Read and edit, or Full |
 | Give one agent only some files | Make a file list and connect the agent to its address ([roles.md](roles.md)) |
 | See what assistants did | **Activity**: reads, changes, refusals and approvals, newest first (the last 500). Never file contents |

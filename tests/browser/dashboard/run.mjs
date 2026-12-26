@@ -294,6 +294,53 @@ try {
     assert.equal(await page.evaluate(kept), String(before - 1));
   });
 
+  await click("The open Inbox shows a new request by itself, and several are denied at once", async () => {
+    const ask = (what) => call("request_access", { description: what, reason: "browser test" });
+    const row = (what) => page.locator(".inbox-list li", { hasText: what });
+    const box = (what) => row(what).getByRole("checkbox");
+    await page.context().grantPermissions(["notifications"], { origin: base });
+    await page.goto(`${base}/inbox`);
+    await page.evaluate(() => navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready));
+    const devtools = await page.context().newCDPSession(page);
+    const worker = new Promise((resolve) => devtools.on("ServiceWorker.workerRegistrationUpdated", (e) => e.registrations[0] && resolve(e.registrations[0].registrationId)));
+    await devtools.send("ServiceWorker.enable");
+    const push = async () => devtools.send("ServiceWorker.deliverPushMessage", { origin: base, registrationId: await worker, data: '{"item":"request:x"}' });
+    const count = () => page.locator("#site-nav .count").first().textContent();
+    const before = Number((await page.locator("#site-nav .count").count()) ? await count() : 0);
+
+    await ask("Alpha memo");
+    await ask("Beta memo");
+    assert.equal(await row("Alpha memo").count(), 0);
+    await page.evaluate(() => (window.samePage = true));
+    await push();
+    await row("Beta memo").waitFor();
+    assert.equal(Number(await count()), before + 2);
+
+    // A tick, and the bar that goes with it, stay when the next one comes in.
+    await box("Alpha memo").check();
+    await ask("Gamma memo");
+    await push();
+    await row("Gamma memo").waitFor();
+    assert.ok(await box("Alpha memo").isChecked());
+    assert.ok(await page.evaluate(() => window.samePage), "the page was loaded again");
+    await box("Beta memo").check();
+    await page.getByText("2 requests selected").waitFor();
+    await page.locator("#batch-requests").getByRole("button", { name: "Deny 2" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: /Deny/ }).click();
+    await page.getByText("2 requests denied.").first().waitFor();
+    assert.equal(await row("Alpha memo").count(), 0);
+    assert.equal(await row("Gamma memo").count(), 1);
+    assert.equal(Number(await count()), before + 1);
+
+    // Coming back to a page left open is enough, without a notification.
+    await page.clock.install();
+    await page.goto(`${base}/inbox`);
+    await ask("Delta memo");
+    await page.clock.runFor(6000);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await row("Delta memo").waitFor();
+  });
+
   await click("Disconnect refuses the assistant from its next call", async () => {
     assert.equal((await call("list_allowed")).status, 200);
     await page.goto(`${base}/connections#assistants`);

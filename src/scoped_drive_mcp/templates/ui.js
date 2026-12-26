@@ -12,7 +12,8 @@
   var nav = document.getElementById("site-nav");
   // The number on the app's icon (a Home Screen or installed app): what the Inbox shows.
   // It is kept for sw.js too, which adds one for each notification until a page is opened.
-  if (nav && nav.hasAttribute("data-inbox-count") && navigator.setAppBadge) {
+  function iconCount() {
+    if (!nav || !nav.hasAttribute("data-inbox-count") || !navigator.setAppBadge) return;
     var inboxCount = parseInt(nav.getAttribute("data-inbox-count"), 10) || 0;
     // 0 takes the number away. A browser that does not allow it changes nothing here.
     navigator.setAppBadge(inboxCount).catch(function () {});
@@ -22,6 +23,8 @@
       }).catch(function () {});
     }
   }
+  iconCount();
+  window.__iconCount = iconCount;
   if (navBtn && nav) {
     // The phone menu is a fixed overlay: close it on Escape, on a click or tap outside it,
     // and when focus moves past it, so focus never sits on content hidden underneath.
@@ -1333,12 +1336,10 @@
 })();
 
 // Tick several items and act on them together (Files, Allowed; Files, Google Drive;
-// Sharing, Shared by me; markup in _batch.html). Without JavaScript the bar is a plain
+// Sharing, Shared by me; Inbox and Requests; markup in _batch.html). Without JavaScript the bar is a plain
 // form that is always shown. Here it appears once something is ticked, each button counts
 // the ticked items it would change, and anything that takes access away asks first.
 (function () {
-  function items(n) { return n + (n === 1 ? " item" : " items"); }
-
   // Live search draws a new list (and bar) into the page: it calls this again for them.
   function initBatch(root) {
     Array.prototype.forEach.call(root.querySelectorAll("form[data-batch]"), setUp);
@@ -1347,7 +1348,7 @@
   // One listener each for the page, not one per bar, so redrawn bars don't pile them up.
   document.addEventListener("change", function (event) {
     var t = event.target;
-    if (!t || t.name !== "file_id" || !t.getAttribute("form")) return;
+    if (!t || !t.classList || !t.classList.contains("batch-check") || !t.getAttribute("form")) return;
     var form = document.getElementById(t.getAttribute("form"));
     if (form && form.__batchUpdate) form.__batchUpdate();
   });
@@ -1362,11 +1363,13 @@
     if (form.__batchReady) return;
     form.__batchReady = true;
     var id = form.id;
+    var noun = form.getAttribute("data-batch") || "item";
+    function items(n) { return n + " " + noun + (n === 1 ? "" : "s"); }
     var all = document.querySelector('[data-batch-all="' + id + '"]');
     var count = form.querySelector("[data-batch-count]");
     var clear = form.querySelector("[data-batch-clear]");
     var buttons = form.querySelectorAll("button[name=action]");
-    function boxes() { return document.querySelectorAll('input[name=file_id][form="' + id + '"]'); }
+    function boxes() { return document.querySelectorAll('input.batch-check[form="' + id + '"]'); }
     function ticked() { return Array.prototype.filter.call(boxes(), function (b) { return b.checked; }); }
     function applies(button, box) {
       var needs = button.getAttribute("data-batch-needs");
@@ -2125,4 +2128,111 @@
       form.addEventListener("submit", function (event) { event.preventDefault(); save(); });
     });
   })();
+})();
+
+// ---- New things show by themselves -------------------------------------------------
+// A page left open (an app on the Home Screen most of all) kept the list and the counts it
+// was opened with. When a notification comes in (sw.js) or the page is looked at again, the
+// page is fetched in the background: the menu's count and the icon's number are set, and on
+// Inbox and Requests the [data-fresh] parts are swapped in. The open item, ticks, the scroll
+// position and keyboard focus stay.
+(function () {
+  var nav = document.getElementById("site-nav");
+  if (!nav || !window.fetch || !window.DOMParser) return;
+  var LISTS = location.pathname === "/inbox" || location.pathname === "/requests";
+  var GAP = 5000; // coming back to the page several times in a row asks once
+  var last = Date.now();
+  var asking = false;
+  var again = false;
+  var timer = 0;
+  var drawn = {};
+
+  function address() {
+    if (!LISTS) return "/inbox?peek=1";
+    var url = new URL(location.href);
+    url.searchParams.set("peek", "1"); // looking is not reading: the open item isn't marked read
+    return url.pathname + url.search;
+  }
+
+  // A question on screen, or a page on its way: not the moment to change what is under it.
+  function busy() {
+    return !!document.querySelector('dialog[open], main[aria-busy="true"], main [aria-busy="true"]');
+  }
+
+  function counts(fresh) {
+    var next = fresh.getElementById("site-nav");
+    [[".nav-toggle", document, fresh], ['a[href="/inbox"]', nav, next]].forEach(function (one) {
+      var now = one[1].querySelector(one[0]);
+      var then = one[2].querySelector(one[0]);
+      if (now && then) now.innerHTML = then.innerHTML;
+    });
+    if (!next.hasAttribute("data-inbox-count")) return;
+    nav.setAttribute("data-inbox-count", next.getAttribute("data-inbox-count"));
+    window.__iconCount();
+  }
+
+  function swap(fresh) {
+    var parts = [];
+    Array.prototype.forEach.call(document.querySelectorAll("[data-fresh]"), function (now) {
+      var name = now.getAttribute("data-fresh");
+      var next = fresh.querySelector('[data-fresh="' + name + '"]');
+      if (!next || drawn[name] === next.innerHTML) return;
+      drawn[name] = next.innerHTML;
+      parts.push([now, next.innerHTML]);
+    });
+    if (!parts.length) return;
+    var ticked = {};
+    Array.prototype.forEach.call(document.querySelectorAll(".batch-check[value]:checked"), function (b) {
+      ticked[b.value] = true;
+    });
+    var focused = document.activeElement;
+    var inside = focused && focused.closest("[data-fresh]");
+    var href = focused && focused.getAttribute("href");
+    var value = focused && focused.classList.contains("batch-check") && focused.getAttribute("value");
+    parts.forEach(function (part) { part[0].innerHTML = part[1]; });
+    Array.prototype.forEach.call(document.querySelectorAll(".batch-check[value]"), function (b) {
+      if (ticked[b.value]) b.checked = true;
+    });
+    if (inside && !document.contains(focused)) {
+      var same = Array.prototype.filter.call(inside.querySelectorAll("a[href], .batch-check[value]"), function (el) {
+        return href ? el.getAttribute("href") === href : !!value && el.value === value;
+      })[0];
+      if (same) same.focus({ preventScroll: true });
+    }
+    window.__initBatch(document);
+    window.__localTimes();
+  }
+
+  function look() {
+    window.clearTimeout(timer);
+    if (asking) { again = true; return; }
+    if (busy()) { timer = window.setTimeout(look, 2000); return; }
+    asking = true;
+    last = Date.now();
+    fetch(address(), { headers: { Accept: "text/html" }, credentials: "same-origin", cache: "no-store" })
+      .then(function (response) { return response.ok ? response.text() : ""; })
+      .then(function (html) {
+        var fresh = new DOMParser().parseFromString(html, "text/html");
+        // Signed out, or an error page: leave the page as it is.
+        if (!fresh.getElementById("site-nav")) return;
+        if (busy()) { again = true; return; }
+        counts(fresh);
+        if (LISTS) swap(fresh);
+      })
+      .catch(function () {}) // offline: the next look tries again
+      .then(function () {
+        asking = false;
+        if (again) { again = false; timer = window.setTimeout(look, 1000); }
+      });
+  }
+
+  if (navigator.serviceWorker) {
+    navigator.serviceWorker.addEventListener("message", function (event) {
+      if (event.data === "inbox") look();
+    });
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && Date.now() - last > GAP) look();
+  });
+  window.addEventListener("pageshow", function (event) { if (event.persisted) look(); });
 })();

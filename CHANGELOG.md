@@ -32,6 +32,7 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- **Deny several requests at once.** With two or more waiting, tick them in **Inbox** or **Requests** and choose **Deny**.
 - `/.well-known/security.txt` says where to report a security problem: GitHub's private form, and `CONTACT_EMAIL` when
   it is set.
 
@@ -69,6 +70,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- An Inbox left open, such as the app on your Home Screen, shows a new request and the new count by itself. Before, it
+  kept the old list until you went to another page.
 - The privacy policy lists what it left out: the folder, git repository, branch and commit on Terminal activity, the
   endpoints and notes kept about an API key, what assistants say they are doing and have checked out, and the address
   you send Terminal activity to. It says which records are not encrypted, states this server's own times for sent files

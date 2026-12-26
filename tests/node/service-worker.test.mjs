@@ -6,9 +6,12 @@ import vm from "node:vm";
 
 const SOURCE = readFileSync(new URL("../../src/scoped_drive_mcp/templates/sw.js", import.meta.url), "utf8");
 
-function worker({ kept, badges = true, cacheWorks = true } = {}) {
+function worker({ kept, badges = true, cacheWorks = true, pages = 0, shows = true } = {}) {
   const on = {};
-  const seen = { badge: [], shown: [] };
+  const seen = { badge: [], shown: [], told: [] };
+  const open = Array.from({ length: pages }, () => ({
+    postMessage: (m) => void seen.told.push([m, seen.badge.length]),
+  }));
   const store = new Map(kept === undefined ? [] : [["/badge", kept]]);
   const cache = {
     match: async (key) => (store.has(key) ? new Response(store.get(key)) : undefined),
@@ -16,7 +19,13 @@ function worker({ kept, badges = true, cacheWorks = true } = {}) {
   };
   const self = {
     addEventListener: (name, run) => (on[name] = run),
-    registration: { showNotification: async (title, options) => void seen.shown.push(options) },
+    registration: {
+      showNotification: async (title, options) => {
+        if (!shows) throw new TypeError("not allowed");
+        seen.shown.push(options);
+      },
+    },
+    clients: { matchAll: async () => open },
     navigator: badges ? { setAppBadge: async (n) => void seen.badge.push(n) } : {},
     caches: { open: async () => { if (!cacheWorks) throw new Error("no storage"); return cache; } },
   };
@@ -50,4 +59,16 @@ test("a browser with no icon number, or no storage, still shows the notification
     assert.equal(w.seen.shown[0].body, "An assistant is asking for access");
     assert.deepEqual(w.seen.badge, []);
   }
+});
+
+test("open pages are told, after the number is kept, and nothing about what came in", async () => {
+  const w = worker({ kept: "2", pages: 2 });
+  await w.push("request:secret-id");
+  assert.deepEqual(w.seen.told, [["inbox", 1], ["inbox", 1]]);
+});
+
+test("open pages are told even when the notification could not be shown", async () => {
+  const w = worker({ pages: 1, shows: false });
+  await assert.rejects(w.push("request:a"));
+  assert.deepEqual(w.seen.told, [["inbox", 0]]);
 });

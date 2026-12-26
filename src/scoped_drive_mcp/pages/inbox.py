@@ -71,14 +71,15 @@ def inbox_pages(kit: Kit) -> InboxPages:
         except Exception:
             return False
 
-    def load(email: str, open_key: str) -> tuple[list[InboxItem], InboxItem | None]:
+    def load(email: str, open_key: str, peek: bool) -> tuple[list[InboxItem], InboxItem | None]:
         items = collect(email)
         marks = ReadMarks(ctx.store)
         loaded = marks.load()
         ReadMarks.apply(items, loaded)
         chosen = next((item for item in items if item.key == open_key), None)
         # Opening an item reads it. One that waits for a decision stays unread until then.
-        if chosen is not None and chosen.unread and not chosen.waiting:
+        # A page that only looks for news (`peek`, ui.js) reads nothing.
+        if chosen is not None and chosen.unread and not chosen.waiting and not peek:
             marks.mark_read(items, chosen.key, loaded)
         return items, chosen
 
@@ -86,7 +87,8 @@ def inbox_pages(kit: Kit) -> InboxPages:
         email = str(request.session.get("owner") or "")
         show = "all" if request.query_params.get("show") == "all" else ""
         open_key = request.query_params.get("item") or ""
-        items, chosen = await blocking(load, email, open_key)
+        peek = request.query_params.get("peek") == "1"
+        items, chosen = await blocking(load, email, open_key, peek)
         push_hint = await blocking(push_off, email)
         unread = [item for item in items if item.unread]
         # The open item stays in the Unread list after reading it, so the list doesn't jump.

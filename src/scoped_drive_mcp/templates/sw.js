@@ -1,5 +1,5 @@
-// Bot RBAC's service worker: shows push notifications and the number on the app's icon,
-// nothing else. It has no fetch handler, so it never answers or caches a page request.
+// Bot RBAC's service worker: shows push notifications and the number on the app's icon, and
+// tells open pages that something came in (ui.js then looks), nothing else. It has no fetch handler, so it never answers or caches a page request.
 //
 // A push carries only an Inbox key ({"item": "request:<id>"}). The words shown are fixed
 // here, so no app name, file name or assistant's words reach the lock screen.
@@ -28,6 +28,13 @@ function countOne() {
   }).catch(function () {}); // the notification is what matters
 }
 
+// Open pages look again by themselves. The message says nothing about what came in.
+function tellPages() {
+  return self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (wins) {
+    wins.forEach(function (w) { w.postMessage("inbox"); });
+  }).catch(function () {});
+}
+
 self.addEventListener("push", function (event) {
   var item = "";
   try {
@@ -44,7 +51,7 @@ self.addEventListener("push", function (event) {
       badge: "/icons/icon-192.png",
       tag: item || "inbox",
       data: { item: item }
-    }).then(countOne)
+    }).then(countOne).finally(tellPages) // also when it could not be shown
   );
 });
 
