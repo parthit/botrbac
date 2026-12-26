@@ -550,11 +550,16 @@ def cmd_shell_init(args: argparse.Namespace) -> int:
 def cmd_wrap(args: argparse.Namespace) -> int:
     from pathlib import Path
 
-    from .coverage import AgentConfig, known_configs, wrap
+    from . import genuine
+    from .agents import AGENTS
+    from .coverage import GATEWAY_NAME, AgentConfig, known_configs, wrap
 
     kind = "codex" if args.agent == "codex" else "json"
-    if args.file:
-        targets = [AgentConfig(args.agent, Path(args.file).expanduser(), kind)]
+    path = Path(args.file).expanduser() if args.file else None
+    if not (path and path.is_absolute()) and _folder_is_gone():
+        return 1
+    if path:
+        targets = [AgentConfig(args.agent, path, kind)]
     else:
         targets = [c for c in known_configs() if c.agent == args.agent and c.path.exists()]
         if args.agent == "claude-code":
@@ -563,6 +568,7 @@ def cmd_wrap(args: argparse.Namespace) -> int:
             targets = [c for c in targets if c.path.name == wanted] or (
                 [] if args.user else [AgentConfig("claude-code", Path.cwd() / ".mcp.json", "json")]
             )
+    failed = False
     if not targets:
         print(f"No {args.agent} config found. Give one with --file PATH.", file=sys.stderr)
         return 1
@@ -581,6 +587,8 @@ def cmd_wrap(args: argparse.Namespace) -> int:
             print(f"  {did[result['gateway']][not args.dry_run]} the botrbac gateway")
         elif not result["moved"] and not result.get("name_taken"):
             print("  Already set up: nothing to move")
+        if result.get("replaced"):
+            print(f"  The gateway takes the place of another server called {GATEWAY_NAME}")
         for name in result["kept"]:
             print(f"  Left {name} as it is (botrbac cannot run it): it stays unguarded")
         for name in result.get("assumed_http") or []:
@@ -595,7 +603,27 @@ def cmd_wrap(args: argparse.Namespace) -> int:
             print(f"  Now delete {table} from that file so Codex only uses botrbac")
         if result["backup"]:
             print(f"  Backup: {result['backup']}")
-    return 0
+        if args.dry_run or result.get("name_taken") or args.agent not in AGENTS:
+            continue
+        # What the hook will make of the file as it is now.
+        for what, remedy in genuine.report(only=target):
+            print(f"  Not put right: {what}. To fix it: {remedy}")
+            failed = True
+    return 1 if failed else 0
+
+
+def _folder_is_gone() -> bool:
+    """Whether the folder this command was started in was deleted, after saying so."""
+    try:
+        os.getcwd()
+        return False
+    except OSError:
+        print(
+            "botrbac: the folder you are in is not there any more. Go to another folder and "
+            "run this again.",
+            file=sys.stderr,
+        )
+        return True
 
 
 def cmd_add_gateway(args: argparse.Namespace) -> int:
@@ -716,6 +744,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     """Exit code 0: nothing to fix. 1: a `fail` check, or an unguarded server."""
     from .coverage import GATEWAY_NAME, unguarded
 
+    if _folder_is_gone():
+        return 1
     as_json = bool(getattr(args, "json", False))
     lines: list[str] = []
 
@@ -826,9 +856,14 @@ def cmd_tab_guard(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    from .check import run
+    from . import check, deadline
 
-    return run(args.agent, args.tool, args.block_unguarded, args.format)
+    def run() -> int:
+        return check.run(args.agent, args.tool, args.block_unguarded, args.format)
+
+    if not args.own_process:
+        return run()
+    return deadline.in_child(run, lambda: check.too_slow(args.agent, args.format))
 
 
 def cmd_hooks(args: argparse.Namespace) -> int:
@@ -1279,6 +1314,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    own_process = argv is None  # started as a command, not called from Python
     argv = list(sys.argv[1:] if argv is None else argv)
     # Everything after the first `--` is a command to run, never botrbac's own options.
     tail: list[str] = []
@@ -1291,6 +1327,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     args = parser.parse_args(argv)
     args.command_line = tail
+    args.own_process = own_process
     try:
         if args.home:
             # Wins over BOTRBAC_HOME; children (an agent under `botrbac run`) get it too.

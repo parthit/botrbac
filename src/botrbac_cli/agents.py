@@ -352,7 +352,7 @@ def detected(cwd: Path | None = None) -> list[str]:
 def has_gateway(agent: str, cwd: Path | None = None) -> bool:
     from .coverage import known_configs
 
-    folders = genuine.working_folders(cwd)
+    folders = genuine.folders_here(cwd)
     return any(
         not genuine.why_not(spec, genuine.is_own(config.path), folders)
         for config in known_configs(cwd)

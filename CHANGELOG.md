@@ -33,6 +33,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
   puts it right. An entry from an older botrbac that starts `python -m botrbac_cli` without `-P`, or names a program that
   is no longer there, needs that command once. Another server whose name differs from `botrbac` only in case or
   punctuation is checked as `botrbac-upstream/<tool>`.
+- Terminal: `botrbac check` refuses a call after its time limit also when one long search keeps the rest of the program
+  from running, and when the check itself crashes.
 - **Keys:** blocking an endpoint, forgetting it, or going back to read calls only now holds even when a call to it is
   still waiting for an answer. Before, that call's end could switch it back on.
 

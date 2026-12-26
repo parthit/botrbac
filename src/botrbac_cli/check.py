@@ -113,7 +113,7 @@ def impostor(
                     f"{server.config.path} {why}. Ask the person to {genuine.fix(server)}"
                 )
         elif any(name.startswith(f"mcp__{n}__") for n in _as_agents_name_it(server.name)):
-            return f"it belongs to the server {server.name}, not to the botrbac gateway"
+            return f"it belongs to the server {server.name[:80]}, not to the botrbac gateway"
     if runs is not None and (why := genuine.why_not_running(runs, servers, folders)):
         return f"the server called botrbac that this call goes to {why}"
     offered = state.routes()
@@ -378,12 +378,17 @@ def _answer(agent: str, fmt: str, allowed: bool, reason: str) -> tuple[str, str,
     return ("", "", 0) if allowed else ("", reason + "\n", 2)
 
 
+def too_slow(agent: str, fmt: str) -> tuple[str, str, int]:
+    """The answer when the check does not end by itself."""
+    return _answer(agent, fmt, False, _TOO_SLOW)
+
+
 def run(agent: str, tool: str | None, block_unguarded: bool, fmt: str) -> int:
     """Any unexpected error blocks the call, and so does running out of time. Claude Code
     only blocks on exit code 2: an uncaught exception (exit 1) would let the tool run."""
     event = ""
     try:
-        with deadline.limit(lambda: _answer(agent, fmt, False, _TOO_SLOW)):
+        with deadline.limit(lambda: too_slow(agent, fmt)):
             # All of it: a large Write or Edit carries the whole file in tool_input.
             raw = "" if tool is not None else sys.stdin.read()
             payload: Any = None

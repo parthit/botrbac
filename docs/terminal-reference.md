@@ -364,7 +364,14 @@ How much else an entry may hold depends on whose file it is:
 
 Two entries that used to be left alone need the command that the refusal and `botrbac doctor` name: one an older
 botrbac wrote without `-P` when `botrbac` was not on `PATH` (a file in the project could run in its place), and
-one whose program is no longer there. A server the agent gets from somewhere those files do not show
+one whose program is no longer there.
+
+The hook reads only so much of a project: ordinary files, up to 1 MB each (250 KB for Codex's, 100 KB for the
+front matter of a subagent), 8 MB and 5,000 entries in the subagents' folders in all. Past that, or for a pipe or
+a device in a file's place, the gateway's tools are refused and the refusal names the file. `botrbac wrap` says
+`Not put right`, with the fix, when the file it changed still holds a `botrbac` that is not the real one.
+
+A server the agent gets from somewhere those files do not show
 (a plugin, a command-line flag) is only held to the list of tools.
 
 ## Browser extensions: `site/<host>`

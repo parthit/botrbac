@@ -110,6 +110,8 @@ sys.exit(c.run({agent!r}, None, False, {fmt!r}))
 """
 _STUCK_IN_PYTHON = "while True: pass"
 _STUCK_IN_A_SEARCH = "re.search('(a+)+b', 'a' * 60)"
+# Many short searches, one from each place in the text, not one long one.
+_STUCK_IN_MANY_SEARCHES = "re.search(r'a[^\\n]*:', 'a' * 400_000)"
 # No signal ends these: the handler only runs when the main thread runs Python again.
 _STUCK_OUTSIDE = (
     "import signal; signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGALRM]); time.sleep(60)"
@@ -135,7 +137,11 @@ def _hook(slow: str, agent: str = "claude-code", fmt: str = "exit-code", **stdin
 
 @pytest.mark.skipif(os.name == "nt", reason="needs signals")
 @pytest.mark.parametrize(
-    "slow", [_STUCK_IN_PYTHON, _STUCK_IN_A_SEARCH, _STUCK_OUTSIDE, _CATCHES_ERRORS]
+    "slow",
+    [
+        *(_STUCK_IN_PYTHON, _STUCK_IN_A_SEARCH, _STUCK_IN_MANY_SEARCHES),
+        *(_STUCK_OUTSIDE, _CATCHES_ERRORS),
+    ],
 )
 def test_a_check_that_takes_too_long_blocks_the_call(slow) -> None:
     done, _ = _hook(slow)
@@ -149,6 +155,44 @@ def test_a_late_answer_is_in_the_agents_own_form() -> None:
         assert json.loads(done.stdout)["decision"] == "deny"
         done, _ = _hook(slow, agent="cursor")
         assert json.loads(done.stdout)["permission"] == "deny"
+
+
+_MAIN = """
+import os, re, signal, sys
+import botrbac_cli.check as c, botrbac_cli.deadline as d
+from botrbac_cli.main import main
+d.SECONDS, d.GRACE, d.LAST = 0.5, 0.5, 0.5
+def slow(*a, **k):
+    {slow}
+    return True, "ok"
+c._check = slow
+sys.argv[1:] = ["check", *{args!r}]
+sys.exit(main())
+"""
+
+
+def _command(slow: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - this Python, a fixed script
+        [sys.executable, "-c", _MAIN.format(slow=slow, args=args or ("--agent", "claude-code"))],
+        input='{"tool_name": "Bash"}', capture_output=True, text=True, timeout=50, check=False,
+    )  # fmt: skip
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
+def test_the_command_ends_a_check_that_nothing_inside_it_can_end() -> None:
+    """One search in many megabytes: no signal is seen and no thread runs until it ends."""
+    # About ten minutes of searching: _command fails if it is waited for.
+    done = _command(r"re.search(r'[^\\n]*:', 'a' * 30_000_000)")
+    assert done.returncode == 2 and "did not finish" in done.stderr
+    done = _command(r"re.search(r'[^\\n]*:', 'a' * 30_000_000)", "--agent", "cursor")
+    assert json.loads(done.stdout)["permission"] == "deny"
+    for crash in ("os.abort()", "os.kill(os.getpid(), signal.SIGKILL)", "sys.exit(0)"):
+        done = _command(crash)
+        assert done.returncode == 2, crash
+    # An ordinary answer comes through as it is.
+    assert _command("pass").returncode == 0
+    done = _command("return False, 'no'")
+    assert (done.returncode, done.stderr) == (2, "no\n")
 
 
 def test_a_call_that_never_arrives_is_blocked() -> None:

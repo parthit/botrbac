@@ -18,7 +18,7 @@ import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from . import state
 from .patterns import RESERVED_SERVERS, normalize_server
@@ -169,22 +169,50 @@ def read_servers(config: AgentConfig) -> dict[str, Any]:
     return {str(k): v for k, v in found.items() if isinstance(v, dict)}
 
 
-def load(config: AgentConfig, strict: bool = False) -> dict[str, Any]:
-    """The file as a table, {} when there is none or it is empty. Raises UnreadableConfig.
-    `strict` also refuses a key that stands twice in one JSON object: programs differ on
-    which of the two they take."""
+def open_file(path: Path) -> BinaryIO | None:
+    """An ordinary file to read, None when there is none. Raises UnreadableConfig for
+    anything else: a pipe or a device could keep the reader waiting for ever."""
     try:
-        # As Node reads a file: a byte that is not UTF-8 does not hide the rest of it.
-        text = config.path.read_bytes().decode("utf-8-sig", errors="replace")
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise UnreadableConfig(f"{path} cannot be read (it is not an ordinary file)")
+        # Should a pipe take its place just now, opening it does not wait either.
+        handle = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
     except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        raise UnreadableConfig(f"{path} cannot be read ({exc.strerror})") from exc
+    return os.fdopen(handle, "rb")
+
+
+def load(config: AgentConfig, limit: int | None = None) -> dict[str, Any]:
+    """The file as a table, {} when there is none or it is empty. Raises UnreadableConfig.
+    `limit` is for a project's file: one with more bytes is refused, and so is a key that
+    stands twice in one JSON object, as programs differ on which of the two they take."""
+    handle = open_file(config.path)
+    if handle is None:
         return {}
+    try:
+        with handle:
+            raw = handle.read() if limit is None else handle.read(limit + 1)
     except OSError as exc:
         raise UnreadableConfig(f"{config.path} cannot be read ({exc.strerror})") from exc
+    if limit is not None and len(raw) > limit:
+        raise UnreadableConfig(f"{config.path} is too large to check")
+    # As Node reads a file: a byte that is not UTF-8 does not hide the rest of it.
+    text = raw.decode("utf-8-sig", errors="replace")
     if not text.strip():
         return {}
     json_file = config.kind == "json"
+    # Reading `a.b.c = 1` takes tomllib the square of its parts.
+    deep = not json_file and any(line.count(".") > MAX_TOML_DOTS for line in text.split("\n"))
+    if limit is not None and deep:
+        raise UnreadableConfig(f"{config.path} is too complicated to check")
     try:
-        data = _read_json(text, _once if strict else None) if json_file else tomllib.loads(text)
+        data = (
+            _read_json(text, _once if limit is not None else None)
+            if json_file
+            else tomllib.loads(text)
+        )
         return table(data)
     except _Twice as exc:
         raise UnreadableConfig(f"{config.path} has the same key twice") from exc
@@ -193,6 +221,9 @@ def load(config: AgentConfig, strict: bool = False) -> dict[str, Any]:
         raise UnreadableConfig(f"{config.path} is not valid {kind}") from exc
     except TypeError as exc:
         raise UnreadableConfig(f"{config.path} has a shape botrbac does not know") from exc
+
+
+MAX_TOML_DOTS = 100  # in one line
 
 
 class _Twice(Exception):
@@ -206,15 +237,19 @@ def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
-# A string, kept whole, or a comment: Gemini CLI allows comments in its settings.
-_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*.*?\*/', re.DOTALL)
+# A string or a comment that never ends, kept whole, or a comment: Gemini CLI allows
+# comments in its settings. Each match goes on to the end of what it began, so that no part
+# of the text is looked at more than twice.
+_COMMENT = re.compile(
+    r"""(?P<keep>"(?:[^"\\]+|\\.)*"?|/\*(?!.*?\*/).*)|//[^\r\n]*|/\*.*?\*/""", re.DOTALL
+)
 
 
 def _read_json(text: str, pairs: Callable[[list[tuple[str, Any]]], Any] | None = None) -> Any:
     try:
         return json.loads(text, object_pairs_hook=pairs)
     except ValueError:
-        text = _COMMENT.sub(lambda m: m[0] if m[0].startswith('"') else " ", text)
+        text = _COMMENT.sub(lambda m: m["keep"] or " ", text)
         return json.loads(text, object_pairs_hook=pairs)
 
 
@@ -229,8 +264,8 @@ def unguarded(cwd: Path | None = None) -> list[tuple[AgentConfig, str]]:
     """Servers that do not go through botrbac's gateway, one that passes as it included."""
     from . import genuine
 
+    folders = genuine.folders_here(cwd)
     out = []
-    folders = genuine.working_folders(cwd)
     for config in known_configs(cwd):
         for name, spec in servers_in(config).items():
             if genuine.why_not(spec, genuine.is_own(config.path), folders):
@@ -324,6 +359,7 @@ def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
     found: Found = []
     kept: list[str] = []
     assumed_http: list[str] = []
+    replaced = False
     blocks = [data]
     for project in (data.get("projects") or {}).values():
         if isinstance(project, dict) and isinstance(project.get("mcpServers"), dict):
@@ -337,6 +373,9 @@ def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
                     remaining[name] = spec
                 continue
             upstream = to_upstream(spec) if isinstance(spec, dict) else None
+            if upstream is None and name == GATEWAY_NAME:
+                replaced = True  # the gateway's own entry takes its place
+                continue
             if upstream is None:
                 kept.append(name)
                 remaining[name] = spec
@@ -359,6 +398,7 @@ def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
         "assumed_http": assumed_http,
         "gateway": gateway,
         "backup": None,
+        "replaced": replaced,
     }
     if changed and not dry_run:
         result["backup"] = backup_file(config.path)
@@ -369,7 +409,7 @@ def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
 def _trusted(config: AgentConfig, spec: Any) -> bool:
     from . import genuine
 
-    return not genuine.why_not(spec, genuine.is_own(config.path), genuine.working_folders())
+    return not genuine.why_not(spec, genuine.is_own(config.path), genuine.folders_here())
 
 
 def _gateway_step(entry: Any, agent: str) -> str:

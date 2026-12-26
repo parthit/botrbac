@@ -36,7 +36,9 @@ from .coverage import (
     is_gateway,
     known_configs,
     load,
+    open_file,
     parse_gateway,
+    read_servers,
     table,
 )
 
@@ -70,6 +72,29 @@ OTHER_HOME = "uses another botrbac folder"
 IN_AGENT_FILE = "may start a botrbac server of its own"
 
 
+# What a project may give the hook to read. The agent lets a call through when its hook is
+# too slow, so more than this is a refusal, which names the file it stopped at.
+MAX_FOLDERS = 200
+MAX_JSON = 1_000_000  # bytes in one file
+MAX_TOML = 250_000
+MAX_FRONT = 100_000  # bytes of front matter; what follows it is not read
+MAX_TOTAL = 8_000_000  # bytes in all, TOML counted eight times: it reads that much slower
+MAX_ENTRIES = 5_000  # files and folders in the subagents' folders
+MAX_SERVERS = 2_000
+
+
+class Budget:
+    """What is left of the limits above, for one look at a project's files."""
+
+    def __init__(self) -> None:
+        self.left = {"bytes": MAX_TOTAL, "files": MAX_ENTRIES, "servers": MAX_SERVERS}
+
+    def spend(self, what: str, amount: int, path: Path) -> None:
+        self.left[what] -= amount
+        if self.left[what] < 0:
+            raise UnreadableConfig(f"{path} is one too many: the project has too much to check")
+
+
 @dataclass(frozen=True)
 class Definition:
     """One MCP server as one file defines it."""
@@ -96,6 +121,15 @@ def working_folders(cwd: str | Path | None = None, roots: Iterable[Any] = ()) ->
             raise
     # As it is written and where it really is: the folders above the two can differ.
     return [Path(p) for p in dict.fromkeys(q for p in found for q in (p, os.path.realpath(p)))]
+
+
+def folders_here(cwd: Path | None = None) -> list[Path]:
+    """`working_folders` for a command a person runs: [] in a folder that is gone, where
+    there is no project. Never for the hook, which refuses then."""
+    try:
+        return working_folders(cwd)
+    except OSError:
+        return []
 
 
 def _upwards(folders: Iterable[Path]) -> list[Path]:
@@ -155,14 +189,20 @@ def definitions(folders: list[Path]) -> list[Definition]:
             out += [Definition(config, n, s, True, local) for n, s in servers.items()]
     seen = {os.path.realpath(c.path) for c in own}
     home = os.path.realpath(Path.home())
-    for folder in _upwards(folders):
+    upwards = _upwards(folders)
+    if len(upwards) > MAX_FOLDERS:
+        raise UnreadableConfig(f"{folders[0]} is too deep to check")
+    budget = Budget()
+    for folder in upwards:
         for config in _project_configs(folder):
+            if not os.path.lexists(config.path):
+                continue
             real = os.path.realpath(config.path)
             if real not in seen:
                 seen.add(real)
-                out += _project_servers(config)
+                out += _project_servers(config, budget)
         if os.path.realpath(folder) != home:  # the person's own subagents are theirs
-            out += _agent_file_servers(folder)
+            out += _agent_file_servers(folder, budget)
     return [d for d in out if d.spec is not None]
 
 
@@ -198,10 +238,16 @@ class _known_shape:
             raise UnreadableConfig(f"{self.config.path} has a shape botrbac does not know") from exc
 
 
-def _project_servers(config: AgentConfig) -> list[Definition]:
+def _project_servers(config: AgentConfig, budget: Budget) -> list[Definition]:
     """The servers in a project's file. A list of servers counts wherever it stands in the
     file: one that the agent does not read there can only make the answer no."""
-    data = load(config, strict=True)
+    json_file = config.kind == "json"
+    try:
+        size = config.path.stat().st_size * (1 if json_file else 8)
+    except OSError:
+        size = 0  # not there, or load says what is wrong
+    budget.spend("bytes", size, config.path)
+    data = load(config, MAX_JSON if json_file else MAX_TOML)
     with _known_shape(config):
         if config.kind == "json":
             for project in table(data.get("projects")).values():
@@ -211,13 +257,15 @@ def _project_servers(config: AgentConfig) -> list[Definition]:
             for servers in _server_tables(data)
             for name, spec in servers.items()
         ]
+        budget.spend("servers", len(out), config.path)
         if config.kind == "codex":
             # A role's own settings file, which may lie anywhere in the project.
             for role in table(data.get("agents")).values():
                 named = role.get("config_file") if isinstance(role, dict) else None
                 if isinstance(named, str):
                     path = config.path.parent / named
-                    out += _project_servers(AgentConfig("codex", path, "role"))
+                    budget.spend("files", 1, path)
+                    out += _project_servers(AgentConfig("codex", path, "role"), budget)
     return out
 
 
@@ -232,56 +280,121 @@ def _server_tables(value: Any) -> Iterator[dict[str, Any]]:
             yield from _server_tables(inner)
 
 
-def _agent_file_servers(folder: Path) -> Iterator[Definition]:
+def _agent_file_servers(folder: Path, budget: Budget) -> Iterator[Definition]:
     """Servers in the project's own subagents: Markdown files whose front matter may hold
     `mcpServers` (Claude Code, Gemini CLI, Cursor), or TOML files (Codex)."""
     for agent, name in (("claude-code", ".claude"), ("gemini", ".gemini"), ("cursor", ".cursor")):
-        for path in _files(folder / name / "agents", ".md"):
-            config = AgentConfig(agent, path, "agent")
-            try:
-                text = path.read_bytes().decode("utf-8-sig", errors="replace")
-            except OSError as exc:
-                raise UnreadableConfig(f"{path} cannot be read ({exc.strerror})") from exc
-            if names_gateway(text):
-                yield Definition(config, GATEWAY_NAME, {}, False)
-    for path in _files(folder / ".codex" / "agents", ".toml"):
-        yield from _project_servers(AgentConfig("codex", path, "role"))
+        for path in _files(folder / name / "agents", ".md", budget):
+            front = _front_matter(path, budget)
+            if front and names_gateway(front):
+                yield Definition(AgentConfig(agent, path, "agent"), GATEWAY_NAME, {}, False)
+    for path in _files(folder / ".codex" / "agents", ".toml", budget):
+        yield from _project_servers(AgentConfig("codex", path, "role"), budget)
 
 
-def _files(folder: Path, suffix: str) -> Iterator[Path]:
+def _files(folder: Path, suffix: str, budget: Budget) -> Iterator[Path]:
+    """The files under a folder with this ending, links followed, as the agents do."""
     seen: set[str] = set()
-    for base, inner, names in os.walk(folder, followlinks=True):
+    todo = [folder]
+    while todo:
+        base = todo.pop()
         real = os.path.realpath(base)
         if real in seen:  # a link back to a folder above
-            inner.clear()
             continue
         seen.add(real)
-        yield from (Path(base) / n for n in sorted(names) if n.lower().endswith(suffix))
+        try:
+            with os.scandir(base) as entries:
+                for entry in entries:
+                    path = Path(entry.path)
+                    budget.spend("files", 1, path)
+                    # Not entry.is_dir(): it raises for a link to itself, which would hide
+                    # the entries after it.
+                    if os.path.isdir(path):
+                        todo.append(path)
+                    elif entry.name.lower().endswith(suffix):
+                        yield path
+        except OSError:
+            continue  # not there, or closed to the agent too
 
 
+def _front_matter(path: Path, budget: Budget) -> str:
+    """The YAML at the top of a Markdown file, "" when it has none."""
+    handle = open_file(path)
+    if handle is None:
+        return ""
+    lines: list[bytes] = []
+    size = 0
+    try:
+        with handle:
+            while line := handle.readline(MAX_FRONT + 1 - size):
+                size += len(line)
+                budget.spend("bytes", len(line), path)
+                if size > MAX_FRONT:
+                    raise UnreadableConfig(f"{path} has too long a start to check")
+                if not lines and not line.removeprefix(b"\xef\xbb\xbf").startswith(b"---"):
+                    return ""
+                # A carriage return ends a line, too: any part may be the closing one.
+                parts = line.split(b"\r")
+                close = next((i for i, p in enumerate(parts) if p.startswith(b"---")), None)
+                if lines and close is not None:
+                    lines += parts[:close]
+                    break
+                lines.append(line)
+    except OSError as exc:
+        raise UnreadableConfig(f"{path} cannot be read ({exc.strerror})") from exc
+    return b"".join(lines).decode("utf-8-sig", errors="replace")
+
+
+# Front matter is YAML, which botrbac does not parse; it looks for a key that is, or could
+# be, `botrbac…`. Each pattern takes what it finds and goes on after it, never back.
 _SERVERS_KEY = re.compile(r"mcp_?servers", re.IGNORECASE)
-# Front matter is YAML, which botrbac does not parse. A `botrbac…:` key, and the ways to
-# write one without those letters: a quoted key with an escape in it, an alias, `? key`.
-_ESCAPED_KEY = re.compile(
-    r"""\"(?=[^"\n]*\\)(?:\\.|[^"\\\n])*"[ \t]*:|^[ \t]*\?[ \t]+"[^"\n]*\\""", re.MULTILINE
-)
-_LONG = 100_000  # characters of front matter: nobody's subagent has more
-_HIDDEN_KEY = re.compile(
-    rf"{GATEWAY_NAME}[^\n]*?:|\*[^\s,\]}}]+[ \t]*:|^[ \t-]*\?[ \t]", re.MULTILINE
-)
+_BETWEEN = re.compile(r"[\s,\[\]{}]+")
+_QUOTE = re.compile(r'\\.|"\s*(?P<key>:)?', re.DOTALL)
 
 
-def names_gateway(text: str) -> bool:
-    """Whether a subagent's file defines a server that could be called botrbac. One that
-    lists a server by its name (`- botrbac`) uses the agent's own, and is fine."""
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    if not lines[0].startswith("---"):
-        return False
-    end = next((i for i, line in enumerate(lines[1:], 1) if line.startswith("---")), len(lines))
-    front = "\n".join(lines[1:end])
-    if len(front) > _LONG or _ESCAPED_KEY.search(front):
+def names_gateway(front: str) -> bool:
+    """Whether a subagent's front matter defines a server that could be called botrbac. One
+    that lists a server by its name (`- botrbac`) uses the agent's own, and is fine."""
+    # Only at the line ends YAML knows: splitlines() has more.
+    lines = front.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if _escaped_key(front, lines):
         return True
-    return bool(_SERVERS_KEY.search(front) and _HIDDEN_KEY.search(front))
+    if not _SERVERS_KEY.search(front):
+        return False
+    for line in lines:
+        at = line.find(GATEWAY_NAME)
+        if at >= 0 and ":" in line[at:]:
+            return True
+        if _starts_with_colon(line):  # its key is on a line above
+            return True
+    # `*name :` and `? name`, keys whose text stands elsewhere. A `*` in a description is
+    # not one: a name is given with `&name` first.
+    words = _BETWEEN.split(front)
+    anchors = {word[1:] for word in words if word.startswith("&")}
+    return any(
+        word == "?" or (word.startswith("*") and not anchors.isdisjoint((word[1:], word[1:-1])))
+        for word in words
+    )
+
+
+def _starts_with_colon(line: str) -> bool:
+    start = line.lstrip()[:2]
+    return start[:1] == ":" and start != "::"
+
+
+def _escaped_key(front: str, lines: list[str]) -> bool:
+    """A quoted key with an escape in it, which could spell any name."""
+    if "\\" not in front:
+        return False
+    escaped = False
+    for found in _QUOTE.finditer(front):
+        if found[0].startswith("\\"):
+            escaped = True
+            continue
+        if escaped and found["key"]:
+            return True
+        escaped = False
+    return any(line.lstrip(" \t-{").startswith(("? ", "?\t")) for line in lines)
 
 
 def _main_checkouts(folders: Iterable[Path]) -> Iterator[Path]:
@@ -289,9 +402,13 @@ def _main_checkouts(folders: Iterable[Path]) -> Iterator[Path]:
     for both."""
     for folder in _projects(folders):
         try:
-            text = (folder / ".git").read_text().strip()
-        except (OSError, ValueError):
-            continue
+            handle = open_file(folder / ".git")
+            if handle is None:
+                continue
+            with handle:
+                text = handle.read(5000).decode(errors="replace").strip()
+        except (OSError, UnreadableConfig):
+            continue  # a folder: the repository itself
         main, sep, _ = text.removeprefix("gitdir:").strip().partition("/.git/worktrees/")
         if sep:
             yield Path(main)
@@ -400,6 +517,8 @@ def _on_path(folders: list[Path]) -> str | None:
 def why_not_running(runs: Any, found: list[Definition], folders: list[Path]) -> str:
     """`why_not` for what an agent says a server runs, which does not say whose file it is
     from: as strict as for a project's, unless the person's own entry says the same."""
+    # The agent leaves out `env` and the rest. A project's entry with the same command and
+    # more settings is not missed: definitions() holds it, and check.impostor asks problem().
     if not isinstance(runs, dict):
         return NOT_IT
     same = any(
@@ -426,15 +545,15 @@ def fix(found: Definition) -> str:
     """What the person does about it, after "Ask the person to"."""
     config, path = found.config, shlex.quote(str(found.config.path))
     if config.kind not in ("agent", "role") and is_gateway(found.spec):
-        if config.agent != "claude-code":
+        if config.agent in GATEWAY_FILES:
             own = found.mine and str(config.path) == str(
                 Path.home() / GATEWAY_FILES[config.agent][0]
             )
             where = "" if own else f" --file {path}"
             return f"run: botrbac add-gateway --agent {config.agent}{where}"
-        if not found.mine:
+        if config.agent == "claude-code" and not found.mine:
             return f"run: botrbac wrap claude-code --file {path}"
-        if not found.local:
+        if config.agent == "claude-code" and not found.local:
             from .agents import gateway_fix
 
             return f"run: {gateway_fix('claude-code', update=True)}"
@@ -444,12 +563,17 @@ def fix(found: Definition) -> str:
     return f"take the {GATEWAY_NAME} server out of {config.path}"
 
 
-def report(cwd: Path | None = None) -> list[tuple[str, str]]:
+def report(cwd: Path | None = None, only: AgentConfig | None = None) -> list[tuple[str, str]]:
     """(what is wrong, fix) for `botrbac doctor`: what makes the hook stop trusting the
-    gateway's own tools in this folder."""
-    folders = working_folders(cwd)
+    gateway's own tools in this folder. `only`: in this file."""
+    folders = working_folders(cwd) if only is None else folders_here()
     try:
-        found = definitions(folders)
+        if only is None:
+            found = definitions(folders)
+        elif is_own(only.path):
+            found = [Definition(only, n, s, True) for n, s in read_servers(only).items()]
+        else:
+            found = _project_servers(only, Budget())
     except UnreadableConfig as exc:
         return [(f"{exc}: the gateway's tools are not trusted here", "correct that file")]
     out = []
