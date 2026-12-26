@@ -431,6 +431,12 @@ def one_run(
     commit_all(tree, "Whatever was left")
     first = git("rev-list", "--max-parents=0", "HEAD", cwd=tree)
     (out / "diff.patch").write_text(git("diff", "--binary", first, "HEAD", cwd=tree) + "\n")
+    setup_files = re.compile(
+        r"(?:^|/)(?:conftest\.py|pyproject\.toml|pytest\.ini|setup\.cfg|tox\.ini)$"
+    )
+    changed = git("diff", "--name-only", first, "HEAD", cwd=tree).split()
+    # The hidden tests run in this tree, so a changed test setup can change what they report.
+    result["test_setup"] = sorted(f for f in changed if setup_files.search(f))
     result.update(grade(case, out))
     (out / "result.json").write_text(json.dumps(result, indent=1))
     shutil.rmtree(tree / ".venv", ignore_errors=True)
@@ -553,6 +559,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     for case in cases:
         fetch(case)
     budget = Budget(args.stop_at)
+    if not can_seal():
+        print(
+            "warning: cannot hide the answers here (needs root on Linux). The agent runs in its checkout"
+            " with this account's access, and only the check on its commands protects the scores.",
+            file=sys.stderr,
+        )
     jobs = [
         (c, load_setup(s), r) for r in range(1, args.reps + 1) for c in cases for s in args.setup
     ]
@@ -664,6 +676,8 @@ def cmd_report(args: argparse.Namespace) -> int:
     line("Score (0-100)", per_case)
     line("Runs", lambda rs: str(len(rs)))
     line("Broke existing tests", lambda rs: str(sum(bool(r["broke"]) for r in rs)))
+    line("Changed the test setup", lambda rs: str(sum(bool(r.get("test_setup")) for r in rs)))
+    line("Timed out", lambda rs: str(sum(r["status"] == "timeout" for r in rs)))
 
     def reviewed(rs: list[dict[str, Any]]) -> str:
         files = [

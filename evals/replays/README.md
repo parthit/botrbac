@@ -46,6 +46,10 @@ commit first put up for review and pass on the merged one, and its `feature` che
 A run scores the share of `defect` checks it passes, or 0 if a `feature` check fails. A setup's score is the
 mean over cases, times 100.
 
+A score of 100 means none of the recorded faults came back. It does not mean the work is correct: the checks
+know only the faults review found the first time. A run that hit the time limit is graded on what it left, and
+the report counts those runs.
+
 Cases are split. Work on ideas with `tune` (the default). Run `holdout` once, at the end, to see whether a
 gain is real: an idea written while looking at a case's result proves nothing on that case. Nothing in a
 setup may name a case or its fix.
@@ -56,6 +60,8 @@ setup may name a case or its fix.
   hidden from it. Elsewhere only the check on its commands remains. Either way, a run that reached for the
   real repository is left out of the scores.
 - The checkout has no history, no remote and no GitHub token.
+- The hidden tests run in the run's own checkout. The report counts runs that changed `conftest.py`,
+  `pyproject.toml` or other test setup, so a person can look at those before trusting the score.
 - Every setup gets the same extra instruction not to run the whole test suite, because runs share the machine.
 - The blinded reviewer sees the request and the diff, never the setup or the recorded faults.
 
