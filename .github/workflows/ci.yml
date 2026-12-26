@@ -107,9 +107,10 @@ jobs:
       # The wall-clock tests ("this hostile file is refused within N seconds") one at a time
       # with nothing else running: sharing cores with parallel workers pushes them past
       # their bounds. No store servers needed: none of them touches a store backend.
-      # No --cov: tracing slows the code these tests time.
+      # No --cov: tracing slows the code these tests time. Only the files that name the marker,
+      # because reading all of tests/ takes one process longer than half of these tests do.
       - name: Test (wall-clock bounds, serial)
-        run: uv run pytest -q -m wall_clock
+        run: uv run pytest -q -m wall_clock $(grep -rl wall_clock tests --include='test_*.py')
 
       # requirements.txt is uv.lock's deployed set (no dev tools) as a flat list with hashes: what the
       # dependency audit below reads, and what a host without uv installs. Fail if they drifted.
