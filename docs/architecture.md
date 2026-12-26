@@ -170,6 +170,7 @@ main.py        the botrbac command
   gateway.py, hooks.py, agents.py, coverage.py                 wiring agents and MCP servers
   queue.py, chain.py, sync.py, signing.py, sealing.py          the signed audit log
   repeats.py                                                   a call that keeps failing: counted, stopped when asked
+  versions.py                                                  is this botrbac an older release than the site's
   tabguard.py, chrome.py                                       Tab Guard's link to the role; Chrome policy
   tab_guard_extension/  Experimental   the Tab Guard Chrome extension (sw.js, rules.js, popup, blocked page)
                                                                docs/tab-guard.md
