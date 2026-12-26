@@ -10,6 +10,7 @@ for personal, non-commercial use: for a team at work, check Vercel's terms and e
 > exactly which buttons to click in Google Cloud and Vercel.
 
 - [What you need](#what-you-need)
+- [Before step 1: fork, deploy and note your address](#before-step-1-fork-deploy-and-note-your-address)
 - [1. Google Cloud: OAuth client and file picker](#1-google-cloud-oauth-client-and-file-picker)
 - [2. Vercel: project and storage](#2-vercel-project-and-storage)
 - [3. Environment variables](#3-environment-variables)
@@ -31,24 +32,30 @@ for personal, non-commercial use: for a team at work, check Vercel's terms and e
 - For generating secrets and running locally: [uv](https://docs.astral.sh/uv/)
   (`curl -LsSf https://astral.sh/uv/install.sh | sh`). It installs the right Python (3.12) for you.
 
-Get a copy of the code on your computer, to generate secrets in step 3 (your fork, made in step 2,
-works the same):
-
-```bash
-git clone https://github.com/parthit/botrbac && cd botrbac
-uv sync
-```
-
 Going to run it for more than yourself? Read [teams.md](teams.md) alongside this page: it says which
 Google settings fit a team.
+
+## Before step 1: fork, deploy and note your address
+
+Google asks for your site's address, so get that first.
+
+1. Fork this repo on GitHub. In Vercel: **Add New → Project** → import your fork → **Deploy**. This first
+   deploy shows a "storage missing" page. That's expected.
+2. Note the production domain (**Settings → Domains**), e.g. `https://botrbac-yourname.vercel.app`. This is
+   your `APP_BASE_URL`, and `<your-domain>` below.
+3. Get your fork on your computer, to generate secrets in step 3:
+
+   ```bash
+   git clone https://github.com/YOUR-USERNAME/botrbac && cd botrbac
+   uv sync
+   ```
+
+Only running it on your computer? Skip this: clone `https://github.com/parthit/botrbac`, do step 1 with the
+`localhost` addresses, then go to [Run it on your computer](#run-it-on-your-computer).
 
 ## 1. Google Cloud: OAuth client and file picker
 
 Signed in to <https://console.cloud.google.com/> with your own account.
-
-Steps 4 and 5 ask for your site's address. If you don't know it yet, do the first two items of
-[step 2](#2-vercel-project-and-storage) (deploy, then note the domain) and come back, so you only type it
-once.
 
 1. **Project:** project picker → **New project** → name it (e.g. `botrbac`) → **Create**.
 2. **APIs:** **APIs & Services → Library** → enable **Google Drive API** and **Google Picker API**.
@@ -65,7 +72,6 @@ once.
 4. **OAuth client:** **APIs & Services → Credentials → Create credentials → OAuth client ID** (or
    **Clients → Create client**). Type: **Web application**. **Authorized redirect URIs:**
    - `https://<your-domain>/auth/callback`, e.g. `https://botrbac-yourname.vercel.app/auth/callback`
-     (you can come back and fix this after step 2 when you know the domain)
    - `http://localhost:8000/auth/callback` (only for running on your computer)
 
    Copy the **Client ID** and **Client secret**.
@@ -98,14 +104,12 @@ assessment); see [google-verification.md](maintainers/google-verification.md).
 
 ## 2. Vercel: project and storage
 
-1. Fork this repo on GitHub. In Vercel: **Add New → Project** → import your fork → **Deploy**. The first
-   deploy will show a "storage missing" page. That's expected.
-2. Note the production domain (**Settings → Domains**), e.g. `https://botrbac-yourname.vercel.app`. This is
-   your `APP_BASE_URL`. Make sure `<APP_BASE_URL>/auth/callback` is in the Google client's redirect URIs.
-3. **Storage:** in the project, **Storage → Create / Connect** → **Upstash for Redis** (free plan) → connect
+The project is the one you made [before step 1](#before-step-1-fork-deploy-and-note-your-address).
+
+1. **Storage:** in the project, **Storage → Create / Connect** → **Upstash for Redis** (free plan) → connect
    it to this project. Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN` (or the `UPSTASH_REDIS_REST_*`
    pair) for you. Neon Postgres works too: it adds `DATABASE_URL`.
-4. **Optional:** a Blob store, for files people send each other and assistant upload links. Skip it
+2. **Optional:** a Blob store, for files people send each other and assistant upload links. Skip it
    for a first setup; you can add it later.
 
    <details><summary>How to add Blob storage</summary>
@@ -131,12 +135,13 @@ variable below. Storage still has to be connected once in the dashboard (or with
 
 ## 3. Environment variables
 
-Generate the two secrets on your computer:
+Generate the secrets on your computer, in the folder you cloned:
 
 ```bash
-uv run python scripts/make_secrets.py
+uv run python scripts/make_secrets.py --cron
 # SESSION_SECRET=...
 # ENCRYPTION_KEY=...
+# CRON_SECRET=...
 ```
 
 In Vercel, **Settings → Environment Variables** (Production), add:
@@ -152,11 +157,12 @@ In Vercel, **Settings → Environment Variables** (Production), add:
 | `GOOGLE_PICKER_API_KEY` | from step 1.5 |
 | `GOOGLE_CLOUD_PROJECT_NUMBER` | from step 1.6 |
 
-Strongly recommended for a personal copy:
+Strongly recommended:
 
 | Name | Value |
 | --- | --- |
 | `ALLOWED_EMAILS` | comma-separated addresses allowed to sign in. Unset means any Google account that is a test user (or anyone, once the Google app is published) can sign in and connect their own Drive. `OWNER_EMAIL` is always allowed |
+| `CRON_SECRET` | from `make_secrets.py --cron`. Turns on the daily clean-up of expired records; without it Vercel's daily call gets a 404 |
 
 Everything else is optional; see the [reference](settings.md#reference-all-environment-variables).
 
@@ -171,6 +177,9 @@ Redeploy (**Deployments → ⋯ → Redeploy**, or push to `main`). Then check i
    **Setup incomplete** page. It lists every step in order, what is set and what is not, and what to do for
    each; add what is missing and redeploy. If you see the home page with
    **Sign in with Google**, go on to step 5.
+
+`scripts/site-check https://<your-domain>`, run in the folder you cloned, checks both and that strangers are
+refused. It needs no sign-in.
 
 <p align="center"><img src="images/setup-incomplete.png" width="640" alt="The Setup incomplete page: a numbered list of the six setup steps, the finished ones ticked, and for OWNER_EMAIL and the Google sign-in settings what to do, with a link to the step in this guide"></p>
 
@@ -221,11 +230,13 @@ secret fields empty, sign in when the browser opens, and choose what the app may
 | **grok.com** | Connectors → New Connector → Custom |
 | **Cursor** | add a remote MCP server with the URL |
 | **Muse** | add a custom connector |
+| **Claude Code** | set `OAUTH_LOOPBACK_CALLBACK=1` and redeploy, then `claude mcp add --transport http --callback-port 8787 botrbac https://<your-domain>/mcp`, and `/mcp` in Claude Code to sign in ([what the setting allows](settings.md#optional)) |
+| **Codex, Gemini CLI** | signing in here is not supported. To limit what they do on your computer, use [Terminal](terminal.md) |
 
 **Disconnect the assistant's own Google Drive connector** if it has one. Otherwise it can reach your whole
 Drive without going through Bot RBAC. Also check <https://myaccount.google.com/permissions>.
 
-Connected apps appear in **Connections → Assistants**, where you can change their role, rename or
+Connected apps appear in **Connections → Assistants**, where you can change their access level, rename or
 disconnect them. Each card shows the date the connection ends: 30 days after you approved it, however
 often it is used. After that the assistant has to be approved again.
 
@@ -297,16 +308,19 @@ the [reference](settings.md#reference-all-environment-variables) has all of them
 
 ```bash
 uv run botrbac serve --check       # names anything still missing
-uv run botrbac serve               # http://localhost:8000
-open http://localhost:8000/        # sign in, connect Drive, allow a folder
+uv run botrbac serve               # runs until you press Ctrl+C
 ```
+
+Open <http://localhost:8000>, sign in, connect Drive and allow a folder.
 
 `botrbac serve` reads `.env` from the folder it runs in (or `--env-file FILE`); a variable already set in
 the environment wins over the file. A `.env` nobody named is read only when it is a plain file (not a
 link), yours, and not writable by anyone else (`--init` writes it that way); otherwise the command stops
 and says why. A settings file never sets proxy, TLS, Python or loader variables (`*_PROXY`, `SSL_*`,
 `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `PYTHON*`, `LD_*`, `DYLD_*`, `PATH`), `FORWARDED_ALLOW_IPS` or
-`VERCEL*`: the command names any it skipped. Set those in the environment if you mean them. While changing the code, this restarts on every save instead:
+`VERCEL*`: the command names any it skipped. Set those in the environment if you mean them.
+
+While changing the code, this restarts on every save instead:
 `uv run --env-file .env uvicorn api.index:app --reload --port 8000`.
 
 <a id="talking-to-it-from-an-assistant"></a>**Talking to it from an assistant.** Hosted assistants (Claude.ai, ChatGPT, Grok) can't reach `localhost`.
@@ -335,16 +349,16 @@ is only the [Terminal](terminal.md) command; the extra adds the website, the MCP
 packages. You need the Google OAuth client and picker key from [step 1](#1-google-cloud-oauth-client-and-file-picker).
 
 ```bash
-uv tool install "botrbac[server] @ git+https://github.com/parthit/botrbac@<tag or commit>"
+uv tool install "botrbac[server]"
 mkdir ~/botrbac-site && cd ~/botrbac-site
 botrbac serve --init               # a private .env with new secrets; fill in the Google settings
 botrbac serve --check              # names anything still missing
 botrbac serve                      # http://localhost:8000
 ```
 
-(`pipx install "botrbac[server] @ git+…"` works the same way. Releases are published to PyPI as
-`botrbac`, from 0.3.0 on. These docs keep the repository command until the maintainer has finished the
-checks in [releasing.md](maintainers/releasing.md#after-the-first-release), which says why.)
+(`pipx install "botrbac[server]"` works the same way.) That installs the newest release from
+[PyPI](https://pypi.org/project/botrbac/). These pages describe `main`, which can be ahead of it; for a
+given commit, install `"botrbac[server] @ git+https://github.com/parthit/botrbac@<commit>"`.
 
 | Option | What it does |
 | --- | --- |
@@ -374,7 +388,7 @@ project, and what to do about each:
 | The repository the site links to ("GitHub" in the header and footer) and that the Terminal installer installs `botrbac` from | `SOURCE_REPO_URL` | Set it to your fork, e.g. `https://github.com/you/botrbac`, if your code differs from upstream. It must be a plain `https://` address that the people installing `botrbac` can clone without signing in (a public repository). Left unset, the links and the installer use `https://github.com/parthit/botrbac`. Write it exactly as `https://github.com/<owner>/<repo>` (a trailing `.git` is fine): with `www.github.com`, or a longer address such as `…/tree/main`, the links may still work but the installer is no longer pinned to the running commit, with no error |
 | The version of `botrbac` the installer installs | `TERMINAL_INSTALL_REF`, or automatic on Vercel | See [terminal-reference.md](terminal-reference.md#which-version-gets-installed). A Vercel deployment built from the repository in `SOURCE_REPO_URL` pins the installer to the commit it runs. A fork that leaves `SOURCE_REPO_URL` unset is not pinned unless you set `TERMINAL_INSTALL_REF` to an upstream tag or commit |
 | The site a computer logs in to | `APP_BASE_URL` | Nothing extra. `/terminal/install.sh`, `/terminal/setup.md` and the **Terminal** page carry your `APP_BASE_URL`, so `botrbac login --server <your site>` is what people run. The CLI's built-in default is `https://botrbac.com`: someone who types a bare `botrbac login` reaches that site, not yours, so point people at your Terminal page or have them set `BOTRBAC_SERVER` |
-| Who to write to | `CONTACT_EMAIL` | Set it to show a contact address on the home page, the footer and the About page, and in the site's structured data |
+| Who to write to | `CONTACT_EMAIL` | Set it to show a contact address in the footer and on the About page, the FAQ, the privacy policy and the terms, and in `/.well-known/security.txt` and the site's structured data |
 | The public guides, FAQ and About page | `src/scoped_drive_mcp/site_pages.py` and `templates/site/` | They describe Bot RBAC itself and are written for botrbac.com. Edit them if your copy differs, or remove a page from `SITE_PAGES` ([public pages and search engines](#public-pages-and-search-engines)) |
 | Privacy policy and terms | `src/scoped_drive_mcp/templates/privacy.html`, `terms.html` | Read them and edit them to describe how you run your copy |
 | Assistants allowed to connect | `ALLOWED_REDIRECT_URIS` in `src/scoped_drive_mcp/mcp_oauth.py` | Only if you add an assistant that is not listed ([step 6](#6-connect-an-assistant)) |
@@ -392,10 +406,14 @@ built from it.
   `/oauth/register` and `/oauth/token` stay open, because assistants fetch them. AI search crawlers (GPTBot, OAI-SearchBot, PerplexityBot, ClaudeBot,
   Google-Extended and others) get the same rules. A test fails if a new route is neither public nor
   disallowed.
+- **`/.well-known/security.txt`** says where to report a security problem: GitHub's private report form when
+  `SOURCE_REPO_URL` is on GitHub, and `CONTACT_EMAIL` when it is set. With neither it answers 404.
 - **`/sitemap.xml`** lists the public pages with the date each was last updated. It needs `APP_BASE_URL`
   and answers 404 without it.
 - **`/llms.txt`** is a short summary of the product for AI assistants, with links to the guides and FAQ.
   (The `llms.txt` at the root of the repository is a different file, for agents working on the code.)
+- **Every guide as Markdown:** add `.md` to its address (`/docs/roles.md`, `/faq.md`). It is made from the
+  page itself, so the two say the same thing, and it names the page as the canonical address.
 - **Share previews** (Open Graph and Twitter tags, a 1200×630 image at `/icons/og-image.png`) and
   canonical addresses appear on public pages only, and need `APP_BASE_URL`. `/login`, error pages and
   every signed-in page carry `noindex`.
@@ -427,7 +445,7 @@ must be an address your provider lets you send from, written plainly (`botrbac@e
 
 ## Push notifications
 
-Optional. Each person can turn on browser notifications under **Settings → Notifications on this device**;
+Optional. Each person can turn on browser notifications under **Settings → Notifications**, **On this device**;
 until one of their browsers has, the Inbox shows a short link there.
 They get one when an assistant asks for access, or a person they are paired with asks them for something or
 sends them a file, and tapping it opens the item in their Inbox. Chrome, Edge, Firefox and
@@ -451,6 +469,9 @@ are off`.
 - A notification says only what kind of thing waits ("An assistant is asking for access"). The message
   carries the Inbox item's id and nothing else, encrypted to the browser, so neither a lock screen nor the
   push service sees an app name, a file name or anyone's words ([security.md](security.md)).
+- On a Home Screen or installed app, the icon shows how many things wait in the Inbox. Each notification
+  adds one and opening Bot RBAC sets the exact number, so something you answered on another device still
+  counts until then. On iPhone, **Settings → Notifications → Bot RBAC → Badges** must be on.
 - Messages go only to Google's, Mozilla's, Apple's and Microsoft's push services, over HTTPS, without
   following redirects. At most 12 an hour per person, of all kinds together (an assistant that files many
   requests can use them up; the rest still wait in the Inbox), and 10 browsers per person. Paired
@@ -463,6 +484,9 @@ are off`.
   browser the push service says is gone is forgotten.
 
 ## Troubleshooting
+
+Start with `https://<your-domain>/`: if a setting is missing, the page names it. On your computer,
+`uv run botrbac serve --check` does the same.
 
 | Symptom | Fix |
 | --- | --- |

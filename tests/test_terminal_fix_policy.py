@@ -54,7 +54,7 @@ def _login(server: str = "https://botrbac.com", key: str | None = PUBLIC) -> Non
     creds = {"server": server, "refresh_token": "r", "terminal_id": "t1"}
     if key:
         creds["policy_key"] = key
-    state.write_json("credentials.json", creds, private=True)
+    state.write_json("credentials.json", creds)
 
 
 def _decide(tool: str = "github/get_issue") -> policy.Decision:
@@ -130,7 +130,7 @@ def test_removing_the_key_from_credentials_does_not_switch_checks_off(where) -> 
     # Strip the key from credentials.json and from all but one other file.
     creds = state.read_json("credentials.json")
     creds.pop("policy_key")
-    state.write_json("credentials.json", creds, private=True)
+    state.write_json("credentials.json", creds)
     other = identity.KEY_FILE if where == "state" else "state.json"
     data = state.read_json(other)
     data.pop("policy_key")

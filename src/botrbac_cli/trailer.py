@@ -17,9 +17,9 @@ import re
 import stat
 import subprocess
 from pathlib import Path
-from urllib.parse import urlsplit
 
-from . import state
+from .api import NOT_LOGGED_IN
+from .policy import site
 
 HOOK = "prepare-commit-msg"
 BACKUP = HOOK + ".botrbac-orig"
@@ -57,14 +57,6 @@ class TrailerError(Exception):
     pass
 
 
-def site() -> str:
-    """The site from `botrbac login`, as scheme://host[:port]."""
-    creds = state.read_json("credentials.json") or {}
-    server = str(creds.get("server") or "") if isinstance(creds, dict) else ""
-    parts = urlsplit(server)
-    return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else ""
-
-
 def hooks_dir(repo: Path) -> Path:
     """Where git looks for this repository's hooks (core.hooksPath included)."""
     try:
@@ -97,7 +89,7 @@ def ours(path: Path) -> bool:
 def install(repo: Path, site_url: str | None = None) -> dict[str, object]:
     site_url = (site_url or site()).rstrip("/")
     if not site_url:
-        raise TrailerError("Not logged in, so the site is unknown. Run: botrbac login")
+        raise TrailerError(NOT_LOGGED_IN)
     text = script(site_url)
     folder = hooks_dir(repo)
     folder.mkdir(parents=True, exist_ok=True)

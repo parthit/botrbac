@@ -22,8 +22,8 @@
   {% if not t.calls %}
   <p>No calls to test against{% if t.computers %} from {{ t.computers | join(", ") }}{% endif %} in the last {{ t.days }} days. Once agents on these computers have used some tools, test again.</p>
   {% else %}
-  <p class="term-test-sum">{% if t.changed %}With this tool role, <b>{{ c.newly_blocked }} call{{ "s" if c.newly_blocked != 1 }} that {{ "were" if c.newly_blocked != 1 else "was" }} allowed would be blocked</b> and <b>{{ c.newly_allowed }} that {{ "were" if c.newly_allowed != 1 else "was" }} blocked would be allowed</b>.{% elif c.unknown %}<b>No call is sure to change</b>, but {{ c.unknown }} can't be told from what was recorded (below).{% else %}<b>Nothing would change.</b> Every call that was allowed would still be allowed, and every block would stay.{% endif %}</p>
-  <p class="muted small">{{ t.calls }} call{{ "s" if t.calls != 1 }} on {{ t.computers | join(", ") }}: {{ c.still_allowed }} still allowed, {{ c.still_blocked }} still blocked{% if c.unknown %}, {{ c.unknown }} it can't tell about{% endif %}{% if c.other %}, {{ c.other }} blocked for reasons a role doesn't decide{% endif %}. Nothing was saved.{% if t.covered_days == 0 %} Every call tested is from the last 24 hours.{% elif t.covered_days < t.days - 1 %} The oldest call kept is from {{ t.covered_days }} day{{ "s" if t.covered_days != 1 }} ago.{% endif %}{% if t.short %} The log doesn't keep {{ t.days }} days of every call, so older ones aren't counted.{% endif %}</p>
+  <p class="term-test-sum">{% if t.changed %}With this tool role, <b>{{ c.newly_blocked }} call{{ "s" if c.newly_blocked != 1 }} that {{ "were" if c.newly_blocked != 1 else "was" }} allowed would be blocked</b> and <b>{{ c.newly_allowed }} that {{ "were" if c.newly_allowed != 1 else "was" }} blocked would be allowed</b>.{% elif c.unknown %}<b>No call is sure to change</b>, but {{ c.unknown }} can’t be told from what was recorded (below).{% else %}<b>Nothing would change.</b> Every call that was allowed would still be allowed, and every block would stay.{% endif %}</p>
+  <p class="muted small">{{ t.calls }} call{{ "s" if t.calls != 1 }} on {{ t.computers | join(", ") }}: {{ c.still_allowed }} still allowed, {{ c.still_blocked }} still blocked{% if c.unknown %}, {{ c.unknown }} it can’t tell about{% endif %}{% if c.other %}, {{ c.other }} blocked for reasons a role doesn’t decide{% endif %}. Nothing was saved.{% if t.covered_days == 0 %} Every call tested is from the last 24 hours.{% elif t.covered_days < t.days - 1 %} The oldest call kept is from {{ t.covered_days }} day{{ "s" if t.covered_days != 1 }} ago.{% endif %}{% if t.short %} The log doesn’t keep {{ t.days }} days of every call, so older ones aren’t counted.{% endif %}</p>
   {% for key, title, help in [
     ("newly_blocked", "Would be blocked", "Allowed before. Add the pattern to keep it allowed."),
     ("newly_allowed", "Would be allowed", "Blocked before."),
@@ -114,7 +114,7 @@
     {% if f.field == 'browser' %}<p class="term-field-error" id="browser-error">{{ error }}</p>{% endif %}
     <label for="sites_off">Never on these sites</label>
     <textarea id="sites_off" name="sites_off" rows="{{ [2, editor.sites_off.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="{{ 'browser-error ' if f.field == 'browser' }}sites-off-help"{% if f.field == 'browser' %} aria-invalid="true"{% endif %}>{{ editor.sites_off }}</textarea>
-    <p class="muted small" id="sites-off-help">One a line, such as <code>chase.com</code>. Includes subdomains.</p>
+    <p class="muted small" id="sites-off-help">One a line, such as <code>bank.example.com</code>. Includes subdomains.</p>
     <label for="sites_read">Look only on these sites</label>
     <textarea id="sites_read" name="sites_read" rows="{{ [2, editor.sites_read.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="sites-read-help">{{ editor.sites_read }}</textarea>
     <label class="term-later"><input type="checkbox" name="read_all" value="1"{% if editor.read_all %} checked{% endif %}> <span>Look only on every site</span></label>
@@ -138,8 +138,8 @@
   {% else %}
   <p class="muted small" id="use-on-none">No computer to use it on yet. <a href="/terminal#setup">Connect a computer</a></p>
   {% endif %}
-  <div id="advanced">
-    <h2>Patterns and offline use</h2>
+  <fieldset id="advanced">
+    <legend>Patterns and offline use</legend>
     <label for="patterns">Patterns, one per line</label>
     <div class="term-help" id="patterns-help">
       <p class="small">For tools not listed above. Examples:</p>
@@ -151,11 +151,11 @@
     </div>
     {% if f.field == 'patterns' %}<p class="term-field-error" id="patterns-error">{{ error }}</p>{% endif %}
     <textarea id="patterns" name="patterns" rows="{{ [4, editor.patterns.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="{{ 'patterns-error ' if f.field == 'patterns' }}patterns-help"{% if f.field == 'patterns' %} aria-invalid="true" autofocus{% endif %}>{{ editor.patterns }}</textarea>
-    <label>Offline grace (days)
+    <label>Days the role keeps working offline
       <input type="number" inputmode="numeric" name="offline_days" min="1" max="30" value="{{ f.offline_days if typed else (role.offline_days if role else default_offline) }}"{% if f.field == 'offline_days' %} aria-invalid="true" aria-describedby="role-error" autofocus{% endif %}>
     </label>
-    <p class="muted small">Then every tool is blocked until the computer is online again.</p>
-  </div>
+    <p class="muted small">After that, every tool is blocked until the computer is online again.</p>
+  </fieldset>
   <div class="actions term-try">
     <span class="term-test-ask"><button type="submit" formaction="/terminal/roles/test" id="role-test-button">Test against past activity</button>
     <label class="sr-only" for="test_days">Days of activity to test against</label>

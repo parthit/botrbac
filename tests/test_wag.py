@@ -13,7 +13,7 @@ from jwt.algorithms import ECAlgorithm
 
 from scoped_drive_mcp import wag
 from scoped_drive_mcp.mcp_oauth import GRANTS_KEY, OAuthGrant, clean_agents
-from scoped_drive_mcp.oauth_keys import _features_key
+from scoped_drive_mcp.oauth_keys import _features_key, _seen_key
 from scoped_drive_mcp.store import MemoryStore
 from tests.conftest import BASE_URL, OWNER_EMAIL, make_settings
 from tests.dash import MCP_HEADERS, client, csrf, login
@@ -454,6 +454,32 @@ def test_a_trusted_issuer_is_not_the_first_to_go_when_connections_are_full(owner
     ids = {g.id for g in grants_of(owner)}
     assert kept in ids
     assert len(ids) == MAX_GRANTS_PER_ACCOUNT - 1
+
+
+def test_the_issuer_used_most_recently_outlives_connections_used_before_it(owner) -> None:
+    from scoped_drive_mcp.mcp_oauth import MAX_GRANTS_PER_ACCOUNT
+
+    trust(owner)
+    kept = issuer_grant(owner)
+    oauth = owner.app.state.dashboard.mcp_oauth
+    for index in range(MAX_GRANTS_PER_ACCOUNT - 1):
+        oauth._save_grant(
+            OAuthGrant(
+                id=f"connected{index:08d}",
+                client_id="c",
+                client_name="App",
+                email=OWNER_EMAIL,
+                # Approved after the issuer was trusted, but last used before it.
+                created_at=f"2097-01-01T00:00:{index:02d}+00:00",
+                last_used=f"2097-01-02T00:00:{index:02d}+00:00",
+                refresh_hash=f"r{index}",
+            )
+        )
+    oauth.store.set(_seen_key(kept.id), "2098-01-01T00:00:00+00:00")
+    oauth._make_room(OWNER_EMAIL)
+    ids = {g.id for g in grants_of(owner)}
+    assert kept.id in ids and len(ids) == MAX_GRANTS_PER_ACCOUNT - 1
+    assert "connected00000000" not in ids  # the one used longest ago went instead
 
 
 # ---- wag.py on its own -----------------------------------------------------------

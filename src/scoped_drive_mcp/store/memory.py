@@ -6,7 +6,17 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .protocol import Budget, Once, OverNote, Read, log_row_in_steps, parse_inbox_token
+from .protocol import (
+    Budget,
+    HashValue,
+    NewRow,
+    Once,
+    OverNote,
+    Read,
+    log_row_in_steps,
+    log_rows_in_steps,
+    parse_inbox_token,
+)
 
 
 class MemoryStore:
@@ -194,7 +204,7 @@ class MemoryStore:
                 and (kind is None or isinstance(value, kinds[kind]))
             ]
 
-    # Both go through this store's own single operations, so a subclass that watches or
+    # These go through this store's own single operations, so a subclass that watches or
     # fails one of them (the tests have several) sees these calls too.
     def read_many(self, reads: list[Read]) -> list[str | None]:
         return [self.get(key) if field is None else self.hget(key, field) for key, field in reads]
@@ -210,3 +220,6 @@ class MemoryStore:
         over: OverNote | None = None,
     ) -> str:
         return log_row_in_steps(self, key, value, max_items, once=once, budgets=budgets, over=over)
+
+    def log_rows(self, rows: list[NewRow], ex: int, also: HashValue | None = None) -> list[bool]:
+        return log_rows_in_steps(self, rows, ex, also)

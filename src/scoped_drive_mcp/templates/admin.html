@@ -3,7 +3,7 @@
 {% block title %}People{% endblock %}
 {% block content %}
 <h1>People</h1>
-<p class="muted"><span class="pill">Admin</span> Everyone who has signed in to this server. Only you, the person running it, can open this page. It lists accounts only: not their files, requests or activity.</p>
+<p class="muted">Everyone who has signed in to this server. Accounts only: not their files, requests or activity.</p>
 {% if people %}
 <table class="cards">
   <thead>
@@ -44,7 +44,7 @@
 {% set bound_people = people | selectattr("bound") | list %}
 <section class="card" id="account-ids">
   <h2>Google accounts</h2>
-  <p>Each address stays tied to the Google account that first signed in with it. Reset an address when it moved to a new Google account, or when its person leaves: a reset ends everything they have connected here and deletes what is stored for them.</p>
+  <p>Each address is tied to the Google account that first signed in with it. Reset it when the address moves to a new Google account, or when the person leaves.</p>
   <p class="muted"><b>Someone leaving?</b> First take their address out of <code>ALLOWED_EMAILS</code> and redeploy, so nobody can sign in with it again, then reset it here. <a href="{{ site.repo_url }}/blob/main/docs/teams.md#remove-a-person" rel="noopener">How to remove a person</a>. People can also delete their own data, under Settings.</p>
   <div id="reset-what">
   <dl class="outcome">
@@ -77,7 +77,7 @@
 </section>
 <section class="card" id="notice">
   <h2>Notice to everyone</h2>
-  <p>A short message for when something is wrong or planned. It shows on every signed-in person’s Overview and on the public <a href="/status">status page</a>, so do not put anything private in it.</p>
+  <p>Shows on everyone’s Overview and on the public <a href="/status">status page</a>.</p>
   {% if notice %}<p>Up now, posted {{ notice.at | when }}: “{{ notice.text }}”</p>{% endif %}
   <form class="stack" method="post" action="/admin/notice">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -104,18 +104,16 @@
   </form>
 </section>
 {% endif %}
+{% if legacy %}
 <section class="card">
   <h2>Old full-Drive connections</h2>
-  {% if legacy %}
   <p>{{ legacy }} {{ "person has" if legacy == 1 else "people have" }} an older Google Drive connection that could reach their whole Drive. Bot RBAC no longer uses these, but they are still stored. Revoke them so they are deleted here and ended at Google. Each person reconnects with access to only the files they pick.</p>
   <form method="post" action="/admin/revoke-legacy-drive" data-confirm="Revoke every old full-Drive connection? Those people will need to reconnect Google Drive and pick their files again.">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="danger" type="submit">Revoke old connections</button>
   </form>
-  {% else %}
-  <p>None stored. Every Google Drive connection is limited to the files people pick.</p>
-  {% endif %}
 </section>
+{% endif %}
 <section class="card" id="operations">
   <h2>Operations</h2>
   {% if ops %}
@@ -138,18 +136,14 @@
   <p class="muted">The counters could not be read just now.</p>
   {% endif %}
 </section>
-{% if signing %}
+{% if signing and not signing.required %}
 <section class="card">
   <h2>Signed records</h2>
-  {% if signing.required %}
-  <p>Allowlist, app and pairing records are signed, and an unsigned one is ignored (the default).</p>
-  {% else %}
   <p><code>REQUIRE_SIGNED_RECORDS=0</code> is set, so records saved before signing existed are still accepted. Sign them all here: it signs whatever is stored now, so look over Allowed, Sharing and the connected assistants first. When it reports that every record is signed, remove <code>REQUIRE_SIGNED_RECORDS</code> so an unsigned record is ignored again.</p>
   <form method="post" action="/admin/sign-records">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit">Sign existing records</button>
   </form>
-  {% endif %}
 </section>
 {% endif %}
 {% endblock %}

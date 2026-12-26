@@ -187,6 +187,43 @@ def test_broken_or_odd_settings_are_left_alone(home, text) -> None:
     assert settings.read_text() == text
 
 
+@pytest.mark.parametrize("agent", ["claude-code", "codex", "gemini", "cursor"])
+@pytest.mark.parametrize("action", ["install", "remove"])
+@pytest.mark.parametrize("raw", [b"{oops", b"[]", b'{"model": "\xff\xfe"}'])
+def test_a_file_that_cannot_be_read_is_named_not_a_traceback(
+    home, monkeypatch, capsys, agent, action, raw
+) -> None:
+    from botrbac_cli.agents import hook_file
+
+    monkeypatch.chdir(home)
+    path = home / ".claude" / "settings.json" if agent == "claude-code" else hook_file(agent, False)
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(raw)
+    assert main(["hooks", action, agent]) == 1
+    err = capsys.readouterr().err
+    assert path.name in err and "left as it is" in err and len(err.splitlines()) == 1
+    assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize("agent", ["claude-code", "cursor"])
+def test_install_says_when_nobody_is_logged_in_and_keeps_letters(
+    home, monkeypatch, capsys, agent
+) -> None:
+    from botrbac_cli.agents import hook_file
+
+    monkeypatch.chdir(home)
+    path = home / ".claude" / "settings.json" if agent == "claude-code" else hook_file(agent, False)
+    path.parent.mkdir(exist_ok=True)
+    path.write_text('{"greeting": "Grüße, 世界"}', encoding="utf-8")
+    assert main(["hooks", "install", agent]) == 0
+    assert "until you run" not in capsys.readouterr().out  # logged in: nothing to add
+    assert "Grüße, 世界" in path.read_text(encoding="utf-8")
+    state.remove("credentials.json")
+    assert main(["hooks", "install", agent]) == 0
+    out = capsys.readouterr().out
+    assert "every tool is blocked until you run: botrbac login" in out
+
+
 def test_hooks_remove_takes_out_only_ours(home, monkeypatch, capsys) -> None:
     from botrbac_cli.hooks import remove_claude_code
 

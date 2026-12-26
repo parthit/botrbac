@@ -33,7 +33,7 @@ Checked on every call, with the message's labels read from Gmail at that moment:
   never downloaded, and it stops once the answer is full.
 - Search asks Gmail once per allowed label, passing the label as Gmail's own `labelIds` filter, apart from
   the query, so no query (`in:anywhere`, `OR`, braces…) can widen it. Every result is checked again before
-  it is returned.
+  it is returned. It looks up only the newest matches, 50 messages at most.
 
 Something not allowed and something that does not exist get the same `gmail_not_allowed` answer.
 
@@ -175,5 +175,5 @@ Workspace organization's own accounts) needs no review.
 
 Disconnecting Gmail deletes the stored tokens, asks Google to revoke the grant, and clears the list of
 allowed labels. If Google doesn't confirm the revoke, remove Bot RBAC at
-[myaccount.google.com/permissions](https://myaccount.google.com/permissions). An admin's **Reset account**
+[myaccount.google.com/permissions](https://myaccount.google.com/permissions). **Reset address** on `/admin`
 does the same.

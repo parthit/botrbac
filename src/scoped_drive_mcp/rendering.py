@@ -226,6 +226,8 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
         focused=focused,
         nav=request.url.path,
         pending_count=pending_count,
+        # Whether this page looked the counts up: only then may it set the app icon's number.
+        counted=hasattr(request.state, "pending_count"),
         reconsent=reconsent,
         status_code=status_code,
         **ctx,

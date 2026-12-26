@@ -206,9 +206,6 @@ class DashboardContext:
             audit_actions=("share_external", "unshare_external"),
         )
 
-    def ext_ids(self) -> set[str]:
-        return set(self.ext_allowlist.entries()) if self.ext_allowlist is not None else set()
-
     def visible_root_folder_id(self) -> str | None:
         """The deployment root is the admin's folder. Other people do not see its id."""
         if self._admin_actor():

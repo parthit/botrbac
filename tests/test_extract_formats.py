@@ -13,9 +13,15 @@ import zipfile
 
 import pytest
 
-from scoped_drive_mcp import extract as extract_module
-from scoped_drive_mcp import extract_legacy
-from scoped_drive_mcp.extract import Extracted, ExtractError, clean_text, document_kind, extract
+from scoped_drive_mcp import extract_legacy, extract_ooxml
+from scoped_drive_mcp.extract import (
+    Extracted,
+    ExtractError,
+    clean_text,
+    document_kind,
+    extract,
+    extract_text,
+)
 from tests.office_files import (
     _compound_file,
     minimal_doc,
@@ -78,7 +84,7 @@ def test_an_unknown_kind_or_a_limit_of_nothing_is_refused() -> None:
     assert refusal(minimal_pdf("x"), "pdf", char_limit=0) == "character limit is too small"
     assert refusal(minimal_pdf("x"), "pdf", char_limit=-1) == "character limit is too small"
     with pytest.raises(ExtractError, match="character limit is too small"):
-        extract_module.read_xlsx_tabs(minimal_xlsx([["a"]]), 0)
+        extract_ooxml.read_xlsx_tabs(minimal_xlsx([["a"]]), 0)
 
 
 def test_a_mislabeled_word_file_is_read_as_what_it_is() -> None:
@@ -93,14 +99,14 @@ def test_a_legacy_binary_called_xlsx_or_pptx_is_refused_not_parsed(kind: str) ->
 
 def test_a_legacy_workbook_is_refused_for_tabs_too() -> None:
     with pytest.raises(ExtractError, match="legacy Office binary"):
-        extract_module.xlsx_tabs(minimal_doc("x"), 100)
+        extract_ooxml.xlsx_tabs(minimal_doc("x"), 100)
 
 
 def test_text_comes_back_cut_one_past_the_limit_and_marked() -> None:
     result = extract(rtf("abcdefghij"), "rtf", char_limit=4)
     assert result == Extracted("abcde", True)
     assert extract(rtf("abcd"), "rtf", char_limit=4) == Extracted("abcd", False)
-    assert extract_module.extract_text(minimal_rtf("abcd"), "rtf", char_limit=4) == "abcd\n"
+    assert extract_text(minimal_rtf("abcd"), "rtf", char_limit=4) == "abcd\n"
 
 
 def test_surrogates_are_paired_or_replaced() -> None:
@@ -295,17 +301,17 @@ def test_a_workbook_that_is_a_zip_but_not_a_workbook_is_refused() -> None:
 @pytest.mark.filterwarnings("ignore:Workbook contains no default style")
 def test_workbook_tabs_are_titled_when_there_are_several_and_cut_at_the_limit() -> None:
     one = minimal_xlsx([["a", 1, None, None], [None, None], ["b", None, "c"]])
-    assert extract_module.read_xlsx_tabs(one, 1000) == ([("Resume", "a\t1\nb\t\tc")], False)
+    assert extract_ooxml.read_xlsx_tabs(one, 1000) == ([("Resume", "a\t1\nb\t\tc")], False)
     two = minimal_xlsx([["a"]], "First", [("Second", [["b"]]), ("Empty", [])])
-    tabs, truncated = extract_module.read_xlsx_tabs(two, 1000)
+    tabs, truncated = extract_ooxml.read_xlsx_tabs(two, 1000)
     assert tabs[:2] == [("First", "# First\na"), ("Second", "# Second\nb")] and not truncated
     assert text_of(two, "xlsx").startswith("# First\na\n# Second\nb")
     wide = minimal_xlsx([["x" * 50, "y" * 50, "z" * 50]])
-    tabs, truncated = extract_module.read_xlsx_tabs(wide, 60)
+    tabs, truncated = extract_ooxml.read_xlsx_tabs(wide, 60)
     assert truncated and tabs == [("Resume", "x" * 50 + "\t" + "y" * 10)]
-    assert extract_module._join_cells(["ab", "cd"], 2) == ("ab", True)
-    assert extract_module._join_cells(["ab", "cd"], 5) == ("ab\tcd", False)
-    assert extract_module._join_cells(["abcdef"], 3) == ("abc", True)
+    assert extract_ooxml._join_cells(["ab", "cd"], 2) == ("ab", True)
+    assert extract_ooxml._join_cells(["ab", "cd"], 5) == ("ab\tcd", False)
+    assert extract_ooxml._join_cells(["abcdef"], 3) == ("abc", True)
 
 
 # ---- PDF ----
@@ -578,10 +584,10 @@ def test_a_word_stream_too_short_to_hold_its_header_is_refused() -> None:
     short = _compound_file({"0Table": big(), "WordDocument": b"\xec\xa5" + bytes(4606)})
     # A real header, but the piece table it names is empty.
     assert "piece table is missing" in refusal(short, "doc")
-    assert extract_module._mostly_text("ordinary text") is True
-    assert extract_module._mostly_text("") is False
-    assert extract_module._mostly_text("ab\x01") is False  # one in three is a control code
-    assert extract_module._mostly_text("a" * 40 + "\x01") is True
+    assert extract_legacy._mostly_text("ordinary text") is True
+    assert extract_legacy._mostly_text("") is False
+    assert extract_legacy._mostly_text("ab\x01") is False  # one in three is a control code
+    assert extract_legacy._mostly_text("a" * 40 + "\x01") is True
 
 
 def test_a_doc_with_more_pieces_than_the_cap_is_refused() -> None:
@@ -591,7 +597,7 @@ def test_a_doc_with_more_pieces_than_the_cap_is_refused() -> None:
     word = bytearray(5000)
     struct.pack_into("<II", word, 0x1A2, 0, len(clx))
     with pytest.raises(ExtractError, match="too many text pieces"):
-        extract_module._doc_text(bytes(word), clx, 1000)
+        extract_legacy._doc_text(bytes(word), clx, 1000)
 
 
 def test_doc_pieces_that_overlap_cannot_multiply_the_text() -> None:
@@ -601,10 +607,10 @@ def test_doc_pieces_that_overlap_cannot_multiply_the_text() -> None:
     plc_clx = pieces(runs)
     word = bytearray(b"A" * 5000)
     struct.pack_into("<II", word, 0x1A2, 0, len(plc_clx))
-    text = extract_module._doc_text(bytes(word), plc_clx, 1000)
+    text = extract_legacy._doc_text(bytes(word), plc_clx, 1000)
     assert 1000 < len(text) <= 1800
     # Control codes are dropped after decoding, so they never fill the limit: capped instead.
     struct.pack_into("<II", word, 0x1A2, 0, len(plc_clx))
     word[4200:5000] = b"\x01" * 800
     with pytest.raises(ExtractError, match="too complex to extract"):
-        extract_module._doc_text(bytes(word), plc_clx, 1000)
+        extract_legacy._doc_text(bytes(word), plc_clx, 1000)

@@ -1254,7 +1254,7 @@ def test_vm_run_writes_the_secret_only_to_a_private_file_and_removes_it(tmp_path
         seen["line"] = line
         return 0
 
-    monkeypatch.setattr("botrbac_cli.sandbox.vm.subprocess.call", fake_call)
+    monkeypatch.setattr("botrbac_cli.sandbox.vm.child.call", fake_call)
     monkeypatch.setattr("botrbac_cli.sandbox.vm._engine", lambda name: "docker")
     folder = tmp_path / "p"
     folder.mkdir()

@@ -35,6 +35,7 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 DEFAULT_ENV_FILE = ".env"
 DOCS = "https://github.com/parthit/botrbac/blob/main/docs/self-hosting.md"
+SETTINGS_DOCS = "https://github.com/parthit/botrbac/blob/main/docs/settings.md"
 
 
 def command() -> str:
@@ -165,7 +166,7 @@ def init(path: Path, host: str, port: int, *, push: bool = False, cron: bool = F
         return 1
     created = not os.path.lexists(path)
     if created:
-        text = STARTER.format(docs=DOCS, base=base_url(host, port))
+        text = STARTER.format(docs=SETTINGS_DOCS, base=base_url(host, port))
         # 0600 from the first byte: the secrets go into this file next.
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as out:

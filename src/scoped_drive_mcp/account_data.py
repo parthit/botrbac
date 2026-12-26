@@ -92,6 +92,7 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
                     "name": g.client_name,
                     "access_level": g.role,
                     "file_list": g.agent_role,
+                    "hours": [w.words() for w in g.hours.windows],
                     "features": sorted(g.features) if g.features else [],
                     "connected_at": g.created_at,
                     "last_used": g.last_used,

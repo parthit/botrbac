@@ -559,7 +559,7 @@ def test_role_page_ids_never_match_a_role_card(owner_c) -> None:
 def test_claude_code_recipe_needs_the_loopback_callback(owner_c, monkeypatch) -> None:
     """Claude Code signs in on http://localhost:<port>/callback. Only port 8787, and only with
     OAUTH_LOOPBACK_CALLBACK on, is accepted, so the command must pin that port."""
-    from scoped_drive_mcp.dashboard import _env
+    from scoped_drive_mcp.rendering import _env
 
     monkeypatch.setitem(_env.globals["site"], "claude_code", True)
     assert "--callback-port 8787 botrbac" in owner_c.get("/docs/connect").text
@@ -570,8 +570,8 @@ def test_claude_code_recipe_needs_the_loopback_callback(owner_c, monkeypatch) ->
 
 
 def test_the_recipe_follows_the_setting() -> None:
-    from scoped_drive_mcp.dashboard import _env
     from scoped_drive_mcp.mcp_oauth import LOOPBACK_REDIRECT_URIS, redirect_allowlist
+    from scoped_drive_mcp.rendering import _env
     from scoped_drive_mcp.server import build_app
     from tests.conftest import make_settings
     from tests.fake_drive import FakeDrive

@@ -1,10 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Setup incomplete{% endblock %}
 {% block content %}
-<section class="hero narrow">
-  <p class="eye">Setup</p>
-  <h1>Setup incomplete.</h1>
-  {% if problem %}<p class="sub">{{ problem }}</p>{% endif %}
+<section class="setup">
+  <h1>Setup incomplete</h1>
+  {% if problem %}<p class="lede">{{ problem }}</p>{% endif %}
   {% set todo = steps | rejectattr("done") | rejectattr("optional") | list %}
   <p>{% if todo %}{{ todo | length }} {{ "step is" if todo | length == 1 else "steps are" }} left before the site can start.{% endif %} This page shows names only, never a value.</p>
   <ol class="setup-steps">
@@ -21,6 +20,6 @@
   <p>Add them to the <code>.env</code> file this server reads (<code>botrbac serve --init</code> makes one, and <code>botrbac serve --check</code> lists what is still missing), then stop the server and start it again.</p>
   {% endif %}
   <p class="muted">Where each value comes from, step by step: <a href="https://github.com/parthit/botrbac/blob/main/docs/self-hosting.md">Self-hosting Bot RBAC</a>.</p>
-  <p class="legal-links"><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></p>
+  <p class="muted small"><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></p>
 </section>
 {% endblock %}

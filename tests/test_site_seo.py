@@ -12,14 +12,14 @@ from html import unescape
 import pytest
 from starlette.routing import Mount, Route
 
-from scoped_drive_mcp.dashboard import (
+from scoped_drive_mcp.public_site import (
     AI_CRAWLERS,
     HOME_UPDATED,
     LEGAL_UPDATED,
-    STRICT_CSP,
-    _env,
     sitemap_entries,
 )
+from scoped_drive_mcp.rendering import _env
+from scoped_drive_mcp.security_headers import STRICT_CSP
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.site_pages import SITE_PAGES, SitePage, faq_items
 from tests.conftest import BASE_URL, OWNER_EMAIL, make_settings
@@ -150,6 +150,7 @@ def test_every_page_route_is_public_or_disallowed(c, p2_app) -> None:
             continue
         public = (
             path in INDEXABLE
+            or path in {p.markdown_path for p in SITE_PAGES}
             or path in ("/login", "/robots.txt", "/llms.txt", "/sitemap.xml", "/favicon.ico")
             or path == "/docs/"  # redirects to /docs
             or path.startswith(("/fonts/", "/icons/", "/terminal/setup", "/terminal/install"))

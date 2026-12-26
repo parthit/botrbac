@@ -174,7 +174,6 @@ def _pin(key: str) -> None:
     state.write_json(
         "credentials.json",
         {"server": "https://botrbac.com", "refresh_token": "r0", "policy_key": key},
-        private=True,
     )
     identity.remember_policy_key(key)
 
@@ -224,11 +223,11 @@ def test_new_key_refuses_without_a_person_at_the_keyboard(monkeypatch, capsys) -
 
     monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
     assert main(["login", "--new-key", "--server", "https://other.example"]) == 1
-    assert "person at the keyboard" in capsys.readouterr().out
+    assert "person at the keyboard" in capsys.readouterr().err
 
 
 def api_keys() -> set[str]:
-    from botrbac_cli.api import pinned_keys
+    from botrbac_cli.identity import pinned_keys
 
     return pinned_keys()
 
@@ -237,7 +236,6 @@ def _expired(server: str, key: str) -> None:
     state.write_json(
         "credentials.json",
         {"server": server, "refresh_token": "r0", "expires_at": 0, "policy_key": key},
-        private=True,
     )
     identity.remember_policy_key(key)
 
@@ -319,7 +317,7 @@ def test_a_pty_spawned_login_is_refused() -> None:
 
 
 def test_a_key_change_at_refresh_keeps_the_cached_role_offline() -> None:
-    from botrbac_cli.api import pinned_keys
+    from botrbac_cli.identity import pinned_keys
 
     _expired("https://botrbac.com", "REAL")
     # Another server answering a refresh (as Api(server) would): refused, nothing saved,

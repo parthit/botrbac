@@ -175,10 +175,17 @@
     return Boolean(rules.only || rules.read_all || covering(host, rules.read) || covering(tabHost, rules.read));
   }
 
-  // The mark webrtc.js looks for, on the pages of the tabs known to be an assistant's. Not
+  // Chrome's own block on WebRTC for a page and every frame it makes, whichever script asks
+  // It names every address and lets redirects through, because the rules above decide those.
+  // Only from Chrome 157: with this header, 153 to 156 crash the tab when a script makes a
+  // connection in a frame that has not loaded.
+  const NO_CALLS_FROM = 157;
+  const NO_CALLS = '("*://*:*/*");webrtc=block;redirects=allow';
+
+  // That block, and the mark webrtc.js looks for, on the pages of the tabs known to be an assistant's. Not
   // on a tab that has only just opened: if it is the person's, its page would be left
   // without calls.
-  function pageRules(rules, tabIds, firstId) {
+  function pageRules(rules, tabIds, firstId, chromeVersion) {
     if (!tabIds.length || rules.off_all) return [];
     const frames = ["main_frame", "sub_frame"];
     const conditions =
@@ -187,7 +194,11 @@
         : rules.read.length
           ? [{ resourceTypes: frames, requestDomains: rules.read }, { resourceTypes: ["sub_frame"], initiatorDomains: rules.read }]
           : [];
-    const responseHeaders = [{ header: "server-timing", operation: "append", value: "botrbac-held" }];
+    // Added, not set: a site's own Connection-Allowlist comes first and stays in force.
+    const responseHeaders = [
+      { header: "server-timing", operation: "append", value: "botrbac-held" },
+      ...(chromeVersion >= NO_CALLS_FROM ? [{ header: "connection-allowlist", operation: "append", value: NO_CALLS }] : []),
+    ];
     return conditions.map((condition, i) => ({
       // Above the allow rule for listed sites, which would switch it off.
       rule: { id: firstId + i, priority: 5, action: { type: "modifyHeaders", responseHeaders }, condition: { tabIds, ...condition } },

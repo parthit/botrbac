@@ -1,22 +1,22 @@
 {% extends "site/_layout.html" %}
 {#- Questions and answers come from FAQ_ITEMS (site_pages.py), the same list the FAQPage
-    structured data and the home page use, so they cannot drift apart. detail() only adds
-    links and context under an answer. -#}
+    structured data uses, so they cannot drift apart. detail() only adds links and context
+    under an answer. -#}
 {% macro detail(anchor) -%}
 {%- if anchor == "what-is-bot-rbac" -%}
-<p>Bot RBAC is an <a href="/docs/how-it-works">MCP server</a> with a dashboard. Assistants connect to it instead of straight to your Google Drive, so it can refuse what you have not allowed. It also has <a href="/docs/terminal">Terminal</a>, which gives coding agents on your own computer a role for their tools.</p>
+<p>It is an <a href="/docs/how-it-works">MCP server</a> with a dashboard. <a href="/docs/terminal">Terminal</a>, its second part, gives coding agents on your own computer a role for their tools.</p>
 {%- elif anchor == "whole-drive" -%}
 <p>A built-in connector can usually reach your whole Drive. Bot RBAC never accepts that kind of access: a token that comes back with a broader scope is refused, revoked and not stored. Check <a href="https://myaccount.google.com/permissions" rel="noopener">your Google Account’s permissions</a> for older connections you no longer want. Step-by-step setup is in the <a href="/docs/connect">connect guide</a>.</p>
 {%- elif anchor == "store-files" -%}
-<p>The names of items on your lists and the addresses of people you pair with are stored readable, so the dashboard can show them; tokens and messages are encrypted. The <a href="/docs/security#stored">security guide</a> lists exactly what is kept and how, and the <a href="/privacy">privacy policy</a> covers retention.</p>
+<p>The names of items on your lists and the addresses of people you pair with are stored readable, so the dashboard can show them; tokens and messages are encrypted. The <a href="/docs/security#stored">security guide</a> lists what is kept and how, and the <a href="/privacy">privacy policy</a> covers retention.</p>
 {%- elif anchor == "which-assistants" -%}
 <p>The menu for each assistant is in the <a href="/docs/connect#clients">connect guide</a>. Before you rely on Bot RBAC, disconnect any built-in Google Drive, Notion or OneDrive connector the assistant has, or it can go around the check.</p>
 {%- elif anchor == "unlisted-files" -%}
-<p>Folders include what is inside them, and searches only return items that pass the same check. A Drive shortcut inside an allowed folder is never followed, so it cannot point anywhere else. <a href="/docs/how-it-works#allowlist-check">How the allowlist check works</a>.</p>
+<p>Folders include what is inside them, and searches only return items that pass the same check. A Drive shortcut inside an allowed folder is never followed, so it cannot point anywhere else. <a href="/docs/how-it-works#allowlist-check">How the Allowed list check works</a>.</p>
 {%- elif anchor == "approval-links" -%}
-<p>The link carries no file name or content, so an assistant cannot use refusals to find out which files exist. If the site has email set up, the link is also emailed to you, which helps when an assistant runs with nobody watching. <a href="/docs/how-it-works#approval">More on approval links</a>.</p>
+<p>The link carries no file name or content, so an assistant cannot use refusals to find out which files exist. If the site has email set up, the link is also emailed to you, <a href="/docs/how-it-works#approval">More on approval links</a>.</p>
 {%- elif anchor == "revoke" -%}
-<p>You can also remove Bot RBAC from your Google Account, which closes Drive to it completely. For a leaked key or an assistant that misbehaves, start with Disconnect all assistants, then check Activity for what it did.</p>
+<p>You can also remove Bot RBAC from your Google Account, which closes Drive to it completely. If a key leaked or an assistant misbehaves, choose Disconnect all assistants first, then check Activity for what it did.</p>
 {%- elif anchor == "cost" -%}
 <p>The <a href="/docs/self-hosting#cost">self-hosting guide</a> explains which free plans a copy of your own uses. The source is on <a href="{{ site.repo_url }}" rel="noopener">{{ site.repo_name }}</a>.</p>
 {%- elif anchor == "open-source" -%}
@@ -26,7 +26,7 @@
 {%- elif anchor == "what-is-mcp" -%}
 <p>The protocol is described at <a href="https://modelcontextprotocol.io" rel="noopener">modelcontextprotocol.io</a>. Assistants sign in to Bot RBAC with OAuth, so they get a Bot RBAC token, never your Google password or Google token.</p>
 {%- elif anchor == "notion-onedrive" -%}
-<p>Notion is read only by default. Assistants set to Read and edit can add and change files inside allowed folders, never delete, move or share them. <a href="/docs/security#services">How each service is protected</a>.</p>
+<p>Notion is read only by default. In OneDrive, assistants set to Read and edit can add and change files inside allowed folders, and never delete, move or share them. <a href="/docs/security#services">How each service is protected</a>.</p>
 {%- elif anchor == "coding-agents" -%}
 <p>New computers start on a Look only role. You can narrow one run further with <code>claude --botrbac --role reviewer</code>, and its subagents get the same role. <a href="/docs/terminal">Read the Terminal guide</a>.</p>
 {%- elif anchor == "prompt-injection" -%}
@@ -34,9 +34,8 @@
 {%- endif -%}
 {%- endmacro %}
 {% block jsonld %}{{ ld.faq_page(site_faq()) }}{% endblock %}
-{% block eyebrow %}Answers{% endblock %}
 {% block h1 %}Frequently asked questions{% endblock %}
-{% block lede %}Short, direct answers about Bot RBAC: what it is, how it keeps AI assistants to the files you choose, what it stores, what it costs, and how to take access back.{% endblock %}
+{% block lede %}What Bot RBAC is, how it keeps AI assistants to the files you choose, what it stores, what it costs, and how to take access back.{% endblock %}
 {% block body %}
 <nav class="guide-toc" aria-label="Questions on this page">
   <ul>

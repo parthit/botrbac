@@ -20,6 +20,8 @@ from ..item_vault import (
     MAX_VALUE_BYTES,
     READS_PER_HOUR,
     VaultError,
+    VaultItem,
+    clean_readers,
     expiry_for,
     reads_limit,
     terminal_reader,
@@ -37,6 +39,8 @@ REFUSED_WORDS = {
     "too_many_reads": "refused: too many reads in an hour",
     "unreadable": "failed: the stored value could not be read",
     "not_allowed": "refused: you haven’t turned this item on for it",
+    "outside_hours": "refused: outside the hours you set",
+    "role": "refused: the computer’s role doesn’t allow the Vault",
     "use_only": "refused: this key is used for API calls, never read",
 }
 STATE_WORDS = {
@@ -92,13 +96,24 @@ def vault_pages(kit: Kit) -> VaultPages:
                     for t in ctx.terminal.terminals.for_person(email)
                 ]
             names = {a["id"]: a["name"] for a in apps}
+
+            def agents_of(item: VaultItem) -> list[dict[str, str]]:
+                """Single agents of a connection many share, which saved the item."""
+                return [
+                    {"id": r, "name": f"One agent of {names[r.partition('#')[0]]}"}
+                    for r in item.readers or []
+                    if "#" in r and r.partition("#")[0] in names
+                ]
+
             rows = [
                 {
                     "item": item,
                     # Who may read it, in words: None when every app with Vault on may.
                     "reader_names": None
                     if item.readers is None
-                    else [names[r] for r in item.readers if r in names],
+                    else [names[r] for r in item.readers if r in names]
+                    + [a["name"] for a in agents_of(item)],
+                    "agents": agents_of(item),
                     "state": item.state(),
                     "state_words": STATE_WORDS.get(item.state(), item.state()),
                     "erased_why": STATE_WORDS.get(item.erased or "", ""),
@@ -171,6 +186,12 @@ def vault_pages(kit: Kit) -> VaultPages:
             "max_reads": reads_limit(form.get("max_reads")),
         }
 
+    async def chosen_readers(request: Request, form: dict[str, str]) -> list[str] | None:
+        """Who may read a new item, as the form says. None: every assistant with Vault on.
+        Ticking a name narrows it to that name, whichever choice above the names is on."""
+        ticked = [str(v) for v in (await request.form()).getlist("reader") if isinstance(v, str)]
+        return clean_readers(ticked) if ticked or form.get("who") == "chosen" else None
+
     async def vault_add(request: Request, form: dict[str, str]) -> Response:
         if ctx.item_vault is None:
             return missing(request)
@@ -178,9 +199,14 @@ def vault_pages(kit: Kit) -> VaultPages:
             return await key_add(request, form)
         try:
             value = await value_from(request, form)
+            readers = await chosen_readers(request, form)
             item = await blocking(
                 lambda: ctx.item_vault.add(
-                    form.get("name") or "", form.get("description") or "", **value, **limits(form)
+                    form.get("name") or "",
+                    form.get("description") or "",
+                    readers=readers,
+                    **value,
+                    **limits(form),
                 )
             )
         except VaultError as exc:
@@ -207,6 +233,7 @@ def vault_pages(kit: Kit) -> VaultPages:
             )
         try:
             expires_at = expiry_for(form.get("keep_for") or "")
+            readers = await chosen_readers(request, form)
             key = await blocking(
                 lambda: ctx.keys.add(
                     form.get("name") or "",
@@ -215,6 +242,7 @@ def vault_pages(kit: Kit) -> VaultPages:
                     value.get("text") or "",
                     form.get("auth") or shape.BEARER,
                     expires_at=expires_at,
+                    readers=readers,
                 )
             )
         except VaultError as exc:
@@ -274,7 +302,11 @@ def vault_pages(kit: Kit) -> VaultPages:
             if action == "readers":
                 full = await request.form()
                 chosen = [str(v) for v in full.getlist("reader") if isinstance(v, str)]
-                everyone = form.get("who") == "all"
+                before = await blocking(vault.get, item_id)
+                # Nothing was ticked while every assistant could read it, so a tick is new:
+                # the person means that one, even with "Every assistant" still chosen.
+                narrows = bool(chosen) and before is not None and before.readers is None
+                everyone = form.get("who") == "all" and not narrows
                 item = await blocking(vault.set_readers, item_id, None if everyone else chosen)
                 audit_owner("vault_readers", item=item.id, name=item.name)
                 return done(

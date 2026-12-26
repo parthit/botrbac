@@ -207,10 +207,6 @@ class HoldsMixin:
         views.sort(key=lambda view: (not view["yours"], view["since"], view["file_id"]))
         return {"checkouts": views, "count": len(views)}
 
-    def has_holds(self, email: str) -> bool:
-        """Whether this account has any live hold at all."""
-        return bool(self._hold_rows(_email(email)))
-
     def others_hold(self, email: str, grant_id: str | None) -> bool:
         """Whether an assistant other than this one holds anything (one read; a write
         checks this before it looks up the folders above its target)."""

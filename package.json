@@ -7,7 +7,7 @@
     "node": "22.x"
   },
   "scripts": {
-    "test": "node --test tests/node/blob-sign.test.mjs tests/node/tab-guard-rules.test.mjs"
+    "test": "node --test tests/node/blob-sign.test.mjs tests/node/tab-guard-rules.test.mjs tests/node/service-worker.test.mjs"
   },
   "dependencies": {
     "@vercel/blob": "2.9.0"

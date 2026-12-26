@@ -18,9 +18,11 @@ from ..gmail.service import GmailService
 from ..notion.service import NotionService
 from ..onedrive.service import OneDriveService
 from ..policy import (
+    HOUR_PARTS,
     PayloadToolError,
     level_name,
     may_call,
+    may_call_now,
     require,
     where_level_is_set,
 )
@@ -96,21 +98,21 @@ def register(
         services: dict[str, Any] = {}
         # Each part is what that service's own list tool would show this caller, and is
         # left out when the caller may not call that tool.
-        if may_call(principal, "list_folder"):
+        if may_call_now(principal, "list_folder"):
             services["google_drive"] = drive_roots()
-        if onedrive is not None and may_call(principal, "onedrive_list_folder"):
+        if onedrive is not None and may_call_now(principal, "onedrive_list_folder"):
             services["onedrive"] = _stored(onedrive.list_folder, "list_folder", ONEDRIVE)
-        if notion is not None and may_call(principal, "notion_list_pages"):
+        if notion is not None and may_call_now(principal, "notion_list_pages"):
             services["notion"] = _stored(notion.list_pages, "notion_list_pages")
-        if twitter is not None and may_call(principal, "twitter_list_allowed"):
+        if twitter is not None and may_call_now(principal, "twitter_list_allowed"):
             # X accounts and lists, not files: read them with twitter_read_timeline.
             services["x"] = _stored(twitter.list_allowed, "twitter_list_allowed")
-        if gmail is not None and may_call(principal, "gmail_list_allowed"):
+        if gmail is not None and may_call_now(principal, "gmail_list_allowed"):
             # Gmail labels, not files: search them with gmail_search.
             services["gmail"] = _stored(gmail.list_allowed, "gmail_list_allowed")
         more = mcp.not_set_up(principal) if isinstance(mcp, SetUp) else []
         sharing = not any(m["feature"] == "Shared with me" for m in more)
-        if sharing and may_call(principal, "list_shared_with_me"):
+        if sharing and may_call_now(principal, "list_shared_with_me"):
             # Who shares what is not repeated here: that tool tells each owner it was read.
             services["shared_with_me"] = {"list_tool": "list_shared_with_me", "service": SHARED}
         level = level_name(principal.role) if principal else None
@@ -156,6 +158,16 @@ def register(
                 "with what your human asked. After they turn it on, the app has to refresh "
                 "its tool list to show the tools: a new chat, or reconnecting Bot RBAC."
             )
+        hours = [
+            {"for": what, **closed.fields()}
+            for what, tools in HOUR_PARTS.items()
+            if principal
+            and any(may_call(principal, tool) for tool in tools)
+            and (closed := principal.hours.closed(what))
+        ]
+        if hours:
+            # Parts it may use, but not at this time. Closed services are left out above.
+            out["closed_now"] = hours
         if principal and principal.agent_role:
             out["named_role"] = principal.agent_role
         return out

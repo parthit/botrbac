@@ -1,23 +1,26 @@
 {% extends "site/_layout.html" %}
 {% block crumb %}Guides{% endblock %}
-{% block eyebrow %}Guides{% endblock %}
 {% block h1 %}Bot RBAC guides{% endblock %}
-{% block lede %}Everything you need to give an AI assistant the files and tools you pick, and nothing else: how the check works, how to connect your assistant, what each access level allows, and how to run your own copy.{% endblock %}
+{% block lede %}How the check works, how to connect your assistant, what each access level allows, and how to run your own copy.{% endblock %}
 {% block body %}
-<h2 id="what">What is Bot RBAC?</h2>
-<p class="answer"><b>Bot RBAC is an open-source access-control gateway that sits between AI assistants and the services you connect.</b> RBAC stands for role-based access control. You pick what each AI agent may use; everything else is refused. Every call is checked against the assistant’s access level and your Allowed list before anything comes back from Google Drive, Notion or OneDrive.</p>
-<p>Without it, connecting Claude, ChatGPT or Grok to Google Drive usually lets the assistant reach everything in that account. Bot RBAC is an MCP server (MCP is the <a href="https://modelcontextprotocol.io" rel="noopener">Model Context Protocol</a>, the open standard assistants use to call tools). You add one address to your assistant, allow what it may use, and the rest is refused, with an approval link for you instead.</p>
-<p>The same idea works for coding agents on your own computer. <a href="/docs/terminal">Bot RBAC Terminal</a> puts Claude Code, Codex, Cursor or Gemini CLI behind a role you define on the website, so they only run the tools and shell programs that role allows.</p>
+<h2 id="what">What Bot RBAC does</h2>
+<p class="answer">Bot RBAC sits between AI assistants and the services you connect. You add one address to your assistant and allow what it may use. Every call is checked against the assistant’s access level and your Allowed list, and anything else is refused.</p>
+<p>Without it, connecting Claude, ChatGPT or Grok to Google Drive usually lets the assistant reach everything in that account. <a href="/docs/terminal">Bot RBAC Terminal</a> does the same for coding agents on your own computer: Claude Code, Codex, Cursor or Gemini CLI run only the tools and shell programs their role allows.</p>
 
-<h2 id="who">Who is it for?</h2>
-<p class="answer">Bot RBAC is for anyone who wants an AI assistant to work with some of their files without handing it the whole account. Typical uses are one project folder for Claude, a read-only research folder for ChatGPT, a separate short file list for each coding subagent, or sharing a few documents with another person’s assistant.</p>
+<h2 id="who">Typical uses</h2>
+<ul>
+  <li>One project folder for Claude.</li>
+  <li>A research folder ChatGPT can read and not change.</li>
+  <li>A short file list for each coding subagent.</li>
+  <li>A few documents another person’s assistant may read.</li>
+</ul>
 
-<h2 id="guides">Which guide should I read first?</h2>
-<p class="answer">Start with <a href="/docs/how-it-works">How it works</a> to see what is checked on every call, then follow <a href="/docs/connect">Connect an assistant</a> to set it up. Read <a href="/docs/roles">Access levels</a> before you give an app more than read access, and <a href="/docs/security">Security</a> before you trust it with anything sensitive.</p>
+<h2 id="guides">Guides</h2>
+<p class="answer">Read <a href="/docs/how-it-works">How it works</a>, then follow <a href="/docs/connect">Connect an assistant</a>. Read <a href="/docs/security">Security</a> before you trust Bot RBAC with anything sensitive.</p>
 <h3>Start here</h3>
 <div class="guide-cards">
   <a class="card guide-card" href="/docs/how-it-works"><span class="eye">Concepts</span><span class="guide-card-title">How it works</span><span class="muted">The access level, the Allowed list, approval links, and how quickly revoking takes effect.</span></a>
-  <a class="card guide-card" href="/docs/connect"><span class="eye">Set up</span><span class="guide-card-title">Connect an assistant</span><span class="muted">Claude, ChatGPT, Grok, Cursor and Muse: one address, one sign-in, one access level.</span></a>
+  <a class="card guide-card" href="/docs/connect"><span class="eye">Set up</span><span class="guide-card-title">Connect an assistant</span><span class="muted">The steps for Claude, ChatGPT, Grok, Cursor and Muse.</span></a>
   <a class="card guide-card" href="/docs/limit-google-drive-access"><span class="eye">How to</span><span class="guide-card-title">Limit Drive access</span><span class="muted">Give ChatGPT or Claude one Drive folder, read only, and keep the rest closed.</span></a>
   <a class="card guide-card" href="/docs/roles"><span class="eye">Reference</span><span class="guide-card-title">Access levels and file lists</span><span class="muted">Read only, Read and edit, Full, and lists that give one assistant or subagent only some files.</span></a>
   <a class="card guide-card" href="/docs/security"><span class="eye">Trust</span><span class="guide-card-title">Security</span><span class="muted">The drive.file scope, encrypted tokens, what is logged, and the limits to know.</span></a>
@@ -25,7 +28,7 @@
 </div>
 <h3>More services and people</h3>
 <div class="guide-cards">
-  <a class="card guide-card" href="/docs/notion-ai-assistant-access"><span class="eye">How to</span><span class="guide-card-title">Limit Notion access</span><span class="muted">Let an assistant read chosen Notion pages and databases, and nothing else.</span></a>
+  <a class="card guide-card" href="/docs/notion-ai-assistant-access"><span class="eye">How to</span><span class="guide-card-title">Limit Notion access</span><span class="muted">Let an assistant read only the Notion pages and databases you choose.</span></a>
   <a class="card guide-card" href="/docs/onedrive-ai-assistant-access"><span class="eye">How to</span><span class="guide-card-title">Limit OneDrive access</span><span class="muted">Give ChatGPT or Claude one OneDrive folder, read only or with editing.</span></a>
   <a class="card guide-card" href="/docs/sharing"><span class="eye">People</span><span class="guide-card-title">Sharing</span><span class="muted">Pair with someone so their assistant reads only what you share.</span></a>
 </div>
@@ -48,8 +51,8 @@
   <a class="card guide-card" href="/about"><span class="eye">Project</span><span class="guide-card-title">About</span><span class="muted">Who maintains Bot RBAC, why it exists, and how to report a security issue.</span></a>
 </div>
 
-<h2 id="services">What can an assistant reach through Bot RBAC?</h2>
-<p class="answer">Only the items on your list for each service you connect. Google Drive is the first connection; Notion and OneDrive are optional, each with its own permission screen and its own Allowed list. A folder or page includes what is inside it. Anything else is refused, and you can take an item back at any time.</p>
+<h2 id="services">What an assistant can reach in each service</h2>
+<p class="answer">Only the items on your list for that service. Google Drive is the first connection. The others are optional, each with its own permission screen and its own list, and a site may not offer all of them. A folder or page includes what is inside it.</p>
 <table class="gtable">
   <caption>What limits an assistant in each service</caption>
   <thead>
@@ -59,15 +62,12 @@
     <tr><th scope="row">Google Drive</th><td>Only files you pick in Google’s file picker (the <code>drive.file</code> permission), plus files the app creates</td><td>The picked items on your Allowed list</td></tr>
     <tr><th scope="row">Notion</th><td>Only the pages you share on Notion’s own consent screen</td><td>The pages and databases you choose <b>Allow</b> on</td></tr>
     <tr><th scope="row">OneDrive</th><td>The whole drive (Microsoft has no per-file permission for personal accounts)</td><td>The files and folders you choose <b>Allow</b> on; this list is the only check</td></tr>
+    <tr><th scope="row">Gmail</th><td>The whole mailbox (Google has no per-label permission)</td><td>Mail under the labels you allow; this list is the only check</td></tr>
+    <tr><th scope="row">X</th><td>What your X account can see</td><td>The accounts and lists you allow; this list is the only check</td></tr>
   </tbody>
 </table>
 
-<h2 id="principles">What does Bot RBAC never do?</h2>
-<p class="answer">There are no tools to move files, change sharing or permissions, or permanently delete anything. The only tool that removes a file moves it to Drive’s trash, which needs Full access and can be undone from Drive’s trash for 30 days. Files assistants read are not stored on the server, and the activity log never records them.</p>
-<ul class="pts">
-  <li><b>Checked on every call.</b> Each request is checked against the access level and list as they are now. A change reaches every server instance within about two seconds.</li>
-  <li><b>Narrow by default.</b> A new connection is Read only unless you choose more on the consent page.</li>
-  <li><b>Open source.</b> The check that guards every call is in the <a href="{{ site.repo_url }}" rel="noopener">public repository</a>, under the MIT License.</li>
-</ul>
-<p>Short answers to common questions are on the <a href="/faq">FAQ</a>.</p>
+<h2 id="principles">What Bot RBAC never does</h2>
+<p class="answer">There are no tools to move files, change sharing or permissions, or permanently delete anything. The only tool that removes a file moves it to Drive’s trash. That needs Full access, and the file can be restored for 30 days.</p>
+<p>Files assistants read are not stored on the server, and the activity log does not record their contents. The code is in the <a href="{{ site.repo_url }}" rel="noopener">public repository</a> under the MIT License.</p>
 {% endblock %}

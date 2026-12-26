@@ -42,7 +42,7 @@ REPOSITORY = {
     "id": "1443587519",
 }
 
-# The extension's own list (docs/discovery.md, "CORS Requirements" and "Caching").
+# The extension's own list (its discovery page, "CORS Requirements" and "Caching").
 _HEADERS = {
     "cache-control": "public, max-age=3600",
     "access-control-allow-origin": "*",

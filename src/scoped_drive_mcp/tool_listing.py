@@ -58,7 +58,7 @@ from .policy import (
     VAULT_SAVE_TOOLS,
     VAULT_TOOLS,
     WAKEUP_TOOLS,
-    has_permission,
+    holds_permission,
     may_call,
     outside_its_role,
 )
@@ -438,7 +438,7 @@ def _attachments_off(principal: Principal) -> bool:
     if not may_call(principal, "send_message") or principal.agent_role is not None:
         return False
     return principal.grant_id is not None and not (
-        has_permission(principal, ATTACHMENT_SEND) or has_permission(principal, ATTACHMENT_READ)
+        holds_permission(principal, ATTACHMENT_SEND) or holds_permission(principal, ATTACHMENT_READ)
     )
 
 

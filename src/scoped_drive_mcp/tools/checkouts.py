@@ -56,14 +56,14 @@ def write_gate(
             assert principal is not None  # `email` came from it
             visible = in_scope is None or _sees(in_scope, str(hold.get("file_id") or ""))
             if not visible:
-                # Red team 2026-12-17: the id and name of a folder the caller cannot see,
-                # a name another assistant may have written, never reach it.
+                # The id and name of a folder the caller cannot see never reach it: the
+                # name may be one another assistant wrote.
                 hold = {"expires_at": hold["expires_at"]}
                 holder = "Another of your human's assistants"
                 ask = "Wait for the hold to run out"
             elif principal.agent_role is not None and not principal.role_mailbox:
                 # A named role without the mailbox gets no text from the other assistants,
-                # and the note and holder's name would be a way in (audit 2026-12-11).
+                # and the note and holder's name would be a way in.
                 hold = {k: v for k, v in hold.items() if k not in ("note", "held_by")}
                 holder = "Another of your human's assistants"
                 ask = "Wait for the hold to run out"

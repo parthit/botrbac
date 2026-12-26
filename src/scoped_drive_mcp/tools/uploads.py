@@ -24,12 +24,11 @@ from ..policy import (
 )
 from ..service import DriveService
 from ..uploads import DEFAULT_CHUNK, MAX_CHUNK, MIN_CHUNK, UploadError, UploadSessions
-from .common import PARENT_ID, WRITE, Guarded, _run, limits
+from .common import FILE_NAME, PARENT_ID, WRITE, Guarded, _run, limits
 from .shared import RunShared
 
 # Parameter descriptions shown in each tool's input schema.
-P_NAME = Field(description=("The file's name, with its extension."))
-P_MIME_TYPE = Field(description=("The file's media type, e.g. application/pdf."))
+P_MIME_TYPE = Field(description="The file's media type, e.g. application/pdf.")
 P_SIZE = Field(
     description="The whole file's exact size in bytes.", json_schema_extra=limits(minimum=1)
 )
@@ -50,11 +49,11 @@ P_FOR_MESSAGE = Field(
     description="True for a file on a mailbox message, not in Drive (up to 10 MB, no parent_id): "
     "after finish_upload pass upload_id in the attachments of send_message or reply."
 )
-P_UPLOAD_ID = Field(description=("From start_upload."))
+P_UPLOAD_ID = Field(description="From start_upload.")
 P_INDEX = Field(
     description="Which piece this is, counting from 0.", json_schema_extra=limits(minimum=0)
 )
-P_CONTENT_BASE64 = Field(description=("This piece's bytes, base64-encoded."))
+P_CONTENT_BASE64 = Field(description="This piece's bytes, base64-encoded.")
 
 
 def _shared_write_allowed() -> None:
@@ -184,7 +183,7 @@ def register(
                 chunk_size=chunk_size,
                 target="attachment",
                 direct=direct,
-                # Never above the operator's MAX_BYTES either (red team 2026-12-17).
+                # Never above the operator's MAX_BYTES either.
                 max_bytes=min(MAX_ATTACHMENT_BYTES, sessions.max_bytes),
             )
         )
@@ -298,7 +297,7 @@ def register(
     @mcp.tool(title="Upload: start (big files)", annotations=WRITE)
     @guarded("start_upload")
     async def start_upload(
-        name: Annotated[str, P_NAME],
+        name: Annotated[str, FILE_NAME],
         mime_type: Annotated[str, P_MIME_TYPE],
         size: Annotated[int, P_SIZE],
         sha256: Annotated[str, P_SHA256],
@@ -359,7 +358,7 @@ def register(
         @mcp.tool(title="OneDrive: start an upload (big files)", annotations=WRITE)
         @require("onedrive_start_upload")
         async def onedrive_start_upload(
-            name: Annotated[str, P_NAME],
+            name: Annotated[str, FILE_NAME],
             size: Annotated[int, P_SIZE],
             sha256: Annotated[str, P_SHA256],
             parent_id: Annotated[str | None, PARENT_ID] = None,

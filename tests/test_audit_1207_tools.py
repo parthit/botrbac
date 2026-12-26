@@ -23,7 +23,7 @@ import pytest
 from scoped_drive_mcp import paging
 from scoped_drive_mcp.drive_client import FOLDER_MIME
 from scoped_drive_mcp.policy import AGENT_ROLE_TOOLS
-from scoped_drive_mcp.scope import InvalidInputError, ScopeGuard, TrashedError
+from scoped_drive_mcp.scope import InvalidInputError, OutOfScopeError, ScopeGuard, TrashedError
 from scoped_drive_mcp.service import XLSX_MIME, DriveService, decode_text
 from tests.conftest import BASE_URL, EVE, ROOT, make_settings
 from tests.dash import client, login, mcp_call, post
@@ -71,10 +71,10 @@ def test_the_guard_tells_a_trashed_item_from_one_outside(drive, clock) -> None:
     guard = ScopeGuard(drive, ROOT, ttl=60, clock=clock)
     with pytest.raises(TrashedError):
         guard.assert_in_scope("trashed-txt")
-    assert guard.trashed_in_scope("trashed-txt")
     assert not guard.is_in_scope("trashed-txt")
     drive.files["outside-file"].trashed = True
-    assert not guard.trashed_in_scope("outside-file")
+    with pytest.raises(OutOfScopeError):
+        guard.assert_in_scope("outside-file")
 
 
 # ---- request_access after a denial is an error ----------------------------------------

@@ -17,6 +17,7 @@ Tab Guard (tabguard.py), which also applies `site-read/`.
 import getpass
 import json
 import plistlib
+import shlex
 import sys
 import uuid
 from pathlib import Path
@@ -24,6 +25,7 @@ from typing import Any
 
 from .patterns import MAX_SITES, browser_rules, host_in
 from .policy import Enforcer
+from .words import count
 
 # Claude in Chrome, from its Chrome Web Store address.
 CLAUDE_EXTENSION = "fcoeoabgfenejglbffodgkkbkcdhcgfn"
@@ -53,7 +55,6 @@ BROWSERS: dict[str, tuple[str, str, str]] = {
         r"SOFTWARE\Policies\BraveSoftware\Brave",
     ),
 }
-FORMATS = ("json", "mobileconfig", "reg")
 
 
 class ChromePolicyError(Exception):
@@ -169,24 +170,37 @@ def render(policy: dict[str, Any], fmt: str, browser: str) -> str:
     return plistlib.dumps(profile, sort_keys=False).decode()
 
 
-def how_to_install(fmt: str, browser: str) -> str:
+def command(browser: str, extensions: list[str] | None = None, fmt: str | None = None) -> str:
+    """The `botrbac chrome-policy` command that prints this policy again."""
+    parts = ["botrbac", "chrome-policy"]
+    if browser != "chrome":
+        parts += ["--browser", browser]
+    if fmt and fmt != default_format():
+        parts += ["--format", fmt]
+    if extensions and extensions != [CLAUDE_EXTENSION]:
+        for extension in extensions:
+            parts += ["--extension", extension]
+    return shlex.join(parts)
+
+
+def how_to_install(fmt: str, browser: str, extensions: list[str]) -> str:
     """What the person does with the output. They do it: each place needs an administrator."""
     folder, _domain, _key = BROWSERS[browser]
-    args = "" if browser == "chrome" else f" --browser {browser}"
+    again = command(browser, extensions, fmt)
     if fmt == "json":
         return (
-            f"To install it (you, not an agent): sudo mkdir -p {folder} && botrbac "
-            f"chrome-policy{args} | sudo tee {folder}/{FILE_NAME} >/dev/null\n"
+            f"To install it (you, not an agent): sudo mkdir -p {folder} && {again} "
+            f"| sudo tee {folder}/{FILE_NAME} >/dev/null\n"
             "Then restart the browser and check chrome://policy."
         )
     if fmt == "reg":
         return (
-            f"To install it (you, not an agent): botrbac chrome-policy{args} --out "
+            f"To install it (you, not an agent): {again} --out "
             "botrbac.reg, open that file as an administrator, then restart the browser "
             "and check chrome://policy."
         )
     return (
-        f"To install it (you, not an agent): botrbac chrome-policy{args} --out "
+        f"To install it (you, not an agent): {again} --out "
         "botrbac.mobileconfig, open that file, approve it in System Settings under "
         "Device Management, then restart the browser and check chrome://policy."
     )
@@ -203,6 +217,12 @@ def installed(browser: str) -> dict[str, Any] | None:
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def _extensions_in(found: dict[str, Any]) -> list[str]:
+    """The extensions an installed file limits, to name in the command that updates it."""
+    entries = found.get("ExtensionSettings")
+    return [e for e in entries or [] if e == "*" or is_extension_id(e)]
 
 
 def drift(found: dict[str, Any], rules: dict[str, Any]) -> bool:
@@ -293,7 +313,7 @@ def missing_policy(rules: dict[str, Any], browsers: list[str]) -> list[tuple[str
         (
             f"no {browser} policy is installed for the role's never-sites: an extension that "
             "reads them without a debugger is not stopped",
-            "botrbac chrome-policy" + ("" if browser == "chrome" else f" --browser {browser}"),
+            command(browser),
         )
         for browser in browsers
         if policy_installed(browser) is False
@@ -304,8 +324,8 @@ def _doctor_missing(rules: dict[str, Any]) -> list[str]:
     from .tabguard import installed_in
 
     lines = []
-    for what, command in missing_policy(rules, installed_in() or ["chrome"]):
-        lines += [f"! {what}", f"    fix: {command} (it prints the policy and how to install it)"]
+    for what, fix in missing_policy(rules, installed_in() or ["chrome"]):
+        lines += [f"! {what}", f"    fix: {fix} (it prints the policy and how to install it)"]
     return lines
 
 
@@ -328,7 +348,6 @@ def doctor_lines() -> tuple[list[str], int]:
         if found is None:
             continue
         found_any = True
-        args = "" if browser == "chrome" else f" --browser {browser}"
         if rules is None:
             lines.append(
                 f"! {folder}/{FILE_NAME} limits extensions, but the role names no site for it"
@@ -336,9 +355,8 @@ def doctor_lines() -> tuple[list[str], int]:
         elif drift(found, rules):
             problems += 1
             lines.append(f"✗ {browser} extension sites differ from the role ({folder}/{FILE_NAME})")
-            lines.append(
-                f"    fix: botrbac chrome-policy{args} | sudo tee {folder}/{FILE_NAME} >/dev/null"
-            )
+            again = command(browser, _extensions_in(found))
+            lines.append(f"    fix: {again} | sudo tee {folder}/{FILE_NAME} >/dev/null")
         else:
             lines.append(f"✓ {browser} extension sites match the role")
     if rules is not None and never_sites(rules):
@@ -372,7 +390,8 @@ def run(browser: str, fmt: str | None, extensions: list[str], out: str | None) -
             handle.write(text)
     else:
         sys.stdout.write(text)
-    print(f"Role {name!r}: {len(extensions)} extension(s) {summary(rules)}.", file=sys.stderr)
+    limited = count(len(extensions), "extension")
+    print(f"Role {name!r}: {limited} {summary(rules)}.", file=sys.stderr)
     inside = unblockable(rules)
     if inside:
         print(
@@ -380,5 +399,5 @@ def run(browser: str, fmt: str | None, extensions: list[str], out: str | None) -
             "only Tab Guard keeps an assistant off it (botrbac tab-guard install).",
             file=sys.stderr,
         )
-    print(how_to_install(fmt, browser), file=sys.stderr)
+    print(how_to_install(fmt, browser, extensions), file=sys.stderr)
     return 0

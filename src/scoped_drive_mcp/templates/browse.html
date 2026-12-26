@@ -9,7 +9,7 @@
 {% block content %}
 <h1>Files</h1>
 {{ files_tabs('all', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
-<p class="muted lead"><b>Allow</b> lets your assistants use an item. A folder includes everything in it.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% endif %}</p>
+<p class="muted lead"><b>Allow</b> lets your assistants use an item, and a folder includes everything in it. Items you add are allowed right away.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% endif %}</p>
 {% if unfinished %}
 {{ waiting_banner(unfinished, allow_count) }}
 {% endif %}
@@ -42,7 +42,6 @@
 {% if picker_ready and not peer_picking %}{% include "_safari_note.html" %}{% endif %}
 
 <div id="files-results" data-live-region>
-{% if is_root and not q and not picking and not peer_picking %}<p class="muted" id="root-note">Anything you add is open to your assistants right away.</p>{% endif %}
 {% if not q %}
 {% if is_root and hidden_count %}<p class="muted" id="hidden-note">{{ hidden_count }} {{ "item" if hidden_count == 1 else "items" }} you told Bot RBAC to forget {{ "is" if hidden_count == 1 else "are" }} not listed. Google still lists Bot RBAC as able to open {{ "it" if hidden_count == 1 else "them" }} until you remove the app in your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account</a>. Pick an item again with <b>Add from Google Drive</b> to bring it back.</p>{% endif %}
 {% if current and not is_root %}<h2 class="folder-title">{{ file_icon("folder") }} {{ crumbs[-1].name }}</h2>{% endif %}

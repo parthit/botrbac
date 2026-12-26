@@ -276,7 +276,7 @@ def test_individual_search_page_is_not_shrunk_to_max_results(drive, clock) -> No
     assert ids == {"granted-zzzz"}
 
 
-def test_individual_search_runs_above_the_old_file_cap(drive, clock) -> None:
+def test_search_finds_a_file_allowed_on_its_own(drive, clock) -> None:
     drive.add("solo", "unique-needle", "text/plain", [ROOT], b"unique-needle")
     drive.add("other-file", "other-needle", "text/plain", [ROOT], b"other-needle")
     guard = ScopeGuard(
@@ -285,7 +285,6 @@ def test_individual_search_runs_above_the_old_file_cap(drive, clock) -> None:
         ttl=60,
         clock=clock,
         allowlist=lambda: {"solo": "text/plain", "other-file": "text/plain"},
-        max_individual_files=1,
     )
     ids = {f["id"] for f in guard.search("unique-needle", 10, fields="id,name")}
     assert ids == {"solo"}

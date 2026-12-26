@@ -13,7 +13,7 @@ from .common import READ_ONLY, WRITE, _run
 
 def _not_configured() -> CodedToolError:
     return CodedToolError(
-        "not_configured", "access requests are not configured (APP_BASE_URL is not set)"
+        "not_configured", "Access requests are not set up on this server (APP_BASE_URL is not set)."
     )
 
 

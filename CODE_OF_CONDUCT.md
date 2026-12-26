@@ -13,12 +13,8 @@ In short:
 ## Reporting
 
 If someone's behaviour here breaks this code, report the comment, issue or pull request with GitHub's own
-tool (the **…** menu on the item → **Report content**), which reaches GitHub and the repository's
-maintainers. For abuse that needs GitHub's attention, see
+tool: the **…** menu on the item → **Report content**. How that works:
 [Reporting abuse or spam](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
-
-<!-- Maintainers: add a private contact for conduct reports here (an address you are willing to
-     publish). None is listed yet because none has been chosen. -->
 
 Security vulnerabilities are a different matter: see [SECURITY.md](SECURITY.md).
 

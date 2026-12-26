@@ -277,7 +277,7 @@ def git_context(cwd: str | None) -> dict[str, str]:
         fresh[cwd] = {"at": now, "git": found}
         if len(fresh) > _GIT_CACHE_MAX:
             fresh = dict(sorted(fresh.items(), key=lambda kv: kv[1]["at"])[-_GIT_CACHE_MAX:])
-        state.write_json(GIT_CACHE, fresh, private=True)
+        state.write_json(GIT_CACHE, fresh)
         return found
     except Exception:  # noqa: BLE001 - git context is a nice-to-have
         return {}

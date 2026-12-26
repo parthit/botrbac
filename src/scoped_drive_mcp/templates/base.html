@@ -76,7 +76,7 @@
     {#- Without JavaScript the button above does nothing: this link opens the menu instead
         (#site-nav:target in app.css). ui.js marks the page and the button takes over. -#}
     <a class="btn nav-menu-link" href="#site-nav">Menu</a>
-    <nav id="site-nav" aria-label="Dashboard">
+    <nav id="site-nav" aria-label="Dashboard"{% if counted | default(false) %} data-inbox-count="{{ waiting }}"{% endif %}>
       <div class="nav-menu-close"><a href="#main">Close menu</a></div>
       <a href="/overview" {{ current(nav == '/overview') }}>{{ icon("overview") }}Overview</a>
       {#- One count for everything that waits on a decision: requests from assistants and

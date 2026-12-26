@@ -44,7 +44,7 @@ _ALWAYS_LOCAL = tuple(
         "0.0.0.0/8",
         # IPv4-compatible (::a.b.c.d), IPv4-translated (SIIT, ::ffff:0:a.b.c.d) and the old
         # site-local range: Python counts them as global, but a translator or a site route
-        # can turn them into a private address (audit 2026-12-11).
+        # can turn them into a private address.
         "::/96",
         "::ffff:0:0:0/96",
         "fec0::/10",
@@ -90,7 +90,7 @@ def parse_ip(text: str) -> IPAddress | None:
 # The last label of a host the way URL parsers and the C resolver read an IPv4 address: a
 # decimal, octal (leading 0) or hex (0x) number. `16843009`, `0x1010101`, `1.1.257` and
 # `01.1.1.1` all mean 1.1.1.1 to getaddrinfo, which turns them into that address without asking
-# DNS, so they must not pass as names (audit 2026-12-17). No top-level domain is all digits.
+# DNS, so they must not pass as names. No top-level domain is all digits.
 _NUMERIC_LABEL = re.compile(r"^(?:0x[0-9a-f]*|[0-9]+)$")
 
 

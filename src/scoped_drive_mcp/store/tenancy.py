@@ -29,7 +29,7 @@ from .wrappers import (
     usable_email,
 )
 
-# One logger name for the whole package, the one `store.py` logged under.
+# One logger name for the whole package, which log searches use.
 logger = logging.getLogger("scoped_drive_mcp.store")
 
 
@@ -57,6 +57,17 @@ def account_id_key(email: str) -> str:
     # tenant_prefix refuses an address that could break out of its own key.
     tenant_prefix(email)
     return ACCOUNT_ID_KEY + email
+
+
+def _first_seen(raw: str | None) -> str | None:
+    """The date in a person's USERS_INDEX entry."""
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw).get("created_at")
+    except ValueError:
+        return None
+    return str(value) if value else None
 
 
 def _account_id_digest(sub: str) -> str:
@@ -122,14 +133,9 @@ class TenantDirectory:
         self._index_session(email, key, ttl)
         return sid
 
-    def session_alive(self, sid: Any, email: str) -> bool:
-        if not isinstance(sid, str) or not sid:
-            return False
-        return self.store.get(_session_key(sid)) == email
-
     def signed_in(self, sid: Any, email: str) -> bool:
-        """`session_alive` and `is_known_user` together, in one round trip: every
-        dashboard page asks both before it does anything else."""
+        """Whether this session is open for `email` and `email` is a known user, in one
+        round trip: every dashboard page asks both before it does anything else."""
         if not isinstance(sid, str) or not sid:
             return False
         session, known = self.store.read_many([(_session_key(sid), None), (USERS_INDEX, email)])
@@ -329,24 +335,15 @@ class TenantDirectory:
             self.store.hset(USERS_INDEX, email, json.dumps({"created_at": utc_now()}))
 
     def created_at(self, email: str) -> str | None:
-        raw = self.store.hget(USERS_INDEX, email)
-        if not raw:
-            return None
-        try:
-            value = json.loads(raw).get("created_at")
-        except ValueError:
-            return None
-        return str(value) if value else None
-
-    def stored_bot_email(self, email: str) -> str | None:
-        record = self.vault_for(email).bot()
-        if not record or not record.get("t"):
-            return None
-        bot = record.get("email")
-        return str(bot) if bot else None
+        return _first_seen(self.store.hget(USERS_INDEX, email))
 
     def known_users(self) -> list[str]:
-        found = set(self.store.hgetall(USERS_INDEX))
-        if self.admin_email and self.has_owner_refresh(self.admin_email):
-            found.add(self.admin_email)
-        return sorted(found, key=lambda email: (self.created_at(email) or "", email))
+        return list(self.people())
+
+    def people(self) -> dict[str, str | None]:
+        """Everyone with an account here and when they first signed in, earliest first."""
+        found = {e: _first_seen(raw) for e, raw in self.store.hgetall(USERS_INDEX).items()}
+        admin = self.admin_email
+        if admin and admin not in found and self.has_owner_refresh(admin):
+            found[admin] = None
+        return dict(sorted(found.items(), key=lambda item: (item[1] or "", item[0])))

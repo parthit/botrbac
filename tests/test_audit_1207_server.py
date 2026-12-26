@@ -11,7 +11,8 @@ import re
 
 from scoped_drive_mcp.access import AccessRequests
 from scoped_drive_mcp.bridge.common import Assistant, as_assistant
-from scoped_drive_mcp.dashboard import TEMPLATES_DIR, _env, request_headline
+from scoped_drive_mcp.rendering import _env, request_headline
+from scoped_drive_mcp.static_assets import TEMPLATES_DIR
 from scoped_drive_mcp.store import MemoryStore, PrefixedStore
 from tests import dash
 from tests.conftest import OWNER_EMAIL, FakeOAuth, build_world

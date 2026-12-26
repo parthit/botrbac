@@ -113,7 +113,6 @@ class SharedSource(Protocol):
     """URL-safe id. Matches the `connections.py` key for the same service."""
     name: str
     container_noun: str
-    item_noun: str
 
     def shared_roots(self, caller: str, owner: str) -> list[SharedNode]: ...
 
@@ -297,7 +296,6 @@ class DriveSharedSource:
     key = "google_drive"
     name = "Google Drive"
     container_noun = "folder"
-    item_noun = "file"
 
     def __init__(self, shares: ExternalShares):
         self.shares = shares

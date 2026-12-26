@@ -36,6 +36,7 @@ def sharing_pages(
     still_covered: Callable[..., Awaitable[str | None]],
 ) -> SharingPages:
     ctx = kit.ctx
+    refused = kit.refused
     render = kit.render
     action_done = kit.action_done
     blocking = kit.blocking
@@ -192,29 +193,29 @@ def sharing_pages(
             return action_done(
                 request,
                 "error",
-                str(exc).replace("allowlist", "shared list"),
+                str(exc),
                 next_url,
                 changed=gone,
             )
         cover = await still_covered(ext_grants, file_id)
         if cover is None:
-            message = "Stopped sharing. Other people's assistants can no longer read it."
+            message = "Stopped sharing. Other people’s assistants can no longer read it."
         elif cover:
             message = (
-                "Stopped sharing it on its own, but other people's assistants can still "
+                "Stopped sharing it on its own, but other people’s assistants can still "
                 f"read it because “{cover}” is on your Sharing list. Choose Stop sharing on "
                 f"it again to keep it out of “{cover}”."
             )
         else:
             message = (
                 "Stopped sharing it on its own. If a folder above it is on your Sharing "
-                "list, other people's assistants can still read it through that folder."
+                "list, other people’s assistants can still read it through that folder."
             )
         return action_done(request, "ok", message, next_url)
 
     async def sharing(request: Request) -> Response:
         if ctx.ext_allowlist is None:
-            return render(request, "error.html", 404, message="Sharing is not set up.")
+            return refused(request, 404, "Sharing is not set up on this server.")
         email = str(request.session.get("owner") or "")
 
         def gather() -> dict[str, Any]:

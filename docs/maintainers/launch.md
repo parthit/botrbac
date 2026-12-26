@@ -10,16 +10,14 @@ Getting listed in search engines and MCP directories, with text ready to paste, 
 ## Blockers: do these first
 
 1. **~~Publish `botrbac` to PyPI~~: done.** 0.3.0 is on PyPI (2026-12-16), and its wheel matches a
-   build of the `v0.3.0` tag file for file. Still to do: the steps in
-   [releasing.md](releasing.md#after-the-first-release) that point the docs and the installer at it.
+   build of the `v0.3.0` tag file for file.
 2. **Turn on private vulnerability reporting.** It is off
    (`gh api repos/parthit/botrbac/private-vulnerability-reporting` answers `{"enabled":false}`),
    and [SECURITY.md](../../SECURITY.md) sends reporters to that form. Only the owner can turn it on:
    **Settings → Code security → Private vulnerability reporting**.
    Turn on secret scanning, push protection and Dependabot security updates on the same page; they are off too.
 3. **Deploy what the docs already describe.** `scripts/site-check` says whether botrbac.com is up and refusing
-   what it should. CodeQL and Scorecard run green on `main`; the badges can go in the README
-   ([releasing.md](releasing.md#after-the-first-release)).
+   what it should. CodeQL and Scorecard run green on `main`; the badges can go in the README.
 
 ## Ready
 
@@ -98,7 +96,7 @@ without the role check, and `docs/tools.md` must match the role map. None of tha
 security review by someone outside the project, and none has happened yet.
 
 **What does "audit" mean in this repository?**
-A self-review. The two dated files in [audits/](../audits/README.md) were produced by the maintainer
+A self-review. The dated files in [audits/](../audits/README.md) were produced by the maintainer
 running several coding agents against the code and reproducing what they found. They found real
 problems, mostly in the Terminal CLI, and those were fixed. They are not independent, and they did not
 exercise the live services or the hosted deployment. Do not cite them as an audit.
@@ -109,7 +107,7 @@ sharing, the mailbox and the sandbox were added quickly and are labelled beta or
 the project on the core.
 
 **Is the Terminal CLI a security boundary?**
-Against an agent, it tries to be, and both self-reviews found ways around it that have since been
+Against an agent, it tries to be, and the self-reviews found ways around it that have since been
 fixed. Against the person who owns the computer, no: they can edit the cached policy.
 [terminal-reference.md](../terminal-reference.md#what-it-can-and-cannot-guarantee) lists what it cannot guarantee.
 

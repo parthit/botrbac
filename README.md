@@ -74,13 +74,15 @@ account.
 | Run it for my team, and add or remove people | [docs/teams.md](docs/teams.md) |
 | Limit one assistant to only some of my files | [File lists](docs/roles.md) |
 | Know what data it holds and where it goes | [Data and permissions at a glance](docs/security.md#data-and-permissions-at-a-glance) |
+| Limit Claude Code, Codex, Cursor or Gemini CLI on my computer | [Terminal: set up](docs/terminal.md#set-up) |
+| Point an AI agent at the right page | [llms.txt](llms.txt) |
 | Fix a problem | [FAQ and troubleshooting](docs/faq.md) |
 | Upgrade my own copy | [Upgrade and roll back](docs/operations.md#upgrade-and-roll-back) |
 
 ## What to know before you trust it
 
-- **It is new.** The repository is a few weeks old, at version 0.3.0, and one person maintains it and
-  runs the hosted site. No external security audit has been done. The reports in
+- **It is new.** Version 0.1.0 is from November 30, 2026, and one person maintains it and runs the hosted
+  site. No external security audit has been done. The reports in
   [docs/audits/](docs/audits/README.md) are self-reviews, not independent audits.
 - **Google keeps the rest of your Drive closed.** Bot RBAC asks Google only for the files you pick in
   Google's own file picker (`drive.file`). Google enforces that, so a bug in this server, a leaked token, or
@@ -147,6 +149,7 @@ An assistant is refused a file that is not on the list, and reads it after you a
    | ChatGPT | Turn on developer mode in ChatGPT's settings, then Settings → Apps → Create, and choose OAuth |
    | Grok Bot | Say "Add this MCP server: https://botrbac.com/mcp" in the chat |
    | Cursor, Muse | Add a remote MCP server with that address |
+   | Claude Code, others | [Steps for each](https://botrbac.com/docs/connect#clients) |
 5. **Disconnect the assistant's own Google Drive connector**, if it has one. Otherwise it can go around
    Bot RBAC and read your whole Drive.
 6. Ask the assistant to list your allowed files. Then ask for one you did not allow: it should come back
@@ -175,7 +178,7 @@ My Google address (OWNER_EMAIL): <you@example.com>
 The agent installs, tests, generates secrets and deploys. It stops to tell you what to click in Google
 Cloud and Vercel. More prompts (including a local-only one) are in [docs/agent-setup.md](docs/agent-setup.md).
 
-**By hand.** About 30 minutes: create a Google OAuth client and a file-picker key, deploy to Vercel,
+**By hand.** About 30 minutes: deploy your fork to Vercel, create a Google OAuth client and a file-picker key,
 connect Upstash, set eight environment variables. Step by step: [docs/self-hosting.md](docs/self-hosting.md).
 
 **On your computer.** You need [uv](https://docs.astral.sh/uv/) (install it with
@@ -202,7 +205,7 @@ tunnel. The test suite needs no Google account: `uv run pytest -q -n auto`.
 
 ## Also included
 
-Extras, all built on the same check. Skip them when you judge the core.
+Extras, all built on the same check.
 
 | Extra | What it adds | Status |
 | --- | --- | --- |
@@ -246,13 +249,15 @@ Everything is in [docs/](docs/README.md), which lists every page by what you are
   [self-hosting troubleshooting](docs/self-hosting.md#troubleshooting) covers setup errors.
 - **Still stuck, or found a bug:** [open an issue](https://github.com/parthit/botrbac/issues/new/choose).
   Leave out tokens, `.env` contents and the names of private files.
+- **Browse the tools before you connect:** Bot RBAC is listed on
+  [Glama](https://glama.ai/mcp/servers/parthit/botrbac).
 - **A security problem:** report it privately, never in an issue ([SECURITY.md](SECURITY.md)).
 - There is no support desk or SLA: one person maintains the project
   ([the hosted instance](docs/operations.md#the-hosted-instance-botrbaccom)).
 
 ## Project status
 
-Version 0.3.0. Releases are tags on `main` ([how a release is made](docs/maintainers/releasing.md)). The hosted site
+Version 0.4.0. Releases are tags on `main` ([how a release is made](docs/maintainers/releasing.md)). The hosted site
 runs the `main` branch of this repository, which can be ahead of the newest tag. Behaviour, tools and environment variables can still change
 between commits, so if you run your own copy, note the commit you deployed and read
 [CHANGELOG.md](CHANGELOG.md) before you update. How to update, and roll back:
@@ -273,8 +278,8 @@ map of the code. Report vulnerabilities privately ([SECURITY.md](SECURITY.md)). 
 
 Bot RBAC is licensed under the [MIT License](LICENSE).
 
-It installs third-party packages under their own licences. Most are permissive (MIT, BSD, Apache-2.0).
+It installs third-party packages under their own licenses. Most are permissive (MIT, BSD, Apache-2.0).
 Two are not: [psycopg](https://www.psycopg.org/) (the Postgres driver, `psycopg` and `psycopg-binary`) is
 LGPL-3.0-only, and [certifi](https://github.com/certifi/python-certifi) is MPL-2.0. Both are used as
 unmodified dependencies installed from PyPI; no code from them is copied into this repository. If you
-redistribute a bundle that includes them, their licence terms apply to those parts.
+redistribute a bundle that includes them, their license terms apply to those parts.

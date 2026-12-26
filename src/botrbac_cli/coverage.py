@@ -11,7 +11,6 @@ import contextlib
 import json
 import os
 import re
-import shutil
 import stat
 import tempfile
 import time
@@ -100,21 +99,18 @@ def is_gateway(spec: Any) -> bool:
 def servers_in(config: AgentConfig) -> dict[str, Any]:
     """name -> spec, for every server block in the file (Claude's per-project ones too)."""
     try:
-        text = config.path.read_text()
-    except OSError:
+        text = config.path.read_text(encoding="utf-8")
+        data = _table(tomllib.loads(text) if config.kind == "codex" else json.loads(text))
+    except (OSError, ValueError):  # ValueError: not UTF-8, not JSON or not TOML
         return {}
-    try:
-        data = tomllib.loads(text) if config.kind == "codex" else json.loads(text)
-    except (ValueError, tomllib.TOMLDecodeError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    key = "mcp_servers" if config.kind == "codex" else "mcpServers"
-    found = dict(data.get(key) or {})
-    for project in (data.get("projects") or {}).values():
-        if isinstance(project, dict):
-            found.update(project.get("mcpServers") or {})
+    found = dict(_table(data.get("mcp_servers" if config.kind == "codex" else "mcpServers")))
+    for project in _table(data.get("projects")).values():
+        found.update(_table(_table(project).get("mcpServers")))
     return {str(k): v for k, v in found.items() if isinstance(v, dict)}
+
+
+def _table(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
 
 
 def unguarded(cwd: Path | None = None) -> list[tuple[AgentConfig, str]]:
@@ -151,20 +147,36 @@ def gateway_entry(agent: str) -> dict[str, Any]:
     return {"command": command[0], "args": [*command[1:], "gateway", "--agent", agent]}
 
 
+def _upstreams() -> dict[str, Any]:
+    """The servers the gateway has now. Raises state.Damaged when config.json cannot be
+    read: what is written next must not leave them out."""
+    state.require_intact("config.json")
+    return dict((state.read_json("config.json") or {}).get("servers") or {})
+
+
+def keep_servers(servers: dict[str, Any]) -> None:
+    """Put these servers behind the gateway, next to the ones it has."""
+
+    def change(data: dict[str, Any]) -> None:
+        data["servers"] = {**(data.get("servers") or {}), **servers}
+
+    state.update_json("config.json", change)
+
+
 def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
-    """Move the file's servers behind the gateway. Returns what was done.
+    """Move the file's servers behind the gateway. Returns what was done; nothing is
+    written when there was nothing to do.
 
     In Claude Code's ~/.claude.json, servers set for one project (under `projects`) are
     moved too; the gateway entry itself goes at the top level, which covers them all."""
     if config.kind == "codex":
         return _wrap_codex(config, dry_run)
-    try:
-        data = json.loads(config.path.read_text()) if config.path.exists() else {}
-    except ValueError as exc:
-        raise ValueError(f"{config.path} is not valid JSON") from exc
-    if not isinstance(data, dict):
-        raise ValueError(f"{config.path} is not a JSON object")
-    upstreams = dict((state.read_json("config.json", {}) or {}).get("servers") or {})
+    data = read_settings(config.path)
+    before = json.dumps(data)
+    if any(not isinstance(data.get(key) or {}, dict) for key in ("mcpServers", "projects")):
+        raise ValueError(f"{config.path} has a shape botrbac does not know; it was left as it is")
+    upstreams = _upstreams()
+    gateway = _gateway_step(_table(data.get("mcpServers")).get(GATEWAY_NAME), config.agent)
     moved: list[tuple[str, str]] = []
     kept: list[str] = []
     assumed_http: list[str] = []
@@ -196,24 +208,33 @@ def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
         "moved": moved,
         "kept": kept,
         "assumed_http": assumed_http,
+        "gateway": gateway,
         "backup": None,
     }
-    if dry_run:
+    if dry_run or json.loads(before) == data:
         return result
+    # The gateway's list first: if the second write fails, no server is lost.
+    keep_servers({new: upstreams[new] for _old, new in moved})
     result["backup"] = backup_file(config.path)
-    write_atomic(config.path, json.dumps(data, indent=2) + "\n")
-    cfg = state.read_json("config.json", {}) or {}
-    cfg["servers"] = upstreams
-    state.write_json("config.json", cfg, private=True)
+    write_atomic(config.path, json_text(data))
     return result
+
+
+def _gateway_step(entry: Any, agent: str) -> str:
+    """What putting the gateway into a file that has `entry` under its name does to it:
+    "add", "update" (one from an older botrbac), or ""."""
+    if not is_gateway(entry):
+        return "add"
+    return "" if entry == gateway_entry(agent) else "update"
 
 
 def _wrap_codex(config: AgentConfig, dry_run: bool) -> dict[str, Any]:
     """Codex keeps servers in TOML. Copy them behind the gateway and add the gateway's
     own table; the old tables are listed for the person to delete (we do not rewrite
     their TOML)."""
+    before = _read_toml(config.path)
     servers = servers_in(config)
-    upstreams = dict((state.read_json("config.json", {}) or {}).get("servers") or {})
+    upstreams = _upstreams()
     moved, kept = [], []
     for name, spec in servers.items():
         if is_gateway(spec):
@@ -228,6 +249,7 @@ def _wrap_codex(config: AgentConfig, dry_run: bool) -> dict[str, Any]:
         "moved": moved,
         "kept": kept,
         "assumed_http": [],
+        "gateway": "" if GATEWAY_NAME in servers else "add",
         "backup": None,
         "delete_tables": [f"[mcp_servers.{name}]" for name, _ in moved],
     }
@@ -237,6 +259,7 @@ def _wrap_codex(config: AgentConfig, dry_run: bool) -> dict[str, Any]:
         result["name_taken"] = True
     if dry_run:
         return result
+    keep_servers({new: upstreams[new] for _old, new in moved})
     if GATEWAY_NAME not in servers:
         entry = gateway_entry("codex")
         args = ", ".join(json.dumps(a) for a in entry["args"])
@@ -244,13 +267,22 @@ def _wrap_codex(config: AgentConfig, dry_run: bool) -> dict[str, Any]:
             f"\n[mcp_servers.{GATEWAY_NAME}]\ncommand = {json.dumps(entry['command'])}\n"
             f"args = [{args}]\n"
         )
-        before = config.path.read_text() if config.path.exists() else ""
         result["backup"] = backup_file(config.path)
         write_atomic(config.path, before + block)
-    cfg = state.read_json("config.json", {}) or {}
-    cfg["servers"] = upstreams
-    state.write_json("config.json", cfg, private=True)
     return result
+
+
+def _read_toml(path: Path) -> str:
+    """Codex's config as text, "" when there is none. Raises ValueError when it is not
+    TOML: adding to it would not work, and could hide what is wrong with it."""
+    if not path.exists():
+        return ""
+    try:
+        text = path.read_text(encoding="utf-8")
+        tomllib.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"{path} is not valid TOML; it was left as it is") from exc
+    return text
 
 
 # `botrbac add-gateway --agent X`: the user-wide config file it edits.
@@ -278,12 +310,7 @@ def add_gateway(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
         update = True  # from an older botrbac: rewrite it with --home
     entry = gateway_entry(config.agent)
     if config.kind == "codex":
-        before = config.path.read_text() if config.path.exists() else ""
-        if before.strip():
-            try:
-                tomllib.loads(before)
-            except tomllib.TOMLDecodeError as exc:
-                raise ValueError(f"{config.path} is not valid TOML; it was left as it is") from exc
+        before = _read_toml(config.path)
         args = ", ".join(json.dumps(a) for a in entry["args"])
         table = (
             f"[mcp_servers.{GATEWAY_NAME}]\n"
@@ -305,16 +332,13 @@ def add_gateway(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
             sep = "" if not before or before.endswith("\n") else "\n"
             text = f"{before}{sep}\n{table}"
     else:
-        try:
-            data = json.loads(config.path.read_text() or "{}") if config.path.exists() else {}
-        except ValueError as exc:
-            raise ValueError(f"{config.path} is not valid JSON; it was left as it is") from exc
-        if not isinstance(data, dict) or not isinstance(data.get("mcpServers", {}), dict):
+        data = read_settings(config.path)
+        if not isinstance(data.get("mcpServers", {}), dict):
             raise ValueError(
                 f"{config.path} has a shape botrbac does not know; it was left as it is"
             )
         data.setdefault("mcpServers", {})[GATEWAY_NAME] = entry
-        text = json.dumps(data, indent=2) + "\n"
+        text = json_text(data)
     result["changed"] = True
     if dry_run:
         return result
@@ -325,13 +349,42 @@ def add_gateway(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
 
 def backup_file(path: Path) -> str | None:
     """A copy of the file before it changes, readable by this user only (it can hold
-    the servers' keys)."""
+    the servers' keys). Never written over an earlier copy: two commands in one second
+    would lose the person's own file, the one before botrbac changed anything."""
     if not path.exists():
         return None
-    backup = path.with_name(f"{path.name}.botrbac-backup-{int(time.time())}")
-    shutil.copy2(path, backup)
-    os.chmod(backup, 0o600)
-    return str(backup)
+    content = path.read_bytes()
+    name = f"{path.name}.botrbac-backup-{int(time.time())}"
+    backup, n = path.with_name(name), 1
+    while True:
+        try:
+            fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            n += 1
+            backup = path.with_name(f"{name}-{n}")
+            continue
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(content)
+        return str(backup)
+
+
+def read_settings(path: Path) -> dict[str, Any]:
+    """An agent's JSON settings, {} when there is no file. Raises ValueError, naming the
+    file, when it is not a JSON object."""
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8") or "{}")
+    except ValueError as exc:
+        raise ValueError(f"{path} is not valid JSON; it was left as it is") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} is not a JSON object; it was left as it is")
+    return data
+
+
+def json_text(data: dict[str, Any]) -> str:
+    """Settings as botrbac writes them back. Letters stay letters: é, not \\u00e9."""
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -343,7 +396,7 @@ def write_atomic(path: Path, text: str) -> None:
     mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
-        with os.fdopen(fd, "w") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
         os.chmod(tmp, mode)
         os.replace(tmp, path)

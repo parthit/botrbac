@@ -252,7 +252,8 @@ def test_starts_that_arrive_together_cannot_pass_the_open_limit(sessions, monkey
     start_one()
     assert len(started) == MAX_OPEN
     assert refused == ["too_many_uploads"]
-    assert sessions._open_uploads(OWNER_EMAIL) == MAX_OPEN
+    slots = [sessions.store.get(sessions._slot_key(OWNER_EMAIL, n)) for n in range(MAX_OPEN)]
+    assert all(slots)
     # Ending one frees its place.
     sessions.cancel(ME, started[0])
     start_one()

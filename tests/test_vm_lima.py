@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from botrbac_cli import state
+from botrbac_cli import child, state
 from botrbac_cli.main import main
 from botrbac_cli.sandbox import vmlima
 
@@ -93,7 +93,10 @@ def test_runs_limactl_in_order(dirs, monkeypatch, capsys):
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("TOKEN", "t0")
+    through, real = [], child.call
+    monkeypatch.setattr(child, "call", lambda step: through.append(step) or real(step))
     assert run(dirs, "-e", "TOKEN", "--", "bash") == 0
+    assert through[-1][-1] == "bash"  # Ctrl-C is the agent's, not ours (child.py)
     calls = record.read_text().splitlines()
     assert calls[0] == "list --quiet"
     assert calls[1].startswith("create --tty=false --name=botrbac-")

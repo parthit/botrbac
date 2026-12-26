@@ -65,7 +65,7 @@ SHARED_PREFIXES = (
     "drops:blob:",
 )
 # Counters under `rl:` that are kept per person, not per server (item_vault.py).
-_PERSON_COUNTERS = ("rl:vault:", "rl:vaultsave:")
+_PERSON_COUNTERS = ("rl:vault:", "rl:vaultapp:", "rl:vaultsave:")
 # Counters of what someone already used of a shared allowance. They carry a digest, not an
 # address, and expire. Deleting them would hand a new allowance to anyone who deletes their
 # account and signs up again. The counters kept under a digest that is nobody's id

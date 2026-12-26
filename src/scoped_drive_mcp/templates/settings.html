@@ -81,11 +81,9 @@
 <div class="card">
   {% if missing %}
   <div class="warn">Missing settings: {% for m in missing %}<code>{{ m }}</code>{{ ", " if not loop.last }}{% endfor %}.
-    {% if store_kind == "memory" %}Without Redis or Postgres, grants and requests are kept in memory and are lost when the server restarts.{% endif %}
+    {%- if not picker_ready %} Without Google’s file picker, nobody can add files.{% endif %}
+    {%- if store_kind == "memory" %} Without Redis or Postgres, grants and requests are lost when the server restarts.{% endif %}
   </div>
-  {% endif %}
-  {% if not picker_ready %}
-  <p class="warn">Google’s file picker is not set up. Bot RBAC can only open files people pick there, so without it nobody can add files. Set <code>GOOGLE_PICKER_API_KEY</code> and <code>GOOGLE_CLOUD_PROJECT_NUMBER</code>.</p>
   {% endif %}
   {% if env_token_set %}
   <p>A refresh token is set in the server environment (<code>GOOGLE_OAUTH_REFRESH_TOKEN</code>) and overrides this account’s dashboard sign-in. Bot RBAC only ever asks Google for per-file access with it and refuses anything wider. Remove it to use the dashboard connection instead.</p>

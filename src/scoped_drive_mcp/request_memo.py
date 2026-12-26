@@ -1,8 +1,8 @@
 """What one request may remember: a person's stored Drive sign-in, and nothing else.
 
 A tool call that walks a folder chain makes several Drive calls, and a dashboard page
-asks "is Drive connected?" in several places. Each used to read (and decrypt) the stored
-sign-in again. Within ONE request the first answer is now reused.
+asks "is Drive connected?" in several places. Within one request the first answer is
+reused, so the stored sign-in is read and decrypted once.
 
 Rules this module keeps:
 

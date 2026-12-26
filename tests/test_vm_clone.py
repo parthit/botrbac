@@ -234,8 +234,7 @@ def test_names_git_refuses_are_reported_not_fatal(tmp_path):
 
     _, result = clone_run(tmp_path, folder, edit)
     assert [p for _, p in result.files] == ["fine.txt"]
-    assert any(".GIT" in p for p in result.not_in_patch)
-    assert (tmp_path / "out" / "not-in-patch.txt").exists()
+    assert ".GIT" in (tmp_path / "out" / "not-in-patch.txt").read_text()
 
 
 def test_no_changes_gives_an_empty_patch(tmp_path, capsys):

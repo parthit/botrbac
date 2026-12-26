@@ -22,9 +22,9 @@ import pytest
 from pydantic import ValidationError
 
 from scoped_drive_mcp.config import Settings, setting_name
-from scoped_drive_mcp.dashboard import TEMPLATES_DIR
 from scoped_drive_mcp.mcp_oauth import REFRESH_TTL
 from scoped_drive_mcp.server import build_app
+from scoped_drive_mcp.static_assets import TEMPLATES_DIR
 from tests import dash
 from tests.conftest import BASE_URL, EVE, OWNER_EMAIL, make_settings
 from tests.test_external_sharing import _pair, people  # noqa: F401 - fixture
@@ -233,7 +233,7 @@ def test_vercel_without_cron_secret_says_so(monkeypatch, caplog, world) -> None:
 def test_agent_setup_sets_cron_secret() -> None:
     setup = (ROOT / "docs" / "agent-setup.md").read_text()
     assert "make_secrets.py --cron --write-env .env" in setup
-    assert "`CRON_SECRET`" in setup.split("### E.")[1].split("### F.")[0]
+    assert "CRON_SECRET" in setup.split("### E.")[1].split("### F.")[0]
     for reason in ('"misconfigured"', '"storage_missing"'):
         assert reason in setup
         assert reason in (ROOT / "docs" / "self-hosting.md").read_text()

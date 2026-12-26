@@ -27,6 +27,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .audit import audit_auth_failure
 from .config import Role, TokenEntry
+from .hours import ANY_TIME, Hours
 
 # `/mcp/role/<slug>` (agent_roles.py): the route parameter and what a slug looks like.
 ROLE_PATH_PARAM = "agent_role"
@@ -58,6 +59,8 @@ class Principal:
     role_attachments: frozenset[str] = frozenset()
     # OAuth only: tools of the parts the owner switched off for this app (policy.FEATURES).
     tools_off: frozenset[str] = frozenset()
+    # OAuth only: when the owner lets this app use what it has (hours.py).
+    hours: Hours = ANY_TIME
     # WAG only (wag.py): which agent of a trusted issuer made this call, as the issuer
     # names it. For the activity log; never used to decide what the call may do.
     workload: str | None = None

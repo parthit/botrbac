@@ -162,7 +162,7 @@ def xlsx_tabs_isolated(
     timeout: float = TIMEOUT_SECONDS,
     caller: str | None = None,
 ) -> tuple[list[tuple[str, str]], bool]:
-    """extract.read_xlsx_tabs(): (tab title, text) pairs and whether text was left out."""
+    """extract_ooxml.read_xlsx_tabs(): (tab title, text) pairs and whether text was left out."""
     request = {"mode": "tabs", "kind": "xlsx", "char_limit": char_limit}
     reply = _run(request, data, memory_mb, timeout, caller)
     tabs, truncated = reply.get("tabs"), reply.get("truncated")
@@ -544,7 +544,8 @@ def main() -> None:
 
 
 def _serve(request: dict, data: bytes) -> dict:
-    from .extract import extract, read_xlsx_tabs
+    from .extract import extract
+    from .extract_ooxml import read_xlsx_tabs
 
     char_limit = int(request["char_limit"])
     if request["mode"] == "tabs":

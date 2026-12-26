@@ -1,9 +1,8 @@
 """One connection pool per API host (Notion, Microsoft Graph, X), kept across requests.
 
-Each call to those services used to build a new `httpx.Client`, which also built a new
-TLS context and opened a new connection: a TLS handshake before every request, on every
-page and tool call. The clients are still made per call, with that call's token in their
-headers, but they now share one pool of open connections.
+Each call to those services makes its own `httpx.Client`, with that call's token in its
+headers. The clients share one pool of open connections, so a page or a tool call does not
+start with a TLS handshake.
 
 What the pool holds is connections, never credentials: the token travels in each
 request's own Authorization header, set on the per-call client. So sharing it between

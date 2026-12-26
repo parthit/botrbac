@@ -31,6 +31,8 @@ from .common import (
 )
 from .webhooks import HOOK_ASK, HOOK_NOTE
 
+logger = logging.getLogger(__name__)
+
 
 class PairingMixin:
     # Set by `Mailbox.__init__` (mailbox.py).
@@ -103,11 +105,6 @@ class PairingMixin:
             "own": own,
             "unread": unread,
         }
-
-    def needs_approval_count(self, email: str) -> int:
-        """Pairings waiting on this person's approval. Cheap enough for every page's nav."""
-        people, own = self.needs_approval_counts(email)
-        return people + own
 
     def needs_approval_counts(self, email: str) -> tuple[int, int]:
         """Pairings waiting on this person's approval: (with other people, between two of
@@ -428,7 +425,7 @@ class PairingMixin:
             if replace(key, raw, json.dumps(updated)):
                 return updated
         # The card then says it is not known who joined, which reads as a warning.
-        logging.getLogger(__name__).warning("join_not_noted")
+        logger.warning("could not record who joined a pairing")
         return link
 
     @staticmethod
@@ -588,7 +585,7 @@ class PairingMixin:
                 break
             else:
                 # Lost every race on this record. It keeps the old name until the next rename.
-                logging.getLogger(__name__).warning("relabel_link_gave_up")
+                logger.warning("a pairing kept changing; it keeps the assistant's old name")
         return changed
 
     def _public_link(self, link: dict[str, Any], you: str) -> dict[str, Any]:
@@ -806,7 +803,7 @@ class PairingMixin:
             self._purge_board(link["link_id"])
         except Exception:
             # The pairing is off either way; the notes then end at their own expiry.
-            logging.getLogger(__name__).warning("board_purge_failed", exc_info=True)
+            logger.warning("could not delete the board of an ended pairing", exc_info=True)
         peer = self._peer(link["link_id"])
         if self.on_unpaired is None or link.get("same_account") or not peer:
             return
@@ -818,7 +815,7 @@ class PairingMixin:
         except Exception:
             # The pairing is already off, which ends access on its own. A person named on
             # an item stays named; they still read nothing until a pairing is approved.
-            logging.getLogger(__name__).warning("unpair_prune_failed", exc_info=True)
+            logger.warning("could not take an unpaired person off the shared items", exc_info=True)
 
     def _mark_ended(self, link: dict[str, Any], at: str) -> None:
         """Write `ended_at` into the link record without losing a change someone else

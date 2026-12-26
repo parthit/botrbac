@@ -3,6 +3,7 @@
 import getpass
 import json
 import plistlib
+import shlex
 
 import pytest
 
@@ -104,6 +105,20 @@ def test_other_extensions_and_browsers(capsys) -> None:
     assert json.loads(out)["ExtensionSettings"] == {other: RULES, "*": RULES}
     assert "/etc/opt/edge/policies/managed/botrbac.json" in err
     assert "chrome-policy --browser edge" in err
+
+
+def test_the_install_command_makes_the_same_policy(capsys) -> None:
+    """What the person copies must limit the extensions and use the format they asked for."""
+    other = "a" * 32
+    assert main(["chrome-policy", "--format", "json"]) == 0
+    assert "--extension" not in capsys.readouterr().err  # the default needs no option
+    args = ["chrome-policy", "--format", "reg", "--extension", other, "--extension", "*"]
+    assert main(args) == 0
+    err = capsys.readouterr().err
+    assert "2 extensions" in err
+    line = next(part for part in err.splitlines() if "To install it" in part)
+    command = shlex.split(line.split("): ", 1)[1].split(" --out ")[0])
+    assert command == ["botrbac", *args]
 
 
 def test_bad_extension_id_is_refused(capsys) -> None:
@@ -247,6 +262,17 @@ def test_doctor_matches_then_notices_a_changed_role(linux_folders) -> None:
     assert problems == 1
     assert lines[0].startswith("✗ chrome extension sites differ from the role")
     assert "sudo tee" in lines[1]
+
+
+def test_the_fix_for_a_changed_role_keeps_the_extensions(linux_folders) -> None:
+    other = "a" * 32
+    entries = {other: RULES, "*": RULES, "; rm -rf ~": RULES}
+    _install(linux_folders / "edge", {"ExtensionSettings": entries})
+    cache_policy(["site/github.com"], name="Web")
+    fix = next(line for line in chrome.doctor_lines()[0] if "sudo tee" in line)
+    assert "botrbac chrome-policy --browser edge " in fix
+    assert f"--extension {other} --extension '*' |" in fix
+    assert "rm -rf" not in fix
 
 
 def test_doctor_unreadable_file_is_a_difference(linux_folders) -> None:

@@ -9,6 +9,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -234,8 +235,9 @@ def test_botrbac_cli_does_not_import_the_server() -> None:
 def test_check_script_runs_every_ci_command() -> None:
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
     job = ci.split("\n  audit:", 1)[0]
+    # CI runs the suite in shares, `$(scripts/test-shard 1/3)`; the script runs all of it.
     commands = {
-        line.strip().removeprefix("run:").strip()
+        re.sub(r" \$\(scripts/test-shard .*\)$", "", line.strip().removeprefix("run:").strip())
         for line in job.splitlines()
         if line.strip().startswith(
             ("run: uv run", "run: npm", "uv export", "git diff", "node ", "npm ")
@@ -244,6 +246,32 @@ def test_check_script_runs_every_ci_command() -> None:
     script = (REPO / "scripts" / "check").read_text()
     missing = sorted(c for c in commands if c not in script)
     assert not missing, f"scripts/check is missing CI steps: {missing}"
+
+
+def _shard(share: str) -> list[str]:
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, str(REPO / "scripts" / "test-shard"), share],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.split()
+
+
+def test_ci_runs_every_test_file_once_on_each_python() -> None:
+    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+    every = sorted(p.relative_to(REPO).as_posix() for p in (REPO / "tests").rglob("test_*.py"))
+    for job, after in (("test", "lint"), ("compat", "package")):
+        body = ci.split(f"\n  {job}:\n", 1)[1].split(f"\n  {after}:\n", 1)[0]
+        total = re.search(r"\$\(scripts/test-shard \$\{\{ matrix\.shard \}\}/(\d+)\)", body)
+        assert total, f"ci.yml: {job} runs its share of the tests with scripts/test-shard"
+        shards = range(1, int(total[1]) + 1)
+        assert f"shard: [{', '.join(map(str, shards))}]\n" in body, f"ci.yml: {job} needs {shards}"
+        files = [_shard(f"{n}/{total[1]}") for n in shards]
+        assert sorted(sum(files, [])) == every
+        # Postgres and Redis run for shard 1 only; without them this file's tests skip.
+        assert "tests/test_store_backends.py" in files[0]
+        assert body.count("${{ matrix.shard == 1 && '") == 4, "both images and both addresses"
 
 
 # --- the review bot reads untrusted pull request text -----------------------------------------
@@ -266,7 +294,7 @@ def test_review_bot_comments_only_on_its_pull_request_with_inline_text() -> None
 
 # --- relative links in the docs point at files and headings that exist ---------------------------
 
-_DOC_ROOTS = ("README.md", "CONTRIBUTING.md", "SECURITY.md", "llms.txt")
+_DOC_ROOTS = ("README.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md", "llms.txt")
 _LINK = re.compile(r"(?<!\!)\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 _FENCE = re.compile(r"^(```|~~~)")
 
@@ -330,6 +358,50 @@ def test_relative_links_in_the_docs_resolve() -> None:
             elif fragment and dest.suffix == ".md" and fragment.lower() not in _anchors(dest):
                 broken.append(f"{here}: ({target}) names a heading {dest.name} does not have")
     assert not broken, "broken relative links:\n" + "\n".join(broken)
+
+
+def test_settings_md_lists_every_name_in_env_example() -> None:
+    """docs/settings.md says it has all of them."""
+    names = re.findall(
+        r"^#? ?([A-Z][A-Z0-9_]+)=", (REPO / ".env.example").read_text(), re.MULTILINE
+    )
+    assert len(names) > 20
+    settings = (REPO / "docs" / "settings.md").read_text()
+    missing = [n for n in names if f"`{n}`" not in settings]
+    assert not missing, f"add to docs/settings.md: {missing}"
+
+
+def test_the_docs_index_links_every_page() -> None:
+    index = (REPO / "docs" / "README.md").read_text()
+    pages = [p.name for p in sorted((REPO / "docs").glob("*.md")) if p.name != "README.md"]
+    missing = [name for name in pages if f"({name}" not in index]
+    assert not missing, f"add to docs/README.md: {missing}"
+
+
+def test_docs_pages_named_outside_the_docs_exist() -> None:
+    """Code, comments, scripts and .env.example send people to docs/ pages by name."""
+    files = [REPO / ".env.example", REPO / "AGENTS.md"]
+    files += [p for d in ("src", "scripts", "api") for p in sorted((REPO / d).rglob("*"))]
+    missing = []
+    for path in files:
+        if path.suffix not in ("", ".example", ".py", ".html", ".txt", ".md", ".sh", ".js", ".mjs"):
+            continue
+        if not path.is_file():
+            continue
+        for name in re.findall(
+            r"(?<![\w/])docs/(?:maintainers/|audits/)?[\w-]+\.md", path.read_text()
+        ):
+            if not (REPO / name).exists():
+                missing.append(f"{path.relative_to(REPO)}: {name}")
+    assert not missing, missing
+
+
+def test_the_public_guides_name_no_version() -> None:
+    """A version written into a guide is wrong after the next release."""
+    found = []
+    for path in sorted((SRC / "templates" / "site").glob("*.html")):
+        found += [f"{path.name}: {m}" for m in re.findall(r"\b0\.\d+\.\d+\b", path.read_text())]
+    assert not found, found
 
 
 # --- Deploys: `vercel deploy` never uploads a secrets file ----------------------------------
@@ -441,3 +513,31 @@ def test_pages_carry_no_stage_tags_and_no_arrows() -> None:
             tags = re.finditer(r">\s*(Beta|Experimental)\s*<", text)
             found += [f"{path.name}: {m[1]}" for m in tags]
     assert not found, found
+
+
+def test_sentences_on_the_pages_use_the_curly_apostrophe() -> None:
+    """`pages/` and `connections.py` write only for people. Log lines and docstrings are
+    left alone, and so is everything an assistant reads."""
+    straight = re.compile(r"[a-z]'(?:s|t|re|ve|ll|d|m)\b", re.IGNORECASE)
+    logged = {"debug", "info", "warning", "error", "exception"}
+    found = []
+    for path in sorted([*(SRC / "pages").glob("*.py"), SRC / "connections.py"]):
+        tree = ast.parse(path.read_text())
+        skipped: set[ast.AST] = set()
+        for node in ast.walk(tree):
+            log_call = (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in logged
+            )
+            if log_call or (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)):
+                skipped.update(ast.walk(node))
+        found += [
+            f"{path.name}:{node.lineno}: {node.value[:60]}"
+            for node in ast.walk(tree)
+            if node not in skipped
+            and isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and straight.search(node.value)
+        ]
+    assert not found, f"write ’ instead of ': {found}"

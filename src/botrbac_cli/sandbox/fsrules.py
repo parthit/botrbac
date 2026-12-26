@@ -155,7 +155,7 @@ PROTECTED = _builtin(
         "**/.git/modules/**/config",
         "**/.git/modules/**/config.worktree",
         "**/.git/worktrees/*/config.worktree",
-        # `commondir` names the folder git then takes config and hooks from (audit 2026-12-17).
+        # `commondir` names the folder git then takes config and hooks from.
         "**/.git/commondir",
         "**/.git/modules/**/commondir",
         "**/.git/worktrees/*/commondir",
@@ -166,7 +166,7 @@ PROTECTED = _builtin(
         "**/.gitattributes",  # names filter and diff drivers
         "**/.git/info/attributes",  # the same, inside .git
         # Agents and editors: settings that start MCP servers or run hooks. Codex, Gemini CLI
-        # and Cursor files as `protect.py` guards them in Terminal (audit 2026-12-11).
+        # and Cursor files as `protect.py` guards them in Terminal.
         "**/.claude/**",
         "**/.mcp.json",
         "**/.gemini/settings.json",

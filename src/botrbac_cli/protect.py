@@ -34,6 +34,7 @@ from typing import Any, NamedTuple
 
 from . import envvars, state
 from .gitcmd import git_command, git_config_writes, is_git_folder
+from .shellcmd import given_command, names_shell, runs_command
 
 # Codex's, Gemini CLI's and Cursor's files that hold botrbac's hook or gateway.
 OTHER_AGENT_FILES = (
@@ -169,8 +170,6 @@ def _folders(cwd_path: Path) -> tuple[set[Path], set[Path]]:
 
 # Agent folders under home and under the project.
 AGENT_FOLDERS = (".claude", ".codex", ".gemini", ".cursor")
-# Shell tools whose input is a command line (shellcmd.SHELL_TOOLS, by tool name).
-SHELL_TOOLS = frozenset({"Bash", "shell", "run_shell_command", "exec_command", "local_shell"})
 # Commands that only look. Anything else (or a `>` redirect) counts as a change.
 _LOOK_COMMANDS = frozenset(
     {"ls", "cat", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg", "ag",
@@ -1787,19 +1786,20 @@ def _words(
             start = _glob_folder(text, cwd)
             if start is not None:
                 out.append((start, cwd, "sweep"))
-    if name in SHELL_TOOLS:
-        for text in raw:
-            if len(text) > _MAX_SHELL_TEXT:
-                return [("", cwd, "long")]
-            found = _shell_words(text, cwd, copies=copies)
-            if any(kind == "long" for _, _, kind in found):
-                shorter = _without_heredocs(text)
-                if shorter != text:
-                    # The start of a heredoc's text is still read like a command's.
-                    first = _shell_words(text[:_HEREDOC_START], cwd, copies=copies)
-                    found = _shell_words(shorter, cwd, copies=copies)
-                    found += [w for w in first if w[2] != "long"]
-            out += found
+    for text in _command_lines(tool, arguments, raw):
+        if len(text) > _MAX_SHELL_TEXT:
+            return [("", cwd, "long")]
+        found = _shell_words(text, cwd, copies=copies)
+        if any(kind == "long" for _, _, kind in found):
+            shorter = _without_heredocs(text)
+            if shorter != text:
+                # The start of a heredoc's text is still read like a command's.
+                first = _shell_words(text[:_HEREDOC_START], cwd, copies=copies)
+                found = _shell_words(shorter, cwd, copies=copies)
+                found += [w for w in first if w[2] != "long"]
+        out += found
+    if kind == "change":
+        out += [(path, cwd, kind) for text in raw for path in _patched_files(text)]
     # A command is read whole (or refused); the words of other text only so far.
     limit = max(_MAX_WORDS * 2, len(out))
     out += [
@@ -1809,6 +1809,33 @@ def _words(
         for name in _spellings(w.strip("'\"<>;|&()"))
     ]
     return list(dict.fromkeys(out[:limit]))
+
+
+# Codex's edit tool. Its input is a patch, under `command` like a shell's.
+PATCH_TOOL = "apply_patch"
+_PATCH_START = "*** Begin Patch"
+_PATCH_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$", re.MULTILINE)
+
+
+def _command_lines(tool: str, arguments: Any, raw: list[str]) -> list[str]:
+    """The texts of the call to read as command lines: all a shell is given (and a list of
+    words as the one line it runs); of any other tool that runs a command, the `command`
+    alone, since the rest can be a file's text. None of a patch: `rm $OUT` in a script it
+    edits is that script's."""
+    if tool == PATCH_TOOL or not runs_command(tool, arguments):
+        return []
+    command = given_command(arguments)
+    if command is None:
+        return raw
+    return list(dict.fromkeys([*raw, command])) if names_shell(tool) else [command]
+
+
+def _patched_files(text: str) -> list[str]:
+    """The files a patch changes, from its headers. Codex also takes a patch through its
+    shell (`apply_patch <<'EOF'`)."""
+    if _PATCH_START not in text:
+        return []
+    return [path.strip() for path in _PATCH_FILE.findall(text)]
 
 
 def _normalised(raw: list[str]) -> list[str]:
@@ -1883,9 +1910,9 @@ def _without_prose(tool: str, arguments: Any, base: Path) -> Any:
 
 
 def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
-    """Why this call must be refused, or None. `arguments` is the tool's input; `cwd`
-    the agent's working folder, which relative paths are read against (the hook's own
-    folder when the agent does not say)."""
+    """Why this call must be refused, or None. `tool` is the name as the agent gives it
+    (`Bash`, `mcp__server__tool`) and `arguments` its input. `cwd` is the folder relative
+    paths are read against (the hook's own folder when the agent does not say)."""
     base_dir = Path(cwd) if cwd and os.path.isabs(cwd) else Path.cwd()
     arguments = _without_prose(tool, arguments, base_dir)
     raw = _strings(arguments)
@@ -1908,7 +1935,7 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     copies: list[Copy] = []
     globs = 0
     named: dict[tuple[str, Path], tuple[list[Path], list[str] | None]] = {}
-    shell = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1] in SHELL_TOOLS
+    lines = _command_lines(tool, arguments, raw)
     for word, base, kind in _words(tool, raw, arguments, base_dir, copies):
         if kind == "names":
             return (
@@ -1927,13 +1954,13 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
         if kind == "refuse":  # the word says what (`git config core.fsmonitor`)
             found = found or word
             continue
-        # A shell tool's whole command read as one path (`cat ~/.claude/skills/x`): its
+        # A whole command read as one path (`cat ~/.claude/skills/x`): its
         # words are checked one by one instead.
-        whole_line = shell and word in raw and bool(re.search(r"\s", word))
+        whole_line = word in lines and bool(re.search(r"\s", word))
         if (word, base) not in named:
             named[word, base] = _candidates(word, base)
             globs += named[word, base][1] is not None
-            if shell and globs > _MAX_GLOBS:
+            if lines and globs > _MAX_GLOBS:
                 return _TOO_LONG
         paths, pattern = named[word, base]
         for secret in secrets:

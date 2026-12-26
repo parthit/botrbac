@@ -16,6 +16,11 @@ Once = tuple[str, int]
 Budget = tuple[str, int, int]
 # (list key, row) for the note `log_row` leaves when a budget first runs out.
 OverNote = tuple[str, str]
+# (once key, what to keep under it, list keys, row) for `log_rows`. With no list keys it
+# only sets the once key.
+NewRow = tuple[str, str, tuple[str, ...], str]
+# (hash key, field, value) to set in the same step as `log_rows`.
+HashValue = tuple[str, str, str]
 
 
 def parse_inbox_token(value: str) -> tuple[str, str, int, int, bool] | None:
@@ -90,15 +95,11 @@ class KeyValueStore(Protocol):
         """
         ...
 
-
-class ScannableStore(KeyValueStore, Protocol):
-    """A backend, which can also walk its keys. The views over it that act for one person
-    (`ActorStore`) cannot."""
-
-    def scan_keys(self, prefix: str, kind: str | None = None) -> list[str]:
-        """Every live key that starts with `prefix`; with `kind` ("string", "hash" or
-        "list") only keys of that kind. Walks the whole store: for erasing an account and
-        for key rotation, never for a page or a tool call."""
+    def log_rows(self, rows: list[NewRow], ex: int, also: HashValue | None = None) -> list[bool]:
+        """Many rows in one round trip, all or none. Each goes to the head of its lists,
+        in the order given, only when its once key is not there yet (it is then set, with
+        lifetime `ex`). `also` is set in the same step. Answers which rows were new. The
+        once keys in one call must differ, and the caller trims the lists."""
         ...
 
 
@@ -145,3 +146,32 @@ def log_row(store: Any, key: str, value: str, max_items: int, **checks: Any) -> 
     if one_step is not None:
         return str(one_step(key, value, max_items, **checks))
     return log_row_in_steps(store, key, value, max_items, **checks)
+
+
+def log_rows_in_steps(
+    store: Any, rows: list[NewRow], ex: int, also: HashValue | None = None
+) -> list[bool]:
+    """`log_rows` out of the single operations. Here a failure can leave the rows before
+    it stored; the one it stopped at is not remembered as stored."""
+    new = []
+    for once, mark, lists, row in rows:
+        new.append(bool(store.set_if_absent(once, mark, ex=ex)))
+        if not new[-1]:
+            continue
+        try:
+            for key in lists:
+                store.lpush(key, row)
+        except Exception:
+            store.delete(once)
+            raise
+    if also is not None:
+        store.hset(*also)
+    return new
+
+
+def log_rows(store: Any, rows: list[NewRow], ex: int, also: HashValue | None = None) -> list[bool]:
+    """`store.log_rows`, or the same in single steps on a store that has no such call."""
+    one_step = getattr(store, "log_rows", None)
+    if one_step is not None:
+        return list(one_step(rows, ex, also))
+    return log_rows_in_steps(store, rows, ex, also)

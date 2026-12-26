@@ -7,7 +7,7 @@
 {% block content %}
 <h1>Overview</h1>
 {% if notice %}
-<div class="warn" role="status" id="site-notice"><p><b>Notice from whoever runs this site.</b> {{ notice.text }}</p><p class="muted small">Posted {{ notice.at | when }}</p></div>
+<div class="warn" role="status" id="site-notice"><p><b>Notice.</b> {{ notice.text }}</p><p class="muted small">Posted {{ notice.at | when }}</p></div>
 {% endif %}
 {% if unfinished %}{{ waiting_banner(unfinished, allow_count) }}{% endif %}
 {% if pending_count %}

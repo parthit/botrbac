@@ -365,6 +365,11 @@ def test_methods_are_exact() -> None:
         "x-forwarded-host",
         "Content-Length",
         "Transfer-Encoding",
+        # A host that repeats the key could send it back in part, or in another encoding.
+        "Range",
+        "If-Range",
+        "Accept-Encoding",
+        "Accept-Charset",
         "bad name",
     ],
 )
@@ -943,6 +948,112 @@ def test_a_key_stops_taking_new_endpoints_by_itself(service, api) -> None:
     assert len(api.requests) == 3
 
 
+def during_the_call(service, api, act) -> None:
+    """Have the API answer only after `act` ran, as when the person decides something on
+    the page while a call is out."""
+
+    def slow(request: KeyRequest) -> KeyResponse:
+        act()
+        return api(request)
+
+    service.sender = slow
+
+
+def test_blocking_an_endpoint_holds_while_a_call_to_it_is_out(service, api) -> None:
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    service.call(key.id, "GET", "/a")
+    endpoint_id = shape.endpoint_id("GET", "/a")
+    during_the_call(service, api, lambda: service.decide(key.id, endpoint_id, "block"))
+    service.call(key.id, "GET", "/a")
+    # The call that was out is still counted; the block stands.
+    [kept] = service.endpoints(key.id)
+    assert (kept.status, kept.calls) == ("blocked", 2)
+    with pytest.raises(PayloadToolError) as exc:
+        service.call(key.id, "GET", "/a")
+    assert exc.value.payload["error"] == "keys_endpoint_blocked"
+
+
+def test_an_answer_is_returned_even_when_the_call_cannot_be_noted(
+    service, api, monkeypatch
+) -> None:
+    """The API did what was asked. An error here would have the assistant do it again."""
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    service.set_limits(key.id, "all", 100)
+    known = service.call(key.id, "POST", "/known")
+
+    class Away:
+        """The store stops answering once the API has."""
+
+        def __init__(self, inner) -> None:
+            self._inner = inner
+
+        def __getattr__(self, name: str):
+            if len(api.requests) > sent:
+                raise TimeoutError("the store did not answer")
+            return getattr(self._inner, name)
+
+    store = service.store
+    for path in ("/known", "/new"):
+        sent = len(api.requests)
+        monkeypatch.setattr(service, "store", Away(store))
+        answer = service.call(key.id, "POST", path)
+        assert answer["status"] == known["status"]
+        assert len(api.requests) == sent + 1
+        monkeypatch.setattr(service, "store", store)
+    # A block is still found before anything is sent, and a store that is away then
+    # still stops the call.
+    service.decide(key.id, shape.endpoint_id("POST", "/known"), "block")
+    sent = len(api.requests)
+    with pytest.raises(PayloadToolError) as exc:
+        service.call(key.id, "POST", "/known")
+    assert exc.value.payload["error"] == "keys_endpoint_blocked"
+    sent = -1
+    monkeypatch.setattr(service, "store", Away(store))
+    before = len(api.requests)
+    with pytest.raises(TimeoutError):
+        service.call(key.id, "POST", "/new")
+    assert len(api.requests) == before
+
+
+def test_read_calls_only_holds_while_a_write_call_is_out(service, api) -> None:
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    service.set_limits(key.id, "all", 100)
+    service.call(key.id, "POST", "/known")
+    during_the_call(service, api, lambda: service.set_limits(key.id, "read", 100))
+    service.call(key.id, "POST", "/known")
+    service.set_limits(key.id, "all", 100)
+    service.call(key.id, "POST", "/new")
+    service.sender = api
+    for path in ("/known", "/new"):
+        with pytest.raises(PayloadToolError) as exc:
+            service.call(key.id, "POST", path)
+        assert exc.value.payload["error"] == "access_required", path
+
+
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("act", ["forget", "lock", "delete"])
+def test_a_call_that_is_out_brings_nothing_back(service, api, act, known) -> None:
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    if known:
+        service.call(key.id, "GET", "/a")
+
+    def decided() -> None:
+        if act == "forget":
+            service.decide(key.id, shape.endpoint_id("GET", "/a"), "forget")
+        elif act == "lock":
+            service.set_locked(key.id, True)
+        else:
+            service.vault.delete(key.id)
+            service.forget(key.id)
+
+    during_the_call(service, api, decided)
+    service.call(key.id, "GET", "/a")
+    # Locking keeps what was found before it. A new endpoint was not saved yet, so there
+    # was nothing to forget, and the call that worked is remembered.
+    stays = (act == "lock" and known) or (act == "forget" and not known)
+    assert [e.path for e in service.endpoints(key.id)] == (["/a"] if stays else [])
+
+
 def test_an_endpoint_only_written_down_waits_once_the_key_locks_by_itself(service, api) -> None:
     key = service.add("EXAMPLE", "", BASE, SECRET)
     service.call(key.id, "GET", "/called")
@@ -1188,6 +1299,13 @@ def test_a_key_is_taken_out_however_the_host_echoes_it(secret) -> None:
         assert secret not in out and echoed not in out, name
         assert not any(piece in out for piece in pieces), name
         assert "[key removed]" in out, name
+
+
+def test_a_key_in_another_case_or_encoding_is_taken_out_too() -> None:
+    from scoped_drive_mcp.apikeys.service import _scrub
+
+    for changed in (SECRET.upper(), SECRET.lower(), "\x00".join(SECRET)):
+        assert SECRET.lower() not in _scrub(changed, SECRET).replace("\x00", "").lower()
 
 
 def test_an_answer_without_the_key_is_left_alone() -> None:

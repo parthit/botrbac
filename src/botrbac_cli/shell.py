@@ -18,7 +18,7 @@ _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,40}$")
 def botrbac_command() -> list[str]:
     found = shutil.which("botrbac")
     # -P: the folder the agent runs in is not put on sys.path, so a project file such as
-    # json.py cannot run inside the hook (red team 2026-12-17).
+    # json.py cannot run inside the hook.
     return [found] if found else [sys.executable, "-P", "-m", "botrbac_cli"]
 
 

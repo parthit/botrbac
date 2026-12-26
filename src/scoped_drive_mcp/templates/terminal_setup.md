@@ -236,7 +236,7 @@ to {{ server }} instead.
 | `Blocked by Bot RBAC: … which Bot RBAC protects` | You tried to change an agent's settings, skills or MCP servers, botrbac's own files, a startup file or git config, or a folder on PATH. Tell the person what you wanted to change; they make that change themselves. |
 | `Blocked by Bot RBAC: … copies a folder's or an archive's contents into …` | Copy or extract into a new folder instead (`mkdir out && tar -xf a.tar -C out`, `cp -r dir .`). |
 | `Blocked by Bot RBAC: … botrbac does not run git with …` | The role has `cmd/` rules, and that git option or variable can make git run another program. Run git without it; ask the person if you need that setting. |
-| `status` shows rows waiting that do not go down | Run `botrbac sync`. `Offline: … (… row_budget_exceeded …)` means this computer sent its rows for today; they go out by themselves tomorrow. `busy` means another upload was running: try again in a minute. `This terminal was disconnected` means: run `{{ login }}` again. |
+| `status` shows rows waiting that do not go down | Run `botrbac sync`. `Offline: …` means the website could not be reached. `Not sent: … (… row_budget_exceeded …)` means this computer sent its rows for today; they go out by themselves tomorrow. `busy` means another upload was running: try again in a minute. `This terminal was disconnected` means: run `{{ login }}` again. |
 | A command `botrbac` printed refers to `--home` | That is botrbac's folder, normally `~/.config/botrbac`. Keep it in commands as printed. |
 | The website shows "unguarded servers" | Run `botrbac doctor`; it names each one and the `fix:` command. Ask before running it. |
 

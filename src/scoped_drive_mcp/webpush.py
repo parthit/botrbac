@@ -20,7 +20,7 @@ Where messages may go:
   A signed-in browser cannot make this server send requests anywhere else.
 
 Sending never fails what caused it: a refused or slow push service is logged and the item
-waits in the Inbox as before. A subscription the push service says is gone (404 or 410) is
+waits in the Inbox. A subscription the push service says is gone (404 or 410) is
 deleted. A person's browsers are sent to at the same time, and the call that caused the
 push waits at most SEND_BUDGET for them. Each person gets at most HOURLY_LIMIT delivered
 pushes an hour, of which paired people's items may use only two thirds.
@@ -87,12 +87,7 @@ MAX_ENDPOINT = 2048
 # One aes128gcm record holds the whole message.
 RECORD_SIZE = 4096
 
-# What each kind of item says on the lock screen: fixed words, nothing from the item.
-MESSAGES = {
-    "request": "An assistant is asking for access",
-    "peer": "Someone you are paired with is asking you for something",
-    "drop": "Someone you are paired with sent you a file",
-}
+# The kinds of item. What each says on the lock screen is fixed in templates/sw.js.
 _ITEM = re.compile(r"(request|peer|drop):[A-Za-z0-9_-]{1,64}")
 _B64URL = re.compile(r"[A-Za-z0-9_-]+")
 

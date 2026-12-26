@@ -161,7 +161,7 @@ def run(
             file=sys.stderr,
         )
         return 2
-    from .. import state
+    from .. import child, state
 
     name = vm_name(folder)
     config = state.home_path() / "vm-lima" / f"{name}.yaml"
@@ -191,7 +191,7 @@ def run(
     config.write_text(text, encoding="utf-8")
     audit_dir.mkdir(parents=True, exist_ok=True)
     for step in steps[:-1]:
-        code = subprocess.call(step)  # noqa: S603 - our own argument list
+        code = child.call(step)
         if code:
             return code
-    return subprocess.call(steps[-1])  # noqa: S603 - our own argument list
+    return child.call(steps[-1])

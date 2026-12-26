@@ -20,22 +20,29 @@ How an item is stored (key names below one person's prefix):
                            person, or an older value put back under the item's current
                            facts, is refused. A value with an end date is stored with
                            that expiry, so the store drops it then by itself.
-    items:log              list, newest first: who asked for which item, and the outcome.
+    items:adding           held for the moment an item is added, one at a time.
+    items:log              list, newest first: who was given which item's value.
+    items:log:other        list, newest first: refusals, saves, and an assistant reading
+                           what it saved itself.
 """
 
 import base64
 import binascii
+import contextlib
 import hashlib
 import json
 import logging
 import re
 import secrets
+import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .hours import ANY_TIME, Closed, Hours
+from .hours import item as hours_item
 from .store import KeyValueStore, utc_now
 from .store.wrappers import purpose_fernet
 from .untrusted import register, wrap
@@ -44,7 +51,15 @@ logger = logging.getLogger(__name__)
 
 INDEX_KEY = "items:index"
 VALUE_PREFIX = "items:value:"
+# Held while an item is added: the check that its name is free and the write are one step.
+ADDING_KEY = "items:adding"
+ADDING_TTL = 30  # an add that crashed lets go after this many seconds
+ADDING_TRIES = 20
+ADDING_WAIT = 0.1
 LOG_KEY = "items:log"
+# Refusals, saves, and what an assistant read back of its own: an assistant can make these
+# in any number, so they never share a list with the reads of the person's items.
+LOG_OTHER_KEY = "items:log:other"
 
 # The most one value may hold, items one person may keep, and rows the log keeps.
 MAX_VALUE_BYTES = 64 * 1024
@@ -58,6 +73,9 @@ MAX_READS_LIMIT = 1000
 # One item is handed out at most this often an hour, to all assistants together: a bot
 # stuck in a loop cannot fill the log and push the older rows out.
 READS_PER_HOUR = 30
+# One assistant gets at most this many values an hour, of all items together: a hijacked one
+# cannot empty the Vault in one go, or push its own reads out of the log unseen.
+READS_PER_APP = 60
 # One app saves at most this many items an hour, and an item names at most this many apps.
 SAVES_PER_HOUR = 10
 MAX_READERS = 50
@@ -86,14 +104,14 @@ _MIME = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+\-]{0,60}/[a-z0-9][a-z0-9!#$&^_.+\-]
 
 # Why a request for a value was refused, as the owner's log says it. The assistant is
 # told only that the item is not available, whichever of these it was.
-REFUSED_UNKNOWN = "unknown"
-REFUSED_PAUSED = "paused"
 REFUSED_EXPIRED = "expired"
 REFUSED_USED_UP = "used_up"
 REFUSED_BUSY = "too_many_reads"
 REFUSED_UNREADABLE = "unreadable"
 REFUSED_NOT_ALLOWED = "not_allowed"
 REFUSED_USE_ONLY = "use_only"
+REFUSED_OUTSIDE_HOURS = "outside_hours"
+REFUSED_ROLE = "role"
 
 # What an item used for API calls names (VaultItem.api): the host and base path its
 # value may be sent to, and the header it goes in.
@@ -103,13 +121,14 @@ API_FIELDS = ("host", "base", "auth")
 class VaultError(Exception):
     """A Vault action that was refused, with a stable code and words for the caller."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, **more: Any) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.more = more
 
     def payload(self) -> dict[str, Any]:
-        return {"error": self.code, "message": self.message}
+        return {"error": self.code, "message": self.message, **self.more}
 
 
 @dataclass(frozen=True)
@@ -237,17 +256,52 @@ class Caller:
     # Its owner turned the app's Vault switch on, so it reads every item that names no
     # readers. Off, it reads only the items that name it (the ones it saved, at first).
     sees_all: bool = True
+    # When its owner lets it use what it has (hours.py): here, single items.
+    hours: Hours = ANY_TIME
+    # Which agent this is, where many share one connection (wag.py).
+    agent: str | None = None
+    # A computer whose role does not allow the Vault: it gets nothing, whatever it signs.
+    barred: bool = False
+    # This caller as its owner has set it up at this moment, or None when it is no longer
+    # let in. Asked again just before a value leaves. Left out: it is as it was given.
+    again: "Callable[[], Caller | None] | None" = None
+
+    def reader(self) -> str | None:
+        """What an item's `readers` names for this caller alone: its grant id or, for one of
+        many agents on a connection, that agent."""
+        if self.grant is None or self.agent is None:
+            return self.grant
+        return f"{self.grant}#{hashlib.sha256(self.agent.encode()).hexdigest()[:24]}"
 
     def may_read(self, item: "VaultItem") -> bool:
+        if self.barred:
+            return False
         if item.readers is None:
             return self.sees_all
-        return self.grant is not None and self.grant in item.readers
+        return self.grant is not None and (
+            self.grant in item.readers or self.reader() in item.readers
+        )
+
+    def tag(self) -> str:
+        """Tells two callers apart in counters, whatever they call themselves."""
+        said = self.reader() or f"{self.app or ''}\x00{self.name}"
+        return hashlib.sha256(said.encode()).hexdigest()[:32]
+
+    def closed(self, item: "VaultItem") -> Closed | None:
+        return self.hours.closed(hours_item(item.id))
 
 
 def terminal_reader(terminal_id: str) -> str:
     """What an item's `readers` names for one of the person's computers (Bot RBAC
     Terminal), next to the grant ids of connected apps."""
     return "terminal:" + terminal_id
+
+
+def clean_readers(readers: list[str]) -> list[str]:
+    kept = sorted({r for r in readers if isinstance(r, str) and 0 < len(r) <= 200})
+    if len(kept) > MAX_READERS:
+        raise VaultError("invalid_input", f"Choose at most {MAX_READERS} assistants.")
+    return kept
 
 
 def _clean(text: str, limit: int) -> str:
@@ -301,12 +355,17 @@ class ItemVault:
         owner: Callable[[], str],
         *,
         now: Callable[[], str] = utc_now,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.store = store
+        self._sleep = sleep
         self._fernet = purpose_fernet(encryption_key, "vault item")
         # Whose Vault this call is for. Written into each encrypted value.
         self._owner = owner
         self._now = now
+        # Whether a connected app may still read here, and how, asked again just before a
+        # value leaves (server.py; McpOAuth.may_read_vault).
+        self.standing: Callable[[str], tuple[bool, Hours] | None] | None = None
 
     # ---- stored records ---------------------------------------------------------
 
@@ -318,12 +377,17 @@ class ItemVault:
                 out[item_id] = item
         return out
 
-    def _get(self, item_id: str) -> VaultItem | None:
-        if not valid_id(item_id):
-            return None
-        raw = self.store.hget(INDEX_KEY, item_id)
+    def _stored(self, item_id: str) -> tuple[str, VaultItem] | None:
+        """An item with the text it was read from. A change compares that text with what is
+        stored: a record written before a field existed is spelled differently from
+        `to_json` and would never compare equal."""
+        raw = self.store.hget(INDEX_KEY, item_id) if valid_id(item_id) else None
         item = VaultItem.from_json(raw) if raw else None
-        return item if item is not None and item.id == item_id else None
+        return (raw, item) if raw and item is not None and item.id == item_id else None
+
+    def _get(self, item_id: str) -> VaultItem | None:
+        stored = self._stored(item_id)
+        return stored[1] if stored is not None else None
 
     def _save(self, item: VaultItem) -> None:
         self.store.hset(INDEX_KEY, item.id, item.to_json())
@@ -337,16 +401,17 @@ class ItemVault:
         # ActorStore and SignedStore check and sign in `hreplace`; a bare store has `hswap`.
         swap = getattr(self.store, "hreplace", None) or getattr(self.store, "hswap", None)
         for _ in range(8):
-            current = self._get(item_id)
-            if current is None:
+            stored = self._stored(item_id)
+            if stored is None:
                 return None
+            raw, current = stored
             changed = change(current)
             if changed is None:
                 return None
             if swap is None:
                 self._save(changed)
                 return changed
-            if swap(INDEX_KEY, item_id, current.to_json(), changed.to_json()):
+            if swap(INDEX_KEY, item_id, raw, changed.to_json()):
                 return changed
         raise VaultError("busy", "This item is in use right now. Try again in a moment.")
 
@@ -483,7 +548,7 @@ class ItemVault:
                 kind_of = "application/octet-stream"
             return KIND_FILE, base64.b64encode(data).decode(), len(data), name, kind_of
         if not text:
-            raise VaultError("invalid_input", "Type the item's value, or choose a file.")
+            raise VaultError("invalid_input", "Type the item’s value, or choose a file.")
         try:
             size = len(text.encode())
         except UnicodeEncodeError:
@@ -493,6 +558,30 @@ class ItemVault:
                 "too_large", f"That value is larger than {MAX_VALUE_BYTES // 1024} KB."
             )
         return KIND_TEXT, text, size, "", ""
+
+    @contextlib.contextmanager
+    def _adding(self) -> Iterator[None]:
+        """One add at a time in this Vault: a person and their assistant adding the same
+        name at once would both find it free. Waited on briefly, then refused as busy."""
+        token = secrets.token_hex(8)
+        for attempt in range(ADDING_TRIES):
+            if self.store.set_if_absent(ADDING_KEY, token, ex=ADDING_TTL):
+                break
+            if attempt < ADDING_TRIES - 1:
+                self._sleep(ADDING_WAIT)
+        else:
+            raise VaultError(
+                "busy", "Another item is being saved right now. Try again in a moment."
+            )
+        try:
+            yield
+        finally:
+            try:
+                if self.store.get(ADDING_KEY) == token:
+                    self.store.delete(ADDING_KEY)
+            except Exception:
+                # It lets go by itself. The item is saved, or its own error is on its way.
+                logger.warning("could not release the vault's add lock", exc_info=True)
 
     def add(
         self,
@@ -514,33 +603,39 @@ class ItemVault:
                 "invalid_input",
                 "An API key is typed as text, and has no number of reads: it is never read.",
             )
-        existing = self._load()
-        if len(existing) >= MAX_ITEMS:
-            raise VaultError(
-                "vault_full", f"The Vault holds at most {MAX_ITEMS} items. Delete one first."
+        with self._adding():
+            existing = self._load()
+            if len(existing) >= MAX_ITEMS:
+                raise VaultError(
+                    "vault_full", f"The Vault holds at most {MAX_ITEMS} items. Delete one first."
+                )
+            name = self._check_name(name, existing)
+            kind, value, size, filename, mime = self._value(text, data, filename, mime)
+            now = self._now()
+            item = VaultItem(
+                id="vi_" + secrets.token_urlsafe(16),
+                name=name,
+                description=_clean(description, MAX_DESCRIPTION),
+                kind=kind,
+                filename=filename,
+                mime=mime,
+                size=size,
+                created_at=now,
+                updated_at=now,
+                expires_at=expires_at,
+                reads_left=max_reads,
+                saved_by=saved_by,
+                readers=readers,
+                api=dict(api) if api is not None else None,
             )
-        name = self._check_name(name, existing)
-        kind, value, size, filename, mime = self._value(text, data, filename, mime)
-        now = self._now()
-        item = VaultItem(
-            id="vi_" + secrets.token_urlsafe(16),
-            name=name,
-            description=_clean(description, MAX_DESCRIPTION),
-            kind=kind,
-            filename=filename,
-            mime=mime,
-            size=size,
-            created_at=now,
-            updated_at=now,
-            expires_at=expires_at,
-            reads_left=max_reads,
-            saved_by=saved_by,
-            readers=readers,
-            api=dict(api) if api is not None else None,
-        )
-        # The value first: an item whose value is not there yet is never listed.
-        self._put(item, value)
-        self._save(item)
+            # The value first: an item whose value is not there yet is never listed.
+            self._put(item, value)
+            try:
+                self._save(item)
+            except BaseException:
+                # No item names it, so nobody could ever delete it.
+                self.store.delete(VALUE_PREFIX + item.id)
+                raise
         return item
 
     def replace_value(
@@ -584,6 +679,10 @@ class ItemVault:
         if changed is None:
             raise VaultError("not_found", "That item is no longer in your Vault.")
         self._put(changed, value)
+        if self._get(item_id) is None:
+            # Deleted while the value was being written: it must not outlive its item.
+            self.store.delete(VALUE_PREFIX + item_id)
+            raise VaultError("not_found", "That item is no longer in your Vault.")
         return changed
 
     def describe(self, item_id: str, description: str) -> VaultItem:
@@ -596,11 +695,8 @@ class ItemVault:
     def set_readers(self, item_id: str, readers: list[str] | None) -> VaultItem:
         """Who may read the item: None for every app with its Vault switch on, or the
         grant ids of the apps chosen (an empty list: no app)."""
-        if readers is not None:
-            readers = sorted({r for r in readers if isinstance(r, str) and 0 < len(r) <= 200})
-            if len(readers) > MAX_READERS:
-                raise VaultError("invalid_input", f"Choose at most {MAX_READERS} assistants.")
-        return self._changed(item_id, lambda item: replace(item, readers=readers))
+        chosen = None if readers is None else clean_readers(readers)
+        return self._changed(item_id, lambda item: replace(item, readers=chosen))
 
     def _changed(self, item_id: str, change: Callable[[VaultItem], VaultItem]) -> VaultItem:
         self._require(item_id)
@@ -644,7 +740,8 @@ class ItemVault:
         reason: str,
         item: VaultItem | None,
         why: str,
-    ) -> None:
+    ) -> bool:
+        """Write one row. Whether it was written: a value leaves only if its row was."""
         row: dict[str, Any] = {
             "ts": self._now(),
             "who": caller.name[:MAX_REASON],
@@ -657,17 +754,25 @@ class ItemVault:
             row.update({"item": item.id, "name": item.name, "version": item.version})
         if why:
             row["why"] = why
+        # A read of what the caller saved itself says nothing about the person's items.
+        own = item is not None and item.saved_by is not None and item.readers == [caller.reader()]
+        where = LOG_KEY if decision == "allow" and not own else LOG_OTHER_KEY
         try:
-            self.store.lpush(LOG_KEY, json.dumps(row, separators=(",", ":")))
-            self.store.ltrim(LOG_KEY, 0, LOG_MAX - 1)
+            self.store.lpush(where, json.dumps(row, separators=(",", ":")))
         except Exception:
             # The call is also on Activity and in the server log (policy.require).
             logger.warning("could not write the vault log", exc_info=True)
+            return False
+        try:
+            self.store.ltrim(where, 0, LOG_MAX - 1)
+        except Exception:
+            logger.warning("could not trim the vault log", exc_info=True)
+        return True
 
     def _log_refusal(self, caller: Caller, reason: str, item: VaultItem, why: str) -> None:
         """A refused request for a real item, once an hour per item, caller and reason:
         refusals can be made in any number, and must not push the reads out of the log."""
-        parts = "\x00".join((item.id, caller.app or caller.name, reason))
+        parts = "\x00".join((item.id, caller.tag(), reason))
         digest = hashlib.sha256(parts.encode()).hexdigest()[:32]
         try:
             first = self.store.set_if_absent(f"once:vault:{digest}", "1", ex=_HOUR)
@@ -677,15 +782,18 @@ class ItemVault:
             self._log(caller, "deny", reason, item, why)
 
     def log(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Newest first: up to `limit` values handed out, with up to `limit` other rows among
+        them, so refusals and saves never hide a read."""
         out: list[dict[str, Any]] = []
-        for raw in self.store.lrange(LOG_KEY, 0, max(0, limit - 1)):
-            try:
-                row = json.loads(raw)
-            except ValueError:
-                continue
-            if isinstance(row, dict):
-                out.append(row)
-        return out
+        for key in (LOG_OTHER_KEY, LOG_KEY):
+            for raw in self.store.lrange(key, 0, max(0, limit - 1)):
+                try:
+                    row = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(row, dict):
+                    out.append(row)
+        return sorted(out, key=lambda row: str(row.get("ts") or ""), reverse=True)
 
     # ---- what an assistant may do ---------------------------------------------------
 
@@ -699,13 +807,21 @@ class ItemVault:
         ]
         listed.sort(key=lambda i: (i.name.lower(), i.id))
         return {
-            "items": [i.for_assistant() for i in listed],
+            "items": [self._listed(i, caller) for i in listed],
             "values_hidden": True,
             "note": (
                 "Values are not listed. Call vault_read with an item's id, and why you "
                 "need it, to get one value; each read is logged for your human."
             ),
         }
+
+    @staticmethod
+    def _listed(item: VaultItem, caller: Caller) -> dict[str, Any]:
+        """An item outside its hours is still listed, with when it opens: the assistant may
+        read it then, and has to know to come back."""
+        closed = caller.closed(item)
+        out = item.for_assistant()
+        return out if closed is None else {**out, "open_now": False, **closed.fields()}
 
     def _unavailable(self) -> VaultError:
         return VaultError(
@@ -721,12 +837,18 @@ class ItemVault:
         swap = getattr(self.store, "hreplace", None) or getattr(self.store, "hswap", None)
         if swap is None:
             return None
-        current: VaultItem | None = item
         for _ in range(5):
-            if current is None or current.state(self._now()) != "on":
+            stored = self._stored(item.id)
+            if stored is None:
+                return None
+            raw, current = stored
+            if current.state(self._now()) != "on":
                 return None
             if current.version != item.version:
                 # A new value was saved meanwhile: the one in hand is not it.
+                return None
+            if current.api is not None or not caller.may_read(current):
+                # The person took it away from this caller meanwhile.
                 return None
             taken = replace(
                 current,
@@ -735,10 +857,24 @@ class ItemVault:
                 last_read_at=self._now(),
                 last_read_by=caller.name[:MAX_REASON],
             )
-            if swap(INDEX_KEY, item.id, current.to_json(), taken.to_json()):
+            if swap(INDEX_KEY, item.id, raw, taken.to_json()):
                 return taken
-            current = self._get(item.id)
         return None
+
+    def _give_back(self, taken: VaultItem) -> None:
+        """Undo the count of a read whose value was not handed over."""
+
+        def undo(now: VaultItem) -> VaultItem | None:
+            if now.version != taken.version or now.erased:
+                return None
+            left = None if now.reads_left is None else now.reads_left + 1
+            return replace(now, reads=max(now.reads - 1, 0), reads_left=left)
+
+        try:
+            self._update(taken.id, undo)
+        except Exception:
+            # The store is failing. One read fewer is the safe side.
+            logger.warning("could not give a vault read back", exc_info=True)
 
     def read_for_assistant(self, item_id: str, reason: str, caller: Caller) -> dict[str, Any]:
         """One item's value, for the assistant that asked. Logged whatever happens."""
@@ -758,6 +894,9 @@ class ItemVault:
             # An API key assistants use through keys_call. Nobody reads it, whoever asks.
             self._log_refusal(caller, REFUSED_USE_ONLY, item, why)
             raise self._unavailable()
+        if caller.barred:
+            self._log_refusal(caller, REFUSED_ROLE, item, why)
+            raise self._unavailable()
         if not caller.may_read(item):
             # Its owner has not turned this item on for this app.
             self._log_refusal(caller, REFUSED_NOT_ALLOWED, item, why)
@@ -767,6 +906,14 @@ class ItemVault:
         if state != "on":
             self._log_refusal(caller, item.erased or state, item, why)
             raise self._unavailable()
+        self._inside_hours(item, caller, why)
+        if self.store.incr(f"rl:vaultapp:{caller.tag()}", _HOUR) > READS_PER_APP:
+            self._log_refusal(caller, REFUSED_BUSY, item, why)
+            raise VaultError(
+                "vault_rate_limited",
+                f"You asked for {READS_PER_APP} values in the last hour, which is the most "
+                "allowed. Use the values you already have, or try again later.",
+            )
         if self.store.incr(f"rl:vault:{item.id}", _HOUR) > READS_PER_HOUR:
             self._log_refusal(caller, REFUSED_BUSY, item, why)
             raise VaultError(
@@ -789,10 +936,25 @@ class ItemVault:
                 "This item's stored value can't be read. Tell your human to save it "
                 "again on the Bot RBAC Vault page.",
             )
+        if caller.again is not None:
+            # Switched off, disconnected, or its hours over since the call came in.
+            now = caller.again()
+            if now is None or not now.may_read(item):
+                self._log_refusal(caller, REFUSED_NOT_ALLOWED, item, why)
+                raise self._unavailable()
+            self._inside_hours(item, now, why)
+            caller = now
         taken = self._take_read(item, caller)
         if taken is None:
             raise self._unavailable()
-        self._log(caller, "allow", "ok", item, why)
+        if not self._log(caller, "allow", "ok", item, why):
+            self._give_back(taken)
+            raise VaultError(
+                "vault_unlogged",
+                "This read could not be logged, so the value was not handed out. Try again "
+                "in a minute.",
+                retryable=True,
+            )
         if taken.reads_left is not None and taken.reads_left <= 0:
             # That was its last read: nothing is kept that nobody may ask for again.
             self._erase(taken, REFUSED_USED_UP)
@@ -817,6 +979,18 @@ class ItemVault:
             )
         return out
 
+    def _inside_hours(self, item: VaultItem, caller: Caller, why: str) -> None:
+        closed = caller.closed(item)
+        if closed is None:
+            return
+        self._log_refusal(caller, REFUSED_OUTSIDE_HOURS, item, why)
+        raise VaultError(
+            REFUSED_OUTSIDE_HOURS,
+            closed.sentence(),
+            retryable=closed.opens_at is not None,
+            **closed.fields(),
+        )
+
     def save_for_assistant(
         self,
         name: str,
@@ -831,7 +1005,8 @@ class ItemVault:
         """A new item saved by an assistant. It can only add: never change, replace or
         delete. The app that saved it may read it at once; every other app waits until
         the person turns the item on for it."""
-        if caller.grant is None:
+        reader = caller.reader()
+        if caller.grant is None or reader is None:
             raise VaultError("vault_item_unavailable", "Only a connected app can save an item.")
         data: bytes | None = None
         if content_base64 is not None:
@@ -861,8 +1036,9 @@ class ItemVault:
             data=data,
             filename=filename,
             mime=mime,
-            saved_by=caller.name[:MAX_REASON],
-            readers=[caller.grant],
+            saved_by=_clean(caller.name, MAX_REASON),
+            # One agent alone, where many share the connection.
+            readers=[reader],
         )
         self._log(caller, "save", "ok", item, "")
         return {

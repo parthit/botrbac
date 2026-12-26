@@ -1,0 +1,30 @@
+pr = 190
+title = "Activity rows off the event loop, and guides and legal pages kept by the CDN"
+base = "ca9cfe5bbbe5ef8eb55c779c4e8bf4f5e329e6af"
+shipped = "fa1b516b6504f2ffedd4fbd9b89d0e342dade25a"
+# The pull request was merged as shipped; both defects were fixed in the next one (192).
+fixed = "4f4ed9a950cd48e09e14143f79c0a917ed01cba3"
+split = "tune"
+regression = ["tests/test_policy.py", "tests/test_security_audit.py", "tests/test_site_seo.py"]
+modes = [
+  "not-verified-against-real-runtime-or-external-system",
+  "fixed-one-path-missed-siblings",
+]
+
+[checks.test_a_slow_activity_row_holds_up_only_its_own_call]
+kind = "feature"
+finding = "Another request is answered while a call, a refused call or a refused token waits for its Activity row, and the row is there once the call is answered."
+
+[checks.test_the_cdn_keeps_the_legal_pages_and_nothing_personal]
+kind = "feature"
+finding = "The legal pages are sent so that the CDN keeps them, and no page built for a signed-in person is."
+
+[checks.test_the_cdn_keeps_the_guides]
+kind = "defect"
+mode = "not-verified-against-real-runtime-or-external-system"
+finding = "The guides were sent with s-maxage and also with Vary: Cookie, which Vercel's CDN refuses to keep, so every visit still started the function."
+
+[checks.test_a_refused_token_is_recorded_when_its_caller_hangs_up]
+kind = "defect"
+mode = "fixed-one-path-missed-siblings"
+finding = "The row of a tool call was shielded from cancellation when it moved to a worker thread, the row of a refused token was not, so it was lost when the caller hung up during the lookup."

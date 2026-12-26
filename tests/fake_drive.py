@@ -19,10 +19,6 @@ from scoped_drive_mcp.drive_client import (
 )
 
 
-class FakeForbiddenError(Exception):
-    """Stands in for a Drive 403 (e.g. sharing an item you do not own)."""
-
-
 @dataclass
 class FakeFile:
     id: str
@@ -325,13 +321,6 @@ class FakeDrive:
         f.properties = dict(metadata.get("properties") or {})
         f.app_properties = dict(metadata.get("appProperties") or {})
         return f.as_api(fields)
-
-    def create_permission(self, file_id: str, email: str, role: str) -> str:
-        f = self._get(file_id)
-        if self.viewer is not None and f.owner != self.viewer:
-            raise FakeForbiddenError(file_id)
-        self.permission_calls.append(("create", file_id, email, role))
-        return self.share(file_id, email, role)
 
     def delete_permission(self, file_id: str, permission_id: str) -> None:
         f = self._get(file_id)

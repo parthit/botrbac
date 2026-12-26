@@ -72,7 +72,7 @@ def test_every_menu_page_has_a_loading_skeleton() -> None:
     item it does not know (as /overview was once) opens with no skeleton and no title."""
     import re
 
-    from scoped_drive_mcp.dashboard import TEMPLATES_DIR
+    from scoped_drive_mcp.static_assets import TEMPLATES_DIR
 
     ui = (TEMPLATES_DIR / "ui.js").read_text()
     page_src = re.search(r"var PAGE = /(.+)/;", ui)

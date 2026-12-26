@@ -5,21 +5,22 @@
 {% block robots %}noindex, follow{% endblock %}
 {% block description %}Sign in to Bot RBAC with Google. Signing in shares only your email; Drive, Notion and OneDrive are separate steps, limited to the files you choose to allow.{% endblock %}
 {% block content %}
-<section class="hero">
+<section class="signin">
   {% if signed_out %}<div class="flash ok" role="status">{{ "You’ve signed out of every browser." if signed_out == "all" else "You’ve signed out." }}</div>{% endif %}
   <h1>Sign in</h1>
-  {% if purpose %}<p class="sub" id="login-purpose"><b>Sign in to {{ purpose }}.</b> {{ purpose_hint }}</p>{% endif %}
-  <p class="sub">Use your own Google account. Signing in shares only your email: your Drive and everything else stay closed until you choose to connect them.</p>
-  <ul class="login-facts disclosure-list">
-    <li>After signing in, you connect Google Drive and pick files. Other services are optional, each its own step.</li>
-    <li>Assistants open only the files, folders and pages you allow. Bot RBAC does not sell them, use them for ads or train AI models on them, and keeps none, except a file you or an assistant sends through it, for a short time. The assistant’s maker receives what it reads, and its own terms and settings decide what happens to it there.</li>
-    <li>Bot RBAC is new, looked after by one person, and has had no outside security audit yet. <a href="/docs/security#maturity">What that means</a></li>
+  {% if purpose %}<p class="lead" id="login-purpose"><b>Sign in to {{ purpose }}.</b> {{ purpose_hint }}</p>{% endif %}
+  <p class="lead">Signing in shares only your email. Your files stay closed until you connect a service and pick them.</p>
+  <ul class="signin-facts">
+    <li>Assistants open only the files, folders and pages you allow.</li>
+    <li>Bot RBAC does not sell their contents, use them for ads or train AI models on them. It keeps none, except a file sent through it, for a short time.</li>
+    <li>The assistant’s maker receives what the assistant reads, under its own terms.</li>
+    <li>Bot RBAC is new, has one maintainer and has had no outside security audit. <a href="/docs/security#maturity">What that means</a></li>
     {% if for_terminal %}<li>Each computer you add to Terminal needs its own approval.</li>{% endif %}
   </ul>
   {#- Google asks for the data disclosure right before the sign-in button: keep it there. -#}
   <div class="ctas">
     {% with href="/auth/login?next=" ~ (next | urlencode), track="Sign in: login page" %}{% include "_google_button.html" %}{% endwith %}
   </div>
-  <p class="legal-links">Details are in the <a href="/privacy">privacy policy</a> and the <a href="/terms">terms of service</a>.</p>
+  <p class="muted small">See the <a href="/privacy">privacy policy</a> and the <a href="/terms">terms of service</a>.</p>
 </section>
 {% endblock %}

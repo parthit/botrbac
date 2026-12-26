@@ -34,7 +34,12 @@ from typing import Any, TypeVar
 
 from .audit import audit
 from .auth import current_actor, current_guest, current_principal
-from .drive_client import FOLDER_MIME, BotNotConnectedError, is_connection_ended
+from .drive_client import (
+    FOLDER_MIME,
+    BotNotConnectedError,
+    DriveNoAnswerError,
+    is_connection_ended,
+)
 from .errors import report_exception
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError
 from .service import DriveService
@@ -249,10 +254,6 @@ class ExternalShares:
             )
 
     # ---- owner side ------------------------------------------------------
-
-    def shared_ids(self) -> set[str]:
-        """Ids on the current actor's external list (for the dashboard)."""
-        return set(self.allowlist.entries())
 
     # ---- guest side ------------------------------------------------------
 
@@ -732,6 +733,8 @@ class ExternalShares:
                         "under Services).",
                         owner=them,
                     ) from None
+                if isinstance(exc, DriveNoAnswerError) and exc.maybe_done:
+                    raise SharedAccessError("owner_unavailable", str(exc), owner=them) from None
                 raise SharedAccessError(
                     "owner_unavailable",
                     "The owner's Google Drive did not answer. Try again later.",

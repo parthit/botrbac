@@ -4,10 +4,12 @@ import asyncio
 import json
 import os
 import sys
+import threading
 import time
 from contextlib import AsyncExitStack
 from pathlib import Path
 
+import httpx
 import pytest
 from mcp import ClientSession, types
 from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -17,7 +19,7 @@ from botrbac_cli import policy, state
 from botrbac_cli.api import Api, ApiError, NotLoggedIn
 from botrbac_cli.check import check
 from botrbac_cli.gateway import Gateway
-from botrbac_cli.main import main
+from botrbac_cli.main import build_parser, main
 from botrbac_cli.queue import AuditQueue
 from botrbac_cli.sync import sync
 from tests import dash
@@ -190,7 +192,7 @@ def test_offline_refresh_and_disconnect_end_to_end(logged_in) -> None:
     # The access token is refreshed when it expires.
     creds = state.read_json("credentials.json")
     creds["expires_at"] = 0
-    state.write_json("credentials.json", creds, private=True)
+    state.write_json("credentials.json", creds)
     assert api.policy()["role"]["id"] == "read-only"
     assert state.read_json("credentials.json")["access_token"] != creds["access_token"]
     assert oct((state.home() / "credentials.json").stat().st_mode & 0o777) == "0o600"
@@ -198,7 +200,7 @@ def test_offline_refresh_and_disconnect_end_to_end(logged_in) -> None:
     # Another gateway refreshed first (its refresh token is now spent): use its tokens.
     stale = state.read_json("credentials.json")
     other = Api(BASE_URL, client=api.client)
-    state.write_json("credentials.json", {**stale, "expires_at": 0}, private=True)
+    state.write_json("credentials.json", {**stale, "expires_at": 0})
     assert other.policy()["role"]["id"] == "read-only"  # other process refreshes
     rotated = state.read_json("credentials.json")
     assert rotated["refresh_token"] != stale["refresh_token"]
@@ -458,6 +460,29 @@ async def test_gateway_over_stdio(botrbac_home) -> None:
     assert AuditQueue().waiting() == 2
 
 
+@pytest.mark.anyio
+async def test_gateway_starts_and_says_why_when_its_list_is_damaged(botrbac_home, tmp_path):
+    """The agent's log names the file and the fix; the gateway itself stays up."""
+    log_in_offline()
+    cache_policy(["github/get_*", "botrbac/vault_list"])
+    (botrbac_home / "config.json").write_text('{"servers": ')
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "botrbac_cli", "gateway", "--agent", "stdio-test"],
+        env={**os.environ, "BOTRBAC_HOME": str(botrbac_home)},
+    )
+    log = tmp_path / "agent.log"
+    with log.open("w") as errlog:
+        async with (
+            stdio_client(params, errlog=errlog) as (read, write),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            tools = await session.list_tools()
+    assert [t.name for t in tools.tools] == ["botrbac__vault_list"]
+    assert "config.json" in log.read_text() and "Traceback" not in log.read_text()
+
+
 def test_name_clashes_keep_the_first_tool(capsys) -> None:
     cache_policy(["*"])
     gateway = Gateway(policy.Enforcer(), AuditQueue())
@@ -630,3 +655,304 @@ def test_login_refuses_a_server_that_is_not_https() -> None:
     assert not _safe_server("http://botrbac.com")
     assert not _safe_server("http://localhost.evil.example")
     assert not _safe_server("ftp://botrbac.com") and not _safe_server("botrbac.com")
+
+
+# ---- what the commands say, and their exit codes -------------------------------------
+
+
+def _use(monkeypatch, api) -> None:
+    from botrbac_cli import main as cli
+
+    monkeypatch.setattr(cli, "Api", lambda server=None: api)
+
+
+def _answers(monkeypatch, handler) -> None:
+    """Every request the CLI makes is answered by `handler`."""
+    from botrbac_cli import main as cli
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(cli, "Api", lambda server=None: Api(server, client=client))
+
+
+def test_sync_tells_offline_from_a_website_that_will_not_take_the_rows(monkeypatch, capsys):
+    _queue("a", "b")
+
+    def offline(_body):
+        raise httpx.ConnectError("no route to host")
+
+    _use(monkeypatch, FakeApi(offline))
+    assert main(["sync"]) == 1
+    assert capsys.readouterr().err == "Offline: 2 rows waiting (no route to host)\n"
+
+    def refused(_body):
+        raise ApiError(429, "row_budget_exceeded")
+
+    _use(monkeypatch, FakeApi(refused))
+    assert main(["sync"]) == 1
+    err = capsys.readouterr().err
+    assert err == "Not sent: 2 rows waiting (429 row_budget_exceeded)\n"
+
+
+def test_sync_says_when_the_role_could_not_be_fetched(monkeypatch, capsys) -> None:
+    api = FakeApi()
+    monkeypatch.setattr(api, "policy", lambda: (_ for _ in ()).throw(ApiError(500, "error")))
+    _use(monkeypatch, api)
+    _queue("a")
+    assert main(["sync"]) == 1
+    out, err = capsys.readouterr()
+    assert "Sent 1 row. 0 waiting." in out
+    assert "could not be fetched: every tool is blocked" in err
+    cache_policy(["*"])
+    assert main(["sync"]) == 1
+    assert "the one saved here still applies" in capsys.readouterr().err
+
+
+def test_status_without_a_saved_role_says_every_tool_is_blocked(monkeypatch, capsys) -> None:
+    log_in_offline()
+    assert main(["status"]) == 0
+    out = capsys.readouterr().out
+    assert "Policy:   none saved, so every tool is blocked. Run: botrbac sync" in out
+    assert "?" not in out and "min old" not in out
+    assert main(["status", "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["policy_age_seconds"] is None and report["fix"] == "botrbac sync"
+    assert "no role is saved" in policy.Enforcer().decide("claude-code/Read").reason
+
+
+def test_roles_json_is_json_when_there_is_nothing_to_list(capsys) -> None:
+    assert main(["roles", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out) == {
+        "error": "not_logged_in",
+        "fix": "botrbac login",
+    }
+    log_in_offline()
+    assert main(["roles", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out) == {"error": "no_policy", "fix": "botrbac sync"}
+    assert main(["roles"]) == 1
+    out, err = capsys.readouterr()
+    assert not out and "Run: botrbac sync" in err
+
+
+@pytest.mark.parametrize("bad", ["0", "-3", "many"])
+def test_log_wants_one_or_more_rows(bad, capsys) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        main(["log", "-n", bad])
+    assert stopped.value.code == 2
+    assert "is not a whole number of 1 or more" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("given", "wanted"),
+    [
+        ("botrbac.com", "https://botrbac.com"),
+        ("rbac.example.org:8443", "https://rbac.example.org:8443"),
+        ("localhost:8000", "http://localhost:8000"),
+    ],
+)
+def test_login_names_the_whole_address(given, wanted, capsys) -> None:
+    assert main(["login", "--server", given]) == 1
+    out, err = capsys.readouterr()
+    assert not out and f"botrbac login --server {wanted}" in err
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(200, text="<html>Sign in to Hotel WiFi</html>"),
+        httpx.Response(200, json=["not", "an", "object"]),
+        httpx.Response(200, json={"hello": "another website"}),
+    ],
+    ids=["html", "a list", "another site"],
+)
+def test_login_to_something_that_is_not_the_website(answer, monkeypatch, capsys) -> None:
+    _answers(monkeypatch, lambda _request: answer)
+    assert main(["login", "--server", "https://wrong.example"]) == 1
+    out, err = capsys.readouterr()
+    assert not out
+    assert err.startswith("https://wrong.example answered, but not as a Bot RBAC website.")
+
+
+def test_an_error_without_a_code_is_said_in_words(monkeypatch, capsys) -> None:
+    _answers(monkeypatch, lambda _request: httpx.Response(501, text="<html>nginx</html>"))
+    assert main(["login", "--server", "https://wrong.example"]) == 1
+    assert capsys.readouterr().err == "The server refused that: 501 Not Implemented\n"
+    _answers(monkeypatch, lambda _request: httpx.Response(500, json=["oops"]))
+    assert main(["login", "--server", "https://wrong.example"]) == 1
+    assert "500 Internal Server Error" in capsys.readouterr().err
+
+
+def test_ctrl_c_and_an_unusable_folder_end_without_a_traceback(monkeypatch, tmp_path, capsys):
+    from botrbac_cli import main as cli
+
+    def interrupted(*_args):
+        raise KeyboardInterrupt
+
+    log_in_offline()
+    monkeypatch.setattr(cli.policy, "refresh", interrupted)
+    assert main(["status"]) == 130
+    assert capsys.readouterr().err == "\n"
+    (tmp_path / "file").write_text("")
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "file" / "botrbac"))
+    assert main(["log"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("botrbac: ") and "Not a directory" in err and len(err.splitlines()) == 1
+
+
+def test_verify_does_not_call_a_refusal_unreachable(monkeypatch, capsys) -> None:
+    log_in_offline()
+    api = FakeApi()
+    refuse = ApiError(503, "Service Unavailable")
+    api.checkpoint = lambda: (_ for _ in ()).throw(refuse)  # type: ignore[attr-defined]
+    _use(monkeypatch, api)
+    main(["verify"])
+    out = capsys.readouterr().out
+    assert "gave no checkpoint (503 Service Unavailable)" in out and "reach" not in out
+
+
+# ---- MCP servers behind the gateway --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("argv", "code", "said"),
+    [
+        (["add", "--", "npx"], 2, "botrbac servers add NAME"),
+        (["remove"], 2, "botrbac servers remove NAME"),
+        (["remove", "nothing"], 1, "No server called nothing"),
+        (["add", "x"], 2, "Give --url URL or a command after --"),
+        (["add", "x", "--url", "example.com/mcp"], 2, "is not a web address"),
+        (["add", "x", "--url", "file:///etc/passwd"], 2, "is not a web address"),
+        (["add", "x", "--url", "https://a.test/mcp", "--", "npx"], 2, "not both"),
+        (["add", "git", "--url", "https://a.test/mcp"], 1, "already a server called git"),
+    ],
+)
+def test_servers_refuses_what_it_cannot_do(argv, code, said, capsys) -> None:
+    kept = {"servers": {"git": {"command": "npx", "args": ["gh"], "env": {"TOKEN": "t"}}}}
+    state.write_json("config.json", kept)
+    assert main(["servers", *argv]) == code
+    out, err = capsys.readouterr()
+    assert not out and said in err
+    assert state.read_json("config.json") == kept
+
+
+def test_servers_add_twice_changes_nothing(capsys) -> None:
+    for said in ("Added git", "Already set up: git"):
+        assert main(["servers", "add", "git", "--", "npx", "-y", "gh"]) == 0
+        assert said in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"servers": {"github": {"command": "npx"}',
+        "[]",
+        '{"servers": ["github"]}',
+        '{"servers": {"github": "npx"}}',
+        '{"servers": {"github": {"command": "npx", "args": "gh"}}}',
+    ],
+)
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["servers", "add", "new", "--", "npx"],
+        ["servers", "remove", "github"],
+        ["servers", "list"],
+        ["wrap", "claude-code", "--file", "mcp.json"],
+        ["doctor"],
+    ],
+)
+def test_a_damaged_config_is_named_and_never_written_over(
+    botrbac_home, monkeypatch, tmp_path, text, argv, capsys
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("mcp.json").write_text('{"mcpServers": {"a": {"command": "npx"}}}')
+    config = state.home() / "config.json"
+    config.write_text(text)
+    assert main(argv) == 1
+    err = capsys.readouterr().err
+    assert "config.json" in err and "add them again with botrbac servers add" in err
+    assert config.read_text() == text
+    assert "botrbac" not in Path("mcp.json").read_text()
+
+
+@pytest.mark.anyio
+async def test_a_call_that_ran_is_answered_even_if_it_cannot_be_recorded(monkeypatch, capsys):
+    cache_policy(["github/get_issue"])
+    queue = AuditQueue()
+    gateway = Gateway(policy.Enforcer(), queue)
+    session = StubSession()
+    gateway.add(stub_upstream("github", "get_issue", session=session))
+
+    def full(**_row):
+        raise OSError(28, "No space left on device")
+
+    async with create_connected_server_and_client_session(gateway.server()) as client:
+        monkeypatch.setattr(queue, "add", full)
+        answer = await client.call_tool("github__get_issue", {})
+    assert not answer.isError and answer.content[0].text == "ran get_issue"
+    assert "could not record this call: [Errno 28] No space left" in capsys.readouterr().err
+
+
+# ---- state.json, shared by the hook, the gateway and the commands --------------------
+
+
+def test_two_updates_of_state_json_keep_both_changes(monkeypatch) -> None:
+    """A gateway notes a tool while `botrbac sync` saves the newest role's mark: neither
+    may write back a copy read before the other's change."""
+    read = state.read_json
+    monkeypatch.setattr(
+        state, "read_json", lambda *a: (read(*a), time.sleep(0.02))[0]
+    )  # a wide window between reading and writing
+    threads = [
+        threading.Thread(target=state.note_seen, kwargs={"tools": [f"s/tool-{n}"]})
+        for n in range(8)
+    ]
+    threads += [
+        threading.Thread(
+            target=state.update_json,
+            args=("state.json", lambda data: data.update(policy_issued_at=5)),
+        )
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    data = read("state.json")
+    assert data["policy_issued_at"] == 5
+    assert data["tools"] == [f"s/tool-{n}" for n in range(8)]
+
+
+def test_an_update_inside_an_update_joins_it() -> None:
+    def change(data) -> None:
+        data["a"] = 1
+        state.note_seen(tools=["github/get_issue"])  # would wait for its own lock for ever
+
+    thread = threading.Thread(target=state.update_json, args=("state.json", change), daemon=True)
+    thread.start()
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert state.read_json("state.json") == {"a": 1, "tools": ["github/get_issue"]}
+
+
+def test_a_damaged_state_file_is_not_written_over() -> None:
+    path = state.home() / "state.json"
+    path.write_text("{oops")
+    state.note_seen(tools=["github/get_issue"])
+    assert path.read_text() == "{oops"
+
+
+def test_every_option_has_help_text() -> None:
+    import argparse
+
+    def missing(parser, name: str) -> list[str]:
+        found = []
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                listed = {a.dest for a in action._choices_actions}
+                for sub, child in action.choices.items():
+                    if sub in listed:  # the sandbox's own parts are left out of the list
+                        found += missing(child, f"{name} {sub}")
+            elif not action.help and not action.choices:
+                found.append(f"{name} {action.option_strings or action.dest}")
+        return found
+
+    assert missing(build_parser(), "botrbac") == []

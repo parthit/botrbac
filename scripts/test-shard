@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Print the test files of one share of the suite: scripts/test-shard 2/3
+
+CI runs each share as a job of its own (.github/workflows/ci.yml):
+
+    uv run pytest -q -n auto -m "not wall_clock" $(scripts/test-shard 2/3)
+
+Whole files, not single tests, because a file left out is not read either: reading all of
+them takes pytest about as long as running a third. Every file is in exactly one share, the
+largest first, each to the share with the least so far. A file's size stands for the time it
+takes, which comes within about 15% of even, and a new file needs no entry anywhere.
+"""
+
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+# Runs against real Postgres and Redis servers, which CI starts for share 1 only. Starting
+# them takes about as long as a fifth of the tests, so that share gets fewer of the rest.
+NEEDS_SERVERS = "tests/test_store_backends.py"
+SERVERS_COST = 0.2
+
+
+def shares(sizes: dict[str, int], total: int) -> list[list[str]]:
+    files: list[list[str]] = [[] for _ in range(total)]
+    load = [0.0] * total
+    if NEEDS_SERVERS in sizes:
+        files[0].append(NEEDS_SERVERS)
+        load[0] = sizes[NEEDS_SERVERS] + SERVERS_COST * sum(sizes.values())
+    for name in sorted(sizes, key=lambda name: (-sizes[name], name)):
+        if name != NEEDS_SERVERS:
+            least = load.index(min(load))
+            files[least].append(name)
+            load[least] += sizes[name]
+    return [sorted(names) for names in files]
+
+
+def main() -> None:
+    share, _, total = sys.argv[1].partition("/")
+    if not 1 <= int(share) <= int(total):
+        sys.exit(f"there is no share {sys.argv[1]}")
+    paths = sorted((REPO / "tests").rglob("test_*.py"))
+    sizes = {path.relative_to(REPO).as_posix(): path.stat().st_size for path in paths}
+    print("\n".join(shares(sizes, int(total))[int(share) - 1]))
+
+
+if __name__ == "__main__":
+    main()

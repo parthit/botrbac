@@ -6,8 +6,8 @@ number of lookups, not timings."""
 import pytest
 
 from scoped_drive_mcp.access import AccessRequests
-from scoped_drive_mcp.dashboard import fetch_parents
 from scoped_drive_mcp.grants import GrantService
+from scoped_drive_mcp.pages.common import fetch_parents
 from scoped_drive_mcp.store import Allowlist, MemoryStore, PrefixedStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, post

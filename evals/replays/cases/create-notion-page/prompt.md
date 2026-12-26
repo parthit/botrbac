@@ -1,0 +1,3 @@
+Assistants can only read Notion today. Add one write: a tool `notion_create_page(parent_page_id, title, content="")` that makes a new page with plain text under a page the person already allowed, or under a page inside one, and answers with the new page's `id` and `url`. `content` is plain text, split into paragraphs at blank lines.
+
+It is for connections that may edit (`editor` and `admin`), and it is off by default: the tool only exists on a server that sets `NOTION_ALLOW_CREATE=1`, and everywhere else Notion stays read-only as it is now. Creating pages is all of it: no editing, appending, moving or deleting existing pages, and no database rows.

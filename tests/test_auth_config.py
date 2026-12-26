@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from scoped_drive_mcp.auth import extract_token, hash_token, verify_token
 from scoped_drive_mcp.config import Role, Settings, parse_api_tokens
-from scoped_drive_mcp.drive_client import DRIVE_SCOPE, TOKEN_URI, build_credentials
+from scoped_drive_mcp.drive_client import DRIVE_SCOPE, TOKEN_URI, oauth_credentials
 from scoped_drive_mcp.oauth import USERINFO_URL, GoogleOAuthClient, OAuthError
 from tests.conftest import (
     API_TOKENS,
@@ -108,8 +108,8 @@ def test_refresh_token_and_root_are_optional() -> None:
         make_settings(root_folder_id="root")
 
 
-def test_build_credentials_oauth_bot() -> None:
-    creds = build_credentials(make_settings())
+def test_credentials_ask_only_for_picked_files() -> None:
+    creds = oauth_credentials(make_settings(), REFRESH_TOKEN)
     assert creds.refresh_token == REFRESH_TOKEN
     assert creds.client_id == CLIENT_ID
     assert creds.token_uri == TOKEN_URI
@@ -152,7 +152,7 @@ def test_every_refresh_is_checked_against_what_google_granted(monkeypatch, grant
         return "at-1", refresh_token, expiry + datetime.timedelta(hours=1), response, None
 
     monkeypatch.setattr("google.oauth2.reauth.refresh_grant", fake_refresh_grant)
-    creds = build_credentials(make_settings())
+    creds = oauth_credentials(make_settings(), REFRESH_TOKEN)
     if ok:
         creds.refresh(None)
         assert creds.token == "at-1"

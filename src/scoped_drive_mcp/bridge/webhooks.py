@@ -45,6 +45,8 @@ from .common import (
     current_assistant,
 )
 
+logger = logging.getLogger(__name__)
+
 # How long an assistant's request to change its wake-up waits for the human.
 HOOK_ASK_TTL = 7 * 24 * 3600
 # How long the Inbox shows that an assistant changed its wake-up.
@@ -377,14 +379,14 @@ class WebhookMixin:
                 "webhook_disabled", "Webhook wake-ups are turned off on this server."
             )
         if not app:
-            raise MailboxError("invalid_input", "Choose an app.")
+            raise MailboxError("invalid_input", "Choose an assistant.")
         source = self._hook_owner(you, from_app)
         record = self._hook(source)
         if record is None:
             raise MailboxError("not_found", "There is no wake-up there to move.")
         owner = self._hook_owner(you, app)
         if owner == source:
-            raise MailboxError("invalid_input", "It already belongs to that app.")
+            raise MailboxError("invalid_input", "It already belongs to that assistant.")
         if self._hook(owner) is not None:
             raise MailboxError(
                 "invalid_state",
@@ -397,7 +399,7 @@ class WebhookMixin:
         except Exception:
             raise MailboxError(
                 "invalid_state",
-                "That wake-up's key could not be read. Remove it and add it again.",
+                "That wake-up’s key could not be read. Remove it and add it again.",
             ) from None
         sealed = seal_for_target(
             key,
@@ -418,11 +420,6 @@ class WebhookMixin:
         self.store.delete(f"bridge:hooklast:{source}")
         self._index_hook(you, source, present=False)
         return self.get_webhook(you, app)
-
-    def webhook_apps(self, email: str) -> list[str]:
-        """Grant ids that have their own wake-up hook saved."""
-        you = _email(email)
-        return sorted(self.store.hgetall(f"bridge:hookapps:{you}"))
 
     def _index_hook(self, you: str, owner: str, present: bool) -> None:
         if "#" not in owner:
@@ -480,7 +477,7 @@ class WebhookMixin:
         bound = {**record, **sealed}
         swap = getattr(self.store, "replace", None) or self.store.swap
         if swap is None or not swap(f"bridge:hook:{slot}", raw, json.dumps(bound)):
-            logging.getLogger(__name__).warning("wake_key_not_bound_yet")
+            logger.warning("could not bind a wake-up key to its address yet")
             return record
         return bound
 
@@ -490,11 +487,10 @@ class WebhookMixin:
         next checks. The result names no URL, key or address."""
         if not self.wake.ready:
             return {"status": "off"}
-        log = logging.getLogger(__name__)
         targets = self._wake_targets(str(message["to"]))
         if not targets:
             kind = "app" if "#" in str(message["to"]) else "account"
-            log.warning("mailbox_wake_none %s", kind)
+            logger.warning("no wake-up is set for this mailbox (%s)", kind)
             return {"status": "no_wakeup"}
         outcomes: list[str] = []
         reason = ""
@@ -518,13 +514,13 @@ class WebhookMixin:
             except Exception as exc:
                 self.store.delete(mark)
                 logged = _wake_error(exc)
-                log.warning("mailbox_wake_failed %s %s", kind, logged)
+                logger.warning("mailbox wake-up failed (%s): %s", kind, logged)
                 self._note_wake(slot, record, logged, http=_wake_http(exc))
                 outcomes.append("failed")
                 reason = reason or logged
             else:
                 self.store.set(mark, "1", ex=MESSAGE_TTL)
-                log.warning("mailbox_wake_sent %s", kind)
+                logger.warning("mailbox wake-up sent (%s)", kind)
                 self._note_wake(slot, record, None, http=status)
                 outcomes.append("sent")
         if "sent" in outcomes:

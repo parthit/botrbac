@@ -37,11 +37,14 @@ test("held pages are marked for webrtc.js, and only the tabs known to be held", 
   assert.deepEqual(pageRules(NO_RULES, [7], 1), []);
   assert.deepEqual(pageRules({ ...NO_RULES, off: ["chase.com"] }, [7], 1), []);
   assert.deepEqual(pageRules({ ...NO_RULES, only: ["a.test"] }, [], 1), []);
-  const look = pageRules({ ...NO_RULES, read: ["mail.test"] }, [7], 5);
+  const look = pageRules({ ...NO_RULES, read: ["mail.test"] }, [7], 5, 157);
   assert.deepEqual(look.map((m) => m.rule.id), [5, 6]);
-  for (const { rule } of [...look, ...pageRules({ ...NO_RULES, only: ["a.test"] }, [7], 1)]) {
+  for (const { rule } of [...look, ...pageRules({ ...NO_RULES, only: ["a.test"] }, [7], 1, 157)]) {
     assert.deepEqual(rule.condition.tabIds, [7]);
     assert.equal(rule.action.type, "modifyHeaders");
+    const added = Object.fromEntries(rule.action.responseHeaders.map((h) => [h.header, h]));
+    assert.match(added["connection-allowlist"].value, /;webrtc=block/);
+    assert.equal(added["connection-allowlist"].operation, "append"); // the site's own one stays
     // The allow rule for listed sites is at 2 and would switch a lower one off.
     assert.equal(rule.priority, 5);
   }
@@ -50,6 +53,13 @@ test("held pages are marked for webrtc.js, and only the tabs known to be held", 
   assert.equal(noWebrtc(rules, "", "mail.test"), true); // an empty frame in its page
   assert.equal(noWebrtc(rules, "other.test", "other.test"), false);
   assert.equal(noWebrtc({ ...NO_RULES, only: ["a.test"] }, "a.test", "a.test"), true);
+});
+
+test("a Chrome that would crash on Connection-Allowlist gets the mark alone", () => {
+  for (const version of [121, 156, undefined]) {
+    const [{ rule }] = pageRules({ ...NO_RULES, only: ["a.test"] }, [7], 1, version);
+    assert.deepEqual(rule.action.responseHeaders.map((h) => h.header), ["server-timing"]);
+  }
 });
 
 test("a site is the same site however its address is written", () => {

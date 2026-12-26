@@ -229,7 +229,7 @@ def test_a_repository_that_is_not_on_github_is_not_called_github(world, memstore
         f'class="nav-github" href="{repo}" rel="noopener" aria-label="Bot RBAC source code"' in home
     )
     assert 'title="Bot RBAC source code"' in home
-    assert "<span>View the source code</span>" in home and ">Source code</a>" in home
+    assert ">Read the code</a>" in home and ">Source code</a>" in home
     for wrong in ("GitHub</a>", "on GitHub", "on the source code", "on Source code"):
         assert wrong not in home, wrong
     assert "PINNED=''" in c.get("/terminal/install.sh").text
@@ -253,4 +253,4 @@ def test_upstream_defaults_are_unchanged(world, memstore, oauth) -> None:
     home = c.get("/").text
     assert f'class="nav-github" href="{DEFAULT_SOURCE_REPO}"' in home
     assert 'aria-label="Bot RBAC on GitHub" title="Bot RBAC on GitHub"' in home
-    assert "<span>View on GitHub</span>" in home and ">GitHub</a>" in home
+    assert ">Read the code</a>" in home and ">GitHub</a>" in home

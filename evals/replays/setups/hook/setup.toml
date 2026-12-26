@@ -1,0 +1,2 @@
+# The skill, plus a Stop hook that sends the agent to it once if it tries to finish without it.
+base = "skill"

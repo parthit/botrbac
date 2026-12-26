@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from scoped_drive_mcp.dashboard import IMMUTABLE, TEMPLATES_DIR, asset_url
+from scoped_drive_mcp.static_assets import IMMUTABLE, TEMPLATES_DIR, asset_url
 from tests.dash import client
 
 SCRIPTS = (

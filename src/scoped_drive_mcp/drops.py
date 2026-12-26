@@ -55,7 +55,6 @@ from .auth import current_actor, current_principal
 from .bridge.attachments import MAX_FILENAME_CHARS, plain_filename
 from .drive_client import FOLDER_MIME, BotNotConnectedError, DriveClient, DriveNotFoundError
 from .drop_storage import (
-    BLOB_AT_REST,
     ENC_CLIENT,
     SEAL_OVERHEAD,
     BlobBudget,
@@ -251,10 +250,10 @@ class DropBox:
         # inside `guest_of(recipient, sender)` they are the recipient's.
         self.store = store
         self.drive = drive
-        # Saves into the recipient's drop folder; its guard allows only that folder.
         # Told (recipient, drop id) once a file is listed for its recipient: the push
         # notification (webpush.py). It never raises.
         self.on_received = on_received
+        # Saves into the recipient's drop folder; its guard allows only that folder.
         self.service = service
         self.own_allowlist = own_allowlist
         self.is_linked = is_linked
@@ -458,23 +457,18 @@ class DropBox:
         if not isinstance(n, int) or not 0 <= n < self.pieces(row):
             raise SharedAccessError("not_found", "No such piece.")
         signer = self._signer()
-        enc = row.get("enc")
-        if enc not in {ENC_CLIENT, BLOB_AT_REST} or signer is None or self.blob is None:
+        if row.get("enc") != ENC_CLIENT or signer is None or self.blob is None:
             return None
-        link: dict[str, str] = {}
-        if enc == ENC_CLIENT:
-            key = self.blob.key_of(row)
-            if key is None:
-                raise SharedAccessError("not_found", "That file could not be read.")
-            link["key"] = base64.b64encode(key).decode()
+        key = self.blob.key_of(row)
+        if key is None:
+            raise SharedAccessError("not_found", "That file could not be read.")
         path = BlobParts.path(str(row["id"]), int(row["exp"]), n)
         try:
-            link["url"] = signer.sign_get(path, DIRECT_GET_SECONDS)
+            url = signer.sign_get(path, DIRECT_GET_SECONDS)
         except Exception as exc:
             self._signer_failed(exc)
             return None
-        link["path"] = path
-        return link
+        return {"key": base64.b64encode(key).decode(), "url": url, "path": path}
 
     def dismiss(self, drop_id: str) -> None:
         """Delete a drop from the list now (a saved copy in Drive stays)."""
@@ -927,7 +921,8 @@ class DropBox:
         direct: bool = True,
     ) -> dict[str, Any]:
         """Start a send in pieces. Every check a whole send makes happens here, before any
-        bytes arrive; the hourly limit and the storage budget count it now.
+        bytes arrive, and the hourly limit counts it now. The storage budget counts the
+        pieces now when the browser uploads them itself, otherwise each one as it arrives.
 
         With the Blob signer (and `direct`), the answer carries a presigned PUT for each
         piece and the file's key: the browser seals each piece and uploads it to Blob

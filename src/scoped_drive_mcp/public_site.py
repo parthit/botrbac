@@ -10,7 +10,7 @@ from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 
 from . import site_pages as site_registry
@@ -140,8 +140,8 @@ AI_CRAWLERS = (
 )
 # lastmod in the sitemap for the pages not in SITE_PAGES. Move each when that page's text
 # changes: HOME_UPDATED for home.html, LEGAL_UPDATED for privacy.html and terms.html.
-HOME_UPDATED = dt.date(2026, 12, 21)
-LEGAL_UPDATED = dt.date(2026, 12, 21)
+HOME_UPDATED = dt.date(2026, 12, 25)
+LEGAL_UPDATED = dt.date(2026, 12, 25)
 
 
 def _site_base() -> str:
@@ -184,7 +184,7 @@ def sitemap(_: Request) -> Response:
     # A sitemap needs absolute addresses; a copy with no APP_BASE_URL has none to give.
     base = _site_base()
     if not base:
-        return Response("No sitemap: APP_BASE_URL is not set.\n", status_code=404)
+        return PlainTextResponse("No sitemap: APP_BASE_URL is not set.\n", 404)
     urls = "".join(
         f"<url><loc>{xml_escape(base + path)}</loc><lastmod>{day.isoformat()}</lastmod></url>"
         for path, day in sitemap_entries()
@@ -204,6 +204,34 @@ def llms_txt(_: Request) -> Response:
     return cached_for_everyone(Response(body, media_type="text/markdown; charset=utf-8"))
 
 
+SECURITY_TXT_DAYS = 90
+
+
+def security_txt(_: Request) -> Response:
+    """Where to report a security problem (RFC 9116). The file must name a contact and an
+    end date, so a copy with neither a GitHub repository nor CONTACT_EMAIL has none."""
+    site: Any = _env.globals["site"]
+    repo = str(site["repo_url"])
+    contacts = []
+    if repo.lower().startswith("https://github.com/"):
+        contacts.append(f"{repo}/security/advisories/new")
+    if site.get("contact"):
+        contacts.append(f"mailto:{site['contact']}")
+    if not contacts:
+        return PlainTextResponse("No security contact: CONTACT_EMAIL is not set.\n", 404)
+    ends = dt.datetime.now(dt.UTC) + dt.timedelta(days=SECURITY_TXT_DAYS)
+    lines = [f"Contact: {contact}" for contact in contacts]
+    lines.append(f"Expires: {ends:%Y-%m-%dT00:00:00Z}")
+    lines.append("Preferred-Languages: en")
+    base = _site_base()
+    if base:
+        lines.append(f"Canonical: {base}/.well-known/security.txt")
+        lines.append(f"Policy: {base}/docs/security#report")
+    return cached_for_everyone(
+        Response("\n".join(lines) + "\n", media_type="text/plain; charset=utf-8")
+    )
+
+
 def legal_routes() -> list[Route]:
     """Public pages and assets. Google's OAuth screen links to /terms and /privacy."""
     return [
@@ -214,6 +242,7 @@ def legal_routes() -> list[Route]:
         Route("/robots.txt", robots, methods=["GET"]),
         Route("/sitemap.xml", sitemap, methods=["GET"]),
         Route("/llms.txt", llms_txt, methods=["GET"]),
+        Route("/.well-known/security.txt", security_txt, methods=["GET"]),
         Route("/app.css", stylesheet, methods=["GET"]),
         Route("/speculation-rules.json", speculation_rules, methods=["GET"]),
         Route("/ui.js", ui_script, methods=["GET"]),

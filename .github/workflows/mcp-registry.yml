@@ -1,0 +1,75 @@
+name: MCP Registry
+
+# Publishes server.json to the official MCP Registry (registry.modelcontextprotocol.io).
+# release.yml calls it once a version is out. Run it by hand (Actions → MCP Registry → Run
+# workflow, on main) for a version whose entry is missing. docs/maintainers/releasing.md.
+#
+# No secrets: the registry trusts GitHub's own statement (OIDC) that this is a workflow of
+# parthit/botrbac, which is what allows the name io.github.parthit/botrbac.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mcp-registry
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to the MCP Registry
+    # By hand, only from main; from a release, the ref is its tag.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # Dependabot does not see these two. The checksum is in the release's checksums file:
+      # https://github.com/modelcontextprotocol/registry/releases
+      PUBLISHER_VERSION: 1.8.41
+      PUBLISHER_SHA256: 19c312e8ca959461cdcd66dd64439a0cbfba0ba0ad546faf9ab2b69d66955821
+      REGISTRY: https://registry.modelcontextprotocol.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # main can carry the next version before its tag exists; that one is not out yet.
+      - name: The version in server.json is released
+        run: |
+          version="$(jq -er .version server.json)"
+          git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY" "refs/tags/v$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # A version can be published once, so a second run has nothing to do.
+      - name: Is it in the registry already?
+        id: listed
+        run: |
+          name="$(jq -er '.name | @uri' server.json)"
+          status="$(curl -sS --retry 3 --max-time 20 -o /dev/null -w '%{http_code}' \
+            "$REGISTRY/v0.1/servers/$name/versions/$VERSION")"
+          echo "$VERSION: HTTP $status"
+          case "$status" in
+            200) echo "listed=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "listed=false" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
+
+      - name: Get mcp-publisher
+        if: steps.listed.outputs.listed == 'false'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/v$PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$PUBLISHER_SHA256  publisher.tar.gz" | sha256sum --check
+          tar -xzf publisher.tar.gz mcp-publisher
+
+      - name: Publish
+        if: steps.listed.outputs.listed == 'false'
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" validate
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish

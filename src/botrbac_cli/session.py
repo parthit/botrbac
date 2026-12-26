@@ -10,14 +10,14 @@ and everything started under it at the next policy check.
 import contextlib
 import os
 import shlex
-import subprocess
 import sys
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-from . import policy, state
+from . import child, policy, state
+from .api import NOT_LOGGED_IN
 from .queue import AuditQueue
 
 
@@ -69,7 +69,9 @@ def start(
     command line, it is recorded only sealed, with "Record commands" on."""
     cached = policy.load_cached()
     if cached is None:
-        raise SessionError("No policy on this computer yet. Run: botrbac login")
+        if not state.read_json("credentials.json"):
+            raise SessionError(NOT_LOGGED_IN)
+        raise SessionError("No role is saved on this computer yet. Run: botrbac sync")
     pol = cached["policy"]
     why = policy.check_policy(pol)
     if why:
@@ -99,7 +101,7 @@ def start(
         "program": Path(program).name,
         "created": time.time(),
     }
-    state.write_json(f"sessions/{session_id}.json", session, private=True)
+    state.write_json(f"sessions/{session_id}.json", session)
     row: dict[str, Any] = {
         "decision": "session",
         "session_id": session_id,
@@ -144,10 +146,13 @@ def run(
         "BOTRBAC_ROLE": str(session["role_name"]),
     }
     try:
-        code = subprocess.call(command, env=env)  # noqa: S603 - the person's own command
+        code = child.call(command, env)
     except FileNotFoundError:
         print(f"botrbac: {command[0]} not found", file=sys.stderr)
         code = 127
+    except OSError as exc:  # a folder, or a file that is not a program
+        print(f"botrbac: cannot run {command[0]}: {exc.strerror}", file=sys.stderr)
+        code = 126
     if code < 0:
         code = 128 - code  # killed by a signal: report it the way a shell does
     if api is not None:

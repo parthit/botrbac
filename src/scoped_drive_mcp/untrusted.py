@@ -283,7 +283,7 @@ LABEL_FIELDS = frozenset(
         "name", "title", "file_name", "folder_name", "parent_name", "covered_by", "owner",
         "display_name", "from_assistant", "with_assistant", "peer_label", "you_label",
         "asked_by", "asked_of", "created_by", "updated_by", "assistants", "held_by", "holder",
-        "author", "account", "filename", "source_name", "label",
+        "author", "account", "filename", "source_name", "label", "saved_by",
     }
 )  # fmt: skip
 

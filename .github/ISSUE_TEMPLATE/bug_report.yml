@@ -34,7 +34,9 @@ body:
         - Dashboard
         - Connecting an assistant (MCP / OAuth)
         - Sharing, pairing or mailbox
+        - Vault or Keys
         - Terminal CLI
+        - Tab Guard
         - Self-hosting or setup
         - Documentation
         - Other

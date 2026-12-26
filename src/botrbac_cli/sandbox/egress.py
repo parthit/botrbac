@@ -388,7 +388,7 @@ def parse_head(data: bytes) -> tuple[str, Headers]:
     start, headers = lines[0], []
     # A bare CR or LF (or a NUL) inside a line: a host that reads a bare LF as the end of a
     # line would see a header this proxy never parsed, perhaps another Content-Length, and the
-    # two would disagree on where the message ends (audit 2026-12-17).
+    # two would disagree on where the message ends.
     if any(c in line for line in lines for c in "\r\n\0"):
         raise BadRequest("a bare line break or NUL in the head")
     for line in lines[1:]:
@@ -1151,7 +1151,7 @@ class EgressProxy:
             await up_w.drain()
             # One request per connection: its body as its headers frame it, and nothing after.
             # Bytes past it would be a second request the checks above never saw (another Host,
-            # on a server that hosts several), so they end the connection (audit 2026-12-17).
+            # on a server that hosts several), so they end the connection.
             up = asyncio.ensure_future(self._plain_body(reader, up_w, framing, where))
             down = asyncio.ensure_future(pipe(up_r, writer))
             done, _ = await asyncio.wait({up, down}, return_when=asyncio.FIRST_COMPLETED)

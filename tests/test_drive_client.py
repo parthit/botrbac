@@ -1,15 +1,29 @@
 """Google Drive client behavior that the fake Drive does not exercise."""
 
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import httplib2
 import pytest
+from google.oauth2.credentials import Credentials
 from googleapiclient.errors import HttpError
+from starlette.testclient import TestClient
 
 from scoped_drive_mcp.drive_client import (
+    DRIVE_RETRIES,
+    DRIVE_TIMEOUT_SECONDS,
+    SIMPLE_UPLOAD_BYTES,
     DriveAccessError,
     DriveExportTooLargeError,
+    DriveNoAnswerError,
     DriveNotFoundError,
     GoogleDriveClient,
     drive_field_mask,
 )
+from tests.conftest import ROOT
 
 
 class _Resp:
@@ -246,3 +260,173 @@ def test_a_drive_error_does_not_carry_the_search_text_into_logs() -> None:
     text = str(raised.value) + repr(raised.value)
     assert "payroll" not in text and "googleapis.com" not in text
     assert "500" in text and "Backend Error" in text
+
+
+def test_a_stalled_google_cannot_outlast_the_function() -> None:
+    """Every try of one Drive request, and the waits between them, end before the platform
+    stops the function, so the person gets an answer they can act on."""
+    vercel = json.loads((Path(__file__).parent.parent / "vercel.json").read_text())
+    limit = max(f["maxDuration"] for f in vercel["functions"].values())
+    service = GoogleDriveClient(Credentials(token="t"))._service()
+    timeout = service._http.http.timeout
+    assert timeout == DRIVE_TIMEOUT_SECONDS
+    tries = DRIVE_RETRIES + 1
+    waits = sum(2**n for n in range(1, tries))
+    assert timeout * tries + waits < limit
+
+
+# ---- a create is never sent twice on a guess -------------------------------------------
+
+
+class _Google:
+    """A local server in Google's place. `answers` says, for each request in turn, the
+    status it gets, or None to do the work and answer too late."""
+
+    def __init__(self, answers: list[int | None]) -> None:
+        self.got: list[str] = []
+        google = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _serve(self) -> None:
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                google.got.append(self.command)
+                status = answers.pop(0)
+                if status is None:
+                    time.sleep(0.6)
+                    status = 200
+                body = b'{"id": "new-file"}'
+                try:
+                    self.send_response(status)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    if "uploadType=resumable" in self.path:
+                        self.send_header("Location", "https://www.googleapis.com/session")
+                    self.end_headers()
+                    self.wfile.write(body)
+                except OSError:
+                    pass  # the client gave up
+
+            do_GET = do_POST = do_PATCH = do_PUT = _serve
+
+            def log_message(self, *args) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def client(self) -> GoogleDriveClient:
+        base = f"http://127.0.0.1:{self.server.server_port}"
+
+        class Local(httplib2.Http):
+            def request(self, uri, *args, **kwargs):
+                return super().request(
+                    uri.replace("https://www.googleapis.com", base), *args, **kwargs
+                )
+
+        client = GoogleDriveClient(Credentials(token="t"))
+        client._service()._http.http = Local(timeout=0.2, proxy_info=None)
+        return client
+
+
+@pytest.fixture
+def google(monkeypatch):
+    monkeypatch.setattr("random.random", lambda: 0.0)  # no waits between tries
+    started: list[_Google] = []
+
+    def start(*answers: int | None) -> _Google:
+        started.append(_Google(list(answers)))
+        return started[-1]
+
+    yield start
+    for one in started:
+        one.server.shutdown()
+        one.server.server_close()
+
+
+NOTES = {"name": "Notes", "parents": ["folder"]}
+DOC = "application/vnd.google-apps.document"
+BIG = b"x" * (SIMPLE_UPLOAD_BYTES + 1)
+
+
+@pytest.mark.parametrize(
+    ("content", "answers", "sent"),
+    [
+        (None, [None], ["POST"]),
+        (b"# Notes", [None], ["POST"]),
+        (b"# Notes", [504], ["POST"]),
+        # The upload session was opened; its bytes are sent once.
+        (BIG, [200, None], ["POST", "PUT"]),
+    ],
+)
+def test_a_create_that_gets_no_answer_is_not_sent_again(google, content, answers, sent) -> None:
+    server = google(*answers)
+    with pytest.raises(DriveNoAnswerError) as exc:
+        server.client().create({**NOTES, "mimeType": DOC}, content, "text/markdown", "id")
+    assert exc.value.maybe_done and "list_folder" in str(exc.value)
+    time.sleep(0.3)
+    assert server.got == sent
+
+
+@pytest.mark.parametrize(
+    ("content", "answers", "sent"),
+    [
+        (b"# Notes", [503, 429, 200], ["POST"] * 3),  # Google said that it did nothing
+        (BIG, [None, 200, 200], ["POST", "POST", "PUT"]),  # opening a session makes no file
+    ],
+)
+def test_a_create_that_was_not_done_is_sent_again(google, content, answers, sent) -> None:
+    server = google(*answers)
+    created = server.client().create(NOTES, content, "text/markdown", "id")
+    assert created == {"id": "new-file"} and server.got == sent
+
+
+def test_a_busy_google_is_asked_only_so_often(google) -> None:
+    server = google(*[503] * 9)
+    with pytest.raises(HttpError):
+        server.client().create({**NOTES, "mimeType": DOC}, None, None, "id")
+    assert len(server.got) == DRIVE_RETRIES + 1
+
+
+def test_a_read_or_an_edit_is_still_sent_again(google) -> None:
+    """Doing either twice comes to the same."""
+    server = google(None, 200, None, 200)
+    client = server.client()
+    assert client.get_file("a", "id") == {"id": "new-file"}
+    assert client.update("a", {"name": "New"}, None, None, "id") == {"id": "new-file"}
+    assert server.got == ["GET", "GET", "PATCH", "PATCH"]
+    server = google(*[None] * 3)
+    with pytest.raises(DriveNoAnswerError) as exc:
+        server.client().get_file("a", "id")
+    assert not exc.value.maybe_done
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "method", "retryable"),
+    [
+        ("search_files", {"query": "x"}, "list_files", True),
+        (
+            "create_doc",
+            {"title": "Notes", "content": "x", "parent_id": ROOT},
+            "create",
+            False,
+        ),
+    ],
+)
+def test_an_assistant_is_told_whether_to_try_again(
+    app, monkeypatch, tool, arguments, method, retryable
+) -> None:
+    from tests.conftest import FakeDrive
+    from tests.dash import MCP_HEADERS
+    from tests.test_app import auth
+
+    def silent(self, *args, **kwargs):
+        raise DriveNoAnswerError(maybe_done=method == "create")
+
+    monkeypatch.setattr(FakeDrive, method, silent)
+    call = {"name": tool, "arguments": arguments}
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call}
+    with TestClient(app) as c:
+        r = c.post("/mcp", json=body, headers={**MCP_HEADERS, **auth("editor")})
+    payload = r.json()["result"]["structuredContent"]
+    assert (payload["error"], payload["retryable"]) == ("upstream_error", retryable)
+    assert ("before you create it again" in payload["message"]) is not retryable

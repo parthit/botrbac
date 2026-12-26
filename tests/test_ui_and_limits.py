@@ -9,8 +9,8 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from scoped_drive_mcp.connections import GOOGLE_DRIVE
-from scoped_drive_mcp.dashboard import browse_href, normalize_page_token
 from scoped_drive_mcp.oauth import GoogleOAuthClient
+from scoped_drive_mcp.pages.common import browse_href, normalize_page_token
 from tests.conftest import OWNER_EMAIL, make_settings
 from tests.dash import client, csrf, login, mcp_call
 

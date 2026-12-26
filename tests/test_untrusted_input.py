@@ -14,15 +14,14 @@ import pytest
 from scoped_drive_mcp.access import (
     MAX_PENDING_PER_APP,
     OWNER_INDEX,
-    OWNER_INDEX_SINCE,
-    REQUEST_TTL,
     AccessRequests,
     TooManyPending,
 )
 from scoped_drive_mcp.bridge import UNTRUSTED_END, preview_untrusted
 from scoped_drive_mcp.config import Settings
 from scoped_drive_mcp.external import SHARED_END, SHARED_START, wrap_untrusted
-from scoped_drive_mcp.extract import ExtractError, extract_text, xlsx_tabs
+from scoped_drive_mcp.extract import ExtractError, extract_text
+from scoped_drive_mcp.extract_ooxml import xlsx_tabs
 from scoped_drive_mcp.store import ACTIVITY_MAX, ActivityLog, MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, login, mcp_call, post
@@ -302,11 +301,6 @@ def test_whose_request_a_link_is_comes_from_an_index_not_a_look_through_every_ac
     assert owner.get(f"/requests/{rid}").status_code == 200
     assert eve.get("/requests/" + "A" * 32).status_code == 404
 
-    # Once every request older than the index has expired, an id that is not in the
-    # index is simply not found: no account is searched for it.
+    # An id that is not in the index is simply not found: no account is searched for it.
     store.delete(f"{OWNER_INDEX}{rid}")
-    store.set(OWNER_INDEX_SINCE, f"{time.time() - REQUEST_TTL - 1:.0f}")
     assert eve.get(f"/requests/{rid}").status_code == 404
-    # Until then, a request from before the index is still recognised.
-    store.set(OWNER_INDEX_SINCE, f"{time.time():.0f}")
-    assert eve.get(f"/requests/{rid}").status_code == 403

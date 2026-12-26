@@ -1,0 +1,4 @@
+# What agents get today: the agent files in this repository's working tree, unchanged.
+from_repo = ["AGENTS.md", "CLAUDE.md", ".claude"]
+model = "opus"
+effort = "xhigh"

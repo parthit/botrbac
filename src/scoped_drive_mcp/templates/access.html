@@ -6,9 +6,9 @@
 <h1>Files</h1>
 {{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
 {% if roles %}
-<p class="muted lead" id="audience-lead">Assistants can use everything here, unless you connected them through a <a href="/connections#roles">file list</a>. A file list opens only the items marked with its name or with <b>All file lists</b>. An allowed folder includes everything inside it. Tick items to change who can use them, or to remove them.{% if roles | selectattr("mailbox") | list %} <span id="audience-mail-note">An assistant on a file list that may message your other assistants can pass on what its files say, including the ones marked for all file lists.</span>{% endif %}</p>
+<p class="muted lead" id="audience-lead">Assistants can use everything here, unless you connected them through a <a href="/connections#roles">file list</a>. A file list opens only the items marked with its name or with <b>All file lists</b>.{% if roles | selectattr("mailbox") | list %} <span id="audience-mail-note">An assistant on a file list that may message your other assistants can pass on what its files say, including the ones marked for all file lists.</span>{% endif %}</p>
 {% else %}
-<p class="muted lead">Every assistant you connected can use these files and folders. An allowed folder includes everything inside it. Remove takes an item off the list. Tick several to remove them together.</p>
+<p class="muted lead">Every assistant you connected can use these. A folder includes everything in it.</p>
 {% endif %}
 {#- A service nobody uses here has no empty section of its own. -#}
 {% set onedrive_shown = onedrive_allowed or (onedrive_allowed is not none and "onedrive" in tabs_used) %}
@@ -149,7 +149,7 @@
 </section>
 {% if onedrive_shown %}
 <section id="allowed-onedrive" aria-labelledby="allowed-onedrive-title">
-<h2 id="allowed-onedrive-title">OneDrive <span class="count neutral">{{ onedrive_allowed | length }}</span></h2>
+<h2 id="allowed-onedrive-title">OneDrive{% if onedrive_allowed %} <span class="count neutral">{{ onedrive_allowed | length }}</span>{% endif %}</h2>
 {% if onedrive_allowed %}
 <table class="cards allowed-table">
   <thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Action</th></tr></thead>
@@ -178,7 +178,7 @@
 {% endif %}
 {% if notion_shown %}
 <section id="allowed-notion" aria-labelledby="allowed-notion-title">
-<h2 id="allowed-notion-title">Notion <span class="count neutral">{{ notion_allowed | length }}</span></h2>
+<h2 id="allowed-notion-title">Notion{% if notion_allowed %} <span class="count neutral">{{ notion_allowed | length }}</span>{% endif %}</h2>
 {% if notion_allowed %}
 <table class="cards allowed-table">
   <thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Action</th></tr></thead>

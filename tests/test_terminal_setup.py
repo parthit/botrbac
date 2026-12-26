@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import tomllib
@@ -149,6 +150,30 @@ def test_install_sh_runs_install_login_and_mcp_add_in_order(tmp_path) -> None:
     assert not any(c.startswith("botrbac login") for c in again)
     assert not any(c.startswith("claude mcp add") for c in again)
     assert any(c.startswith("uv tool install --upgrade") for c in again)
+
+
+def test_install_sh_stops_when_uv_cannot_be_downloaded(tmp_path) -> None:
+    env, log = _stubs(tmp_path, ["botrbac"])  # neither uv nor pipx
+    curl = tmp_path / "bin" / "curl"
+    curl.write_text("#!/bin/sh\necho 'curl: (6) Could not resolve host' >&2\nexit 6\n")
+    curl.chmod(0o755)
+    env["PATH"] = f"{tmp_path / 'bin'}:{_tools_only(tmp_path)}"
+    result = _run(env, "--agent", "cursor")
+    assert result.returncode == 1
+    assert "could not download uv's installer from https://astral.sh" in result.stderr
+    assert "uv was installed" not in result.stderr
+    assert not log.exists()  # nothing ran after it
+
+
+def _tools_only(tmp_path: Path) -> Path:
+    """A PATH folder with the shell's everyday tools and no uv or pipx of this machine."""
+    folder = tmp_path / "tools"
+    folder.mkdir()
+    for name in ("sh", "sed", "head", "grep", "cat", "tr", "uname", "id", "dirname"):
+        found = shutil.which(name)
+        if found:
+            (folder / name).symlink_to(found)
+    return folder
 
 
 def test_install_sh_no_hook(tmp_path) -> None:
@@ -424,7 +449,7 @@ def test_blocked_message_names_the_pattern_and_the_page(tmp_path, monkeypatch) -
 
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path))
     assert "the Terminal page" in policy.fix_hint("github/create_issue")
-    state.write_json("credentials.json", {"server": "https://rbac.example.org/x"}, private=True)
+    state.write_json("credentials.json", {"server": "https://rbac.example.org/x"})
     hint = policy.fix_hint("github/create_issue")
     assert (
         "add github/create_issue to this computer's role at https://rbac.example.org/terminal/roles"
@@ -432,7 +457,7 @@ def test_blocked_message_names_the_pattern_and_the_page(tmp_path, monkeypatch) -
     )
     assert "To allow it" in hint  # the Activity link also works for a built-in role
     # A new login (a changed file) is picked up, not served from the cache.
-    state.write_json("credentials.json", {"server": "javascript:alert(1)"}, private=True)
+    state.write_json("credentials.json", {"server": "javascript:alert(1)"})
     os.utime(tmp_path / "credentials.json", ns=(1, 1))
     later = policy.fix_hint("x/y")
     assert "javascript" not in later and "the Terminal page" in later

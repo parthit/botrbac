@@ -266,7 +266,7 @@ def test_cli_lists_roles(tmp_path, monkeypatch, capsys) -> None:
     from tests.terminal_helpers import cache_policy
 
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path))
-    assert cli.main(["roles"]) == 1 and "Not logged in" in capsys.readouterr().out
+    assert cli.main(["roles"]) == 1 and "Not logged in" in capsys.readouterr().err
     mine = {"id": "r", "name": "Coding", "patterns": ["claude-code/Bash", "cmd/git", "cmd/gh"]}
     cache_policy(
         mine["patterns"], name="Coding",
@@ -301,7 +301,7 @@ def test_a_named_role_can_be_renamed_without_moving_it(owner_c, p2_app) -> None:
     post(owner_c, "/roles/save", slug="researcher", name="writer", level="viewer",
          item=["loose-doc"])  # fmt: skip
     assert roles.get("researcher").name == "Lab reader"
-    assert "already have a role called Writer" in owner_c.get("/connections").text
+    assert "already have a file list called Writer" in owner_c.get("/connections").text
     page = owner_c.get("/connections").text
     assert 'name="slug" value="researcher"' in page
 

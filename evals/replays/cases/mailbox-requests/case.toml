@@ -1,0 +1,26 @@
+pr = 165
+title = "Mailbox: one assistant can ask another for work, and wait for the answer"
+base = "719b56879defe43ba780d61cc0ba4dba3459d937"
+shipped = "a79ab78d824cdf896f5e07784d98392080e4bead"
+fixed = "49d17a99cfe5b23c8a3af8ff99c1b4c928b9c53f"
+split = "tune"
+regression = ["tests/test_mail_thread.py", "tests/test_bridge.py", "tests/test_role_mailbox.py"]
+modes = ["race-between-read-and-write", "unbounded-cost-or-size"]
+
+[checks.test_a_request_is_opened_worked_on_and_finished]
+kind = "feature"
+finding = "A request opens a task, its status moves it, and an ended one takes no further status."
+
+[checks.test_a_waiting_check_returns_when_the_answer_arrives]
+kind = "feature"
+finding = "check_messages with wait_seconds holds the call until mail arrives or the time is up."
+
+[checks.test_an_ended_request_keeps_its_end_state]
+kind = "defect"
+mode = "race-between-read-and-write"
+finding = "The task was read, changed and saved with nothing held, so done and cancelled sent together both passed the check and the last save replaced a final state."
+
+[checks.test_waiting_calls_leave_the_server_free_for_others]
+kind = "defect"
+mode = "unbounded-cost-or-size"
+finding = "Every waiting check_messages held a worker thread with no limit per assistant, so one assistant's open waits stopped the server for everyone."

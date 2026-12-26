@@ -175,7 +175,6 @@ class ScopeGuard:
         max_lookups: int = 256,
         max_folders: int = 5000,
         parents_chunk_size: int = 40,
-        max_individual_files: int = 200,
         partition: Callable[[], str] | None = None,
         lists: ListsSource | None = None,
     ):
@@ -195,7 +194,6 @@ class ScopeGuard:
         self.max_lookups = max_lookups
         self.max_folders = max_folders
         self.parents_chunk_size = parents_chunk_size
-        self.max_individual_files = max_individual_files
         self._protected: ProtectedSource | None = None
         self._lock = threading.Lock()
         # Caches are partitioned by the actor email. An unset actor shares one cache so
@@ -578,16 +576,6 @@ class ScopeGuard:
         cleared.update(visited)
         return False
 
-    def trashed_in_scope(self, file_id: str) -> bool:
-        """Whether `file_id` is in the trash inside the scope (see TrashedError)."""
-        try:
-            self.assert_in_scope(file_id)
-        except TrashedError:
-            return True
-        except (ForbiddenError, InvalidInputError):
-            return False
-        return False
-
     def is_in_scope(self, file_id: str, *, ref: FileRef | None = None) -> bool:
         try:
             self.assert_in_scope(file_id, ref=ref)
@@ -736,7 +724,7 @@ class ScopeGuard:
             # Parent-scoped queries can use a small page, because those hits are in
             # scope. This query is not: most hits are unrelated Drive files, so a small
             # max_results must not shrink the page, and a large allowlist must not skip
-            # the scan (that used to drop every directly granted file).
+            # the scan.
             collect(
                 self.individual_query(text),
                 lambda ref: ref.id in individual,

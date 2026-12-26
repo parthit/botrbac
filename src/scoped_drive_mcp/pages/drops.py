@@ -31,6 +31,9 @@ from .common import (
 )
 from .kit import FormHandler, Handler, Kit
 
+SHARING_OFF = "Sharing is not set up on this server."
+SENDING_OFF = "Sending files is not set up on this server."
+
 
 @dataclass(frozen=True)
 class DropPages:
@@ -76,12 +79,12 @@ def drop_pages(kit: Kit) -> DropPages:
         }.get(exc.code, 403)
         message = exc.message
         if exc.code == "own_drive":
-            # The MCP wording names tools. A person opens their own files from Browse.
-            message = "This is in your own Drive. Open it from Browse."
+            # The MCP wording names tools. A person opens their own files from Files.
+            message = "This is in your own Drive. Open it from Files."
         elif exc.code == "invalid_input" and ("service=" in message or "read_file" in message):
             # Drive's wording for an assistant (it names tools). Say it for a person.
             message = (
-                "This item can't be opened that way. If it is a folder, open it from the list."
+                "This item can’t be opened that way. If it is a folder, open it from the list."
             )
         return render(request, "shared_error.html", status, message=message, code=exc.code)
 
@@ -99,7 +102,7 @@ def drop_pages(kit: Kit) -> DropPages:
 
     async def shared_overview(request: Request) -> Response:
         if ctx.shared_with_me is None:
-            return render(request, "error.html", 404, message="Sharing is not set up.")
+            return refused(request, 404, SHARING_OFF)
         email = str(request.session.get("owner") or "")
 
         def gather() -> dict[str, Any]:
@@ -152,7 +155,7 @@ def drop_pages(kit: Kit) -> DropPages:
         """A person sends one file from the dashboard to someone they are paired with."""
         back = "/sharing?tab=with-me"
         if ctx.drops is None:
-            return render(request, "error.html", 404, message="Sending files is not set up.")
+            return refused(request, 404, SENDING_OFF)
         email = str(request.session.get("owner") or "")
         upload = (await request.form()).get("file")
         to = (form.get("to") or "").strip()
@@ -212,7 +215,7 @@ def drop_pages(kit: Kit) -> DropPages:
     async def drop_begin(request: Request, form: dict[str, str]) -> Response:
         """Start sending a file in pieces (ui.js): every check, before any bytes."""
         if ctx.drops is None:
-            return JSONResponse({"ok": False, "message": "Sending files is not set up."}, 404)
+            return JSONResponse({"ok": False, "message": SENDING_OFF}, 404)
         email = str(request.session.get("owner") or "")
         try:
             size = int(form.get("size") or "")
@@ -240,7 +243,7 @@ def drop_pages(kit: Kit) -> DropPages:
     async def drop_piece_put(request: Request, form: dict[str, str]) -> Response:
         """One piece of a file being sent (ui.js)."""
         if ctx.drops is None:
-            return JSONResponse({"ok": False, "message": "Sending files is not set up."}, 404)
+            return JSONResponse({"ok": False, "message": SENDING_OFF}, 404)
         email = str(request.session.get("owner") or "")
         piece = (await request.form()).get("piece")
         if piece is None or isinstance(piece, str):
@@ -259,7 +262,7 @@ def drop_pages(kit: Kit) -> DropPages:
     async def drop_finish(request: Request, form: dict[str, str]) -> Response:
         """All pieces sent: list the file for its recipient (ui.js)."""
         if ctx.drops is None:
-            return JSONResponse({"ok": False, "message": "Sending files is not set up."}, 404)
+            return JSONResponse({"ok": False, "message": SENDING_OFF}, 404)
         email = str(request.session.get("owner") or "")
         try:
             sent = await blocking(ctx.drops.finish, email, request.path_params["upload_id"])
@@ -311,7 +314,7 @@ def drop_pages(kit: Kit) -> DropPages:
         """The recipient downloads a held file. Never served inline: it is another
         person's file and this is our origin."""
         if ctx.drops is None:
-            return render(request, "error.html", 404, message="Sending files is not set up.")
+            return refused(request, 404, SENDING_OFF)
         try:
             row, data = await blocking(ctx.drops.download, request.path_params["drop_id"])
         except SharedAccessError as exc:
@@ -335,7 +338,7 @@ def drop_pages(kit: Kit) -> DropPages:
     async def drop_act(request: Request, form: dict[str, str]) -> Response:
         """Save a held file to the recipient's Drive, or delete it now."""
         if ctx.drops is None:
-            return render(request, "error.html", 404, message="Sending files is not set up.")
+            return refused(request, 404, SENDING_OFF)
         drop_id = request.path_params["drop_id"]
         action = request.path_params["action"]
         try:
@@ -365,7 +368,7 @@ def drop_pages(kit: Kit) -> DropPages:
     async def drop_allow(request: Request, form: dict[str, str]) -> Response:
         """Turn files from one paired person on or off."""
         if ctx.drops is None:
-            return render(request, "error.html", 404, message="Sending files is not set up.")
+            return refused(request, 404, SENDING_OFF)
         person = (form.get("person") or "").strip()
         on = form.get("on") == "1"
         if form.get("what") == "assistants":
@@ -405,7 +408,7 @@ def drop_pages(kit: Kit) -> DropPages:
 
     async def shared_search(request: Request) -> Response:
         if ctx.shared_with_me is None:
-            return render(request, "error.html", 404, message="Sharing is not set up.")
+            return refused(request, 404, SHARING_OFF)
         email = str(request.session.get("owner") or "")
         q = (request.query_params.get("q") or "").strip()
         if not q:
@@ -429,7 +432,7 @@ def drop_pages(kit: Kit) -> DropPages:
 
     async def shared_browse(request: Request) -> Response:
         if ctx.shared_with_me is None:
-            return render(request, "error.html", 404, message="Sharing is not set up.")
+            return refused(request, 404, SHARING_OFF)
         email = str(request.session.get("owner") or "")
         try:
             source, owner, folder = shared_args(request)
@@ -446,7 +449,7 @@ def drop_pages(kit: Kit) -> DropPages:
 
     async def shared_open(request: Request) -> Response:
         if ctx.shared_with_me is None:
-            return render(request, "error.html", 404, message="Sharing is not set up.")
+            return refused(request, 404, SHARING_OFF)
         email = str(request.session.get("owner") or "")
         try:
             source, owner, item = shared_args(request)
@@ -463,7 +466,7 @@ def drop_pages(kit: Kit) -> DropPages:
 
     async def shared_download(request: Request) -> Response:
         if ctx.shared_with_me is None:
-            return render(request, "error.html", 404, message="Sharing is not set up.")
+            return refused(request, 404, SHARING_OFF)
         email = str(request.session.get("owner") or "")
         try:
             source, owner, item = shared_args(request)

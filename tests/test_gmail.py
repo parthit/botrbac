@@ -122,6 +122,9 @@ class FakeGmailApi:
         self.world = world
         self.token = token
 
+    def close(self) -> None:
+        pass
+
     def _check(self, *call) -> None:
         if self.token not in self.world.tokens:
             raise GmailUnauthorizedError(401, "")
@@ -685,6 +688,41 @@ def test_search_bounds_its_query(allowed) -> None:
     assert sc(allowed, "gmail_search", query="x" * 201)["error"] == "invalid_input"
 
 
+def _list_like_gmail(api: FakeGmailApi, query: str, label_id: str, max_results: int) -> dict:
+    """The messages of one label, newest first, cut to max_results: what Gmail answers."""
+    api._check("list", query, label_id)
+    found = [m for m in api.world.messages.values() if label_id in m["labelIds"]]
+    found.sort(key=lambda m: int(m["internalDate"]), reverse=True)
+    page = {"messages": [{"id": m["id"]} for m in found[:max_results]]}
+    return page | ({"nextPageToken": "p2"} if len(found) > max_results else {})
+
+
+def test_search_over_many_labels_looks_up_only_the_newest_matches(allowed, g, monkeypatch) -> None:
+    monkeypatch.setattr(FakeGmailApi, "list_messages", _list_like_gmail)
+    assert allow(allowed, WORK).status_code == 303
+    g.messages = {}
+    for n in range(40):
+        # The two labels' mail is interleaved, and every fifth message is under both.
+        labels = [ASSISTANT, WORK] if n % 5 == 0 else [ASSISTANT if n % 2 else WORK]
+        g.messages[f"a{n:02d}"] = _message(f"a{n:02d}", labels, f"S{n}", "hi", when=1000 + n)
+    g.calls.clear()
+    out = sc(allowed, "gmail_search", max_results=10)
+    assert [m["id"] for m in out["messages"]] == [f"a{n:02d}" for n in range(39, 29, -1)]
+    assert out["truncated"] is True
+    looked_up = [call for call in g.calls if call[0] == "message"]
+    # The results, one more to know there are more, and one waiting per other label.
+    assert len(looked_up) <= 12 and len(set(looked_up)) == len(looked_up)
+
+
+def test_search_stops_looking_up_messages_it_may_not_show(allowed, g, monkeypatch) -> None:
+    ids = [f"b{n:03d}" for n in range(200)]
+    g.messages = {m: _message(m, [ASSISTANT, "TRASH"], "x", "x") for m in ids}
+    g.calls.clear()
+    out = sc(allowed, "gmail_search", query="in:trash")
+    assert out["messages"] == [] and out["truncated"] is True
+    assert len([call for call in g.calls if call[0] == "message"]) == 50
+
+
 def test_search_with_nothing_allowed_never_calls_gmail(c, g) -> None:
     assert connect(c).status_code == 303
     g.calls.clear()
@@ -780,6 +818,18 @@ def test_html_to_text_drops_scripts_and_keeps_link_addresses() -> None:
     )
     assert "Hi&bye" in text and "here <https://example.org/x>" in text
     assert "alert" not in text and "javascript" not in text and "p{}" not in text
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "<html><head><title>t</title><style>p{}</style><body><p>hello</p></body></html>",
+        "<head><title>t</title><p>hello</p>",
+        "<html><head><title>t</title></head><body><p>hello</p></body></html>",
+    ],
+)
+def test_html_to_text_reads_a_page_that_never_closes_its_head(page) -> None:
+    assert html_to_text(page) == "hello"
 
 
 def test_message_body_prefers_plain_text_and_names_attachments() -> None:

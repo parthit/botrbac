@@ -110,6 +110,8 @@ def written_families() -> tuple[set[str], set[str]]:
             func = node.func
             if isinstance(func, ast.Name) and func.id == "log_row":
                 args = node.args[1:2]
+            elif isinstance(func, ast.Name) and func.id == "log_rows":
+                args = []  # its keys are inside the rows: HELPERS says what they are
             elif not isinstance(func, ast.Attribute):
                 continue
             elif (

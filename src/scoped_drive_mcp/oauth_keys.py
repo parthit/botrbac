@@ -74,6 +74,12 @@ def _features_from(raw: str | None, saved_before: bool = False) -> dict[str, boo
     }
 
 
+def _hours_key(grant_id: str) -> str:
+    """When the owner lets this app use what it has (hours.py). Missing means any time,
+    unless the grant says hours were saved (`hours_saved`): then everything is closed."""
+    return f"oauth:hours:{grant_id}"
+
+
 def _label_key(grant_id: str) -> str:
     """The owner's own name for a connection. A side key, like the role, so a token refresh
     rewriting the grant record never loses it."""
@@ -94,6 +100,7 @@ class _SideValues(NamedTuple):
     chosen: str | None
     pinned: str | None
     features: str | None
+    hours: str | None
 
 
 _SIDE_KEYS: dict[str, Callable[[str], str]] = {
@@ -103,6 +110,7 @@ _SIDE_KEYS: dict[str, Callable[[str], str]] = {
     "chosen": _chosen_key,
     "pinned": _pinned_key,
     "features": _features_key,
+    "hours": _hours_key,
 }
 if tuple(_SIDE_KEYS) != _SideValues._fields:  # checked once, at import
     raise RuntimeError("_SIDE_KEYS must name exactly the fields of _SideValues")
@@ -113,8 +121,17 @@ def _side_reads(grant_id: str) -> list[tuple[str, str | None]]:
     return [(_SIDE_KEYS[name](grant_id), None) for name in _SideValues._fields]
 
 
-# How many grants `list_grants` reads per round trip.
-_LIST_BATCH = 25
+# How many connections are read, with their side keys, per round trip.
+_LIST_BATCH = 100
+
+
+def _of_key(email: str) -> str:
+    """The ids of one account's connections, for showing them (McpOAuth._listed)."""
+    return f"oauth:of:{email}"
+
+
+# In that hash beside the ids: it has every connection the account had when it was written.
+_LISTED_ALL = "*"
 
 
 def _bounce_key(digest: str) -> str:

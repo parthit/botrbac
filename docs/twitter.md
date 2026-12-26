@@ -69,13 +69,20 @@ On **Files → X**, the person allows:
   accounts' posts then show in `twitter_read_timeline` for it (they still can't be read alone, searched,
   replied to, liked or reposted unless the account is allowed too). Allow a list you don't own only if you
   trust its owner.
-- **Everyone you follow**, or **your followers**, at once, with **Allow everyone you follow** and
-  **Allow your followers**. Each account is added as its own entry (by id, as above), from X's list at that
-  moment: it is a copy, not a live link. Someone followed later isn't added until the button is pressed
-  again, and someone unfollowed stays allowed until removed. Accounts already allowed are left as they are.
-  One press adds at most 1,000 accounts (one page from X); the page says when X listed more. Anyone can
-  follow an account, so the followers button asks first. This needs X's `follows.read` scope: a
-  connection made before it was asked for shows a note to choose **Connect X** again.
+- **Everyone you follow**, with **Sync who you follow**. It adds each account you follow as its own entry
+  (by id, as above) and removes the ones an earlier sync added that you no longer follow. It runs only when
+  you press it, so press it again after you follow or unfollow someone.
+  - Accounts you allowed yourself, by handle or with **Allow your followers**, are never removed by a sync,
+    even if you also follow them. To keep an account a sync added, allow it by its handle.
+  - Accounts added by **Allow everyone you follow**, before this button replaced it, aren't marked as coming
+    from your follows, so a sync keeps them. To have syncs manage them, choose **Remove all accounts**, then
+    **Sync who you follow**, then add back any you don't follow.
+  - One sync reads at most 1,000 accounts. If you follow more, or X's answer is incomplete, it adds what it
+    read and removes nothing; the page says so.
+- **Your followers**, at once, with **Allow your followers**. It only adds, up to 1,000 accounts. Anyone can
+  follow an account, so the button asks first.
+- Both need X's `follows.read` scope: a connection made before it was asked for shows a note to choose
+  **Connect X** again.
 - **Remove all accounts** takes every allowed account off the list at once; allowed lists stay.
 
 What each tool may read:

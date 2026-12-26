@@ -45,7 +45,7 @@ from .patterns import RESERVED_SERVERS, normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
 from .sealing import describe
-from .shellcmd import CommandError, command_text, is_shell_tool, programs
+from .shellcmd import CommandError, command_text, is_shell_tool, programs, runs_command
 
 GATEWAY_PREFIX = "mcp__botrbac__"
 # The audit row's reason for a call that goes around the gateway (the website shows it).
@@ -159,11 +159,14 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
     row.update(provenance.hook_fields(payload))
     row.update(provenance.git_context(row.get("cwd")))
     row["command"] = _what_ran(agent, tool, payload, tool_input)
-    guarded = refusal(
-        tool,
-        tool_input if tool_input is not None else payload,
-        cwd if isinstance(cwd, str) else None,
-    )
+    given = tool_input if tool_input is not None else payload
+    runs = runs_command(tool, given)
+    folders = [cwd if isinstance(cwd, str) else str(Path.cwd())]
+    if runs:
+        # A relative path in a command is one in the folder the command runs in, which
+        # may not be the agent's.
+        folders.append(str(_folder(tool_input, cwd)))
+    guarded = next((why for f in dict.fromkeys(folders) if (why := refusal(tool, given, f))), None)
     if guarded:
         _record(decision="deny", reason="protected file", role="", **row)
         return False, f"Blocked by Bot RBAC: {tool_id}: {guarded}."
@@ -182,15 +185,9 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
         return False, f"Blocked by Bot RBAC: {tool_id}: {reason}"
     enforcer = policy.Enforcer()
     decision = enforcer.decide(tool_id)
-    # A role that lists programs limits every one of the agent's own tools that runs a
-    # command line, not only the shell tools known by name: a tool this version has not
-    # heard of (a background or PowerShell runner) must not be a way around `cmd/`.
-    runs_command = is_shell_tool(normalize_server(agent), tool) or (
-        not tool.startswith("mcp__")
-        and isinstance(tool_input, dict)
-        and isinstance(tool_input.get("command"), str | list)
-    )
-    by_command = decision.allowed and runs_command and enforcer.limits_commands()
+    # A role that lists programs limits every tool of the agent's own that runs a command
+    # line. An MCP tool (`bypass`) is allowed or not by its own name.
+    by_command = decision.allowed and runs and not bypass and enforcer.limits_commands()
     if by_command:
         decision = _decide_command(enforcer, payload, decision.role, _folder(tool_input, cwd))
     if decision.allowed:

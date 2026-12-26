@@ -1119,6 +1119,23 @@ def test_clean_up_takes_a_bounded_number_per_call(monkeypatch: pytest.MonkeyPatc
     assert [o.prune(now=later) for _ in range(4)] == [3, 3, 2, 0]
 
 
+def test_an_approval_waits_for_only_a_little_clean_up() -> None:
+    """Whoever clicks Allow waits for it, so the rest is left for the next approval and the
+    daily sweep. More go than are added, so they cannot pile up either way."""
+    o = server(signed_in=lambda email: True)
+    client_id = registered(o)
+    for _ in range(5):
+        o.approve(OTHER, pending(o, client_id))
+    for grant_id in o.store.hgetall(GRANTS_KEY):
+        edit_grant(o, grant_id, created_at="2026-01-01T00:00:00+00:00")
+    left = []
+    for _ in range(3):
+        o.approve(OWNER, pending(o, client_id))
+        left.append(sum(OTHER in raw for raw in o.store.hgetall(GRANTS_KEY).values()))
+    assert left == [3, 1, 0]
+    assert o.prune() == 0
+
+
 # ---- writing down the role of apps from before roles -----------------------------------
 
 
@@ -1143,6 +1160,17 @@ def test_pinning_writes_down_full_access_so_a_lost_record_no_longer_grants_it() 
     assert role_of_token(o, tokens) == "viewer"
     o.store.delete(f"oauth:features:{grant_id}")
     assert not any(o.features_of(grant_id).values())
+
+
+def test_ending_a_connection_leaves_nothing_kept_beside_it() -> None:
+    inner = MemoryStore()
+    o = server(ActorStore(inner, None))
+    grant_id, _ = legacy(o)
+    assert o.pin_legacy_roles() == (1, 0)
+    o.set_label(grant_id, OWNER, "Mine")
+    assert o.revoke(grant_id, OWNER)
+    # Only the short-lived marker that stops a token request already under way.
+    assert [k for k in inner._values if grant_id in k] == [f"oauth:revoked:{grant_id}"]
 
 
 def test_pinning_keeps_a_role_the_owner_already_picked() -> None:

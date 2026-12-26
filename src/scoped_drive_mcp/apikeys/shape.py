@@ -63,6 +63,12 @@ _REFUSED_HEADERS = frozenset(
         "expect",
         "te",
         "trailer",
+        # Each could make a host that repeats the key send it back in a form it would not be
+        # found in, and so not taken out: in part, compressed, or in another encoding.
+        "range",
+        "if-range",
+        "accept-encoding",
+        "accept-charset",
         "forwarded",
         "x-http-method",
         "x-http-method-override",

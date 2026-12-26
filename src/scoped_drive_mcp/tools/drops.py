@@ -10,16 +10,24 @@ from ..drops import DropBox
 from ..external import SharedAccessError
 from ..paging import add_next, start_offset
 from ..policy import PayloadToolError, require
-from .common import BYTE_OFFSET, OPEN_WRITE, PAGE_TOKEN, READ_ONLY, WRITE, _run, up_to
+from .common import (
+    BYTE_OFFSET,
+    CONTENT_BASE64,
+    CONTENT_TEXT,
+    FILE_NAME,
+    MIME_TYPE,
+    OPEN_WRITE,
+    PAGE_TOKEN,
+    READ_ONLY,
+    WRITE,
+    _run,
+    up_to,
+)
 
 # Parameter descriptions shown in each tool's input schema.
-P_TO = Field(description=("Email of the person to send the file to."))
-P_NAME = Field(description=("The file's name, with its extension."))
-P_MIME_TYPE = Field(description=("The file's media type, e.g. text/markdown."))
-P_CONTENT_TEXT = Field(description=("The content as plain text."))
-P_CONTENT_BASE64 = Field(description=("Or its bytes, base64-encoded."))
+P_TO = Field(description="Email of the person to send the file to.")
 P_MAX_RESULTS = up_to(100)
-P_DROP_ID = Field(description=("The sent file's id, from list_drops."))
+P_DROP_ID = Field(description="The sent file's id, from list_drops.")
 
 
 def register(mcp: FastMCP, drops: DropBox | None) -> None:
@@ -28,7 +36,10 @@ def register(mcp: FastMCP, drops: DropBox | None) -> None:
     def run_drops(method: str, *args: Any) -> dict[str, Any]:
         if drops is None:
             raise PayloadToolError(
-                {"error": "not_configured", "message": "Sending files is not set up."}
+                {
+                    "error": "not_configured",
+                    "message": "Sending files is not set up on this server.",
+                }
             )
         principal = current_principal.get()
         email = principal.email if principal else None
@@ -53,10 +64,10 @@ def register(mcp: FastMCP, drops: DropBox | None) -> None:
     @require("send_file")
     async def send_file(
         to: Annotated[str, P_TO],
-        name: Annotated[str, P_NAME],
-        mime_type: Annotated[str, P_MIME_TYPE],
-        content_text: Annotated[str | None, P_CONTENT_TEXT] = None,
-        content_base64: Annotated[str | None, P_CONTENT_BASE64] = None,
+        name: Annotated[str, FILE_NAME],
+        mime_type: Annotated[str, MIME_TYPE],
+        content_text: Annotated[str | None, CONTENT_TEXT] = None,
+        content_base64: Annotated[str | None, CONTENT_BASE64] = None,
     ) -> dict[str, Any]:
         """Sent files: send one file to a person your human is paired with. They can keep it; you
         cannot take it back. Give exactly one of content_text or content_base64. Send only what your

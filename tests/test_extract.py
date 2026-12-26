@@ -26,13 +26,13 @@ from scoped_drive_mcp import extract_worker
 from scoped_drive_mcp.extract import (
     Extracted,
     ExtractError,
-    _doc_text,
     clean_text,
     document_kind,
     extract,
     extract_text,
-    xlsx_tabs,
 )
+from scoped_drive_mcp.extract_legacy import _doc_text
+from scoped_drive_mcp.extract_ooxml import xlsx_tabs
 from scoped_drive_mcp.extract_worker import extract_isolated, xlsx_tabs_isolated
 from tests.office_files import (
     minimal_doc,

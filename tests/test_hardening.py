@@ -2,7 +2,8 @@
 
 import pytest
 
-from scoped_drive_mcp.dashboard import TEMPLATES_DIR, safe_next
+from scoped_drive_mcp.dashboard import safe_next
+from scoped_drive_mcp.static_assets import TEMPLATES_DIR
 from tests.dash import client, csrf, login
 
 

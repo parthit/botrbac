@@ -52,11 +52,10 @@ def permission_changes(world) -> list:
     return [f.permissions for f in world.files.values() if f.id != "stray-shared"]
 
 
-def test_mode_detection(monkeypatch) -> None:
+def test_a_leftover_bot_email_setting_is_ignored(monkeypatch) -> None:
     # BOT_EMAIL was a setting once. A deployment that still sets it starts as before.
     monkeypatch.setenv("BOT_EMAIL", "bot@example.com")
     s = make_settings()
-    assert s.same_account and s.mode == "same_account"
     assert "BOT_EMAIL" not in s.missing_settings()
     assert not hasattr(s, "bot_email")
 

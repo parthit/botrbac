@@ -432,7 +432,7 @@ def test_a_kept_out_folder_closes_what_is_inside_except_what_is_allowed_itself(c
 def test_remove_without_the_flag_never_keeps_an_item_out(c, memstore) -> None:
     # What the Allowed tab posts. A second click from a stale page must stay harmless.
     assert post(c, "/revoke", file_id="proj-notes").status_code == 303
-    assert "not in the allowlist" in _flash(c)
+    assert "not on the list" in _flash(c)
     assert set(memstore.hgetall(f"{KEY_PREFIX}allowlist")) == {"proj"}
     assert _read(c, "proj-notes")["isError"] is False
     # The same for the bar on the Allowed tab: no flag, so nothing is kept out.
@@ -445,7 +445,7 @@ def test_remove_without_the_flag_never_keeps_an_item_out(c, memstore) -> None:
 
 def test_an_item_no_folder_includes_is_not_kept_out(c, memstore) -> None:
     assert post(c, "/revoke", file_id="loose-doc", keep_out="1").status_code == 303
-    assert "not in the allowlist" in _flash(c)
+    assert "not on the list" in _flash(c)
     assert set(memstore.hgetall(f"{KEY_PREFIX}allowlist")) == {"proj"}
 
 

@@ -1,0 +1,3 @@
+On Connections → Services, the Google Drive card says **Connected** for as long as a refresh token is stored, even after Google has stopped renewing it. By then Files already says "Reconnect Google Drive" and assistants get `not_connected`, so the pages contradict each other.
+
+Make the card say **Reconnect needed** instead of Connected once Google has refused to renew the connection, whether that came up on a page or in an assistant's call. Give it a Reconnect Google Drive button that starts the usual connect flow (`POST /connect/google_drive`). The card goes back to Connected after connecting again, or when Google renews the same connection after all, for example because the client secret was wrong for a while and has been put back.

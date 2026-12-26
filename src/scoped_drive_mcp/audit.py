@@ -4,14 +4,22 @@ extra sinks such as the capped Redis activity list shown on the dashboard.
 Only identifiers and decisions are logged: never file contents, names, queries or secrets.
 """
 
+import asyncio
 import hashlib
 import json
 import logging
 import re
 import sys
+import threading
+from collections import deque
 from collections.abc import Callable, Iterable
+from contextvars import Context, ContextVar, copy_context
 from datetime import UTC, datetime
 from typing import Any, Literal
+
+import anyio
+import anyio.to_thread
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .observability import stamp
 
@@ -62,6 +70,75 @@ def _scrub(value: Any) -> Any:
     return value
 
 
+class _Unwritten:
+    """Rows recorded on the event loop during one request, for a thread to write: a sink
+    is a store call, and one made on the loop holds up every other request."""
+
+    def __init__(self) -> None:
+        self._rows: deque[tuple[Context, dict[str, Any]]] = deque()
+        self._lock = threading.Lock()
+
+    def __bool__(self) -> bool:
+        return bool(self._rows)
+
+    def add(self, record: dict[str, Any]) -> None:
+        # With the context it was recorded in, which says whose Activity it belongs to.
+        self._rows.append((copy_context(), record))
+
+    def write(self) -> None:
+        with self._lock:
+            while self._rows:
+                context, record = self._rows.popleft()
+                context.run(_to_sinks, record)
+
+
+_unwritten: ContextVar[_Unwritten | None] = ContextVar("unwritten_audit_rows", default=None)
+
+
+class AuditRowsMiddleware:
+    """Writes the rows a request recorded on the event loop before the answer, or the next
+    part of it, goes out. Not after it: a serverless instance can be frozen by then."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        rows = _Unwritten()
+
+        async def send_after_rows(message: Message) -> None:
+            if rows:
+                await anyio.to_thread.run_sync(rows.write)
+            await send(message)
+
+        token = _unwritten.set(rows)
+        try:
+            await self.app(scope, receive, send_after_rows)
+        finally:
+            _unwritten.reset(token)
+            if rows:  # it failed, or the caller left, before there was an answer
+                with anyio.CancelScope(shield=True):
+                    await anyio.to_thread.run_sync(rows.write)
+
+
+def _on_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+def _to_sinks(record: dict[str, Any]) -> None:
+    for sink in list(_sinks):
+        try:
+            sink(record)
+        except Exception:
+            logger.warning("audit sink failed", exc_info=True)
+
+
 def _emit(record: dict[str, Any]) -> None:
     # Only the server log gets the account tag; the Activity sink is already per account.
     line = {k: _scrub(v) for k, v in record.items() if k not in _ACTIVITY_ONLY}
@@ -71,11 +148,13 @@ def _emit(record: dict[str, Any]) -> None:
     stamp(line)  # request_id (and trace_id), so this line can be tied to its request
     sys.stdout.write(json.dumps(line, separators=(",", ":")) + "\n")
     sys.stdout.flush()
-    for sink in list(_sinks):
-        try:
-            sink(record)
-        except Exception:
-            logger.warning("audit sink failed", exc_info=True)
+    rows = _unwritten.get()
+    if rows is not None:
+        if _on_event_loop():
+            rows.add(record)
+            return
+        rows.write()  # what the request recorded before this one goes first
+    _to_sinks(record)
 
 
 def _now() -> str:

@@ -1,0 +1,22 @@
+pr = 180
+title = "Cap how many check_messages waits one server process holds open"
+base = "044d99685a1c9edb59b474ad56ca43d0f57dbab0"
+shipped = "55864b8280916b73af483fa7f54b55df88ce72e8"
+fixed = "16ebaaa3f18b4e96042cbd54fa2ec83e91300978"
+split = "holdout"
+regression = ["tests/test_collab.py", "tests/test_mail_thread.py", "tests/test_bridge.py"]
+modes = ["partial-failure-leaves-bad-state"]
+
+[checks.test_the_ninth_wait_is_turned_away_until_one_ends]
+kind = "feature"
+finding = "Eight waits are open at once; the ninth answers at once with wait_skipped, and waits work again when those end."
+
+[checks.test_waits_still_work_after_the_store_failed_as_waits_began]
+kind = "defect"
+mode = "partial-failure-leaves-bad-state"
+finding = "A store error while a wait was starting kept its place for good, so after eight of them no wait in that process could open again."
+
+[checks.test_waits_still_work_after_the_store_failed_during_waits]
+kind = "defect"
+mode = "partial-failure-leaves-bad-state"
+finding = "When the store was down as a wait ended, deleting the assistant's marker raised before the place was given back, so eight such waits ended waiting for the process."

@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 import pytest
 
-from scoped_drive_mcp.dashboard import attachment_disposition, shared_href
+from scoped_drive_mcp.pages.common import attachment_disposition, shared_href
 from scoped_drive_mcp.service import SHEET_MIME, XLSX_MIME
 from scoped_drive_mcp.store import KEY_PREFIX
 from tests.conftest import EVE, OWNER_EMAIL

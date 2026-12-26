@@ -103,7 +103,7 @@ class CollabMixin:
     _read_inbox: Callable[..., None]
     # From `PlansMixin` (plans.py).
     _link_plans: Callable[[str], list[dict[str, Any]]]
-    owner_plans: Callable[[str, str], list[dict[str, Any]]]
+    owner_plans: Callable[[str], list[dict[str, Any]]]
     _purge_plans: Callable[[str], None]
     # From `WebhookMixin`.
     _hook: Callable[[str], dict[str, Any] | None]
@@ -1071,7 +1071,7 @@ class CollabMixin:
                     {**self._note_view(note), "text": str(note["text"])}
                     for note in self._board_notes(link_id)
                 ],
-                "plans": self.owner_plans(you, link_id),
+                "plans": self.owner_plans(link_id),
             }
         return out
 

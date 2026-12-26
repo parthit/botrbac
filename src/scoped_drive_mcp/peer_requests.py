@@ -255,7 +255,7 @@ def share_with_person(grants: GrantService, file_id: str, person: str) -> AllowE
         target = (meta.get("shortcutDetails") or {}).get("targetId")
         meta = grants.owner_meta(str(target)) if target else None
         if meta is None:
-            raise GrantError("The shortcut's target was not found in your Drive.")
+            raise GrantError("The shortcut’s target was not found in your Drive.")
     if meta.get("trashed"):
         raise GrantError("That item is in the trash.")
     item_id = str(meta["id"])

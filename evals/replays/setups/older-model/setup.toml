@@ -1,0 +1,3 @@
+# Today's agent files on the model that did most of the original work: do the recorded faults come back?
+base = "current"
+model = "claude-opus-5-5"

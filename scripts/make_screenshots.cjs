@@ -102,7 +102,7 @@ const callTool = async (name, args) => {
   const r = await page.goto(cfg.setup_url);
   if (!r || r.status() !== 503) throw new Error(`setup page answered ${r && r.status()}`);
   await page.waitForLoadState('networkidle');
-  await still('setup-incomplete', 'section.hero');
+  await still('setup-incomplete', 'section.setup');
 
   // ---- the demo: refused, approved, read -----------------------------------------------
   await page.setViewportSize({ width: 1280, height: 760 });

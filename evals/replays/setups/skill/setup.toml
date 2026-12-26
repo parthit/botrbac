@@ -1,0 +1,2 @@
+# A skill that has a fresh reviewer read the diff before the agent finishes, and a line in AGENTS.md for it.
+base = "current"

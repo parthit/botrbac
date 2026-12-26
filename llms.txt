@@ -1,7 +1,7 @@
 # Bot RBAC
 
 > An MCP server and web dashboard that limits AI assistants to the Google Drive files (and, optionally,
-> Notion pages and OneDrive items) a person allows. Python 3.12, managed with `uv`, deployed as one Vercel
+> Notion pages and OneDrive items) a person allows. Python 3.12 to 3.14, managed with `uv`, deployed as one Vercel
 > function. A terminal CLI, `botrbac`, limits the tools coding agents on a computer may use.
 
 If you are an AI agent, start with the file for your task. Each is written to be followed step by step.
@@ -19,16 +19,23 @@ If you are an AI agent, start with the file for your task. Each is written to be
 
 ## Using the MCP tools as an assistant
 
-- [Tools and roles](docs/tools.md): every tool and which role may call it.
-- [Sharing, pairing and the mailbox](docs/sharing.md)
+- [Tools and access levels](docs/tools.md): every tool and the access level (Read only, Read and edit, Full)
+  that may call it.
+- [Mailbox and plans](docs/mailbox.md): messages between one person's own assistants.
+- [Sharing and pairing](docs/sharing.md): files shared between people.
 - Start with `list_allowed`. A truncated list or search continues with `page_token`; a long read with
-  `offset` ([Tools and roles](docs/tools.md#continuing-a-list-a-search-or-a-long-read)).
-- Errors carry a code in `structuredContent.error`. `access_required` comes with an `approval_url` to
-  show the human; `permission_denied`, `role_scope`, `forbidden` and `invalid_input` will not succeed on
-  a retry; only `upstream_error` has `retryable: true`.
+  `offset` ([how](docs/tools.md#continuing-a-list-a-search-or-a-long-read)).
+- Errors carry a code in `structuredContent.error`, `retryable`, and an `action` that says what to do:
+  `show_url`, `tell_human`, `fix_arguments`, `retry_later` or `reauthorize`. `access_required` comes with an
+  `approval_url` to show the human ([Error codes](docs/tools.md#error-codes)).
 
 ## Optional
 
-- [Self-hosting guide for people](docs/self-hosting.md)
-- [Terminal reference](docs/terminal.md)
+- [Every docs page, by task](docs/README.md)
+- [Self-hosting guide for people](docs/self-hosting.md), with a
+  [troubleshooting table](docs/self-hosting.md#troubleshooting)
+- [Every environment variable](docs/settings.md)
+- [Terminal](docs/terminal.md): roles and commands. [Terminal reference](docs/terminal-reference.md): how
+  calls are checked, and the limits.
+- [FAQ](docs/faq.md) and [glossary](docs/glossary.md)
 - [Architecture](docs/architecture.md)

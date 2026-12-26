@@ -100,6 +100,7 @@
 <nav class="tabs" aria-label="Connections sections" data-hash-tabs-nav>
   <a href="#services">Services</a>
   <a href="#assistants">Assistants</a>
+  <a href="#hours">Hours</a>
   {% if roles_on %}<a href="#roles">File lists</a>{% endif %}
   {% if wake_on and account_hook and account_hook.configured %}<a href="#other-people">Old wake-up</a>{% endif %}
 </nav>
@@ -150,7 +151,7 @@
 </div>
 {% endif %}
 
-{% if assistants %}<p class="small muted autosave-note" hidden>Changes save by themselves.</p>{% endif %}
+{% if assistants %}<p class="small muted autosave-note" hidden>Changes save automatically.</p>{% endif %}
 {% for a in assistants %}
 <article class="card" id="app-{{ a.id }}">
   <div class="card-head">
@@ -189,21 +190,21 @@
       {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_mailbox" value="on"{% if a.features.mailbox %} checked{% endif %}> <span>Mailbox</span></label>{% endif %}
       {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_attachments_send" value="on"{% if a.features.mailbox and a.features.attachments_send %} checked{% endif %}> <span>Send attachments</span></label>{% endif %}
       {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_attachments_read" value="on"{% if a.features.mailbox and a.features.attachments_read %} checked{% endif %}> <span>Open attachments</span></label>{% endif %}
-      {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_teamwork" value="on"{% if a.features.teamwork %} checked{% endif %}> <span>Plans and shared notes</span></label>{% endif %}
-      {% if shared_feature %}<label class="check"><input type="checkbox" name="feature_shared" value="on"{% if a.features.shared %} checked{% endif %}> <span>Files shared with me</span></label>{% endif %}
+      {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_teamwork" value="on"{% if a.features.teamwork %} checked{% endif %}> <span>Plans, board and checkouts</span></label>{% endif %}
+      {% if shared_feature %}<label class="check"><input type="checkbox" name="feature_shared" value="on"{% if a.features.shared %} checked{% endif %}> <span>Shared with me</span></label>{% endif %}
       {% if x_feature %}<label class="check"><input type="checkbox" name="feature_x" value="on"{% if a.features.x %} checked{% endif %}> <span>X (Twitter)</span></label>{% endif %}
-      {% if x_write_feature %}<label class="check"><input type="checkbox" name="feature_x_write" value="on"{% if a.features.x and a.features.x_write %} checked{% endif %}> <span>Act on X as you{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if x_write_feature %}<label class="check"><input type="checkbox" name="feature_x_write" value="on"{% if a.features.x and a.features.x_write %} checked{% endif %}> <span>Act on X for you{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
       {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail" value="on"{% if a.features.gmail %} checked{% endif %}> <span>Gmail</span></label>{% endif %}
       {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail_drafts" value="on"{% if a.features.gmail and a.features.gmail_drafts %} checked{% endif %}> <span>Gmail drafts{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
-      {% if keys_feature %}<label class="check"><input type="checkbox" name="feature_keys" value="on"{% if a.features.keys %} checked{% endif %}> <span>Use API keys, never see them</span></label>{% endif %}
-      {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault" value="on"{% if a.features.vault %} checked{% endif %}> <span>Read the Vault</span></label>{% endif %}
-      {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault_save" value="on"{% if a.features.vault_save %} checked{% endif %}> <span>Save to the Vault{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if keys_feature %}<label class="check"><input type="checkbox" name="feature_keys" value="on"{% if a.features.keys %} checked{% endif %}> <span>Keys</span></label>{% endif %}
+      {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault" value="on"{% if a.features.vault %} checked{% endif %}> <span>Vault</span></label>{% endif %}
+      {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault_save" value="on"{% if a.features.vault_save %} checked{% endif %}> <span>Save to Vault{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
     </fieldset>
     {% endif %}
     <div class="actions"><button class="soft" type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>
   </form>
-  {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Works only at the address of <b>{{ a.agent_role }}</b>.</p>
-  {% endif %}
+  {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Works only at the address of <b>{{ a.agent_role }}</b>.</p>{% endif %}
+  {% if a.hours.windows or a.hours.unreadable %}<p class="muted small" id="hours-of-{{ a.id }}"><a href="#hours">Only at set hours</a></p>{% endif %}
   {% if a.legacy_full %}<p class="muted small">{{ a.name }} has Full access because it was connected before you could choose. Lower it if it only needs to read.</p>{% endif %}
   {% if wake_on %}
   <dl class="talks-to">
@@ -262,7 +263,7 @@
       <button class="danger" type="submit">Disconnect<span class="sr-only"> {{ a.name }}</span></button>
     </form>
     <details class="disclosure-form card-rename" id="rename-{{ a.id }}"><summary class="btn">Rename<span class="sr-only"> {{ a.name }}</span></summary>
-            <form class="stack" method="post" action="/oauth/grants/rename">
+      <form class="stack" method="post" action="/oauth/grants/rename">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="grant_id" value="{{ a.id }}">
         <label>Name
@@ -311,13 +312,90 @@
       </label>
       {% endif %}
       <label>Only these agents <span class="muted hint">optional: agent ids or sub values, one per line. Empty lets <b>every</b> agent of this issuer in, including ones created later.</span>
-        <textarea name="agents" rows="3" autocomplete="off" placeholder="agent_011…"></textarea>
+        <textarea name="agents" rows="3" spellcheck="false" autocomplete="off" placeholder="agent_011…"></textarea>
       </label>
       <button type="submit">Trust issuer</button>
     </form>
   </details>
 </div>
 {% endif %}
+</section>
+
+<section id="hours">
+<h2 class="sr-only">Hours</h2>
+<p class="muted lead">Let an assistant use something only at set times.</p>
+{% for a in hours_unreadable %}
+<div class="warn" role="status" id="hours-unreadable-{{ a.id }}">
+  <p>The hours of <b>{{ assistant_name(a) }}</b> can’t be read, so it can use nothing.</p>
+  <form class="inline" method="post" action="/hours/remove" data-confirm="Clear the hours of {{ a.name }}? It can then use what it has at any time." data-confirm-action="Clear hours">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="grant_id" value="{{ a.id }}">
+    <button class="danger" type="submit">Clear hours<span class="sr-only"> of {{ a.name }}</span></button>
+  </form>
+</div>
+{% endfor %}
+{% if hours_rows %}
+<table class="cards" id="hours-list">
+  <thead><tr><th>Assistant</th><th>What</th><th>When</th><th>Now</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for r in hours_rows %}
+  <tr id="hours-{{ r.window.id }}">
+    <td data-label="Assistant"><b>{{ assistant_name(r.app) }}</b></td>
+    <td data-label="What">{{ r.what }}{% if r.off %}<div class="small"><a href="{{ r.fix }}">{{ r.off }}</a></div>{% endif %}</td>
+    <td data-label="When">{{ r.window.words() }}</td>
+    <td data-label="Now">{% if r.open %}<span class="pill ok"><span aria-hidden="true">✓</span> Open</span>{% elif r.opens_at %}<span class="pill">Closed</span><div class="muted small">opens {{ r.opens_at | when }}</div>{% else %}<span class="pill">Over</span>{% endif %}</td>
+    <td data-label="Action">
+      <form class="inline" method="post" action="/hours/remove" data-confirm="Remove these hours?{% if r.last %} {{ r.app.name }} can then use {{ r.what }} at any time, if it is turned on for it.{% endif %}" data-confirm-action="Remove">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="grant_id" value="{{ r.app.id }}">
+        <input type="hidden" name="window" value="{{ r.window.id }}">
+        <button class="danger" type="submit">Remove<span class="sr-only"> hours of {{ r.app.name }} for {{ r.what }}</span></button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+<article class="card" id="new-hours">
+  <h3>Add hours</h3>
+  {% if assistants %}
+  <form class="stack" method="post" action="/hours/add">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Assistant
+      <select name="grant_id">
+        {% for a in assistants %}<option value="{{ a.id }}">{{ a.name }}{% if (assistants | selectattr("name", "equalto", a.name) | list | length) > 1 %} …{{ a.short_id }}{% endif %}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Can use
+      <select name="what">
+        {% if hours_items %}<optgroup label="Vault items">{% for what, name in hours_items %}<option value="{{ what }}">{{ name }}</option>{% endfor %}</optgroup>{% endif %}
+        <optgroup label="Parts">{% for what, name in hours_parts %}<option value="{{ what }}">{{ name }}</option>{% endfor %}</optgroup>
+      </select>
+    </label>
+    <label>From
+      <input type="time" name="start" required>
+    </label>
+    <label>Until
+      <input type="time" name="end" required>
+    </label>
+    <label>Repeat
+      <select name="repeat">
+        {% for key, label in hours_repeats.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="once-only">Date
+      <input type="date" name="date">
+    </label>
+    <label>Time zone
+      <input type="text" name="tz" required maxlength="64" value="{{ hours_tz }}"{% if not hours_rows %} data-local-zone{% endif %} autocapitalize="off" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="actions"><button class="primary" type="submit">Add hours</button></div>
+  </form>
+  {% else %}
+  <p class="muted"><a href="#assistants">Connect an assistant</a> first.</p>
+  {% endif %}
+</article>
 </section>
 
 {% if roles_on %}

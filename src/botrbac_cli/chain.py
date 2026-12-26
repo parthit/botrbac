@@ -104,21 +104,20 @@ def remember_checkpoint(response: Any) -> None:
     checkpoint = response.get("checkpoint") if isinstance(response, dict) else None
     if not isinstance(checkpoint, dict) or not is_seq(checkpoint.get("seq")):
         return
-    if state.problem("state.json"):
-        return  # damaged: commands say so (state.Damaged); don't write over it
-    data = state.read_json("state.json", {}) or {}
-    old = data.get("checkpoint") or {}
-    if (
-        isinstance(old, dict)
-        and old.get("terminal_id") == checkpoint.get("terminal_id")
-        and is_seq(old.get("seq"))
-        and old["seq"] > checkpoint["seq"]
-    ):
-        return
-    data["checkpoint"] = checkpoint
+
+    def change(data: dict[str, Any]) -> None:
+        old = data.get("checkpoint") or {}
+        newer_here = (
+            old.get("terminal_id") == checkpoint.get("terminal_id")
+            and is_seq(old.get("seq"))
+            and old["seq"] > checkpoint["seq"]
+        )
+        if not newer_here:
+            data["checkpoint"] = checkpoint
+
     # Never costs the sync: the next answer brings a newer one.
     with contextlib.suppress(OSError):
-        state.write_json("state.json", data)
+        state.update_json("state.json", change)
 
 
 # ---- walking a local chain --------------------------------------------------------

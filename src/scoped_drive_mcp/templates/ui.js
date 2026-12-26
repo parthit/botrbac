@@ -10,6 +10,18 @@
   }
   var navBtn = document.querySelector(".nav-toggle");
   var nav = document.getElementById("site-nav");
+  // The number on the app's icon (a Home Screen or installed app): what the Inbox shows.
+  // It is kept for sw.js too, which adds one for each notification until a page is opened.
+  if (nav && nav.hasAttribute("data-inbox-count") && navigator.setAppBadge) {
+    var inboxCount = parseInt(nav.getAttribute("data-inbox-count"), 10) || 0;
+    // 0 takes the number away. A browser that does not allow it changes nothing here.
+    navigator.setAppBadge(inboxCount).catch(function () {});
+    if (window.caches) {
+      caches.open("badge").then(function (kept) {
+        return kept.put("/badge", new Response(String(inboxCount)));
+      }).catch(function () {});
+    }
+  }
   if (navBtn && nav) {
     // The phone menu is a fixed overlay: close it on Escape, on a click or tap outside it,
     // and when focus moves past it, so focus never sits on content hidden underneath.
@@ -2054,6 +2066,13 @@
     window.addEventListener("hashchange", function () { show(true); });
     show(true);
     if (document.readyState !== "complete") window.addEventListener("load", function () { show(true); });
+  })();
+  // Hours: start with the reader's own time zone. The server checks whatever is sent.
+  (function () {
+    var zone = window.Intl && Intl.DateTimeFormat && Intl.DateTimeFormat().resolvedOptions().timeZone;
+    Array.prototype.forEach.call(document.querySelectorAll("input[data-local-zone]"), function (el) {
+      if (zone) el.value = zone;
+    });
   })();
   // An assistant's card saves itself: changing the access level or ticking a box posts the
   // form in the background and says so in a toast. If the server refuses, the card goes back

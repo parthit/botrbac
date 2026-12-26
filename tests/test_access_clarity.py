@@ -134,7 +134,7 @@ def test_remove_inside_an_allowed_folder_says_it_is_still_available(c) -> None:
     assert mcp_call(c, "read_file", file_id="proj-deep-doc")["isError"] is False
 
     post(c, "/revoke", file_id="proj", next="/access")
-    assert "Removed “Projects”. The assistant can no longer use it." in _flash(c)
+    assert "Removed “Projects”. Your assistants can no longer use it." in _flash(c)
     assert mcp_call(c, "read_file", file_id="proj-deep-doc")["isError"] is True
 
 
@@ -145,7 +145,7 @@ def test_remove_json_message_is_truthful_too(c) -> None:
     assert body["ok"] is True and body["changed"] is True
     assert "still use it because “Projects” is allowed" in body["message"]
     body = _json(c, "/revoke", file_id="proj", next="/browse").json()
-    assert body["message"] == "Removed “Projects”. The assistant can no longer use it."
+    assert body["message"] == "Removed “Projects”. Your assistants can no longer use it."
 
 
 def test_remove_does_not_claim_unreachable_when_drive_lookup_fails(c, monkeypatch) -> None:
@@ -202,7 +202,7 @@ def test_stop_sharing_inside_a_shared_folder_is_truthful(people) -> None:
     assert body["ok"] is True
     assert "can still read it because “Projects” is on your Sharing list" in body["message"]
     body = _json(owner, "/sharing/remove", file_id="proj", next="/sharing").json()
-    assert body["message"] == "Stopped sharing. Other people's assistants can no longer read it."
+    assert body["message"] == "Stopped sharing. Other people’s assistants can no longer read it."
 
 
 # ---- 3. a denied request does not reopen -----------------------------------------------

@@ -100,8 +100,8 @@ def test_an_app_with_its_mailbox_off_is_not_told(world, memstore, oauth, monkeyp
     _mcp(owner, grok, "send_message", body="hello")
     from scoped_drive_mcp import server
 
-    real = server.may_call
-    monkeypatch.setattr(server, "may_call", lambda p, t: t != "check_messages" and real(p, t))
+    real = server.may_call_now
+    monkeypatch.setattr(server, "may_call_now", lambda p, t: t != "check_messages" and real(p, t))
     assert "unread_mail" not in _mcp(owner, claude, "list_allowed")["structuredContent"]
 
 
