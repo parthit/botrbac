@@ -92,6 +92,9 @@ async function step(name, fn) {
   }
 }
 
+// The extension's first answer from botrbac: a second or so, longer while other browsers start.
+for (let tries = 0; tries < 80 && !(await guard.call(() => status.at)); tries++) await sleep(250);
+
 // Each part sets the role it needs and opens its own tabs; what it leaves open is closed.
 const PARTS = {};
 
