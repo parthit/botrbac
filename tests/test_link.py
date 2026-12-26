@@ -887,6 +887,17 @@ def test_two_tries_at_once_give_one_card(ready, world_link) -> None:
     assert refused(seen[0])["error"] == "link_card_given"
 
 
+def test_two_tries_past_the_first_look_give_one_card(ready, world_link) -> None:
+    c, token = ready
+    purchase = approved(c, token, world_link)
+    seen: list[dict] = []
+    # The other try gets the card after this one saw that none was handed over yet.
+    world_link.during["read"] = lambda: seen.append(card(c, token, purchase))
+    assert refused(card(c, token, purchase))["error"] == "link_card_given"
+    assert ok(seen[0])["card"]["number"] == NUMBER
+    assert [n for n, *_ in world_link.calls].count("card") == 1
+
+
 # ---- stopping it, also while a card is on its way ------------------------------------------------
 
 
