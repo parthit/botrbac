@@ -142,6 +142,7 @@ def settings_pages(
 ) -> SettingsPages:
     ctx = kit.ctx
     settings = kit.settings
+    refused = kit.refused
     render = kit.render
     flash = kit.flash
     action_done = kit.action_done
@@ -239,7 +240,7 @@ def settings_pages(
 
     async def bridge_page(request: Request) -> Response:
         if ctx.mailbox is None:
-            return render(request, "error.html", 404, message="Pairing is not configured.")
+            return refused(request, 404, "Pairing is not set up on this server.")
         email = str(request.session.get("owner") or "")
         data = await blocking(ctx.mailbox.list_links, email)
         # Pairings of two of this person's own assistants are on Mailbox, next
@@ -446,7 +447,7 @@ def settings_pages(
     async def mailbox_page(request: Request) -> Response:
         """What your own assistants sent each other. Read-only: nothing is marked read."""
         if ctx.mailbox is None:
-            return render(request, "error.html", 404, message="The Mailbox is not set up.")
+            return refused(request, 404, "The Mailbox is not set up on this server.")
         email = str(request.session.get("owner") or "")
         messages = await blocking(ctx.mailbox.owner_messages, email)
         links = await blocking(ctx.mailbox.list_links, email)
@@ -518,7 +519,7 @@ def settings_pages(
                         f"{held[0]['name']} sends, because it may do more than {held[0]['name']}."
                     )
                 return (
-                    "These two assistants now act on each other's requests without asking "
+                    "These two assistants now act on each other’s requests without asking "
                     "you first. Every message is still listed here."
                 )
             return "These two assistants now show you each request and wait."
@@ -560,7 +561,7 @@ def settings_pages(
             ctx.mailbox.revoke(email, link_id, purge)
             if not same:
                 message = (
-                    "Pairing turned off. Neither of you can read the other's Sharing list "
+                    "Pairing turned off. Neither of you can read the other’s Sharing list "
                     "through it any more."
                 )
                 if peer and ctx.mailbox.is_linked(email, peer):
@@ -598,7 +599,7 @@ def settings_pages(
 
     async def bridge_decide(request: Request, form: dict[str, str]) -> Response:
         if ctx.mailbox is None:
-            return render(request, "error.html", 404, message="The mailbox is not configured.")
+            return refused(request, 404, "The Mailbox is not set up on this server.")
         link_id = request.path_params["link_id"]
         action = request.path_params["action"]
         if action not in (
@@ -648,7 +649,7 @@ def settings_pages(
     async def checkout_release(request: Request, form: dict[str, str]) -> Response:
         """The person releases what one of their assistants checked out."""
         if ctx.mailbox is None:
-            return render(request, "error.html", 404, message="The mailbox is not configured.")
+            return refused(request, 404, "The Mailbox is not set up on this server.")
         email = str(request.session.get("owner") or "")
         file_id = form.get("file_id") or ""
         try:
@@ -678,7 +679,7 @@ def settings_pages(
         assistant named: the same hourly limit, the same code and expiry, and the pairing
         stays off until both people approve it on this page."""
         if ctx.mailbox is None:
-            return render(request, "error.html", 404, message="The mailbox is not configured.")
+            return refused(request, 404, "The Mailbox is not set up on this server.")
         email = str(request.session.get("owner") or "")
         back = RedirectResponse("/sharing?tab=people", status_code=303)
         try:
@@ -713,7 +714,7 @@ def settings_pages(
         with the code. Joining approves nothing. The person still approves on this page,
         after seeing the other account."""
         if ctx.mailbox is None:
-            return render(request, "error.html", 404, message="The mailbox is not configured.")
+            return refused(request, 404, "The Mailbox is not set up on this server.")
         email = str(request.session.get("owner") or "")
         back = RedirectResponse("/sharing?tab=people", status_code=303)
         code = (form.get("invite_code") or "").strip()
@@ -747,7 +748,7 @@ def settings_pages(
 
     async def bridge_webhook(request: Request, form: dict[str, str]) -> Response:
         if ctx.mailbox is None:
-            return render(request, "error.html", 404, message="The mailbox is not configured.")
+            return refused(request, 404, "The Mailbox is not set up on this server.")
         email = str(request.session.get("owner") or "")
         back = safe_next(form.get("next") or WAKE_HOME)
         # "account" (or "" from older pages) is the account-wide slot, left from when mail
@@ -761,18 +762,13 @@ def settings_pages(
         ids = {g.id for g in grants}
         if (app and app not in ids) or (from_app and from_app not in ids):
             return action_done(request, "error", "That assistant is not connected.", back)
+        if action not in (None, "", "save", "approve", "decline", "remove", "test", "move"):
+            return action_done(request, "error", "That action is not available.", back)
         if action in (None, "", "save") and not app:
             # The account slot never fires: mail only goes between your own assistants,
             # each to its own wake-up. Make the person say which assistant it starts.
             return action_done(
                 request, "error", "Choose which assistant this wake-up starts.", back
-            )
-        if action == "primary":
-            return action_done(
-                request,
-                "error",
-                "Mail from other people is turned off, so there is nothing to answer.",
-                back,
             )
         # A failed test wake still changes what the page shows (the last wake), so the
         # settings page refreshes those sections even when the test reports an error.
@@ -844,7 +840,7 @@ def settings_pages(
             return action_done(request, "error", "Choose what this assistant may do.", back)
         if not await blocking(ctx.mcp_oauth.set_role, grant_id, email, role):
             return action_done(request, "error", "That assistant is not connected.", back)
-        names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
+        names = {g.id: g.client_name for g in await blocking(ctx.mcp_oauth.list_grants, email)}
         audit_owner(
             "oauth_role", grant=grant_id[-5:], role=role, client=names.get(grant_id, "an assistant")
         )
@@ -895,7 +891,8 @@ def settings_pages(
         back = "/connections#assistants"
         if ctx.mcp_oauth is None:
             return action_done(request, "error", "That assistant is not connected.", back)
-        names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
+        before = {g.id: g for g in await blocking(ctx.mcp_oauth.list_grants, email)}
+        names = {g.id: g.client_name for g in before.values()}
         if grant_id not in names:
             return action_done(request, "error", "That assistant is not connected.", back)
         # The assistant card saves on each change and sends the access level along with the
@@ -906,10 +903,9 @@ def settings_pages(
         if role is not None:
             if role not in APP_ROLES:
                 return action_done(request, "error", "Choose what this assistant may do.", back)
-            before = {g.id: g.role for g in ctx.mcp_oauth.list_grants(email)}
             if not await blocking(ctx.mcp_oauth.set_role, grant_id, email, role):
                 return action_done(request, "error", "That assistant is not connected.", back)
-            if before.get(grant_id) != role:
+            if before[grant_id].role != role:
                 role_changed = True
                 audit_owner("oauth_role", grant=grant_id[-5:], role=role, client=names[grant_id])
         if not await save_features(email, grant_id, form, names):
@@ -1070,7 +1066,7 @@ def settings_pages(
             try:
                 await blocking(ctx.mailbox.relabel_assistant, email, grant_id, shown)
             except Exception:  # noqa: BLE001 - the new name is saved either way
-                kit.logger.warning("relabel_pairings_failed", exc_info=True)
+                kit.logger.warning("could not rename an assistant on its pairings", exc_info=True)
         old = before.get(grant_id, "an assistant")
         if shown != old:
             audit_owner("oauth_rename", grant=grant_id[-5:], client=old, label=shown)
@@ -1148,7 +1144,7 @@ def settings_pages(
                         terminals += 1
                 except Exception:
                     failed += 1
-                    logger.warning("revoke_all: one terminal failed")
+                    logger.warning("could not disconnect one terminal")
         return apps, terminals, failed
 
     async def revoke_all(request: Request, form: dict[str, str]) -> Response:

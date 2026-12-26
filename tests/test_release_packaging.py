@@ -81,10 +81,11 @@ def test_every_changelog_version_has_its_link() -> None:
     headings = re.findall(r"^## \[([^\]]+)\]", changelog, re.MULTILINE)
     assert headings[0] == "Unreleased"
     links = dict(re.findall(r"^\[([^\]]+)\]: (\S+)$", changelog, re.MULTILINE))
-    assert list(links) == headings
-    newest = headings[1]
+    tagged = [version for version in headings if version != "0.2.0"]  # prepared, never tagged
+    assert list(links) == tagged
+    newest = tagged[1]
     assert links["Unreleased"].endswith(f"/compare/v{newest}...main")
-    for newer, older in zip(headings[1:], headings[2:], strict=False):
+    for newer, older in zip(tagged[1:], tagged[2:], strict=False):
         assert links[newer].endswith(f"/compare/v{older}...v{newer}")
 
 
@@ -213,9 +214,8 @@ def test_the_wheel_check_reads_what_an_install_pulls_in_and_what_pypi_shows(tmp_
 
 # ---- PyPI is strictly opt-in -----------------------------------------------------------
 #
-# Until the project's own release is on PyPI, the name `botrbac` there is whoever
-# registers it. So the default (TERMINAL_INSTALL_FROM_PYPI unset) must behave exactly as
-# before PyPI was thought of: git, at the site's version, and no document says otherwise.
+# A site installs the version it runs: git, at the site's commit. It asks PyPI only when
+# TERMINAL_INSTALL_FROM_PYPI is set, and then for one exact release.
 
 
 def test_the_flag_is_off_by_default_and_read_from_the_environment(monkeypatch) -> None:
@@ -300,57 +300,36 @@ def test_the_site_serves_pypi_only_when_its_setting_says_so(world, memstore, oau
         assert "PyPI" not in c.get("/terminal/setup.md").text
 
 
-# A line that tells someone to install the unpinned name from PyPI.
-# The name may carry an extra and quotes (`"botrbac[server]"`); followed by `@ git+…` it is
-# an install from the repository, which is what the docs give until the name is ours.
+# A line that installs the unpinned name from PyPI. The name may carry an extra and quotes
+# (`"botrbac[server]"`); followed by `@ git+…` it is an install from the repository.
 _BARE_PYPI = re.compile(
     r"(?:uv tool|pipx|pip3?|uvx)\s+install\s+(?:-\S+\s+)*[\"']?botrbac(?:\[[\w,-]+\])?"
     r"(?![\w=./@\[-]|\s*@)"
 )
 
 
-_PINNED_PYPI = re.compile(
-    r"(?:uv tool|pipx|pip3?)\s+install\s+(?:-\S+\s+)*[\"']?botrbac(?:\[[\w,-]+\])?=="
-)
-
-
-def test_no_document_tells_anyone_to_install_from_pypi_while_the_flag_defaults_to_off() -> None:
-    """docs/maintainers/releasing.md ("After the first release") says when this guard may change."""
-    assert Settings.model_fields["terminal_install_from_pypi"].default is False
+def test_what_the_site_serves_never_installs_an_unpinned_version_from_pypi() -> None:
+    """A person sets a computer up from the site's own pages, which name the site's version."""
     assert _BARE_PYPI.search("then run `uv tool install botrbac`.")
     assert _BARE_PYPI.search("pipx install --force botrbac")
+    assert _BARE_PYPI.search('pip install "botrbac[server]"')
     assert not _BARE_PYPI.search("uv tool install botrbac==0.2.0")
     assert not _BARE_PYPI.search(f"uv tool install git+{DEFAULT_SOURCE_REPO}")
-    assert _BARE_PYPI.search('pip install "botrbac[server]"')
-    assert _BARE_PYPI.search("uv tool install botrbac[server]")
-    assert _PINNED_PYPI.search('pipx install "botrbac[server]==0.3.0"')
     from_git = f'uv tool install --force "botrbac[server] @ git+{DEFAULT_SOURCE_REPO}@v0.3.0"'
-    assert not _BARE_PYPI.search(from_git) and not _PINNED_PYPI.search(from_git)
-    files = [REPO / "README.md", REPO / "llms.txt", REPO / "SECURITY.md", REPO / "CONTRIBUTING.md"]
-    files += sorted((REPO / "docs").rglob("*.md"))
-    files += sorted(
+    assert not _BARE_PYPI.search(from_git)
+    files = sorted(
         p for p in (REPO / "src" / "scoped_drive_mcp" / "templates").rglob("*") if p.is_file()
     )
-    found = []
-    for path in files:
-        text = path.read_text(encoding="utf-8", errors="replace")
-        for number, line in enumerate(text.splitlines(), 1):
-            if _BARE_PYPI.search(line) or _PINNED_PYPI.search(line):
-                found.append(f"{path.relative_to(REPO)}:{number}: {line.strip()[:90]}")
-    # The runbook's own post-publish check, run by the maintainer who just published.
-    found = [f for f in found if not (f.startswith("docs/maintainers/releasing.md") and "uvx" in f)]
-    assert found == []
-    readme = (REPO / "README.md").read_text()
-    for badge in ("img.shields.io/pypi", "pypi.org/project", "codeql.yml/badge", "scorecard.dev"):
-        assert badge not in readme, (
-            f"{badge}: add it after its first green run (docs/maintainers/releasing.md)"
+    files += [REPO / "docs" / "terminal-agent-setup.md"]
+    found = [
+        f"{path.relative_to(REPO)}:{number}: {line.strip()[:90]}"
+        for path in files
+        for number, line in enumerate(
+            path.read_text(encoding="utf-8", errors="replace").splitlines(), 1
         )
-    # 0.3.0 was the first release on PyPI, and its notes were written before it was there.
-    assert "Nothing has been published yet" in release.changelog_section("0.3.0")[1]
-    # This version's notes give no PyPI install either, while the flag is off.
-    section = release.changelog_section(_project()["version"])[1]
-    assert section
-    assert not _BARE_PYPI.search(section) and "Published as" not in section
+        if _BARE_PYPI.search(line)
+    ]
+    assert found == []
 
 
 # ---- the script, run against stand-ins --------------------------------------------------

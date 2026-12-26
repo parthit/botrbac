@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -12,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from botrbac_cli import policy, session, state
-from botrbac_cli.coverage import AgentConfig, unguarded, wrap
+from botrbac_cli.coverage import AgentConfig, backup_file, unguarded, wrap
 from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
 from tests import dash
@@ -110,6 +111,53 @@ def test_run_hands_the_session_to_child_processes(home, capfd) -> None:
     assert inner["parent"] == outer_id
     assert inner["chain"] == [["github/get_*", "fs/*"], ["github/get_issue"]]
     assert main(["run", "--role", "reviewer", "--", "/nonexistent/agent"]) == 127
+
+
+_SLOW_TO_STOP = """
+import pathlib, time
+pathlib.Path("started").touch()
+try:
+    time.sleep(30)
+except KeyboardInterrupt:
+    time.sleep(1)  # an agent saving its session, or going on with the conversation
+    pathlib.Path("finished").touch()
+    raise SystemExit(7)
+"""
+
+
+def test_ctrl_c_is_left_to_the_agent(home) -> None:
+    """A terminal sends Ctrl-C to every program in it; the agent decides what it means."""
+    log_in_offline()
+    _cache()
+    run = subprocess.Popen(  # noqa: S603
+        [*CLI, "run", "--role", "reviewer", "--", sys.executable, "-c", _SLOW_TO_STOP],
+        start_new_session=True,  # a process group of its own, as a terminal gives a command
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.time() + 20
+    while not (home / "started").exists() and time.time() < deadline:
+        time.sleep(0.05)
+    os.killpg(run.pid, signal.SIGINT)
+    _out, err = run.communicate(timeout=30)
+    assert (home / "finished").exists() and run.returncode == 7
+    assert "Traceback" not in err
+
+
+def test_run_of_something_that_is_not_a_program(home, capfd) -> None:
+    log_in_offline()
+    _cache()
+    assert main(["run", "--role", "reviewer", "--", str(home)]) == 126
+    assert f"botrbac: cannot run {home}: Permission denied" in capfd.readouterr().err
+    assert main(["run", "--role", "reviewer", "--", "no-such-program"]) == 127
+
+
+def test_run_says_what_is_missing(capsys) -> None:
+    assert main(["run", "--role", "reviewer", "--", "true"]) == 2
+    assert "Not logged in. Run: botrbac login" in capsys.readouterr().err
+    log_in_offline()
+    assert main(["run", "--role", "reviewer", "--", "true"]) == 2
+    assert "Run: botrbac sync" in capsys.readouterr().err
 
 
 def _shell(home: Path, shell: str):
@@ -250,6 +298,69 @@ def test_wrap_codex(home) -> None:
     assert state.read_json("config.json")["servers"]["gh"]["command"] == "npx"
     again = wrap(AgentConfig("codex", config, "codex"))
     assert config.read_text().count("[mcp_servers.botrbac]") == 1 and again["moved"]
+
+
+def test_wrap_again_changes_nothing_and_says_what_it_did(home, capsys) -> None:
+    mcp = home / ".mcp.json"
+    mcp.write_text(json.dumps({"mcpServers": {"gh": {"command": "npx"}}, "note": "Zoë’s"}))
+    assert main(["wrap", "claude-code", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "Would move gh" in out and "Would add the botrbac gateway" in out
+    assert main(["wrap", "claude-code"]) == 0
+    out = capsys.readouterr().out
+    assert "Moved gh" in out and "Added the botrbac gateway" in out
+    before = mcp.read_text()
+    assert "Zoë’s" in before
+    assert main(["wrap", "claude-code"]) == 0
+    out = capsys.readouterr().out
+    assert "Already set up: nothing to move" in out and "Backup" not in out
+    assert mcp.read_text() == before
+    assert len(list(home.glob(".mcp.json.botrbac-backup-*"))) == 1
+
+
+def test_wrap_does_not_lose_a_server_when_the_second_write_fails(home, monkeypatch) -> None:
+    """The servers must be in config.json before they leave the agent's file."""
+    from botrbac_cli import coverage
+
+    mcp = home / ".mcp.json"
+    mcp.write_text(json.dumps({"mcpServers": {"gh": {"command": "npx", "env": {"T": "1"}}}}))
+
+    def full(*_args) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(coverage, "write_atomic", full)
+    assert main(["wrap", "claude-code"]) == 1
+    kept = state.read_json("config.json")["servers"]
+    assert kept["gh"] == {"command": "npx", "env": {"T": "1"}} or "gh" in mcp.read_text()
+    assert kept["gh"]["env"] == {"T": "1"}
+
+
+@pytest.mark.parametrize("text", ['{"mcpServers": ["gh"]}', '{"projects": "x"}', "\xff"])
+def test_wrap_and_doctor_leave_a_file_of_another_shape_alone(home, text, capsys) -> None:
+    raw = text.encode("latin-1")
+    (home / ".mcp.json").write_bytes(raw)
+    assert main(["wrap", "claude-code"]) == 1
+    assert ".mcp.json" in (err := capsys.readouterr().err) and "left as it is" in err
+    assert (home / ".mcp.json").read_bytes() == raw
+    assert unguarded(home) == []
+
+
+def test_two_backups_in_one_second_keep_the_first_file(home, monkeypatch) -> None:
+    from botrbac_cli import coverage
+
+    monkeypatch.setattr(coverage.time, "time", lambda: 1_800_000_000.5)
+    config = home / "mcp.json"
+    names = []
+    for text in ("the person's own", "after the first command", "after the second"):
+        config.write_text(text)
+        names.append(backup_file(config))
+    assert [Path(n).name for n in names] == [
+        "mcp.json.botrbac-backup-1800000000",
+        "mcp.json.botrbac-backup-1800000000-2",
+        "mcp.json.botrbac-backup-1800000000-3",
+    ]
+    assert Path(names[0]).read_text() == "the person's own"
+    assert {Path(n).stat().st_mode & 0o777 for n in names} == {0o600}
 
 
 def test_session_page_and_revoke(world, memstore, oauth) -> None:

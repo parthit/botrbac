@@ -18,7 +18,7 @@ A pairing decides who can reach whom:
   hidden from your assistants, its name included, until you let them open it on the dashboard
   (see [Sending a file](#sending-a-file-to-a-paired-person)). A document they share reaches your assistant
   only when it goes and reads it, and arrives marked as untrusted. `send_message` and `reply` on such a
-  pairing return `peer_mail_off`. Once both humans approve it, each side's assistants can read (only read) the
+  pairing return `peer_mail_off`. Once both humans approve it, each side's assistants can read the
   documents the other person put on their **Sharing** list, and nothing else
   (see [Sharing with paired people](#sharing-with-paired-people)).
 
@@ -65,7 +65,7 @@ this page is the detail behind those steps.
 | Stop sharing everything with one person | Turn the pairing off on **Sharing → Pairings** |
 
 It uses the same Google sign-in, store and `/mcp` connection as Drive, so there is one place that decides who
-an assistant is and what it may reach. (An earlier, separate TypeScript version of Bot Bridge has been removed.)
+an assistant is and what it may reach.
 
 Messages, plans, wake-ups and pairing between your own assistants are in [mailbox.md](mailbox.md).
 
@@ -91,13 +91,12 @@ a resume that any paired person's assistant may see.
   lists what that person's assistant can read. When a pairing ends, that person is taken off every item that
   named them, so pairing again later starts from what is shared with everyone; an item that named only them
   then shows **No one**. A new pairing's approval card counts only the items shared with everyone. Changes and
-  end dates apply on the next call, up to `ALLOWLIST_CACHE_TTL` later (2 seconds by default). Rows saved before
-  this existed are shared with everyone. A shared folder includes what is inside it, so an item inside a
+  end dates apply on the next call, up to `ALLOWLIST_CACHE_TTL` later (2 seconds by default). A shared folder includes what is inside it, so an item inside a
   folder that is shared more widely stays readable through that folder: the Sharing page says "Also visible
   through …" next to it.
-- **Read-only, always:** another person's assistant gets `list_shared_with_me`, `search_shared_files`,
-  `list_shared_folder`, `read_shared_file` and `download_shared_file`, and nothing else on your Drive, whatever role its own
-  connection has. These calls run as a *guest* with your Google sign-in, behind a scope guard whose only
+- **Read-only unless you allow edits:** another person's assistant gets `list_shared_with_me`, `search_shared_files`,
+  `list_shared_folder`, `read_shared_file` and `download_shared_file`, and nothing else on your Drive, whatever access level its
+  own connection has (for edits, see **Letting them edit** below). These calls run as a *guest* with your Google sign-in, behind a scope guard whose only
   allowlist is your Sharing list. Your Allowed list never counts for a guest, and your Sharing list never
   widens what your own assistants can use.
 - **Checked on every call:** turning a pairing off on **Sharing → Pairings**, or choosing **Stop sharing**, ends access on the
@@ -155,7 +154,7 @@ words, for example "your 2025 tax folder". It lands in your **Inbox**, and on th
   for one person only, use **Shared by me**.
 - **Declining** is one click. They see "Declined".
 - **Limits.** Only people with an active pairing can ask, and approving is refused once the pairing is off.
-  3 requests a day reach each person. The text is at most 500 characters, shown as plain text and stored
+  Each paired person can send you 3 requests a day. The text is at most 500 characters, shown as plain text and stored
   encrypted. A request expires after 14 days. Sending, approving and declining are on the Activity page of
   the person asked, without the words.
 
@@ -240,5 +239,3 @@ Errors: `not_linked` (no active pairing with that owner), `not_shared`, `read_on
 is shared with you but not marked editable), `own_drive` (use the normal tools for your own Drive),
 `owner_unavailable` (the owner's Google Drive is not connected or did not answer; when Google ended their
 connection, the message says the owner has to reconnect and that trying again will not help), `invalid_input`.
-
-Later: asking the owner for an item that is not shared.

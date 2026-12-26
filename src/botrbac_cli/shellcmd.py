@@ -32,13 +32,23 @@ from .shelltypes import SPLITTABLE as _SPLITTABLE
 from .shelltypes import CommandError, Values
 from .shelltypes import Token as _Token
 
-__all__ = ["SHELL_TOOLS", "CommandError", "command_text", "is_shell_tool", "programs"]
+__all__ = [
+    "SHELL_TOOLS",
+    "CommandError",
+    "command_text",
+    "given_command",
+    "is_shell_tool",
+    "names_shell",
+    "programs",
+    "runs_command",
+]
 
-# Agent name -> the names of its shell tool. Add an agent here to check its commands.
+# Agent name -> the names of its shell tool. The one list of them: the `cmd/` rules
+# (check.py) and the protected files (protect.py) both ask runs_command, below.
 SHELL_TOOLS: dict[str, frozenset[str]] = {
     "claude-code": frozenset({"Bash"}),
     # Codex's hooks name its shell `Bash` (codex-rs/hooks); `shell` is its older name.
-    "codex": frozenset({"shell", "Bash"}),
+    "codex": frozenset({"shell", "Bash", "exec_command", "local_shell"}),
     # Cursor's beforeShellExecution, as agents.py hands it to check.
     "cursor": frozenset({"Shell"}),
     "gemini": frozenset({"run_shell_command"}),
@@ -274,24 +284,52 @@ _NAMES_NO_VARIABLE = frozenset({"test", "[", "kill", "type", "which", "whence", 
 _SOCKETS = ("/dev/tcp/", "/dev/udp/")
 
 
+_SHELL_NAMES = frozenset().union(*SHELL_TOOLS.values())
+
+
 def is_shell_tool(agent: str, tool: str) -> bool:
     return tool in SHELL_TOOLS.get(agent, frozenset())
 
 
-def command_text(payload: Any) -> str | None:
-    """The command line from a hook's JSON, or None when there is none.
+def names_shell(tool: str) -> bool:
+    """Whether the name is a shell's, whichever agent or MCP server says it."""
+    return tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1] in _SHELL_NAMES
 
-    Codex sends argv, often `["bash", "-lc", "<script>"]`: that outer shell is the
-    tool's own, so the script inside it is what gets checked."""
+
+def runs_command(tool: str, given: Any) -> bool:
+    """Whether this call runs a command line. `given` is the tool's input, or the whole
+    payload when the hook sent no input. True for a shell's name, and for any tool of the
+    agent's own that is handed a `command` (a background or PowerShell runner this version
+    has not heard of). An MCP tool's `command` may be for another machine or no shell at
+    all: there only the name counts."""
+    if names_shell(tool):
+        return True
+    if tool.startswith("mcp__") or not isinstance(given, dict):
+        return False
+    return isinstance(given.get("command"), str | list) or given_command(given) is not None
+
+
+def command_text(payload: Any) -> str | None:
+    """The command line from a hook's JSON, or None when there is none."""
     if not isinstance(payload, dict):
         return None
     for key in ("tool_input", "toolInput", "input", "args", "arguments", "parameters"):
         block = payload.get(key)
         if isinstance(block, dict) and "command" in block:
-            value = block["command"]
-            break
-    else:
-        return None
+            return _command_line(block["command"])
+    return None
+
+
+def given_command(given: Any) -> str | None:
+    """The same from what runs_command is asked about: the tool's input, or the payload."""
+    if isinstance(given, dict) and "command" in given:
+        return _command_line(given["command"])
+    return command_text(given)
+
+
+def _command_line(value: Any) -> str | None:
+    """Codex sends argv, often `["bash", "-lc", "<script>"]`: that outer shell is the
+    tool's own, so the script inside it is what gets checked."""
     if isinstance(value, str):
         return value
     if isinstance(value, list) and value and all(isinstance(v, str) for v in value):

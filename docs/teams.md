@@ -138,9 +138,9 @@ Open `/admin` while signed in as `OWNER_EMAIL` (in the menu: **Manage people**).
 | **Google accounts** | Each address stays tied to the Google account that first signed in with it. **Reset** one when the address moved to a new Google account, or when its person leaves ([above](#remove-a-person)): that signs it out everywhere, disconnects its assistants, terminals and services, and deletes what is stored for it ([details](self-hosting.md#upgrade-note-addresses-are-tied-to-google-accounts)) |
 | **Notice to everyone** | A short message on every signed-in person's Overview and on the public `/status` page, for when something is wrong or planned |
 | **Encryption key change** | Shown while `ENCRYPTION_KEY_PREVIOUS` is set: re-encrypts what is stored with the new key and says when the old one can go ([how](incident-response.md#replace-encryption_key)) |
-| **Old full-Drive connections** | Revokes Drive connections from older versions that could reach a whole Drive, if any are left |
+| **Old full-Drive connections** | Shown while one is stored: revokes Drive connections from older versions that could reach a whole Drive |
 | **Operations** | Totals for the last 24 hours across everyone: tool calls, refusals, failures, response times. No accounts or file names. What the numbers mean: [operations.md](operations.md#the-operations-numbers) |
-| **Signed records** | Whether records that decide access are signed (they are by default) ([security-details.md](security-details.md#signed-records)) |
+| **Signed records** | Shown while `REQUIRE_SIGNED_RECORDS=0` is set: signs the records that decide access, so the setting can be removed ([security-details.md](security-details.md#signed-records)) |
 
 ## Common questions
 

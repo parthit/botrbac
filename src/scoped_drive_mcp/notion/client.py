@@ -52,6 +52,10 @@ class NotionOAuthError(Exception):
     """The OAuth exchange with Notion failed; the message is safe to show."""
 
 
+class NotionOAuthUnavailableError(NotionOAuthError):
+    """Notion's token endpoint did not answer, or answered 429/5xx."""
+
+
 class NotionApiError(Exception):
     """A Notion API call failed."""
 
@@ -97,7 +101,6 @@ class NotionTokens:
     refresh_token: str | None
     workspace_id: str
     workspace_name: str
-    bot_id: str
 
 
 class NotionOAuth:
@@ -138,7 +141,9 @@ class NotionOAuth:
                 timeout=self.timeout,
             )
         except httpx.HTTPError:
-            raise NotionOAuthError("could not reach Notion") from None
+            raise NotionOAuthUnavailableError("could not reach Notion") from None
+        if resp.status_code >= 500 or resp.status_code == 429:
+            raise NotionOAuthUnavailableError("Notion is not answering right now")
         if resp.status_code != 200:
             raise NotionOAuthError("Notion rejected the connection code")
         try:
@@ -152,7 +157,6 @@ class NotionOAuth:
                 refresh_token=refresh if isinstance(refresh, str) and refresh else None,
                 workspace_id=str(data.get("workspace_id") or ""),
                 workspace_name=str(data.get("workspace_name") or "")[:200],
-                bot_id=str(data.get("bot_id") or ""),
             )
         except (ValueError, KeyError, TypeError, AttributeError):
             raise NotionOAuthError("Notion returned an unexpected response") from None
@@ -197,6 +201,7 @@ class NotionOAuth:
 
 
 class NotionApi(Protocol):
+    def close(self) -> None: ...
     def search(
         self, query: str, cursor: str | None = None, page_size: int = 100
     ) -> dict[str, Any]: ...

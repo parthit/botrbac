@@ -1,7 +1,7 @@
 # Bot RBAC
 
 > An MCP server and web dashboard that limits AI assistants to the Google Drive files (and, optionally,
-> Notion pages and OneDrive items) a person allows. Python 3.12, managed with `uv`, deployed as one Vercel
+> Notion pages and OneDrive items) a person allows. Python 3.12 to 3.14, managed with `uv`, deployed as one Vercel
 > function. A terminal CLI, `botrbac`, limits the tools coding agents on a computer may use.
 
 If you are an AI agent, start with the file for your task. Each is written to be followed step by step.

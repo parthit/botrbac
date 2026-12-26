@@ -62,7 +62,6 @@ PLAN_MAX_OPEN = 20
 PLAN_TTL = 30 * DAY
 MAX_STEP_DETAIL = 1000
 MAX_STEP_RESULT = 2000
-STEP_STATES = ("waiting", "ready", "working", "blocked", "done", "failed", "skipped")
 # check_messages(wait_seconds=…) holds one call open at most this long.
 MAX_WAIT_SECONDS = 20
 # The shared board of one pairing (collab.py): how many notes, and how long one lives.

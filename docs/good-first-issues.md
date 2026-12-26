@@ -12,7 +12,7 @@ so (or the maintainer can file them under the `good first issue` label), then fo
   `object_not_found`, or 400 `validation_error`. The code that allows and reads databases depends
   on the answer, and it has only been run against a fake.
 - **Where:** `src/scoped_drive_mcp/notion/` (`service.py` and `client.py`); item U19 in
-  [audits/AUDIT-2026-12-03.md](audits/AUDIT-2026-12-03.md), still open in the second review.
+  [audits/AUDIT-2026-12-03.md](audits/AUDIT-2026-12-03.md), still open in [the one of 2026-12-07](audits/AUDIT-2026-12-07.md).
 - **Why:** if the answer is 400, a database cannot be allowed or read. You need a free Notion
   workspace and an internal integration; no change to the hosted site.
 - **Done when:** the answer is written in the issue with the request you made, and either a test in
@@ -35,6 +35,6 @@ so (or the maintainer can file them under the `good first issue` label), then fo
   VoiceOver (or NVDA), and write down what does not work.
 - **Where:** the pages are in `src/scoped_drive_mcp/templates/`; `tests/test_a11y_markup.py` pins
   the markup rules already found.
-- **Why:** the second self-review lists Safari and a screen reader as not exercised.
+- **Why:** the self-review of 2026-12-07 lists Safari and a screen reader as not exercised.
 - **Done when:** each problem is an issue with the page, the steps and what was announced or shown.
   No code is needed, though a fix with a markup test is welcome.

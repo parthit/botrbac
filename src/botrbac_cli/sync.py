@@ -3,10 +3,13 @@
 import sys
 from typing import Any
 
+import httpx
+
 from . import chain, policy, state
 from .api import ApiError, NotLoggedIn
 from .hooks import hook_report
 from .queue import SEND_BATCH, AuditQueue
+from .words import count
 
 # Answers that will be the same however often the batch is sent again.
 PERMANENT = frozenset({400, 413, 422})
@@ -32,10 +35,12 @@ def _forget_report() -> None:
     """A refused tools/unguarded report won't be accepted next time either: drop it, so
     each later sync doesn't spend a request (and a warning) on it again. Fresh tools
     are collected again as the gateway sees them."""
-    data = state.read_json("state.json", {}) or {}
-    data.pop("tools", None)
-    data.pop("unguarded", None)
-    state.write_json("state.json", data)
+
+    def change(data: dict[str, Any]) -> None:
+        data.pop("tools", None)
+        data.pop("unguarded", None)
+
+    state.update_json("state.json", change)
 
 
 def _coverage(unguarded: Any) -> dict[str, Any]:
@@ -148,7 +153,8 @@ def _sync(api: Any, queue: AuditQueue) -> dict[str, Any]:
             return {
                 "sent": sent,
                 "waiting": queue.waiting(),
-                "error": str(exc) or "offline",
+                "error": str(exc) or type(exc).__name__,
+                "offline": isinstance(exc, httpx.HTTPError),
                 "policy": bool(fresh),
             }
         queue.mark_sent(ok)
@@ -172,7 +178,7 @@ def _sync(api: Any, queue: AuditQueue) -> dict[str, Any]:
                 }
             queue.mark_rejected(refused)
             print(
-                f"botrbac: the server refused {len(refused)} audit row(s); kept on this "
+                f"botrbac: the server refused {count(len(refused), 'audit row')}; kept on this "
                 "computer (botrbac log, botrbac sync --retry-rejected)",
                 file=sys.stderr,
             )

@@ -46,7 +46,9 @@ def shared_runner(shares: ExternalShares | None) -> RunShared:
 
     def run_shared(method: str, *args: Any) -> dict[str, Any]:
         if shares is None:
-            raise PayloadToolError({"error": "not_configured", "message": "Sharing is not set up."})
+            raise PayloadToolError(
+                {"error": "not_configured", "message": "Sharing is not set up on this server."}
+            )
         principal = current_principal.get()
         email = principal.email if principal else None
         if not email:

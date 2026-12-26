@@ -118,7 +118,7 @@ def hours_pages(kit: Kit) -> HoursPages:
             if about is None:
                 raise HoursError("Choose what the hours are for.")
             if grant.agent_role and what not in FILE_LIST_PARTS:
-                raise HoursError(f"{grant.client_name} is on a file list, so it can't use that.")
+                raise HoursError(f"{grant.client_name} is on a file list, so it can’t use that.")
             window = new_window(
                 what,
                 form.get("start") or "",

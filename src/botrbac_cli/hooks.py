@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, state
-from .coverage import backup_file, installed_command, write_atomic
+from .agents import runs_check
+from .coverage import backup_file, installed_command, json_text, read_settings, write_atomic
 
 # Claude Code hook event -> its matcher (None: the event takes none). All run the same
 # `botrbac check`, which reads the event from the payload: PreToolUse checks the call;
@@ -38,35 +39,14 @@ def hook_command(block_unguarded: bool, agent: str = "claude-code") -> str:
 
 def _ours(entry: Any) -> bool:
     """A hook entry this command added: it runs botrbac's own `check --agent`."""
-    if not isinstance(entry, dict):
-        return False
-    for hook in entry.get("hooks") or []:
-        if not isinstance(hook, dict):
-            continue
-        try:
-            parts = shlex.split(str(hook.get("command", "")))
-        except ValueError:
-            continue
-        runs_botrbac = bool(parts) and (
-            Path(parts[0]).name == "botrbac"
-            or parts[1:3] == ["-m", "botrbac_cli"]
-            or parts[1:4] == ["-P", "-m", "botrbac_cli"]
-        )
-        if runs_botrbac and "check" in parts and "--agent" in parts:
-            return True
-    return False
+    hooks = entry.get("hooks") if isinstance(entry, dict) else None
+    return any(isinstance(h, dict) and runs_check(h.get("command")) for h in hooks or [])
 
 
 def remove_claude_code(path: Path) -> dict[str, Any]:
     """Take out the hooks `install_claude_code` added, leaving everything else."""
-    if not path.exists():
-        return {"file": str(path), "backup": None, "changed": False}
-    before = path.read_text()
-    try:
-        data = json.loads(before or "{}")
-    except ValueError as exc:
-        raise ValueError(f"{path} is not valid JSON; it was left as it is") from exc
-    hooks = data.get("hooks") if isinstance(data, dict) else None
+    data = read_settings(path)
+    hooks = data.get("hooks")
     if not isinstance(hooks, dict):
         return {"file": str(path), "backup": None, "changed": False}
     changed = False
@@ -85,22 +65,14 @@ def remove_claude_code(path: Path) -> dict[str, Any]:
     if not hooks:
         del data["hooks"]
     backup = backup_file(path)
-    write_atomic(path, json.dumps(data, indent=2) + "\n")
+    write_atomic(path, json_text(data))
     return {"file": str(path), "backup": backup, "changed": True}
 
 
 def install_claude_code(path: Path, block_unguarded: bool = True) -> dict[str, Any]:
     """Add (or update) the hooks. Writes, and backs up, only when something changes."""
-    data: dict[str, Any] = {}
-    before = None
-    if path.exists():
-        before = path.read_text()
-        try:
-            data = json.loads(before or "{}")
-        except ValueError as exc:
-            raise ValueError(f"{path} is not valid JSON; it was left as it is") from exc
-        if not isinstance(data, dict):
-            raise ValueError(f"{path} is not a JSON object; it was left as it is")
+    data = read_settings(path)
+    before = json.dumps(data)
     hooks = data.setdefault("hooks", {})
     odd = not isinstance(hooks, dict) or any(
         not isinstance(hooks.get(event) or [], list) for event in EVENTS
@@ -116,12 +88,18 @@ def install_claude_code(path: Path, block_unguarded: bool = True) -> dict[str, A
         entry["hooks"] = [dict(command)]
         entries.append(entry)
         hooks[event] = entries
-    text = json.dumps(data, indent=2) + "\n"
-    if before is not None and json.loads(before or "{}") == data:
+    if json.loads(before) == data:
         return {"file": str(path), "backup": None, "changed": False}
-    backup = backup_file(path) if before is not None else None
-    write_atomic(path, text)
+    backup = backup_file(path)
+    write_atomic(path, json_text(data))
     return {"file": str(path), "backup": backup, "changed": True}
+
+
+def login_note() -> str:
+    """What to add after a hook is installed on a computer nobody is logged in on, or ""."""
+    if state.read_json("credentials.json"):
+        return ""
+    return "Not logged in yet, so every tool is blocked until you run: botrbac login"
 
 
 # ---- is the hook still there? -----------------------------------------------------
@@ -161,11 +139,12 @@ def claude_code_hook_status(cwd: Path | None = None) -> str:
 def expect_hook(agent: str, expected: bool) -> None:
     """Remember that this computer should have the hook, so doctor and the website can
     say when it goes missing. Uninstalling with `hooks remove` clears it."""
-    data = state.read_json("state.json", {}) or {}
-    agents = set(data.get("hooks_expected") or [])
-    agents = agents | {agent} if expected else agents - {agent}
-    data["hooks_expected"] = sorted(agents)
-    state.write_json("state.json", data)
+
+    def change(data: dict[str, Any]) -> None:
+        agents = set(data.get("hooks_expected") or [])
+        data["hooks_expected"] = sorted(agents | {agent} if expected else agents - {agent})
+
+    state.update_json("state.json", change)
 
 
 def hook_report(cwd: Path | None = None) -> dict[str, str]:

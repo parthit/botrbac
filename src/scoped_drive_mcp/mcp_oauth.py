@@ -27,9 +27,10 @@ import logging
 import re
 import secrets
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import batched
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -50,8 +51,9 @@ from .auth import (
 from .config import Role
 from .hours import ALL as ALL_HOURS
 from .hours import Hours, Window
-from .oauth_keys import (  # noqa: F401
+from .oauth_keys import (
     _LIST_BATCH,
+    _LISTED_ALL,
     _SIDE_KEYS,
     _at_key,
     _bounce_key,
@@ -63,6 +65,7 @@ from .oauth_keys import (  # noqa: F401
     _features_key,
     _hours_key,
     _label_key,
+    _of_key,
     _pinned_key,
     _retired_key,
     _revoked_key,
@@ -73,7 +76,7 @@ from .oauth_keys import (  # noqa: F401
     _SideValues,
     _wag_tenant_key,
 )
-from .oauth_records import (  # noqa: F401
+from .oauth_records import (
     APP_ROLES,
     DEFAULT_APP_ROLE,
     AuthorizeError,
@@ -105,14 +108,19 @@ CODE_TTL = 300
 ACCESS_TTL = 3600
 REFRESH_TTL = 30 * 24 * 3600
 MAX_ACCESS_TOKENS = 20
+# How often a refresh reads the grant again when something else changed it at that moment.
+ROTATE_TRIES = 5
 MAX_REDIRECTS = 16
 # Registering stores nothing. The client id is the registration itself (its name, redirect
 # addresses and time), signed with a key derived from SESSION_SECRET, so anyone may register
 # as often as they like without filling the store or pushing anyone else's client out.
 CLIENT_ID_PREFIX = "c1."
 MAX_CLIENT_ID = 2048
-# Approvals whose code was never exchanged that one approval may clean up.
+# Connections nobody can use any more that one run of the daily sweep clears.
 PRUNE_BATCH = 50
+# As many as one approval clears: the person who pressed Allow waits for it. More than the
+# one it adds, so they run out even where the daily sweep is not set up.
+PRUNE_PER_APPROVAL = 2
 # Connections one account may hold, counting approvals still waiting for their code. Every
 # page that lists connections reads all of them, for everyone, so one account must not be
 # able to add without end. Past this, approving a new one disconnects that account's
@@ -361,6 +369,13 @@ def _principal_name(client_name: str) -> str:
 principal_name = _principal_name
 
 
+def _shown(grant: OAuthGrant) -> bool:
+    """Whether a grant is a connection yet. One with no tokens is an approval whose code
+    was never redeemed. A trusted issuer is one from the start: its agents may not have
+    come yet."""
+    return bool(grant.refresh_hash or grant.access_hashes or grant.wag_issuer)
+
+
 class McpOAuth:
     def __init__(
         self,
@@ -411,7 +426,6 @@ class McpOAuth:
         # `signed_in` is optional so a caller can keep the old owner-only check.
         self.signed_in = signed_in
         self.resource = resource_identifier(self.base_url)
-        self.metadata_url = protected_resource_metadata_url(self.base_url)
         # Called with (email, grant_id) after any grant is removed, whatever the reason.
         self.on_revoke: Callable[[str, str], object] | None = None
         # Workload Authorization Grants are accepted only with keys to check them by, and
@@ -439,7 +453,7 @@ class McpOAuth:
         parts = urlsplit(uri)
         host = parts.hostname or uri
         if uri == done_redirect(self.base_url):
-            return RedirectPlatform("this server's test page", host, test=True)
+            return RedirectPlatform("this server’s test page", host, test=True)
         if uri in LOOPBACK_REDIRECT_URIS:
             return RedirectPlatform(REDIRECT_PLATFORMS[uri], parts.netloc, local=True)
         if parts.scheme == "cursor":
@@ -645,7 +659,7 @@ class McpOAuth:
         error = html.escape(request.query_params.get("error", ""))
         page = (
             "<!doctype html><meta charset=utf-8><title>OAuth</title>"
-            f"<p>error: {error}</p><p>Test callback. Do not give this page's address to anyone.</p>"
+            f"<p>error: {error}</p><p>Test callback. Do not give this page’s address to anyone.</p>"
         )
         return HTMLResponse(page, headers=_NO_STORE)
 
@@ -751,16 +765,17 @@ class McpOAuth:
             return None
         return record
 
-    def prune(self, *, now: float | None = None) -> int:
+    def prune(self, *, limit: int | None = None, now: float | None = None) -> int:
         """Remove approvals whose code was never exchanged: the code ended after CODE_TTL,
         so the grant can never get a token. Removed with `revoke`, which also stops an
-        exchange somehow still in flight from putting it back. At most PRUNE_BATCH per
-        call, so clean-up never turns one request into a long one. Returns how many."""
+        exchange somehow still in flight from putting it back. At most `limit` per call
+        (PRUNE_BATCH when not given). Returns how many."""
+        limit = PRUNE_BATCH if limit is None else limit
         current = time.time() if now is None else now
         removed = 0
         try:
             for grant_id, raw in self.store.hgetall(GRANTS_KEY).items():
-                if removed >= PRUNE_BATCH:
+                if removed >= limit:
                     break
                 try:
                     grant = OAuthGrant.from_json(raw)
@@ -802,12 +817,19 @@ class McpOAuth:
         excess = len(mine) - (MAX_GRANTS_PER_ACCOUNT - 1)
         if excess <= 0:
             return
+        # When a connection was last used is in its side key. The record says only when
+        # tokens were last issued, and a trusted issuer's record never says that.
+        seen = read_many(self.store, [(_seen_key(g.id), None) for g in mine])
+        used = {
+            g.id: max(at or "", g.last_used or g.created_at)
+            for g, at in zip(mine, seen, strict=True)
+        }
         mine.sort(
             key=lambda g: (
                 # A trusted issuer keeps no tokens on its record but is in use, not an
                 # approval nobody came back for.
                 bool(g.access_hashes or g.refresh_hash or g.wag_issuer),
-                str(g.last_used or g.created_at),
+                used[g.id],
             )
         )
         for grant in mine[:excess]:
@@ -948,7 +970,7 @@ class McpOAuth:
         self._save_grant(grant)
         self.store.set(_code_key(digest), payload, ex=CODE_TTL)
         # Approvals whose app never came back for its code are cleared here.
-        self.prune()
+        self.prune(limit=PRUNE_PER_APPROVAL)
         return _with_query(
             pending.redirect_uri,
             {"code": code, "state": pending.state, "iss": self.base_url},
@@ -989,7 +1011,7 @@ class McpOAuth:
         if role not in APP_ROLES:
             raise WagError("Choose what these agents may do.")
         if agent_role is not None and ROLE_SLUG.fullmatch(agent_role) is None:
-            raise WagError("That role was not found.")
+            raise WagError("That file list was not found.")
         checked = check_issuer(issuer, self.wag_keys.hosts)
         host = urlsplit(checked).hostname or checked
         grant = OAuthGrant(
@@ -1185,7 +1207,9 @@ class McpOAuth:
         if self.bound_role(form.get("resource")) is None:
             raise TokenError("invalid_target", "resource must be the MCP endpoint")
         digest = hash_token(token)
-        raw = self._consume(_rt_key(digest))
+        # Only read here. The token is spent by the swap in _rotate and by nothing before
+        # it, so a store that fails on the way leaves a token the app can send again.
+        raw = self.store.get(_rt_key(digest))
         if raw is None:
             retired = self.store.get(_retired_key(digest))
             if retired:
@@ -1194,46 +1218,119 @@ class McpOAuth:
             raise TokenError("invalid_grant", "refresh token is not valid")
         try:
             saved = json.loads(raw)
-        except ValueError:
+            grant_id = str(saved.get("grant_id", ""))
+        except (ValueError, AttributeError):
             raise TokenError("invalid_grant", "refresh token is not valid") from None
-        grant = self._grant(str(saved.get("grant_id", "")))
-        if (
-            grant is None
-            or not self._may_act(grant.email)
-            or not _same(grant.client_id, client_id)
-            or grant.refresh_hash is None
-            or not _same(grant.refresh_hash, digest)
-            # A connection refreshes only for the address it was approved for.
-            or form.get("resource") != self.role_resource(grant.agent_role)
-        ):
-            if grant is not None and grant.refresh_hash is not None:
-                if not _same(grant.refresh_hash, digest):
-                    self.revoke(grant.id, reason="refresh_mismatch")
-                else:
-                    # The token itself is current; the request was wrong (another client's
-                    # id, or Drive is disconnected right now). Put it back so the grant is
-                    # not left listed with a refresh token nobody can use.
-                    left = grant.refresh_until - int(time.time())
-                    if left > 0:
-                        self.store.set(_rt_key(digest), raw, ex=left)
-            raise TokenError("invalid_grant", "refresh token is not valid")
-        remaining = grant.refresh_until - int(time.time())
-        if remaining <= 0:
-            self.revoke(grant.id, reason="expired")
-            raise TokenError("invalid_grant", "refresh token is expired")
-        self.store.set(_retired_key(digest), grant.id, ex=remaining)
-        grant.refresh_hash = None
-        return self._issue_tokens(grant, remaining=remaining)
+        return self._rotate(grant_id, digest, client_id, form.get("resource"))
 
-    def _issue_tokens(self, grant: OAuthGrant, remaining: int | None = None) -> dict[str, Any]:
+    def _rotate(
+        self, grant_id: str, digest: str, client_id: str, resource: str | None
+    ) -> dict[str, Any]:
+        """New tokens for the connection whose current refresh token is `digest`.
+
+        One step decides it: the grant changes from naming `digest` to naming the new
+        token, only if nothing changed it meanwhile. Until then nothing is spent, and the
+        new tokens are worth nothing because the grant does not name them. After it the
+        old token counts as used, so seeing it again ends the connection. Of two requests
+        with one token, a single swap succeeds; the other finds that out here and ends
+        the connection too."""
+        for _ in range(ROTATE_TRIES):
+            before = self.store.hget(GRANTS_KEY, grant_id) if grant_id else None
+            grant = self._parse_grant(grant_id, before)
+            if grant is None or before is None:
+                raise TokenError("invalid_grant", "refresh token is not valid")
+            if grant.refresh_hash is not None and not _same(grant.refresh_hash, digest):
+                used = self.store.get(_retired_key(digest)) == grant.id
+                self.revoke(grant.id, reason="refresh_reuse" if used else "refresh_mismatch")
+                raise TokenError("invalid_grant", "refresh token is not valid")
+            remaining = grant.refresh_until - int(time.time())
+            if remaining <= 0:
+                self.revoke(grant.id, reason="expired")
+                raise TokenError("invalid_grant", "refresh token is expired")
+            if (
+                grant.refresh_hash is None
+                or not self._may_act(grant.email)
+                or not _same(grant.client_id, client_id)
+                # A connection refreshes only for the address it was approved for.
+                or resource != self.role_resource(grant.agent_role)
+            ):
+                # The token may be current and only the request wrong (another client's id,
+                # or Drive is disconnected right now): it stays good for a right one.
+                raise TokenError("invalid_grant", "refresh token is not valid")
+            # Before the swap, so a token that was spent is always known to have been.
+            self.store.set(_retired_key(digest), grant.id, ex=remaining)
+            tokens, dropped = self._new_tokens(grant, remaining)
+            if self._swap_grant(grant, before):
+                self._after_rotation(grant, [_rt_key(digest), *map(_at_key, dropped)])
+                return tokens
+            # Changed meanwhile: a role marked on it, a disconnect, or the same token
+            # used by another request. The next round reads which.
+            self._tidy([_at_key(grant.access_hashes[-1]), _rt_key(str(grant.refresh_hash))])
+        # Nothing was spent, so the app may send the same token again.
+        raise TokenError("temporarily_unavailable", "try again in a moment", 503)
+
+    def _swap_grant(self, grant: OAuthGrant, before: str) -> bool:
+        """Save a grant with its new refresh token, only over the text it was read as. A
+        store call whose answer was lost may still have worked, and the store's client may
+        have sent it twice, so "no" and an error are both checked against the grant."""
+        swap = getattr(self.store, "hreplace", None) or self.store.hswap  # type: ignore[attr-defined]
+        failed: Exception | None = None
+        try:
+            if swap(GRANTS_KEY, grant.id, before, grant.to_json()):
+                return True
+        except Exception as exc:
+            failed = exc
+        now = self._grant(grant.id)
+        if now is not None and now.refresh_hash == grant.refresh_hash:
+            return True
+        if failed is not None:
+            raise failed
+        return False
+
+    def _after_rotation(self, grant: OAuthGrant, spent: list[str]) -> None:
+        """What is left once a refresh went through. The app must get its answer, so a
+        store that fails now is only logged: these records are worth nothing already."""
+        self._tidy(spent)
+        try:
+            revoked = self.store.get(_revoked_key(grant.id))
+        except Exception:  # noqa: BLE001 - whoever revokes removes the grant either way
+            logger.warning("could not check a refreshed connection", exc_info=True)
+            return
+        if revoked:
+            self.revoke(grant.id)
+            raise TokenError("invalid_grant", "this connection was removed")
+
+    def _tidy(self, keys: list[str]) -> None:
+        """Delete token records that no grant names, so nothing accepts them."""
+        try:
+            for key in keys:
+                self.store.delete(key)
+        except Exception:  # noqa: BLE001 - they end by themselves
+            logger.warning("could not delete a used token's record", exc_info=True)
+
+    def _issue_tokens(self, grant: OAuthGrant) -> dict[str, Any]:
+        """The first tokens of a connection, for the code from its approval."""
         now = int(time.time())
         if grant.refresh_until <= 0:
             grant.refresh_until = now + REFRESH_TTL
-        if remaining is None:
-            remaining = grant.refresh_until - now
+        remaining = grant.refresh_until - now
         if remaining <= 0:
             self.revoke(grant.id, reason="expired")
             raise TokenError("invalid_grant", "refresh token is expired")
+        tokens, _ = self._new_tokens(grant, remaining)
+        self._save_grant(grant)
+        if self.store.get(_revoked_key(grant.id)):
+            # Revoked while these tokens were being written: that save just put the
+            # grant back. Remove it and the new tokens again.
+            self.revoke(grant.id)
+            raise TokenError("invalid_grant", "this connection was removed")
+        return tokens
+
+    def _new_tokens(self, grant: OAuthGrant, remaining: int) -> tuple[dict[str, Any], list[str]]:
+        """Write the records of a new pair of tokens and name them on `grant`, which the
+        caller saves: they work only once that is done. Also returns the hashes of the
+        access tokens that made room."""
+        now = int(time.time())
         access = secrets.token_urlsafe(32)
         refresh = secrets.token_urlsafe(32)
         access_digest = hash_token(access)
@@ -1246,24 +1343,17 @@ class McpOAuth:
         self.store.set(_at_key(access_digest), payload, ex=access_ttl)
         payload = json.dumps({**claims, "exp": now + remaining}, separators=(",", ":"))
         self.store.set(_rt_key(refresh_digest), payload, ex=remaining)
-        grant.access_hashes.append(access_digest)
-        while len(grant.access_hashes) > MAX_ACCESS_TOKENS:
-            self.store.delete(_at_key(grant.access_hashes.pop(0)))
+        listed = [*grant.access_hashes, access_digest]
+        grant.access_hashes = listed[-MAX_ACCESS_TOKENS:]
         grant.refresh_hash = refresh_digest
         grant.last_used = utc_now()
-        self._save_grant(grant)
-        if self.store.get(_revoked_key(grant.id)):
-            # Revoked while these tokens were being written: that save just put the
-            # grant back. Remove it and the new tokens again.
-            self.revoke(grant.id)
-            raise TokenError("invalid_grant", "this connection was removed")
         return {
             "access_token": access,
             "token_type": "Bearer",
             "expires_in": access_ttl,
             "refresh_token": refresh,
             "scope": SCOPE,
-        }
+        }, listed[:-MAX_ACCESS_TOKENS]
 
     def _require_client(self, client_id: str | None) -> OAuthClientRecord:
         record = self.client(client_id)
@@ -1292,7 +1382,7 @@ class McpOAuth:
             return None
         # Every call pays for this, so the grant and its side keys are one round trip.
         # Nothing read here is used unless the grant below is the one the token names.
-        grant_raw, role, chosen, seen, label, features, hours = read_many(
+        grant_raw, role, chosen, seen, label, features, hours, listed = read_many(
             self.store,
             [
                 (GRANTS_KEY, grant_id),
@@ -1302,6 +1392,7 @@ class McpOAuth:
                 (_label_key(grant_id), None),
                 (_features_key(grant_id), None),
                 (_hours_key(grant_id), None),
+                (_of_key(str(saved.get("email", ""))), grant_id),
             ],
         )
         grant = self._parse_grant(grant_id, grant_raw)
@@ -1317,6 +1408,10 @@ class McpOAuth:
         # Last-use is a side key. Rewriting the grant here races _issue_tokens and can
         # drop a refresh hash or access hash that was saved in between.
         self._note_use(grant.id, seen)
+        if listed is None:
+            # Whatever is used is shown, also one approved by a server from before
+            # connections were listed by account.
+            self._list_grant(grant)
         return Principal(
             # From the registered name, which never changes, so the activity log keeps
             # matching this app after the owner renames it.
@@ -1333,60 +1428,92 @@ class McpOAuth:
         )
 
     def list_grants(self, email: str | None) -> list[GrantView]:
-        if not email:
-            return []
-        grants: list[OAuthGrant] = []
-        for raw in self.store.hgetall(GRANTS_KEY).values():
-            try:
-                grant = OAuthGrant.from_json(raw)
-            except (ValueError, KeyError, TypeError):
-                continue
-            # A grant with no tokens is an approval whose code was never redeemed. A
-            # trusted issuer is listed from the start: its agents may not have come yet.
-            if grant.email == email and (
-                grant.refresh_hash or grant.access_hashes or grant.wag_issuer
-            ):
-                grants.append(grant)
+        """`email`'s connections, newest first, for showing them. Several dashboard pages
+        do, so it reads that account's own list and not everyone's connections."""
         views: list[GrantView] = []
-        # Each grant's side keys, a batch of grants per round trip. Several dashboard
-        # pages list the connections, and one read per key was six round trips per app.
-        for start in range(0, len(grants), _LIST_BATCH):
-            chunk = grants[start : start + _LIST_BATCH]
-            values = read_many(self.store, [r for grant in chunk for r in _side_reads(grant.id)])
-            width = len(_SideValues._fields)
-            for index, grant in enumerate(chunk):
-                side = _SideValues(*values[index * width : (index + 1) * width])
-                label = clean_label(side.label)
-                seen, role, chosen = side.seen, side.role, side.chosen
-                if chosen is not None:
-                    legacy_full = False
-                elif side.pinned is not None:
-                    legacy_full = role == Role.ADMIN.value
-                else:
-                    legacy_full = not grant.roles and role is None
-                views.append(
-                    GrantView(
-                        id=grant.id,
-                        client_name=label or grant.client_name,
-                        created_at=grant.created_at,
-                        last_used=seen
-                        if seen and (grant.last_used or "") < seen
-                        else grant.last_used,
-                        role=self._role_from(grant, role, chosen is not None),
-                        legacy_full=legacy_full,
-                        app_name=grant.client_name,
-                        renamed=label is not None,
-                        agent_role=grant.agent_role,
-                        features=_features_from(side.features, grant.features_saved),
-                        hours=Hours.from_json(side.hours, grant.hours_saved),
-                        ends_at=grant.refresh_until,
-                        wag_issuer=grant.wag_issuer,
-                        wag_tenant=grant.wag_tenant,
-                        wag_agents=tuple(grant.wag_agents),
-                    )
-                )
+        for ids in batched(self._listed(email) if email else [], _LIST_BATCH):
+            reads = [read for one in ids for read in ((GRANTS_KEY, one), *_side_reads(one))]
+            rows = batched(read_many(self.store, reads), 1 + len(_SideValues._fields))
+            for grant_id, (raw, *side) in zip(ids, rows, strict=True):
+                grant = self._parse_grant(grant_id, raw)
+                if grant is not None and grant.email == email and _shown(grant):
+                    views.append(self._view(grant, _SideValues(*side)))
         views.sort(key=lambda item: item.created_at, reverse=True)
         return views
+
+    def grants_by_account(self) -> dict[str, list[GrantView]]:
+        """Everyone's connections, newest first, for the admin's list of people. Reads
+        them all once."""
+        found: dict[str, list[GrantView]] = {}
+        for grants in batched(filter(_shown, self._every_grant()), _LIST_BATCH):
+            reads = [read for grant in grants for read in _side_reads(grant.id)]
+            rows = batched(read_many(self.store, reads), len(_SideValues._fields))
+            for grant, side in zip(grants, rows, strict=True):
+                view = self._view(grant, _SideValues(*side))
+                found.setdefault(grant.email, []).append(view)
+        for views in found.values():
+            views.sort(key=lambda item: item.created_at, reverse=True)
+        return found
+
+    def _every_grant(self) -> Iterator[OAuthGrant]:
+        for raw in self.store.hgetall(GRANTS_KEY).values():
+            try:
+                yield OAuthGrant.from_json(raw)
+            except (ValueError, KeyError, TypeError):
+                continue
+
+    def _listed(self, email: str) -> list[str]:
+        """The ids in `email`'s own list. Only for showing connections: whatever ends,
+        erases or counts them reads every grant, so an id missing here cannot keep one
+        alive. An id whose grant is gone is skipped by whoever reads the grant."""
+        listed = self.store.hgetall(_of_key(email))
+        if _LISTED_ALL not in listed:
+            # The first time, also for an account from before these lists. An approval at
+            # this moment adds itself (_save_grant).
+            mine = {grant.id: "1" for grant in self._every_grant() if grant.email == email}
+            for field in (*mine, _LISTED_ALL):
+                self.store.hset(_of_key(email), field, "1")
+            listed = {**listed, **mine}
+        return [grant_id for grant_id in listed if grant_id != _LISTED_ALL]
+
+    def relist_grants(self) -> int:
+        """Put back any connection missing from its account's list, for the daily sweep.
+        Returns how many were missing."""
+        missing = 0
+        for grants in batched(self._every_grant(), _LIST_BATCH):
+            listed = read_many(self.store, [(_of_key(g.email), g.id) for g in grants])
+            for grant, there in zip(grants, listed, strict=True):
+                if there is None:
+                    self.store.hset(_of_key(grant.email), grant.id, "1")
+                    missing += 1
+        return missing
+
+    def _view(self, grant: OAuthGrant, side: _SideValues) -> GrantView:
+        label = clean_label(side.label)
+        seen, role, chosen = side.seen, side.role, side.chosen
+        if chosen is not None:
+            legacy_full = False
+        elif side.pinned is not None:
+            legacy_full = role == Role.ADMIN.value
+        else:
+            legacy_full = not grant.roles and role is None
+        return GrantView(
+            id=grant.id,
+            client_name=label or grant.client_name,
+            created_at=grant.created_at,
+            last_used=seen if seen and (grant.last_used or "") < seen else grant.last_used,
+            role=self._role_from(grant, role, chosen is not None),
+            legacy_full=legacy_full,
+            app_name=grant.client_name,
+            renamed=label is not None,
+            agent_role=grant.agent_role,
+            features=_features_from(side.features, grant.features_saved),
+            hours=Hours.from_json(side.hours, grant.hours_saved),
+            ends_at=grant.refresh_until,
+            wag_issuer=grant.wag_issuer,
+            wag_tenant=grant.wag_tenant,
+            wag_agents=tuple(grant.wag_agents),
+        )
 
     def revoke_all(self, email: str, *, agent_role: str | None = None) -> tuple[int, int]:
         """End every connection of `email`, including approvals whose code has not been
@@ -1395,10 +1522,11 @@ class McpOAuth:
         that named role: deleting a role must also end an approval its app has not yet
         exchanged, or a later role with the same name would hand it its files.
 
-        A full scan of the grants hash, like `_make_room` and `prune`: grants are not
-        indexed by account. It runs only when a person presses Disconnect all. A second
-        pass catches a connection approved while the first one ran (an approval in
-        another tab); one approved after both passes is a new choice the person made."""
+        A full scan of the grants hash, like `_make_room` and `prune`: an account's own
+        list (`_listed`) could be missing one. It runs only when a person presses
+        Disconnect all. A second pass catches a connection approved while the first one
+        ran (an approval in another tab); one approved after both passes is a new choice
+        the person made."""
         ended = failed = 0
         for _ in range(2):
             found = 0
@@ -1417,7 +1545,7 @@ class McpOAuth:
                         ended += 1
                 except Exception:
                     failed += 1
-                    logging.getLogger(__name__).warning("revoke_all: one connection failed")
+                    logger.warning("could not disconnect one assistant")
             if found == 0 or failed:
                 break
         return ended, failed
@@ -1442,22 +1570,19 @@ class McpOAuth:
             self.store.delete(_rt_key(grant.refresh_hash))
         if grant.code_hash:
             self.store.delete(_code_key(grant.code_hash))
-        self.store.delete(_seen_key(grant.id))
-        self.store.delete(_role_key(grant.id))
-        self.store.delete(_chosen_key(grant.id))
-        self.store.delete(_label_key(grant.id))
-        self.store.delete(_features_key(grant.id))
-        self.store.delete(_hours_key(grant.id))
+        for side_key in _SIDE_KEYS.values():
+            self.store.delete(side_key(grant.id))
         if grant.wag_tenant:
             self.store.delete(_wag_tenant_key(grant.wag_tenant))
         self.store.hdel(GRANTS_KEY, grant.id)
+        self.store.hdel(_of_key(grant.email), grant.id)
         if reason:
             self._audit_ended(grant, reason)
         if self.on_revoke is not None:
             try:
                 self.on_revoke(grant.email, grant.id)
             except Exception:  # noqa: BLE001 - the grant is gone either way
-                logging.getLogger(__name__).exception("oauth_on_revoke_failed")
+                logger.exception("clean-up after an ended connection failed")
         return True
 
     @staticmethod
@@ -1473,7 +1598,7 @@ class McpOAuth:
                 client=grant.client_name,
             )
         except Exception:  # noqa: BLE001 - the connection is ended either way
-            logging.getLogger(__name__).warning("could not audit an ended connection")
+            logger.warning("could not audit an ended connection")
         finally:
             current_actor.reset(token)
 
@@ -1496,15 +1621,6 @@ class McpOAuth:
         if grant.roles or self.strict or chosen:
             return Role.VIEWER.value
         return Role.ADMIN.value
-
-    def _legacy_full(self, grant: "OAuthGrant") -> bool:
-        """Full access only because the app was connected before roles existed, and the
-        owner has not chosen since. True both before and after that role is written down."""
-        if self.store.get(_chosen_key(grant.id)) is not None:
-            return False
-        if self.store.get(_pinned_key(grant.id)) is not None:
-            return self.store.get(_role_key(grant.id)) == Role.ADMIN.value
-        return not grant.roles and self.store.get(_role_key(grant.id)) is None
 
     def pin_legacy_roles(self) -> tuple[int, int]:
         """Write down the role of every app from before apps had roles, and mark its
@@ -1701,10 +1817,6 @@ class McpOAuth:
             if grant.hours_saved or self._mark(grant, "hours_saved"):
                 break
 
-    def display_name(self, grant: "OAuthGrant") -> str:
-        """What to call this connection: the owner's name for it, else the app's own."""
-        return self._label(grant.id) or grant.client_name
-
     def _label(self, grant_id: str) -> str | None:
         return clean_label(self.store.get(_label_key(grant_id)))
 
@@ -1730,12 +1842,6 @@ class McpOAuth:
             return
         self.store.set(_seen_key(grant_id), now, ex=REFRESH_TTL)
 
-    def _displayed_last_used(self, grant: OAuthGrant) -> str | None:
-        seen = self.store.get(_seen_key(grant.id))
-        if seen and (grant.last_used or "") < seen:
-            return seen
-        return grant.last_used
-
     def _grant(self, grant_id: str) -> OAuthGrant | None:
         if not grant_id:
             return None
@@ -1755,7 +1861,18 @@ class McpOAuth:
         return grant
 
     def _save_grant(self, grant: OAuthGrant) -> None:
+        # In the account's list first, so it is there without being shown only if that
+        # failed, and then until its next use or the daily sweep.
+        self._list_grant(grant)
         self.store.hset(GRANTS_KEY, grant.id, grant.to_json())
+
+    def _list_grant(self, grant: OAuthGrant) -> None:
+        """Put a connection in its account's list. The list only decides what is shown
+        (`_listed`), so a store that fails here does not fail the request."""
+        try:
+            self.store.hset(_of_key(grant.email), grant.id, "1")
+        except Exception:  # noqa: BLE001 - see above
+            logger.warning("could not list a connection for its account", exc_info=True)
 
     def _consume(self, key: str) -> str | None:
         return self.store.getdel(key)
