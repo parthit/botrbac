@@ -141,7 +141,9 @@ Request rules never see WebRTC, the browser's calls feature, which can send data
 assistant's tabs, before their first script runs. It knows those pages by a `Server-Timing: botrbac-held`
 line that Chrome adds to the site's answer in those tabs only; the page can see it. The small script that
 looks for it runs in every page that loads while an assistant holds such a tab, and does nothing in yours.
-This is best effort: [what gets round it](#what-it-does-not-do) is listed below. After the assistant leaves,
+From Chrome 157, Tab Guard also adds a `Connection-Allowlist` header to that answer, which has Chrome itself refuse WebRTC on that
+page, in its frames and to the assistant's own scripts; it limits nothing else. A page that was already open has
+neither until it is loaded again: [what gets round this](#what-it-does-not-do) is listed below. After the assistant leaves,
 calls work on that page again once you reload it.
 
 The rules come from `botrbac` on the same computer, over Chrome's native messaging: Chrome starts
@@ -187,7 +189,8 @@ Read this before relying on it. The ones that matter most:
 - For sites that must never be read, install the [Chrome policy](terminal-reference.md#the-chrome-policy) as
   well. It has neither of those two gaps.
 - Look only goes by the kind of request. A plain link that changes something is not stopped.
-- WebRTC is taken away as best effort. A script written to get it back can.
+- On a page that was already open when the assistant took the tab, a script written to get WebRTC back can.
+  Reload the page to close that.
 
 In detail:
 
@@ -217,19 +220,17 @@ In detail:
   pictures, fonts or scripts from elsewhere, because any of those could carry what the page shows out
   in an address. Many sites keep those on other hosts, and look broken until you add them. The popup's
   log names what was blocked.
-- **WebRTC is held as best effort.** Chrome's blocking rules never see it, and Chrome's page policy against
-  it (`webrtc 'block'`) had no effect when tried. In Chromium, taking `RTCPeerConnection` away held for the
-  page itself, its new empty frames and its `srcdoc` frames, and nothing reached the test's server. A web
-  worker has no `RTCPeerConnection` to begin with. What still gets through, and can send what the page shows
-  to any server:
-  - a script that borrows it from a frame with an address that has not loaded yet (tried: it works);
-  - the assistant's own scripts, when it runs them apart from the page's (an extension's content script, or
-    a separate "world" of the debugger; tried: both still have it);
-  - a page that took hold of it, or had a call open, before the assistant took the tab or
-    its role changed (reload the page to end it);
-  - the first page of a tab that a page opens, and a page that the site's service worker answers for itself.
-    Tab Guard removes it there too, but only once it hears of the page, and the page's first script can be
-    faster.
+- **WebRTC is held on pages loaded while the assistant has the tab.** There Chrome itself refuses it, for the
+  page, its frames and the assistant's own scripts (tried in Chromium 157, 159 and 161: nothing reached the test's server).
+  It goes by a `Connection-Allowlist` header that Tab Guard adds to the site's answer. Before
+  Chrome 157 Tab Guard leaves the header out, because 153 to 156 crash the tab over it. There you have only the removal of `RTCPeerConnection`, which a script written to get it back can undo.
+  What still gets through, and can send what the page shows to any server:
+  - **a page that was open before the assistant took the tab, or before its role changed.** `RTCPeerConnection` is
+    taken from it, but a script can borrow it from a frame that has not loaded yet, the assistant's own scripts
+    still have it, and a call that was open goes on. Reload the page to end this;
+  - the first page of a tab that a page opens, and a page that the site's service worker answers for itself:
+    these have no header, and the page's first script can be faster than the removal;
+  - a site that sends a `Connection-Allowlist` of its own that allows WebRTC. Chrome goes by the site's.
 
   A block here is not recorded in Activity. While an assistant holds such a tab, a frame in one of your own
   pages that is cut off from it (`sandbox`, `data:`) has no WebRTC either.
@@ -259,7 +260,8 @@ In detail:
   belong to no tab (a shared worker, the browser's own) are held only when a site the tab has been on
   makes them.
 - **A new tab is held for a moment.** While an assistant holds a tab, a tab you open is held until
-  Chrome says it is yours, which is at once for a link and up to a second and a half for a new tab page.
+  Chrome says it is yours, which is at once for a link and up to a second and a half for a new tab page
+  or, from Chrome 161, a tab another extension opens.
   If its first page was refused in that moment, it is loaded again by itself. A link you open yourself
   from the assistant's tab is held like the assistant's.
 - **It does not hide parts of a page.** On a site the assistant may use, it reads everything you can.
@@ -284,15 +286,14 @@ In detail:
 
 Two tests run a real Chromium (Playwright's, or `CHROMIUM=/path/to/chrome`). CI runs them in their own
 job, **Tab Guard (Chromium)**; `scripts/check`, which needs no browser, leaves them out. In a fresh
-checkout, get Playwright and its Chromium first (the same lines CI runs; nothing is saved to
-`package.json`):
+checkout, get Playwright and its Chromium first, the way CI does:
 
 ```
-npm ci --ignore-scripts
-npm install --no-save --ignore-scripts playwright@1.63.0
-npx --no-install playwright install chromium     # add --with-deps on a bare Linux machine
+tests/browser/install
 node tests/browser/tab_guard/run.mjs      # the extension, the link to botrbac, a stand-in assistant
+node tests/browser/tab_guard/run.mjs webrtc     # one part of it (parts.mjs has their names)
 node tests/browser/tab_guard/pages.mjs    # the website too: role page, botrbac login, Activity
+node tests/browser/tab_guard/all.mjs      # both, in several browsers at once: what CI runs
 node tests/browser/tab_guard/measure.mjs  # not a test: the gap and the cost given above, on your computer
 node tests/browser/tab_guard/pages.mjs --shots   # and retake the pictures on this page
 ```

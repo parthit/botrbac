@@ -81,7 +81,7 @@
       </dl>
     </form>
     {% elif owner_meta %}
-    <p>Your whole My Drive can't be allowed from this request. Deny it, or <a href="/files?request={{ req.id }}">pick a different item</a>.</p>
+    <p>Your whole My Drive can’t be allowed from this request. Deny it, or <a href="/files?request={{ req.id }}">pick a different item</a>.</p>
     {% elif shared_by %}
     <h2 id="not-in-drive">This file isn’t in your Drive</h2>
     <p><b>{{ shared_by }}</b> shares it with you through Mailbox, so your assistant can already read it, with <code>read_file</code> and <code>service="shared"</code>. There is nothing to approve here. Deny this request to close it.</p>

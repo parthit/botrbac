@@ -632,28 +632,32 @@ def test_one_failing_step_stops_neither_the_others_nor_the_reset(
 
 def test_signing_out_takes_the_session_off_the_list() -> None:
     directory, raw = _directory()
+    directory.remember_user(EVE)
     first = directory.open_session(EVE, 3600)
     second = directory.open_session(EVE, 3600)
     directory.close_session(first)
-    assert not directory.session_alive(first, EVE) and directory.session_alive(second, EVE)
+    assert not directory.signed_in(first, EVE) and directory.signed_in(second, EVE)
     assert directory.end_sessions(EVE) == 1
-    assert not directory.session_alive(second, EVE)
+    assert not directory.signed_in(second, EVE)
     assert raw.hgetall(f"{KEY_PREFIX}sessions:of:{EVE}") == {}
 
 
 def test_ending_one_addresss_sessions_leaves_the_others() -> None:
     directory, _raw = _directory()
+    directory.remember_user(EVE)
+    directory.remember_user(OWNER_EMAIL)
     eve = directory.open_session(EVE, 3600)
     owner = directory.open_session(OWNER_EMAIL, 3600)
     assert directory.end_sessions(EVE) == 1
-    assert not directory.session_alive(eve, EVE)
-    assert directory.session_alive(owner, OWNER_EMAIL)
+    assert not directory.signed_in(eve, EVE)
+    assert directory.signed_in(owner, OWNER_EMAIL)
 
 
 def test_the_session_list_is_bounded_and_drops_expired_entries(monkeypatch) -> None:
     from scoped_drive_mcp.store import tenancy
 
     directory, raw = _directory()
+    directory.remember_user(EVE)
     index = f"{KEY_PREFIX}sessions:of:{EVE}"
     monkeypatch.setattr(tenancy, "MAX_SESSIONS", 3)
     now = [1000.0]
@@ -665,7 +669,7 @@ def test_the_session_list_is_bounded_and_drops_expired_entries(monkeypatch) -> N
     # Never more listed than the limit, and a session dropped from the list is ended:
     # the list always covers every session that is open.
     assert len(raw.hgetall(index)) == 3
-    assert [directory.session_alive(s, EVE) for s in sids] == [False, False, True, True, True]
+    assert [directory.signed_in(s, EVE) for s in sids] == [False, False, True, True, True]
     # An entry whose session has run out is cleared at the next sign-in.
     now[0] += 4000
     directory.open_session(EVE, 3600)

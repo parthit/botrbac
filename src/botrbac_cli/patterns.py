@@ -185,11 +185,6 @@ def chain_allows_command(chain: list[list[str]], program: str) -> bool:
 # ---- websites a browser extension may use ----------------------------------------------
 
 
-def is_site_pattern(pattern: str) -> bool:
-    """Any of the three website families."""
-    return pattern.partition("/")[0] in SITE_SERVERS and "/" in pattern
-
-
 def _hosts(patterns: list[str], family: str) -> tuple[list[str], bool]:
     """(the hosts one family's patterns name, whether its `*` is there). A host that is
     not a plain host name (a role saved before these were checked) is left out, never

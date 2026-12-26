@@ -11,31 +11,161 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
-### Highlights
+### Upgrading
 
-A summary; each item is described in full below.
+- `AUTH_MODE` can be deleted from your settings. It is ignored.
+- A script that reads `botrbac` output: messages about what went wrong now go to stderr, and some commands exit with
+  code 1 where they exited with 0. See **Changed**.
 
-- **Fewer tools for your assistant to read:** with only Drive connected, a Read only app now sees 11 tools
-  instead of about 50, and with every service on the list is about 40% smaller.
-- **A simpler dashboard:** far fewer words, every option in view, and one link to connect any
-  assistant.
-- **Your account is yours to end:** delete it, download its data or sign out everywhere, under Settings.
-- **A leak after an account reset is closed:** see **Fixed**.
-- **Terminal and Tab Guard are much harder to get around:** see **Security**.
-- **Easier to judge and to run for a team:** a plain-words FAQ, a guide for running one copy for
-  several people (including removing someone and deleting what is stored for them), and one table of
-  what each connection may reach, what is stored and how to cut it off.
-- **Easier to try:** `scripts/demo.py` runs the real dashboard with made-up data and no Google account.
-- **Clearer `botrbac serve`:** a port already in use, a bad `ENCRYPTION_KEY`, an empty `ALLOWED_EMAILS`
-  on a public server and an `APP_BASE_URL` on another port are each explained with the fix.
-- **More pictures:** diagrams of how a request is checked, a team's setup, pairing, and the Terminal's
-  checks, and screenshots of the admin page, assistants, file lists, sharing and setup.
-- **Security:** fixes from a red-team self-review; see **Security**.
-- **Keys (experimental, off by default):** keep an API key in the Vault as one assistants use and never
-  read, and let an assistant call its API without ever holding the key.
+### Security
+
+- Terminal: **Protected files** reads a command the same way in every agent's shell. Before, Cursor's shell was not read as
+  one, nor was any tool of the agent's own that botrbac does not know by name, so there `rm -rf ~/.cursor` and
+  `echo x >> ~/.bashrc` passed under a role that allows the shell. A relative path is also read against the folder the
+  call says it runs in, and a Codex patch against the files its headers name.
+- **Keys:** blocking an endpoint, forgetting it, or going back to read calls only now holds even when a call to it is
+  still waiting for an answer. Before, that call's end could switch it back on.
 
 ### Added
 
+- `/.well-known/security.txt` says where to report a security problem: GitHub's private form, and `CONTACT_EMAIL` when
+  it is set.
+
+### Changed
+
+- The home and sign-in pages are shorter, and say what each connection opens to Bot RBAC.
+- The switches under **Connections**, **Assistants** have the names the consent page and the docs use: Plans, board and
+  checkouts; Shared with me; Act on X for you; Keys; Vault; Save to Vault.
+- Terminal's **Agent activity** offers **Record commands** in one place, under Recording, exports and webhook.
+- `/admin` shows **Old full-Drive connections** and **Signed records** only when there is something to do there.
+- The admin page and every page that lists your assistants open faster on a server with many accounts.
+- Gmail search over several labels asks Gmail for far fewer messages, so it answers sooner.
+- Error messages say "file list" where they still said "role", and name a part that is off the same way everywhere:
+  "Sharing is not set up on this server."
+- `botrbac servers add` no longer replaces a server of the same name: it says so and names the command that removes the
+  old one. `servers remove` of a name that is not there exits with code 1, and `--url` must be a web address.
+- `botrbac sync` says `Offline` only when the website could not be reached, and `Not sent` when it answered but did not
+  take the rows. It exits with code 1 when the role could not be fetched.
+- `botrbac status` without a saved role says that every tool is blocked and names `botrbac sync`. In `--json`,
+  `policy_age_seconds` is then `null` and `fix` names the command. `botrbac roles --json` prints a JSON error when it has
+  nothing to list.
+- Messages about what went wrong go to stderr, and `botrbac vm --help` lists only the commands a person runs.
+- `botrbac hooks install` says when nobody is logged in yet, and `botrbac wrap` says whether it added the gateway.
+- CI also checks the sandbox image's packages for known vulnerabilities.
+- **CI: pull requests no longer wait for a macOS runner.** "CLI tests and install (macOS)" runs on
+  `main`, every week, before a release and when you run CI by hand on a branch, and shows as skipped on
+  a pull request. Waiting for a free macOS runner often took longer than all the other jobs together,
+  and turned runs red when none came.
+
+### Fixed
+
+- Mailbox plans: two step updates on one plan at the same moment no longer lose one of them. On a
+  serverless deployment the two can land on different servers, where the process lock did not reach;
+  each save is now a compare-and-set in the store that reads the plan again when it changed meanwhile.
+  A hand-off the hourly limit refuses still leaves the plan as it was. A plan is now kept for 30 days
+  from when it was started, not from its last change.
+- Mailbox plans: a step's `owner` of `me` or `them` always means the caller or the other assistant, even
+  for an assistant whose name is "Them" or "Me" (before, such a name could flip who owned the step). A
+  name both assistants share is refused with a hint to use `me` or `them`, and `Me` and `Them` in
+  capitals are accepted.
+- A Google Drive call that gets no answer fails within the function's time limit, so the assistant is told to try again
+  instead of losing the connection.
+- When Google Drive does not answer while a new file is being made, the request is no longer sent again, which could
+  make the file twice. The assistant is told to look in the folder before it creates the file again.
+- When the database accepts a connection and never answers, a page or an assistant's call now fails within
+  seconds instead of waiting until the host stops it, also when many requests wait at once. `/health/ready` then
+  answers 503 after about 5 seconds on Upstash and 10 on Postgres.
+- An assistant is no longer disconnected when the database fails while its sign-in is being renewed. It can try again
+  with the same token. A token that was already used still ends the connection.
+- **Keys**: when an API did what it was asked and the database then fails, the assistant gets the API's answer instead
+  of an error that makes it call again.
+- Terminal: a computer with many unsent Activity rows could never finish sending them when the database was
+  slow. An upload of 500 rows now takes about a second or two there.
+- **Allow** no longer takes many seconds when other people left requests to connect unfinished.
+- When Notion's sign-in service is down, assistants are told to try again later. They were told that you had to
+  reconnect Notion.
+- Notion tools say when Notion is not connected. They said the page was not allowed.
+- A Notion page shows where it holds content nested deeper than Bot RBAC reads. A Notion or OneDrive search says when
+  there was more than it read.
+- Gmail messages in HTML that never closes its `<head>` are no longer empty.
+- When an account reaches its limit of connections, a trusted agent platform in daily use is no longer the first one
+  dropped. The one unused for longest goes first.
+- `read_drop` no longer offers an offset it does not take. It points to `download_drop` for the rest of a long file.
+- Files, OneDrive: an id that Microsoft cannot read is refused in words, instead of saying OneDrive did not answer.
+- `list_folder` keeps one order across pages, so a long folder no longer repeats or skips items.
+- Activity says that a connection ended because connections last 30 days.
+- Ctrl-C under `botrbac run` and `botrbac vm run` goes to the agent. It used to be killed a moment later, in the middle
+  of what it was saving.
+- `botrbac servers add` and `botrbac wrap` no longer drop your other servers when `config.json` is damaged: they name the
+  file and how to fix it, and leave it alone. `wrap` saves your servers before it changes the agent's file.
+- A second backup of an agent's settings in the same second no longer replaces the first, which held your own file.
+- Two `botrbac` processes saving at once, such as a gateway and `botrbac sync`, no longer lose each other's change.
+- When a finished MCP call cannot be recorded, for example on a full disk, the agent gets the call's result instead of an
+  error that makes it run the call again.
+- `botrbac chrome-policy` and `botrbac doctor` print an install command that keeps the extensions, browser and format you
+  asked for. The command they printed made a policy for Claude in Chrome only.
+- A settings file that is not valid JSON or UTF-8, a folder that cannot be written, an address that is not a Bot RBAC
+  website and Ctrl-C end in one plain line instead of a traceback. Letters such as é in an agent's settings stay as they
+  are.
+- The install script stops when uv cannot be downloaded, and says so. It went on and failed later with another reason.
+- Tab Guard: a tab another extension opens for you no longer stays on an error page in Chrome 161. With **Only these
+  sites** or **Never on these sites**, such a tab was refused its first page while an assistant was working and never
+  loaded again. It now loads within about two seconds.
+
+### Removed
+
+- `AUTH_MODE`. It had one possible value.
+- Support for Mailbox messages and sent files stored by a version before 0.3.0. They expire within 14 days: upgrade
+  through 0.3.0 if any are still waiting.
+
+## [0.4.0] - 2026-12-25
+
+### Highlights
+
+A summary; each item is described in full below. **If you use Terminal, update:** 0.3.0 can be made to run
+programs a role does not list. 0.4.0 closes the ways we found; what it still can't guarantee is in
+[docs/terminal-reference.md](docs/terminal-reference.md#what-it-can-and-cannot-guarantee).
+
+- **Terminal and Tab Guard are much harder to get around:** see **Security**.
+- **You are told when a computer is out of date,** on the Terminal page and by `botrbac doctor`.
+- **A leak after an account reset is closed:** see **Fixed**.
+- **Vault, Keys and Hours (experimental):** keep a key, password or small file for your assistants, let one
+  call an API without ever holding the key, and limit any of it to set times.
+- **Tab Guard (experimental):** limits for an assistant working in your own browser.
+- **A simpler dashboard:** far fewer words, every option in view, and one link to connect any assistant.
+- **Fewer tools for your assistant to read:** with only Drive connected, a Read only app now sees 11 tools
+  instead of about 50, and with every service on the list is about 40% smaller.
+- **Your account is yours to end:** delete it, download its data or sign out everywhere, under Settings.
+- **Easier to run and to try:** guides for teams and everyday problems, clearer `botrbac serve` errors, and
+  `scripts/demo.py`, which runs the real dashboard with made-up data and no Google account.
+
+### Upgrading
+
+No setting has to be added. Check these:
+
+- **Terminal, on every computer:** run the site's install command again. `uv tool upgrade` does not move a
+  pinned install.
+- **Tool roles that list `cmd/` programs are stricter.** A role that allows `timeout`, `flock`, `taskset`,
+  `unbuffer`, `systemd-run`, `pkexec`, `doas`, `chroot`, `busybox` or `chronic` must now also list the programs
+  they start. Several git commands and options are refused. See **Changed** and **Security**.
+- **An MCP server you named `site`, `site-off`, `site-read` or `tab-guard`** is now checked as
+  `<name>-upstream/…`. Change the roles that name its tools.
+- **Everyone is signed out of the dashboard once.**
+- **Files attached to messages before the upgrade can't be opened.** Save the ones you need first.
+- **Assistants show the new tool list** in a new chat, or after you reconnect Bot RBAC in the app. The old tool
+  names still work.
+- **Postgres on another computer without TLS:** add `sslmode=disable` to `DATABASE_URL`, or better, turn TLS on.
+  Without an `sslmode`, the server now insists on TLS.
+- **Moved from Redis to Postgres?** Remove the Redis variables; until then each start logs a warning.
+- **`botrbac serve` with a `.env` in the current folder:** the file must be yours and private
+  (`chmod 600 .env`), or named with `--env-file`.
+- **Sandbox VM:** rebuild the image.
+
+### Added
+
+- **A computer with an old botrbac is marked Out of date.** The Terminal page and `botrbac doctor` say when
+  the release on a computer is older than the website's, and how to update it. A computer now sends its release each
+  time it fetches its role. [docs/terminal-reference.md](docs/terminal-reference.md#which-version-gets-installed)
 - **A number on the app's icon.** With push notifications on, Bot RBAC on your Home Screen shows how many
   things wait in your Inbox, like other apps.
 - **Hours:** let one assistant use something only at set times, such as one API key from 05:00 to 05:05 each day.
@@ -382,6 +512,7 @@ A summary; each item is described in full below.
 
 ### Fixed
 
+- Vault: two items can no longer get the same name when an assistant saves one at the moment you add one.
 - On a phone, the tabs in Inbox and the other pages sit on one line across the page. Inbox showed two.
 - The public self-hosting guide's commands for running a copy on your computer printed the secrets without
   saving them, so the site never finished setting up. It also said there were no releases yet.
@@ -436,8 +567,9 @@ A summary; each item is described in full below.
   a repeated key from the check that takes it out.
 - **Terminal: a program that is a link can't be replaced through it.** On a system that links `ls` or `git` to
   a file elsewhere (Homebrew, newer Ubuntu), an agent with the rights could write over the real file.
-- Tab Guard: under **Look only** and **Only these sites**, pages in the assistant's tab can no longer use WebRTC. Best
-  effort: [docs/tab-guard.md](docs/tab-guard.md) lists what gets round it.
+- Tab Guard: under **Look only** and **Only these sites**, pages in the assistant's tab can no longer use WebRTC. On
+  a page loaded while the assistant has the tab, Chrome 157 and later refuse it themselves, also to a script
+  that borrows it from a frame and to the assistant's own. [docs/tab-guard.md](docs/tab-guard.md) lists what is left.
 - Text from files, mail, pages and messages is marked with a random id in its start and end markers, so it cannot
   fake the end of its block. Names with hidden characters or line breaks are cleaned.
 - What an API puts in its headers, the descriptions of Vault items an assistant saved, and other assistants' status
@@ -1416,7 +1548,7 @@ A summary of this release; each item is described in full below.
   `--callback-port 8787`. Without it Claude Code signs in on a random local port, which the server
   refuses, so the documented recipe could never finish. The command is shown only when the site has
   `OAUTH_LOOPBACK_CALLBACK` on; otherwise the page says so and offers `claude mcp add --web`, which adds
-  the address as a claude.ai connector. See [roles.md](docs/roles.md#use-a-role-from-claude-code).
+  the address as a claude.ai connector. See [roles.md](docs/roles.md#use-a-file-list-from-claude-code).
 - Files: a folder opened from the Allowed tab now has a way back. Google lets Bot RBAC open only the
   items you picked, so the folder above a picked one usually can't be read and the breadcrumb showed
   just the folder's own name. It now starts with **All files** (the top of Files) and `…` for the
@@ -1522,7 +1654,7 @@ A summary of this release; each item is described in full below.
   read, so the next scheduled check no longer repeats them. It reads the thread with `get_thread` (by
   `msg_id`) when a message answers an earlier one.
 - `reply` by `msg_id` marks the message it answers as read and says so in `marked_read`.
-- [docs/roles.md](docs/roles.md#roles-that-message-each-other) no longer suggests one assistant answers
+- [docs/roles.md](docs/roles.md#file-lists-that-message-each-other) no longer suggests one assistant answers
   another on its own: each request waits for the human's yes, as the mailbox's handling rule says.
 
 - README: leads with the Google Drive allowlist, says what to know before trusting the hosted site, and
@@ -1573,7 +1705,7 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/compare/v0.3.0...main
-[0.3.0]: https://github.com/parthit/botrbac/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.2.0
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.4.0...main
+[0.4.0]: https://github.com/parthit/botrbac/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.3.0
 [0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0

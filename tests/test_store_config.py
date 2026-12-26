@@ -14,6 +14,7 @@ import secrets
 import threading
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -214,6 +215,8 @@ def test_redis_store_calls(monkeypatch) -> None:
     calls = []
 
     class FakeRedis:
+        _http = SimpleNamespace(_client=SimpleNamespace(timeout=None))
+
         def __init__(self, **kwargs):
             calls.append(("init", kwargs))
 
@@ -607,19 +610,9 @@ def test_build_store_warns_while_both_stores_are_configured(monkeypatch, caplog)
     assert "secret-token" not in caplog.text
 
 
-def test_the_upstash_client_never_retries_a_command(monkeypatch) -> None:
+def test_the_upstash_client_never_retries_a_command() -> None:
     """Red-team S7: a retried SET NX, GETDEL or EVAL can report the wrong outcome."""
-    import upstash_redis
-
-    seen: dict[str, object] = {}
-
-    def fake(**kwargs):
-        seen.update(kwargs)
-        return object()
-
-    monkeypatch.setattr(upstash_redis, "Redis", fake)
-    RedisStore("https://x.upstash.io", "tok")
-    assert seen["rest_retries"] == 0
+    assert RedisStore("https://x.upstash.io", "tok")._redis._http._retries == 0
 
 
 @pytest.mark.parametrize(
@@ -660,6 +653,8 @@ def test_postgres_tls_follows_the_libpq_environment(monkeypatch) -> None:
 def test_postgres_tls_default_reaches_the_driver(monkeypatch) -> None:
     import psycopg
 
+    from scoped_drive_mcp.store.pg_connection import Connection
+
     seen: dict[str, object] = {}
 
     def refuse(url, **kwargs):
@@ -667,7 +662,7 @@ def test_postgres_tls_default_reaches_the_driver(monkeypatch) -> None:
         raise psycopg.OperationalError("no")
 
     monkeypatch.delenv("PGSSLMODE", raising=False)
-    monkeypatch.setattr(psycopg, "connect", refuse)
+    monkeypatch.setattr(Connection, "connect", refuse)
     with pytest.raises(psycopg.OperationalError):
         PostgresStore("postgresql://u:p@db.example.com/x")._connect()
     assert seen["sslmode"] == "require"
@@ -720,13 +715,13 @@ def _fake_grant(monkeypatch, granted: str, token: str = "at-new"):  # noqa: S107
 
 @pytest.mark.parametrize("extra", NEWLY_REFUSED)
 def test_refresh_refuses_a_token_with_an_extra_scope(monkeypatch, extra) -> None:
-    """Every refresh, including the GOOGLE_OAUTH_REFRESH_TOKEN path (build_credentials)."""
+    """Every refresh, whichever sign-in the token came from."""
     from google.auth import exceptions
 
-    from scoped_drive_mcp.drive_client import build_credentials
+    from scoped_drive_mcp.drive_client import oauth_credentials
 
     _fake_grant(monkeypatch, f"{DRIVE_FILE} {extra}")
-    creds = build_credentials(make_settings())
+    creds = oauth_credentials(make_settings(), "1//rt")
     with pytest.raises(exceptions.RefreshError):
         creds.refresh(None)
     assert creds.token is None
@@ -789,10 +784,10 @@ def _spy_on_token(creds) -> list:
 def test_a_refused_token_is_never_set_on_the_shared_credentials(monkeypatch) -> None:
     from google.auth import exceptions
 
-    from scoped_drive_mcp.drive_client import build_credentials
+    from scoped_drive_mcp.drive_client import oauth_credentials
 
     _fake_grant(monkeypatch, f"{DRIVE_FILE} {NEWLY_REFUSED[0]}", token="at-wide")
-    creds = build_credentials(make_settings())
+    creds = oauth_credentials(make_settings(), "1//rt")
     seen = _spy_on_token(creds)
     errors: list = []
 

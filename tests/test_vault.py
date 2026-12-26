@@ -4,6 +4,7 @@ request for one is."""
 
 import base64
 import json
+import threading
 from dataclasses import replace
 
 import pytest
@@ -11,6 +12,7 @@ from cryptography.fernet import Fernet
 
 from scoped_drive_mcp.hours import Hours
 from scoped_drive_mcp.item_vault import (
+    ADDING_KEY,
     INDEX_KEY,
     LOG_KEY,
     MAX_ITEMS,
@@ -119,6 +121,52 @@ def test_names_are_unique_whatever_the_case(vault) -> None:
     with pytest.raises(VaultError) as exc:
         vault.add("API_KEY", text="two")
     assert exc.value.code == "name_taken"
+
+
+def test_a_name_is_taken_once_when_two_are_added_at_the_same_moment(clock) -> None:
+    """An assistant saves a name while the person's own item of that name is half added:
+    its name was checked, and nothing lists it yet."""
+    refusals: list[str] = []
+
+    def assistant_saves() -> None:
+        try:
+            vault.save_for_assistant("API_KEY", "", SAVER, text="theirs")
+        except VaultError as exc:
+            refusals.append(exc.code)
+
+    other = threading.Thread(target=assistant_saves)
+
+    class Meanwhile(MemoryStore):
+        def set(self, key: str, value: str, ex: int | None = None) -> None:
+            if key.startswith(VALUE_PREFIX) and other.ident is None:
+                other.start()
+                other.join(0.3)  # long enough to finish, were it not made to wait
+            super().set(key, value, ex)
+
+    store = Meanwhile()
+    vault = ItemVault(store, KEY, owner=lambda: "owner@example.com", now=clock)
+    mine = vault.add("Api_Key", text="mine")
+    other.join(10)
+    assert refusals == ["name_taken"]
+    assert [i.id for i in vault.items()] == [mine.id]
+    assert store.get(ADDING_KEY) is None
+
+
+def test_adding_gives_up_when_another_add_never_ends(store, clock) -> None:
+    waits: list[float] = []
+    vault = ItemVault(store, KEY, owner=lambda: "a@example.com", now=clock, sleep=waits.append)
+    store.set_if_absent(ADDING_KEY, "someone else", ex=30)
+    with pytest.raises(VaultError) as exc:
+        vault.add("K", text="v")
+    assert exc.value.code == "busy" and waits
+    assert vault.items() == [] and store.get(ADDING_KEY) == "someone else"
+
+
+def test_an_add_that_is_refused_lets_the_next_one_in(vault, store) -> None:
+    vault.add("K", text="v")
+    with pytest.raises(VaultError):
+        vault.add("k", text="v")
+    assert store.get(ADDING_KEY) is None
 
 
 def test_limits_on_size_and_count(vault) -> None:
@@ -464,6 +512,65 @@ def test_readers_that_cannot_be_read_mean_nobody(vault, store) -> None:
     store.hset(INDEX_KEY, item.id, json.dumps({**raw, "readers": "everyone"}))
     assert vault.get(item.id).readers == []
     assert refused(vault, item.id) == "vault_item_unavailable"
+
+
+def store_without(store, item_id: str, *fields: str, **changed) -> None:
+    """The item's record as a version of Bot RBAC without `fields` wrote it."""
+    raw = json.loads(store.hget(INDEX_KEY, item_id)) | changed
+    record = {k: v for k, v in raw.items() if k not in fields}
+    store.hset(INDEX_KEY, item_id, json.dumps(record, separators=(",", ":"), sort_keys=True))
+
+
+def test_a_record_without_a_newer_field_is_read_and_changed(vault, store) -> None:
+    item = vault.add("K", text="v", max_reads=2)
+    store_without(store, item.id, "api")
+    assert vault.read_for_assistant(item.id, "why", BOT)["value"] == "v"
+    after = vault.get(item.id)
+    assert after.reads == 1 and after.reads_left == 1
+
+    store_without(store, item.id, "api")
+    assert vault.set_paused(item.id, True).paused
+    assert refused(vault, item.id) == "vault_item_unavailable"
+
+
+def test_a_record_without_a_newer_field_still_ends(vault, store, clock) -> None:
+    kept = vault.add("KEPT", text="v")
+    ended = vault.add("ENDED", text="v", expires_at="2026-12-19T11:00:00+00:00")
+    store_without(store, ended.id, "api")
+    clock.now = "2026-12-20T10:00:00+00:00"
+    assert {i.name: i.erased for i in vault.items()} == {"KEPT": None, "ENDED": "expired"}
+    assert store.get(VALUE_PREFIX + ended.id) is None
+    assert vault.read_for_assistant(kept.id, "why", BOT)["value"] == "v"
+
+
+def test_readers_that_cannot_be_read_are_chosen_again(vault, store) -> None:
+    item = vault.add("K", text="v")
+    store_without(store, item.id, readers="everyone")
+    assert vault.set_readers(item.id, [BOT.grant]).readers == [BOT.grant]
+    assert vault.read_for_assistant(item.id, "why", BOT)["value"] == "v"
+
+
+@pytest.mark.parametrize("during", ["read", "edit"])
+def test_a_change_made_meanwhile_is_never_written_over(vault, store, monkeypatch, during) -> None:
+    item = vault.add("K", text="v", max_reads=5)
+    store_without(store, item.id, "api")
+    real_swap, raced = store.hswap, []
+
+    def swap_after_a_pause(key, field, old, new):
+        if not raced:
+            raced.append(old)
+            # Someone else's write lands between this one's look at the item and its swap.
+            store_without(store, item.id, paused=True)
+        return real_swap(key, field, old, new)
+
+    monkeypatch.setattr(store, "hswap", swap_after_a_pause)
+    if during == "read":
+        assert refused(vault, item.id) == "vault_item_unavailable"
+        assert vault.get(item.id).reads == 0
+    else:
+        vault.describe(item.id, "new words")
+        assert vault.get(item.id).description == "new words"
+    assert raced and vault.get(item.id).paused
 
 
 # ---- the role map -------------------------------------------------------------------------

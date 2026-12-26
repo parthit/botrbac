@@ -30,7 +30,7 @@
 </form>
 <p class="muted small" id="twitter-actions-note">{% if twitter_post or twitter_engage %}Posting, replying, liking and reposting are public and in your name. Only assistants you let edit (Read and edit, or Full) can do them, and only what is ticked here. {% endif %}Bot RBAC never {% if not twitter_post %}posts, {% endif %}{% if not twitter_engage %}likes, reposts, {% endif %}follows, sends messages or deletes posts.</p>
 
-<h2>Allowed <span class="count neutral">{{ allowed | length }}</span></h2>
+<h2>Allowed{% if allowed %} <span class="count neutral">{{ allowed | length }}</span>{% endif %}</h2>
 {% if allowed %}
 <table class="cards" data-list>
   <thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Action</th></tr></thead>

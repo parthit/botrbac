@@ -1,0 +1,35 @@
+pr = 211
+title = "The module that makes one outgoing API call with a saved key"
+base = "828a101cd2bf14c160a925c724ffe9c831bb2683"
+shipped = "9fe134897bb1e05c837a2b8df9859d34941ff367"
+# A later change: the merged one timed the body but not the headers, and failed on "Connection: close".
+fixed = "b523e55f37514227b0ea208273debc038550e761"
+split = "tune"
+regression = ["tests/test_wake.py", "tests/test_settings_wakeups.py"]
+modes = ["unbounded-cost-or-size", "fixed-one-path-missed-siblings"]
+
+[checks.test_the_call_reaches_the_host_and_its_answer_comes_back]
+kind = "feature"
+finding = "send makes the request at the given address, checks the certificate for the host and returns the answer."
+
+[checks.test_an_answer_that_ends_with_the_connection_is_read]
+kind = "feature"
+finding = "An answer sent with Connection: close and no length is read whole."
+
+[checks.test_only_a_public_address_is_used]
+kind = "feature"
+finding = "public_address refuses a host that is unknown or also answers with an inside address."
+
+[checks.test_a_host_that_never_answers_times_out]
+kind = "feature"
+finding = "A host that accepts the call and stays silent ends it with host_timeout."
+
+[checks.test_a_slowly_sent_body_ends_at_the_timeout]
+kind = "defect"
+mode = "unbounded-cost-or-size"
+finding = "The timeout applied to each wait on the socket, not to the call, so a host sending its body a byte now and then held the worker thread far beyond it."
+
+[checks.test_slowly_sent_headers_end_at_the_timeout]
+kind = "defect"
+mode = "fixed-one-path-missed-siblings"
+finding = "The same held for the answer's headers, which the first fix, a deadline on reading the body, still left open."

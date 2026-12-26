@@ -19,59 +19,26 @@ allowance runs out after some text was read, that text is returned marked trunca
 
 This module chooses the extractor (`document_kind`, `extract`). The extractors are in
 extract_pdf.py, extract_ooxml.py and extract_legacy.py, and what they share is in
-extract_budget.py. The names they define stay importable from here, except the work
-allowances: each of those is only in the module that reads it.
+extract_budget.py.
 """
 
-from .extract_budget import (  # noqa: F401
+from .extract_budget import (
     Extracted,
     ExtractError,
-    _add_block,
-    _Budget,
-    _clip,
-    _OutOfBudget,
     _sniff_kind,
     clean_text,
 )
-from .extract_legacy import (  # noqa: F401
-    _clean_word_chars,
+from .extract_legacy import (
     _doc,
-    _doc_text,
-    _mostly_text,
     _rtf,
-    _rtf_text,
 )
-from .extract_ooxml import (  # noqa: F401
+from .extract_ooxml import (
     _docx,
-    _join_cells,
-    _load_workbook,
-    _local,
-    _MeteredReader,
-    _MeteredZip,
-    _open_zip,
-    _part_blocks,
-    _part_text,
     _pptx,
-    _slide_names,
-    _unique_sheets,
-    _workbook_tabs,
     _xlsx,
-    _xml_events,
-    read_xlsx_tabs,
-    xlsx_tabs,
 )
-from .extract_pdf import (  # noqa: F401
-    _cut_pdf_string,
-    _is_pdf_string,
+from .extract_pdf import (
     _pdf,
-    _pdf_entry,
-    _pdf_items,
-    _pdf_object,
-    _pdf_resources,
-    _pdf_stream_size,
-    _PdfPages,
-    _PdfStop,
-    _watch_parsing,
 )
 
 MIME_KIND: dict[str, str] = {

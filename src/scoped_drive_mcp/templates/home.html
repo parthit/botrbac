@@ -13,76 +13,69 @@
 {% endblock %}
 {% block content %}
 <section class="hero">
-  <h1>Pick what agents see.<br>Refuse the rest.</h1>
-  <p class="sub">You pick what your AI assistants may use; everything else is refused. Claude, ChatGPT or Grok open only the Google Drive, Notion and OneDrive files you allow.</p>
-  {#- Google asks for the data disclosure right before the sign-in button: keep it there. -#}
-  <p class="disclosure short">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick.</p>
-  <div class="ctas">
-    {% with href="/login", track="Sign in: hero" %}{% include "_google_button.html" %}{% endwith %}
-    <a class="btn ghost cta-more" href="/docs/how-it-works" data-track="See how it works">See how it works</a>
-  </div>
-  <p class="cost-note">Free and open source · MIT licence · <a href="{{ site.repo_url }}" rel="noopener" data-track="GitHub: hero">Read the code</a></p>
-  <ul class="trust">
-    <li><i class="sq" aria-hidden="true"></i><span><b>You choose the files and tools.</b> Nothing else is reachable through Bot RBAC.</span></li>
-    <li><i class="sq ok" aria-hidden="true"></i><span><b>Checked on every call.</b> The rest is refused and logged.</span></li>
-  </ul>
-  <details class="disclosure exact" id="exactly" data-track="Exactly what Bot RBAC can see">
-    <summary>Exactly what Bot RBAC can see</summary>
-    <p>Signing in asks Google only for your email. Connecting Google Drive is a separate step: Google then lets Bot RBAC open only the files and folders you pick in Google’s file picker, plus files it creates for you. The rest of your Drive stays closed to it. Of the files you pick, your assistant can open only the ones on your Allowed list. Notion and OneDrive are optional, each with its own permission screen and its own list. Files an assistant reads go only to the assistants you connect. Bot RBAC does not keep, sell, use for ads or train AI models on them. The assistant’s maker receives what it reads, and its own terms and settings decide what happens to it there.</p>
-    <p>Terminal is separate. The <code>botrbac</code> command on your computer checks each tool call against that computer’s role and sends the activity log to your account. A computer is added only when you approve its code in the browser.</p>
-  </details>
-</section>
-
-<section class="audience" aria-labelledby="who-for">
-  <h2 class="section-title" id="who-for">Who is it for?</h2>
-  <div class="products three">
-    <article class="card product" id="files">
-      <h3>People who connect assistants to their files</h3>
-      <p>Add one address to Claude, ChatGPT, Grok or Cursor. It opens only the Google Drive files on your list, and asks you for anything else.</p>
-    </article>
-    <article class="card product" id="terminal">
-      <h3>Developers running coding agents</h3>
-      <p>Claude Code, Codex, Cursor or Gemini CLI run behind a tool role you set here. Tools and programs outside it are blocked and logged.</p>
-    </article>
-    <article class="card product" id="people">
-      <h3>Teams that share with each other</h3>
-      <p>Pair with someone, and their assistant reads only what you put on your Sharing list.</p>
-    </article>
-  </div>
-  <p class="muted" id="what-is-bot-rbac"><b>Bot RBAC</b> is an open-source access-control gateway that applies role-based access control (RBAC) between AI assistants and your files and tools. Read what <a href="/docs/access-control-for-ai-assistants">RBAC for AI assistants</a> means.</p>
-  <p class="muted" id="extras"><b>Start with Google Drive.</b> The rest is optional and off until you set it up: Notion, OneDrive and file lists, Gmail, X, a vault for keys, and messages between your own assistants.</p>
-</section>
-
-<section class="preview" id="how" aria-labelledby="preview-title">
-  <div class="preview-text">
-    <h2 class="section-title" id="preview-title">What do you see on the dashboard?</h2>
-    <p>Allowed files is the list your assistants can use. When one reaches for anything else, Bot RBAC refuses the call and puts a request in your Inbox: Approve adds that one item, Deny keeps it closed.</p>
+  <div class="hero-text">
+    <h1>Pick what agents see.<br>Refuse the rest.</h1>
+    <p class="sub">Bot RBAC sits between your AI assistants and your files. Claude, ChatGPT or Grok open only the Google Drive, Notion and OneDrive files you allow.</p>
+    {#- Google asks for the data disclosure right before the sign-in button: keep it there. -#}
+    <p class="disclosure">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick.</p>
+    <div class="ctas">
+      {% with href="/login", track="Sign in: hero" %}{% include "_google_button.html" %}{% endwith %}
+      <a class="btn ghost" href="/docs/how-it-works" data-track="See how it works">See how it works</a>
+    </div>
+    <p class="cost-note">Free and open source under the MIT license. <a href="{{ site.repo_url }}" rel="noopener" data-track="GitHub: hero">Read the code</a></p>
   </div>
   <figure class="mock" aria-labelledby="mock-caption">
     <figcaption id="mock-caption" class="sr-only">An example of the Bot RBAC dashboard: Allowed files with three items, and a request from Claude waiting in the Inbox.</figcaption>
-    <div class="mock-window">
-      <div class="mock-bar" aria-hidden="true"><i></i><i></i><i></i><span>Files</span></div>
-      <div class="mock-body">
-        <p class="mock-tabs" aria-hidden="true"><span>Google Drive</span><span class="on">Allowed <span class="count neutral">3</span></span></p>
-        <ul class="mock-list" aria-label="Allowed list">
-          <li><span class="mock-name">Q3 memo</span><span class="mock-type">Google Doc</span><span class="mock-how">You allowed</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
-          <li><span class="mock-name">Board decks</span><span class="mock-type">Folder</span><span class="mock-how">You allowed</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
-          <li><span class="mock-name">Budget 2026</span><span class="mock-type">Google Sheet</span><span class="mock-how">Approved request</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
-        </ul>
-        <div class="mock-request">
-          <p class="mock-meta"><span>Inbox · Access request</span> <span class="pill pending"><span aria-hidden="true">●</span> Waiting for you</span></p>
-          <p class="mock-head"><b>Claude asks for “Q4 forecast”</b></p>
-          <p class="mock-actions" aria-hidden="true"><span class="mock-btn primary">Approve</span><span class="mock-btn">Deny</span><span class="mock-btn">More choices</span></p>
-        </div>
-      </div>
+    <p class="mock-tabs" aria-hidden="true"><span>Google Drive</span><span class="on">Allowed <span class="count neutral">3</span></span></p>
+    <ul class="mock-list" aria-label="Allowed list">
+      <li><span class="mock-name">Q3 memo</span><span class="mock-type">Google Doc</span><span class="mock-how">You allowed</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
+      <li><span class="mock-name">Board decks</span><span class="mock-type">Folder</span><span class="mock-how">You allowed</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
+      <li><span class="mock-name">Budget 2026</span><span class="mock-type">Google Sheet</span><span class="mock-how">Approved request</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
+    </ul>
+    <div class="mock-request">
+      <p class="mock-meta"><span>Access request</span> <span class="pill pending">Waiting for you</span></p>
+      <p class="mock-head"><b>Claude asks for “Q4 forecast”</b></p>
+      <p class="mock-actions" aria-hidden="true"><span class="mock-btn primary">Approve</span><span class="mock-btn">Deny</span><span class="mock-btn">More choices</span></p>
     </div>
   </figure>
 </section>
 
-<section class="roles" aria-labelledby="roles-title">
-  <h2 class="section-title" id="roles-title">What can each access level do?</h2>
-  <p class="lead">Each assistant you connect gets one of three levels. Every level reaches only the items on your list, and none can change who a file is shared with in Drive, or delete anything for good.</p>
-  <table class="role-table">
+<section class="band" id="how" aria-labelledby="how-title">
+  <h2 id="how-title">How it works</h2>
+  <ol class="how-steps">
+    <li><h3>Connect</h3><p>Sign in with Google, then connect Google Drive. Notion, OneDrive, Gmail and X are optional.</p></li>
+    <li><h3>Allow</h3><p>Pick the files and folders your assistants may open.</p></li>
+    <li><h3>Add your assistant</h3><p>Paste one address into Claude, ChatGPT, Grok or Cursor.</p></li>
+    <li><h3>Decide</h3><p>A call for anything else is refused. The request waits in your Inbox until you approve or deny it.</p></li>
+  </ol>
+</section>
+
+<section class="band" aria-labelledby="covers-title">
+  <h2 id="covers-title">What it covers</h2>
+  <p class="lead" id="what-is-bot-rbac">Bot RBAC is an open-source access-control gateway. It applies <a href="/docs/access-control-for-ai-assistants">role-based access control (RBAC)</a> between AI assistants and your files and tools.</p>
+  <div class="covers">
+    <article id="files">
+      <h3>Files and pages</h3>
+      <p>Assistants reach the items on your Allowed list, and ask you for the rest.</p>
+      <a href="/docs/limit-google-drive-access">Limit Google Drive access</a>
+    </article>
+    <article id="terminal">
+      <h3>Coding agents</h3>
+      <p>Claude Code, Codex, Cursor and Gemini CLI run behind a tool role. Anything outside it is blocked and logged.</p>
+      <a href="/docs/terminal">Terminal</a>
+    </article>
+    <article id="people">
+      <h3>Other people</h3>
+      <p>Pair with someone, and their assistant reads only what is on your Sharing list.</p>
+      <a href="/docs/sharing">Sharing between people</a>
+    </article>
+  </div>
+</section>
+
+<section class="band" aria-labelledby="levels-title">
+  <h2 id="levels-title">Access levels</h2>
+  <p class="lead">Each assistant gets one level. None can change who a Drive file is shared with, or delete anything for good.</p>
+  <table class="level-table">
     <caption class="sr-only">What a connected assistant can do at each access level</caption>
     <thead><tr><th scope="col">Access level</th><th scope="col">What the assistant can do</th></tr></thead>
     <tbody>
@@ -93,19 +86,15 @@
   </table>
 </section>
 
-<section class="closing" aria-labelledby="closing-title">
-  <h2 id="closing-title">Start with one file.</h2>
-  <ol class="closing-steps" id="setup">
-    <li><b>Sign in</b> with Google (only your email is shared).</li>
-    <li><b>Connect</b> Google Drive.</li>
-    <li><b>Allow</b> one file, and add one address to your assistant.</li>
-  </ol>
-  <p class="lead">Everything else stays closed, and you can take any of it back.</p>
-  <p class="cost"><b>Free and open source.</b> MIT licensed, and the code has no billing. Use this site, or run your own copy (Vercel’s free plan covers personal use). Questions? See the <a href="/faq" data-track="FAQ: closing">FAQ</a>.</p>
-  <div class="ctas">
-    {% with href="/login" %}{% include "_google_button.html" %}{% endwith %}
-    <a class="btn ghost cta-more" href="/docs/how-it-works">See how it works</a>
-  </div>
-  <p class="source"><span>Read the code that checks every call.</span> <a href="{{ site.repo_url }}" rel="noopener" data-track="GitHub: closing">{% include "_github_icon.html" %}<span>{{ site.repo_view }}</span></a></p>
+<section class="band" id="data" aria-labelledby="data-title">
+  <h2 id="data-title">What Bot RBAC can see</h2>
+  <dl class="data-list">
+    <div><dt>Google Drive</dt><dd>The files and folders you pick in Google’s file picker, and files it creates for you. The rest of your Drive stays closed to it.</dd></div>
+    <div><dt>Notion</dt><dd>The pages you share on Notion’s own permission screen, and what is inside them.</dd></div>
+    <div><dt>OneDrive, Gmail and X</dt><dd>The whole account: Microsoft, Google and X cannot limit it to some items. Your list on Bot RBAC is the only limit.</dd></div>
+    <div><dt>File contents</dt><dd>Bot RBAC does not sell them, use them for ads or train AI models on them. It keeps none, except a file sent through it, for a short time. The assistant’s maker receives what the assistant reads, under its own terms.</dd></div>
+    <div><dt>Terminal</dt><dd>The <code>botrbac</code> command checks tool calls on your computer and sends the activity log to your account. You approve each computer.</dd></div>
+  </dl>
+  <p class="closing-links">Read the <a href="/docs/security">security guide</a> and the <a href="/faq" data-track="FAQ: closing">FAQ</a>, or <a href="/docs/self-hosting">run your own copy</a>. Vercel’s free plan covers personal use.</p>
 </section>
 {% endblock %}

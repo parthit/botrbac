@@ -170,7 +170,7 @@ class GrantService:
                 raise GrantError("That shortcut has no target.")
             meta = self.owner_meta(str(target))
             if meta is None:
-                raise GrantError("The shortcut's target was not found in your Drive.")
+                raise GrantError("The shortcut’s target was not found in your Drive.")
         if meta.get("trashed"):
             raise GrantError("That item is in the trash.")
         item_id = str(meta["id"])
@@ -269,7 +269,7 @@ class GrantService:
         validate_drive_id(file_id)
         entry = self.allowlist.get(file_id)
         if entry is None:
-            raise GrantError("That item is not in the allowlist.")
+            raise GrantError("That item is not on the list.")
         self.allowlist.remove(file_id)
         self._on_change()
         self._access_changed(file_id)
@@ -283,8 +283,8 @@ class GrantService:
                     self._revoke_action, "error", file_id=file_id, reason=type(exc).__name__
                 )
                 raise GrantError(
-                    "Removed from the allowlist, but Google did not remove the bot's sharing. "
-                    "Remove the bot from this item's Share dialog in Drive."
+                    "Removed from the list, but Google did not end its sharing. "
+                    "Remove it in the item’s Share dialog in Drive."
                 ) from None
         audit_owner(self._revoke_action, file_id=file_id)
 
@@ -310,7 +310,7 @@ class GrantService:
             target = (meta.get("shortcutDetails") or {}).get("targetId")
             meta = self.owner_meta(str(target)) if target else None
             if meta is None:
-                raise GrantError("The shortcut's target was not found in your Drive.")
+                raise GrantError("The shortcut’s target was not found in your Drive.")
         item_id = str(meta["id"])
         if self.allowlist.get(item_id) is not None:
             raise GrantError("That item is on the list itself. Remove it first.")

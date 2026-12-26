@@ -36,9 +36,10 @@ SYNC_EVERY = 60.0
 
 
 def load_config() -> dict[str, Any]:
-    data = state.read_json("config.json", {}) or {}
-    servers = data.get("servers")
-    return {"servers": servers if isinstance(servers, dict) else {}}
+    """Raises state.Damaged when config.json is there but cannot be read: "no servers"
+    would be wrong, and a command that then saved its own list would lose the rest."""
+    state.require_intact("config.json")
+    return {"servers": (state.read_json("config.json") or {}).get("servers") or {}}
 
 
 @dataclass
@@ -177,7 +178,7 @@ class Gateway:
             return await self._call_own(self.own[exposed], arguments, ids)
         route = self.routes.get(exposed)
         if route is None:
-            self.queue.add(
+            self._record(
                 decision="deny",
                 reason="unknown tool",
                 tool=f"unknown/{safe_tool(exposed)}",
@@ -198,20 +199,29 @@ class Gateway:
             **policy.session_fields(),
             **ids,
         }
-        guarded = refusal(route.tool_id, arguments)
+        # Named as an agent names an MCP tool, so it is not read as one of the agent's own.
+        guarded = refusal(f"mcp__{route.tool_id.replace('/', '__', 1)}", arguments)
         if guarded:
-            self.queue.add(decision="deny", reason="protected file", **row)
+            self._record(decision="deny", reason="protected file", **row)
             return _error(f"Blocked by Bot RBAC: {route.tool_id}: {guarded}.")
         if not decision.allowed:
-            self.queue.add(decision="deny", reason=decision.reason, **row)
+            self._record(decision="deny", reason=decision.reason, **row)
             return _error(policy.blocked_text(route.tool_id, decision))
         try:
             result = await route.upstream.session.call_tool(route.tool.name, arguments)
         except Exception as exc:  # noqa: BLE001 - report to the agent, keep the gateway up
-            self.queue.add(decision="error", reason=type(exc).__name__, **row)
+            self._record(decision="error", reason=type(exc).__name__, **row)
             return _error(f"{route.upstream.name} failed: {type(exc).__name__}")
-        self.queue.add(decision="allow", reason="error" if result.isError else "ok", **row)
+        self._record(decision="allow", reason="error" if result.isError else "ok", **row)
         return result
+
+    def _record(self, **row: Any) -> None:
+        """Write the audit row. A failure here (a full disk) is reported on stderr and
+        changes nothing: told that a finished call failed, an agent would repeat it."""
+        try:
+            self.queue.add(**row)
+        except Exception as exc:  # noqa: BLE001
+            print(f"botrbac: could not record this call: {exc}", file=sys.stderr)
 
     async def _call_own(
         self, tool: types.Tool, arguments: dict[str, Any], ids: dict[str, Any]
@@ -231,7 +241,7 @@ class Gateway:
             **ids,
         }
         if not decision.allowed:
-            self.queue.add(decision="deny", reason=decision.reason, **row)
+            self._record(decision="deny", reason=decision.reason, **row)
             return _error(policy.blocked_text(tool_id, decision))
         try:
             if tool.name == "vault_list":
@@ -244,10 +254,10 @@ class Gateway:
                     agent,
                 )
         except Exception as exc:  # noqa: BLE001 - report to the agent, keep the gateway up
-            self.queue.add(decision="error", reason=type(exc).__name__, **row)
+            self._record(decision="error", reason=type(exc).__name__, **row)
             return _error(f"The Vault could not be reached: {_vault_trouble(exc)}")
         refused = isinstance(body.get("error"), str)
-        self.queue.add(decision="allow", reason="error" if refused else "ok", **row)
+        self._record(decision="allow", reason="error" if refused else "ok", **row)
         return types.CallToolResult(
             content=[types.TextContent(type="text", text=json.dumps(body))],
             structuredContent=body,
@@ -411,7 +421,13 @@ async def serve(agent: str | None, api: Any) -> None:
     if api is not None and gateway.enforcer.stale():
         await asyncio.to_thread(policy.refresh, api)
     async with AsyncExitStack() as stack:
-        await gateway.connect(stack, load_config()["servers"])
+        try:
+            servers = load_config()["servers"]
+        except state.Damaged as exc:
+            # The agent keeps the Vault tools; its log says why the others are missing.
+            print(f"botrbac: {exc}", file=sys.stderr)
+            servers = {}
+        await gateway.connect(stack, servers)
         app = gateway.server()
         syncer = asyncio.create_task(gateway.keep_synced())
         try:

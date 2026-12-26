@@ -178,7 +178,11 @@ main() {
     say "    where: ~/.local/bin, for your user only (it never uses sudo)"
     say "    (With uv or pipx already installed, this script uses that and installs nothing else.)"
     printf '    $ %s\n' "curl -LsSf https://astral.sh/uv/install.sh | sh"
-    curl -LsSf https://astral.sh/uv/install.sh </dev/null | sh || fail "could not install uv"
+    # Fetched whole first: piped straight into sh, a failed download would run as an empty
+    # script and look like success.
+    uv_installer=$(curl -LsSf https://astral.sh/uv/install.sh </dev/null) ||
+      fail "could not download uv's installer from https://astral.sh/uv/install.sh"
+    printf '%s\n' "$uv_installer" | sh || fail "could not install uv"
     PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
     export PATH
     have uv || fail "uv was installed but is not on PATH; open a new shell and run this again"

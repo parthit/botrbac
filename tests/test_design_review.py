@@ -262,7 +262,7 @@ def test_the_assistants_reason_is_set_apart_the_same_way_everywhere(owner_c) -> 
 
 
 def test_phone_targets_are_44px_and_row_boxes_have_a_wider_hit_area() -> None:
-    from scoped_drive_mcp.dashboard import TEMPLATES_DIR
+    from scoped_drive_mcp.static_assets import TEMPLATES_DIR
 
     css = (TEMPLATES_DIR / "app.css").read_text()
     phone = css.split("every control a thumb can hit is at least 44px", 1)[1].split("\n}\n", 1)[0]

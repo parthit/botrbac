@@ -1,0 +1,48 @@
+pr = 189
+title = "Files on mailbox messages: send, open and download, behind two switches per app"
+base = "b0493bb3485ac66a62f3644655519681a9cdf929"
+shipped = "6d6a7c4a92d9bf70c4cae456d9c8fbe2d87adb9b"
+fixed = "f908c153ff7cbb3dcdc0fab3b734136f18ae42ad"
+split = "holdout"
+regression = ["tests/test_bridge.py", "tests/test_mail_thread.py", "tests/test_self_pairing.py"]
+modes = [
+  "stale-state-after-revoke-or-change",
+  "partial-failure-leaves-bad-state",
+  "happy-path-only-input-handling",
+]
+
+[checks.test_a_file_sent_is_listed_opened_and_downloaded]
+kind = "feature"
+finding = "Files sent with a message are listed on it, opened with get_attachment and fetched from the link."
+
+[checks.test_both_switches_are_off_until_the_owner_turns_them_on]
+kind = "feature"
+finding = "An app without the switches can neither attach nor open a file, and still sends plain messages."
+
+[checks.test_content_of_another_type_is_refused]
+kind = "feature"
+finding = "Bytes that are not what mime_type says, a renamed program included, are refused."
+
+[checks.test_a_day_holds_a_hundred_megabytes]
+kind = "feature"
+finding = "The account's files stop at 100 MB a day, and messages without files still go."
+
+[checks.test_turning_reading_off_stops_a_link_already_handed_out]
+kind = "defect"
+mode = "stale-state-after-revoke-or-change"
+finding = "A download link only checked that the message was visible, so it still served the file after the owner turned opening attachments off."
+
+[checks.test_disconnecting_the_reader_stops_its_link]
+kind = "defect"
+mode = "stale-state-after-revoke-or-change"
+finding = "A download link still served the file after the app it was given to had been disconnected."
+
+[checks.test_a_send_refused_by_the_message_limit_leaves_the_days_allowance]
+kind = "defect"
+mode = "partial-failure-leaves-bad-state"
+finding = "The day's file allowance was charged before the hourly message limit was checked and never given back, so refused sends and their retries used it up."
+
+[checks.test_text_that_starts_with_mz_is_text]
+kind = "defect"
+mode = "happy-path-only-input-handling"
+finding = "Any content starting with the two bytes MZ was taken for a Windows program, so an ordinary CSV was refused."

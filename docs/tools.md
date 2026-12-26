@@ -136,12 +136,12 @@ Files on mailbox messages need two permissions of their own, `attachments:send` 
 `send_message` and `reply`) and `attachments:read` (`list_attachments`, `get_attachment`). Both are off for
 every app and every file list until the owner turns them on ([below](#files-on-messages-attachments)).
 
-`read_file` returns text for files inside the owner's share, including files nested in a shared folder.
+`read_file` returns text for files on the Allowed list, including files inside an allowed folder.
 Google Docs and Slides are exported as plain text. Google Sheets are exported as `.xlsx` (same Drive
 permission) so every tab is returned, each headed `# <tab name>`; a workbook over Drive's 10 MB export
 limit or the byte cap falls back to CSV of the first tab, with a note saying so. PDF, Word
 (`.docx` and legacy `.doc`), PowerPoint (`.pptx`), Excel (`.xlsx`), RTF, CSV, Markdown, JSON, and other
-text files are extracted to plain text in the server process. A text file is read as UTF-8, as UTF-16 or
+text files are extracted to plain text, PDF and Office files in a separate, memory-limited process. A text file is read as UTF-8, as UTF-16 or
 UTF-32 when it starts with a byte-order mark (or UTF-16 without one), and otherwise as Windows-1252 (Latin-1);
 `encoding` names the one used when it was not UTF-8. Scanned PDFs and other files with no text
 layer come back empty of content, with a note to call `download_file`. Images, archives, and anything else
@@ -278,7 +278,8 @@ as `null` counts as left out.
 | `invalid_input` | an argument is wrong | fix the argument and call again |
 | `not_connected` | Google Drive is not connected, or Google ended the connection | tell the human to connect (or reconnect) it in **Connections**, under **Services** |
 | `notion_unsupported` | Notion cannot serve this page or database | tell the human |
-| `upstream_error` | Notion, OneDrive, X or Gmail failed (`retryable: true`) | try again in a moment |
+| `upstream_error` | Google Drive did not answer, or Notion, OneDrive, X or Gmail failed (`retryable: true`) | try again in a moment |
+| `upstream_error` with `retryable: false` | Google Drive did not answer while a new file was being made, so it may be there already | look in the folder first; create it again only if it is not there |
 | `unknown_tool` | there is no tool with that name | use a name from the tool list |
 | `tool_error` | the call failed in a way with no code of its own | tell the human |
 | `internal_error` | the server failed unexpectedly (`retryable: false`) | tell the human; do not loop on it |

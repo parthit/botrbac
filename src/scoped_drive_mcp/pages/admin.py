@@ -286,8 +286,7 @@ def admin_pages(kit: Kit) -> AdminPages:
         )
         if keep:
             summary = (
-                f"{email} is no longer tied to a Google account. {closed} (A session from "
-                "before this update lasts until it expires, 8 hours at most.) The next Google "
+                f"{email} is no longer tied to a Google account. {closed} The next Google "
                 "account to sign in with that address gets what is still stored for it, "
                 "including its Vault and saved API keys."
             )
@@ -325,11 +324,12 @@ def admin_pages(kit: Kit) -> AdminPages:
         if ctx.directory is None:
             return []
         rows: list[dict[str, Any]] = []
-        for person in ctx.directory.known_users():
-            grants = ctx.mcp_oauth.list_grants(person) if ctx.mcp_oauth else []
+        connections = ctx.mcp_oauth.grants_by_account() if ctx.mcp_oauth else {}
+        for person, first_seen in ctx.directory.people().items():
+            grants = connections.get(person, [])
             # The sign-in index is newer than some accounts, so its date can be later
             # than an app the person connected. Show the earliest date we know of.
-            known = [ctx.directory.created_at(person), *(g.created_at for g in grants)]
+            known = [first_seen, *(g.created_at for g in grants)]
             moments = [(parse_ts(v), v) for v in known if v]
             earliest = min((m for m in moments if m[0] is not None), default=None)
             rows.append(

@@ -380,7 +380,7 @@ def test_describe_owner_and_tool_records() -> None:
 
 def test_own_file_on_shared_pages_speaks_to_a_person(owner_c) -> None:
     page = owner_c.get("/shared/open", params={"owner": OWNER_EMAIL, "id": "loose-doc"}).text
-    assert "This is in your own Drive. Open it from Browse." in page
+    assert "This is in your own Drive. Open it from Files." in page
     assert "list_folder" not in page and "read_file" not in page
 
 
@@ -428,7 +428,7 @@ def test_activity_names_missing_files_and_requests(owner_c) -> None:
 def test_decided_request_headline_is_past_tense() -> None:
     from types import SimpleNamespace
 
-    from scoped_drive_mcp.dashboard import request_headline
+    from scoped_drive_mcp.rendering import request_headline
 
     req = SimpleNamespace(
         token_name="viewer-tok", file_name="old notes", description=None, tool="request_access"

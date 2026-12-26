@@ -14,13 +14,11 @@ On this page: [Which version gets installed](#which-version-gets-installed) · [
 exact version into `/terminal/install.sh`, `/terminal/setup.md` and the install command on the **Terminal**
 page: `git+<repository>@<version>`. The script prints it (`Version: …`) before it installs anything.
 
-Everything is installed from the repository, with git. **PyPI is off unless a site turns it on.** Releases
-are meant to be published to PyPI under the name `botrbac` from 0.3.0 on, but whoever holds that name there
-decides what an install from it runs, so nothing here uses it until the project's own release is there.
-Once it is, a site that names a release tag of `https://github.com/parthit/botrbac`
-(`TERMINAL_INSTALL_REF=v0.2.0`) can set `TERMINAL_INSTALL_FROM_PYPI=true`: its script then tries that exact
-release on PyPI first and says so, and installs the same tag from the repository if PyPI does not have it
-or cannot be reached. A commit, a branch, another repository or a site that names no version is installed
+Everything is installed from the repository, with git, unless a site turns PyPI on. Releases are on
+[PyPI](https://pypi.org/project/botrbac/) as `botrbac` from 0.3.0. A site that names a release tag of
+`https://github.com/parthit/botrbac` (`TERMINAL_INSTALL_REF=v0.3.0`) can set
+`TERMINAL_INSTALL_FROM_PYPI=true`: its script then tries that exact release on PyPI first and says so, and
+installs the same tag from the repository if PyPI does not have it or cannot be reached. A commit, a branch, another repository or a site that names no version is installed
 from git whatever the setting ([settings.md](settings.md#reference-all-environment-variables)).
 
 - **On Vercel** the version is the commit the site itself is running, so the CLI always matches the server.
@@ -35,6 +33,11 @@ from git whatever the setting ([settings.md](settings.md#reference-all-environme
 **Upgrading.** Run the site's install command again. It installs the version the site names now, moving an
 existing install forward (or back) to it, and skips the steps that are already done. `uv tool upgrade` and
 `pipx upgrade` do not move a pinned install: it stays on its commit until the installer runs again.
+
+**Out of date.** The Terminal page marks a computer whose botrbac is an older release than the site's, and
+`botrbac doctor` says the same there. The two compare releases with each other only; nothing asks PyPI or GitHub. Two
+commits of one release count as the same. From 0.4.0 on, a computer sends its release each time it fetches its role; an older one sent it
+only at login, so it stays marked until it is updated. It is the computer's own word: a hint, not a check.
 
 **Installed before 0.2.0?** The package was then named `scoped-drive-mcp` (the command was always
 `botrbac`), and `uv tool list` or `pipx list` still shows it under that name. The site's install command
@@ -114,8 +117,8 @@ sends no call id can still swap two helpers' ids when they make the same call wi
 within two minutes, as entries are then taken oldest first. Entries are deleted when used and expire after two minutes. They never change a decision: with none, the gateway logs the call without
 the ids, as before. `transcript_path` is never kept.
 
-Each install keeps the rest of the file, backs it up first (`<file>.botrbac-backup-<time>`), changes
-nothing when run again, and refuses to touch a file it cannot parse. `botrbac hooks remove <agent>` takes
+Each install keeps the rest of the file, backs it up first (`<file>.botrbac-backup-<time>`, with `-2`, `-3`…
+for more in the same second, so no backup is ever replaced), changes nothing when run again, and refuses to touch a file it cannot parse. `botrbac hooks remove <agent>` takes
 out only botrbac's entry. Without `--user` the file is the project's (`.codex/`, `.gemini/`, `.cursor/`).
 
 | Agent | File (`--user`) | Event | Tools are checked as | Answer |
@@ -170,10 +173,11 @@ cmd/gh
 
 When any role in force has a `cmd/` pattern, a shell call is allowed only if the shell tool itself is
 allowed **and** every program in the command is allowed as `cmd/<program>`. The shell tools are Claude
-Code's `Bash`, Codex's `Bash` (and `shell`), Gemini CLI's `run_shell_command` and Cursor's `Shell`
-(`SHELL_TOOLS` in `src/botrbac_cli/shellcmd.py`). Any other tool of the agent's own that is handed a
-`command` (a background or PowerShell runner, say) is checked the same way, so a tool this list does not
-name is not a way around `cmd/`. A tool that takes its command under another name (`script`, `cmd`) is
+Code's `Bash`, Codex's `Bash` (and `shell`, `exec_command`, `local_shell`), Gemini CLI's
+`run_shell_command` and Cursor's `Shell` (`SHELL_TOOLS` in `src/botrbac_cli/shellcmd.py`). Any other tool of
+the agent's own that is handed a `command` (a background or PowerShell runner, say) is checked the same
+way, so a tool this list does not name is not a way around `cmd/`. The same rule (`runs_command`) decides
+which calls are read as a command for the [protected files](#what-it-can-and-cannot-guarantee). A tool that takes its command under another name (`script`, `cmd`) is
 not read this way: it is allowed or blocked as a whole, by its own name. A role with no `cmd/` patterns works exactly as before. `*` and `*/read*`
 never count as `cmd/` patterns.
 
@@ -470,7 +474,9 @@ cover that, from strongest to weakest:
   `-m "document botrbac login"` is too). Text that Claude Code's Write, Edit or MultiEdit puts into a `.md`, `.rst` or
   `.adoc` file may mention any of these, since nothing runs it.
   Paths are followed through symlinks and `..`, and relative paths are read against the agent's own
-  working folder. Reading those files with the agent's read tool is allowed (a shell command that names one is
+  working folder (for a command, also against the folder the call says it runs in). A command gets the same
+  checks in every agent's shell, and in any other tool of the agent's own that is handed a `command`. A patch
+  from Codex's `apply_patch` is read by the files its headers name, not as a command. Reading those files with the agent's read tool is allowed (a shell command that names one is
   refused, even `cat`: words alone do not show what a command does with a file), except botrbac's login file and the terminal's signing
   key (`credentials.json`, `terminal_key.json`). A search or copy that sweeps a folder holding them is
   refused too: the Grep tool, `grep -r`, `rg`, `ag`, `git grep`, `find`, `fd`, `cp -r`, `rsync`, `tar` or
