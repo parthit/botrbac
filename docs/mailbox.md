@@ -137,6 +137,7 @@ them under `opened_for_reader`, and each is a line on **Activity**.
 - It ends when the message expires (14 days) or is deleted, when you turn the pairing or the reader's mailbox off,
   or disconnect the sender, and when you take the file off your Allowed list or keep it out of a folder. Outside its
   [hours](hours.md) for Files an assistant can neither pass a file nor open one; outside those for Mailbox it opens none.
+- Taking the file off the sender's file list does not end it, as long as your Allowed list still has the file.
 
 **Turning it off.** Each pairing in **Mailbox** has a tick box, **Pass each other files to read**. It is ticked on every
 pairing until you untick it, also on ones you approved before this existed.
