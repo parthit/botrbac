@@ -189,6 +189,39 @@ def test_add_gateway_for_claude_code_asks_claude_code(project, monkeypatch, capf
     assert "botrbac wrap claude-code --file x.json" in capfd.readouterr().err
 
 
+def test_add_gateway_for_claude_code_a_second_time(project, monkeypatch, capfd) -> None:
+    monkeypatch.setattr(subprocess, "call", lambda *a: pytest.fail("Claude Code was asked"))
+    listed = Path.home() / ".claude.json"
+    entry = coverage.gateway_entry("claude-code")
+    right = {"type": "stdio", "command": entry["command"], "args": entry["args"][:-2], "env": {}}
+    assert right["args"][-1] == "gateway"
+    listed.write_text(json.dumps({"mcpServers": {"botrbac": right}}))
+    assert main(["add-gateway", "--agent", "claude-code"]) == 0
+    assert "already has the botrbac gateway" in capfd.readouterr().out
+
+    old = {**right, "args": [a for a in right["args"] if a != "-E"]}
+    for spec, what in ((old, "another install or version"), ({"command": "x"}, "not the gateway")):
+        listed.write_text(json.dumps({"mcpServers": {"botrbac": spec}}))
+        assert main(["add-gateway", "--agent", "claude-code"]) == 1
+        said = capfd.readouterr().err
+        assert what in said and agents.gateway_fix("claude-code", update=True) in said
+
+
+def test_doctor_says_when_the_hooks_python_is_gone(project, capfd) -> None:
+    """The hook's command names the Python botrbac is installed in. An upgrade in the same
+    place keeps it; taking that install away does not."""
+    assert main(["hooks", "install", "claude-code", "--user"]) == 0
+    assert hooks.launcher_lines()[1] == 0
+    settings = Path.home() / ".claude" / "settings.json"
+    gone = str(project / "gone" / "bin" / "python")
+    settings.write_text(settings.read_text().replace(sys.executable, gone))
+    capfd.readouterr()
+    assert main(["doctor"]) == 1
+    out = capfd.readouterr().out
+    assert f"✗ the program the hooks run, {gone} -E -P -m botrbac_cli, does not run" in out
+    assert "fix: install botrbac again" in out
+
+
 def test_startup_modules_on_pythonpath_stay_protected(project, monkeypatch) -> None:
     """The hook does not load them now; the person's other Python programs do."""
     monkeypatch.setenv("PYTHONPATH", "src")

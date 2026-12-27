@@ -39,7 +39,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import agents, deadline, genuine, handoff, policy, provenance, repeats, state
+from . import agents, deadline, envfile, genuine, handoff, policy, provenance, repeats, state
 from .coverage import GATEWAY_NAME, UnreadableConfig
 from .patterns import RESERVED_SERVERS, normalize_server, safe_tool
 from .protect import refusal
@@ -191,7 +191,10 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
         # A relative path in a command is one in the folder the command runs in, which
         # may not be the agent's.
         folders.append(str(_folder(tool_input, cwd)))
-    guarded = next((why for f in dict.fromkeys(folders) if (why := refusal(tool, given, f))), None)
+    more = envfile.protected_files(agent)
+    guarded = next(
+        (why for f in dict.fromkeys(folders) if (why := refusal(tool, given, f, more))), None
+    ) or envfile.refusal(agent, tool, given, folders[-1])
     if guarded:
         _record(decision="deny", reason="protected file", role="", **row)
         return False, f"Blocked by Bot RBAC: {tool_id}: {guarded}."

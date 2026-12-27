@@ -89,7 +89,7 @@ terminal. The same steps can be done by hand. Each way ends with you approving o
   2. `botrbac login`. Open the link it prints, check the code matches, pick a role and approve. It connects
      to `https://botrbac.com` unless you give `--server URL` or set `BOTRBAC_SERVER`; the setup steps show
      the right command for the site you are on.
-  3. `botrbac add-gateway --agent claude-code` (it runs `claude mcp add`), or `--agent cursor`, `codex` or
+  3. `botrbac add-gateway --agent claude-code` (it runs `claude mcp add`; run again, it says whether the entry is right), or `--agent cursor`, `codex` or
      `gemini`, which adds the gateway to that agent's file in your home directory, keeps the
      other servers and a backup, and does nothing when it is already there.
 

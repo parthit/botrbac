@@ -583,6 +583,26 @@ cover that, from strongest to weakest:
   `cp -s`, `cp -l`, `rsync --link-dest`) to any of these files or folders, to a folder above them, or to
   your home, project or `/` is refused. Links elsewhere (`ln -s ../shared/node_modules node_modules`)
   stay allowed.
+  <a id="env-files"></a>Gemini CLI loads a `.env` file when it starts and gives its variables to its hooks
+  and MCP servers, so its hook also checks what the agent puts there. (The other agents do not load one
+  into their hooks, and nothing changes for them.)
+  - `.gemini/.env`, in the project or your home folder, is protected whole, like `.gemini/settings.json`.
+  - In any other `.env`, in any folder, the agent may change everything except the variables that decide
+    which code botrbac runs, where it reads its settings, or where Gemini reads its own: `LD_*`, `DYLD_*`,
+    `BOTRBAC_*`, `GEMINI_CLI_*`, `GEMINI_SANDBOX*`, `BASH_ENV`, `SHELLOPTS`, `GCONV_PATH`,
+    `PYTHONEXECUTABLE`, `PYTHONUSERBASE`, `__PYVENV_LAUNCHER__`, `OPENSSL_CONF`, `OPENSSL_MODULES`,
+    `OPENSSL_ENGINES`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `GEMINI_RESTRICTED_MODE`, `SEATBELT_PROFILE`,
+    `BUILD_SANDBOX`, `SANDBOX_FLAGS`, `SANDBOX_MOUNTS`, `SANDBOX_ENV` and `VITEST`. While the hook is still
+    the one an older botrbac wrote, also the other `PYTHON*` variables, such as `PYTHONPATH`.
+  - The file as it would be after the change is compared with the file now. A line like that which you put
+    there stays, and the agent can edit the rest of the file. Only you can add or change one. Lines that
+    set a `BOTRBAC_*` variable also cannot be removed.
+  - A change botrbac cannot work out is refused, with the reason: a `replace` whose old text is not in the
+    file exactly, or a command whose output is only known when it runs (`node make.js > .env`).
+    `echo`, `printf`, a heredoc, `cp` and `mv` of a file that is there, and a plain `sed 's/^A=.*/A=1/'` or
+    `sed '/^A=/d'` (with `-i` too) are read. A program that writes the file itself, or a `git` command that
+    brings one in, is not followed.
+
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
   project folder. Globs, brace expansion (`settings.jso{n,}`, `{a..c}`), split quotes and `$'…'` quoting

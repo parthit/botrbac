@@ -45,6 +45,10 @@ OTHER_AGENT_FILES = (
     ".cursor/mcp.json",
 )
 
+# Gemini CLI's own variables, which it gives to its hooks and MCP servers. Protected in
+# Gemini's calls only (envfile.py has the other `.env` files it loads).
+GEMINI_ENV = ".gemini/.env"
+
 # Claude Code's project MCP servers: a server added there starts, unchecked, the next time
 # the agent starts. Protected like settings.json, in the project and in home.
 MCP_FILE = ".mcp.json"
@@ -92,8 +96,9 @@ def _variants(path: Path) -> set[str]:
     return {v.lower() for v in out}
 
 
-def markers() -> tuple[set[str], set[str]]:
-    """(text that marks a protected file, text that marks the login). Lower case."""
+def markers(more: tuple[str, ...] = ()) -> tuple[set[str], set[str]]:
+    """(text that marks a protected file, text that marks the login). Lower case. `more`:
+    files protected like OTHER_AGENT_FILES for this call."""
     home = Path.home()
     protected = {
         # Claude Code settings anywhere (user, project, local), and its MCP server list.
@@ -104,6 +109,7 @@ def markers() -> tuple[set[str], set[str]]:
         # The other agents' hook files (agents.HOOK_FILES), and the ones that list the
         # gateway or can switch hooks off.
         *OTHER_AGENT_FILES,
+        *more,
         # botrbac's own folder, under its default name and wherever BOTRBAC_HOME puts it.
         ".config/botrbac",
         # What lets Chrome start `botrbac tab-guard host` for the Tab Guard extension: an
@@ -112,7 +118,7 @@ def markers() -> tuple[set[str], set[str]]:
     }
     protected |= _variants(home / ".claude" / "settings.json")
     protected |= _variants(home / MCP_FILE)
-    for name in OTHER_AGENT_FILES:
+    for name in (*OTHER_AGENT_FILES, *more):
         protected |= _variants(home / name)
     protected |= _variants(state.home())
     protected |= {
@@ -135,7 +141,7 @@ def _secret_files() -> list[Path]:
     return [state.home() / name for name in SECRET_FILES]
 
 
-def _targets(cwd: Path) -> tuple[list[Path], list[Path]]:
+def _targets(cwd: Path, more: tuple[str, ...] = ()) -> tuple[list[Path], list[Path]]:
     """(protected files and folders, the secret files), with symlinks resolved."""
     home = Path.home()
     files = [
@@ -146,7 +152,7 @@ def _targets(cwd: Path) -> tuple[list[Path], list[Path]]:
         cwd / MCP_FILE,
         cwd / ".claude" / "settings.json",
         cwd / ".claude" / "settings.local.json",
-        *(base / name for base in (home, cwd) for name in OTHER_AGENT_FILES),
+        *(base / name for base in (home, cwd) for name in (*OTHER_AGENT_FILES, *more)),
         state.home(),
     ]
     return [Path(os.path.realpath(f)) for f in files], [
@@ -1344,7 +1350,9 @@ def _git_lands(path: Path, dest: Path) -> bool:
     return git.exists() or git.parent == dest
 
 
-def _copy_refusal(copy: Copy, guarded: list[Path], broad: set[Path]) -> str | None:
+def _copy_refusal(
+    copy: Copy, guarded: list[Path], broad: set[Path], more: tuple[str, ...] = ()
+) -> str | None:
     """What a copy would overwrite, or None: a name it writes that lands on a protected
     file (`guarded`, an agent's settings or extensions anywhere, a repository's git
     config). "unchecked" when it spills contents botrbac cannot list (or that another
@@ -1354,7 +1362,7 @@ def _copy_refusal(copy: Copy, guarded: list[Path], broad: set[Path]) -> str | No
     def bad(path: Path) -> bool:
         return (
             any(_within(path, g) for g in guarded)
-            or _agent_file(path)
+            or _agent_file(path, more)
             or _extension(path)
             or _git_lands(path, dest)
         )
@@ -1480,9 +1488,9 @@ _AGENT_FILES = (
 )  # fmt: skip
 
 
-def _agent_file(path: Path) -> bool:
+def _agent_file(path: Path, more: tuple[str, ...] = ()) -> bool:
     text = path.as_posix()
-    return any(text.endswith("/" + name) for name in _AGENT_FILES)
+    return any(text.endswith("/" + name) for name in (*_AGENT_FILES, *more))
 
 
 def _extension(path: Path) -> bool:
@@ -1917,18 +1925,21 @@ def _without_prose(tool: str, arguments: Any, base: Path) -> Any:
     return {k: v for k, v in arguments.items() if k not in keys}
 
 
-def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
+def refusal(
+    tool: str, arguments: Any, cwd: str | None = None, more: tuple[str, ...] = ()
+) -> str | None:
     """Why this call must be refused, or None. `tool` is the name as the agent gives it
     (`Bash`, `mcp__server__tool`) and `arguments` its input. `cwd` is the folder relative
-    paths are read against (the hook's own folder when the agent does not say)."""
+    paths are read against (the hook's own folder when the agent does not say). `more`: files
+    of this agent's that are protected like OTHER_AGENT_FILES."""
     base_dir = Path(cwd) if cwd and os.path.isabs(cwd) else Path.cwd()
     arguments = _without_prose(tool, arguments, base_dir)
     raw = _strings(arguments)
     if not raw:
         return None
     texts = _normalised(raw)
-    protected, login = markers()
-    targets, secrets = _targets(base_dir)
+    protected, login = markers(more)
+    targets, secrets = _targets(base_dir, more)
     folders, broad = _folders(base_dir)
     read_only = is_read_only(tool)
     programs = [] if read_only else _program_files()
@@ -1987,7 +1998,7 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
         if hit is None:
             # An agent's settings file under any folder, whatever the working folder is
             # (`cd .claude`, then `> settings.json`).
-            hit = next((p for p in paths if _agent_file(p)), None)
+            hit = next((p for p in paths if _agent_file(p, more)), None)
         if hit is None and kind not in ("look", "sweep"):
             hit = next(
                 (p for p in paths if p in folders or (kind == "remove" and p in broad)),
@@ -2042,7 +2053,7 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
         ]
         landing = [*guarded, *agents, *programs]
         for copy in copies:
-            hit_text = _copy_refusal(copy, landing, broad)
+            hit_text = _copy_refusal(copy, landing, broad, more)
             if hit_text == "unchecked":
                 return (
                     f"it copies a folder's or an archive's contents into {copy.dest}, which "
