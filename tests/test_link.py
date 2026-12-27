@@ -544,6 +544,34 @@ def test_a_card_that_left_counts_even_after_a_cancel(ready, world_link) -> None:
     assert refused(buy(c, token, amount="20"))["error"] == "link_daily_limit"
 
 
+def test_another_currency_does_not_start_the_day_again(ready, world_link) -> None:
+    c, token = ready
+    set_limits(c, count_day="10")
+    purchase = approved(c, token, world_link, amount="50")
+    ok(card(c, token, purchase))
+    ok(buy(c, token, amount="50"))
+    set_limits(c, count_day="10", currency="EUR")
+    assert "Buying in EUR starts 24 hours after the last USD purchase." in c.get("/link").text
+    said = refused(buy(c, token, amount="1", currency="eur"))
+    assert said["error"] == "link_daily_limit" and "USD" in said["message"]
+    assert ok(call_tool(c, token, "link_overview"))["left_in_24_hours"] == "0.00 EUR"
+    # Back to the old one: what was spent is still spent.
+    set_limits(c, count_day="10")
+    assert refused(buy(c, token, amount="1"))["error"] == "link_daily_limit"
+    set_limits(c, count_day="10", currency="EUR")
+    move_clock(c, 24 * 3600 + 60)
+    ok(buy(c, token, amount="1", currency="eur"))
+
+
+def test_a_purchase_that_cost_nothing_does_not_hold_up_another_currency(ready) -> None:
+    c, token = ready
+    said = ok(buy(c, token))
+    ok(call_tool(c, token, "link_cancel_purchase", purchase_id=said["purchase_id"]))
+    set_limits(c, currency="EUR")
+    assert "Buying in EUR" not in c.get("/link").text
+    ok(buy(c, token, currency="eur"))
+
+
 def test_many_at_once_never_pass_the_limit(ready, world_link) -> None:
     c, _ = ready
     svc = service(c)

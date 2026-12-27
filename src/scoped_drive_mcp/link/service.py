@@ -533,19 +533,30 @@ class LinkService:
 
     def _used(
         self, purchases: Iterable[Purchase], marks: dict[str, str], currency: str
-    ) -> tuple[int, int]:
-        """(how many, how much) counts against the last 24 hours. A purchase counts from
-        when it was asked or its card handed over, whichever is later; one that ended
-        without its card leaving counts as asked but spends nothing."""
+    ) -> tuple[int, int, str]:
+        """(how many, how much, another currency money went out in or "") for the last 24
+        hours. A purchase counts from when it was asked or its card handed over, whichever
+        is later; one that ended without its card leaving counts as asked but spends
+        nothing. Amounts in two currencies can't be added up, so the caller lets nothing
+        more be spent while there is another one."""
         count = total = 0
+        other = ""
         for p in purchases:
             card = self._card_at(p, marks)
             if self.clock() - max(p.created, card or 0) >= DAY:
                 continue
             count += 1
-            if p.currency == currency and (card is not None or p.state not in ENDED_UNPAID):
+            if card is None and p.state in ENDED_UNPAID:
+                continue
+            if p.currency == currency:
                 total += p.amount
-        return count, total
+            else:
+                other = p.currency
+        return count, total, other
+
+    def held_by(self) -> str:
+        """The other currency that new purchases wait for, or "" when they don't."""
+        return self._used(self.purchases(), self.marks(), self.settings().currency)[2]
 
     def _fits(self, settings: LinkSettings, host: str, amount: int, currency: str) -> None:
         if currency != settings.currency:
@@ -641,12 +652,18 @@ class LinkService:
                     "The same purchase is being asked for right now. Try again in a minute.",
                     retryable=True,
                 )
-            count, total = self._used(everything, self.marks(), code)
+            count, total, other = self._used(everything, self.marks(), code)
             if count > settings.count_day:
                 raise _refusal(
                     "link_daily_limit",
                     f"Your human allows {settings.count_day} purchases in 24 hours, and they "
                     "are used up.",
+                )
+            if other:
+                raise _refusal(
+                    "link_daily_limit",
+                    f"Your human changed the currency, and purchases in {other.upper()} still "
+                    f"count. Buying in {code.upper()} starts 24 hours after the last of them.",
                 )
             if total > settings.most_day:
                 left = max(settings.most_day - (total - units), 0)
@@ -905,12 +922,13 @@ class LinkService:
         self._connection()
         purchases = self.purchases()
         marks = self.marks()
-        count, total = self._used(purchases, marks, settings.currency)
+        count, total, other = self._used(purchases, marks, settings.currency)
+        left = 0 if other else max(settings.most_day - total, 0)
         own = [p for p in purchases if p.grant == caller.grant_id]
         return {
             "currency": settings.currency,
             "most_for_one_purchase": money(settings.most_each, settings.currency),
-            "left_in_24_hours": money(max(settings.most_day - total, 0), settings.currency),
+            "left_in_24_hours": money(left, settings.currency),
             "purchases_left_in_24_hours": max(settings.count_day - count, 0),
             "shops": list(settings.shops) or "any",
             "test_cards_only": not self.live,
