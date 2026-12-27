@@ -523,6 +523,52 @@ def test_postgres_sweeps_expired_rows_nobody_reads_again(pg_store) -> None:
     assert pg_store.get(f"{ns}kept") == "x" and pg_store.get(f"{ns}forever") == "x"
 
 
+@pytest.fixture
+def pg_schema():
+    """The address of an empty schema of its own, dropped afterwards."""
+    if not DATABASE_URL:
+        pytest.skip("TEST_DATABASE_URL is not set")
+    import psycopg
+
+    schema = f"own_{uuid.uuid4().hex[:10]}"
+    with psycopg.connect(DATABASE_URL, autocommit=True) as admin:
+        admin.execute(f"CREATE SCHEMA {schema}")
+    sep = "&" if "?" in DATABASE_URL else "?"
+    yield f"{DATABASE_URL}{sep}options=-csearch_path%3D{schema}"
+    with psycopg.connect(DATABASE_URL, autocommit=True) as admin:
+        admin.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
+def test_a_postgres_instance_can_start_while_another_is_writing(pg_schema) -> None:
+    """Making sure the tables exist takes no lock a write has to wait for. It did, on two
+    tables, and a write that uses both then ended in a deadlock."""
+    import psycopg
+
+    PostgresStore(pg_schema).set("k", "v")
+    with psycopg.connect(pg_schema) as writer:  # a transaction left open
+        writer.execute("UPDATE sdm_kv SET value = value")
+        writer.execute("INSERT INTO sdm_list (key, value) VALUES ('l', 'v')")
+        hurried = PostgresStore(f"{pg_schema}%20-clock_timeout%3D2000")
+        assert hurried.get("k") == "v"
+        hurried.close()
+
+
+def test_a_postgres_instance_adds_only_what_is_missing(pg_schema) -> None:
+    """A database from before an index existed, or a first start that stopped half-way."""
+    import psycopg
+
+    PostgresStore(pg_schema).set("k", "v")
+    with psycopg.connect(pg_schema, autocommit=True) as admin:
+        admin.execute("DROP INDEX sdm_kv_expires")
+        admin.execute("DROP TABLE sdm_list")
+        store = PostgresStore(pg_schema)
+        store.lpush("l", "one")
+        assert store.get("k") == "v" and store.lrange("l", 0, -1) == ["one"]
+        for name in ("sdm_kv_expires", "sdm_list_key_pos"):
+            assert admin.execute("SELECT to_regclass(%s)", (name,)).fetchone()[0] == name
+        store.close()
+
+
 def test_postgres_instances_starting_together_on_an_empty_database() -> None:
     """Several instances (or test workers) that start at the same moment on a database
     with no tables yet all get a working store. Without the schema lock, CREATE TABLE

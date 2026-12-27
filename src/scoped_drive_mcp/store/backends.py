@@ -196,6 +196,41 @@ PG_SCHEMA_LOCK = 0x73646D5F64646C
 PG_SWEEP_BATCH = 5000
 PG_SWEEP_INLINE = 500
 
+# The tables and indexes, in the order they are created.
+_PG_SCHEMA = {
+    "sdm_kv": """
+        CREATE TABLE IF NOT EXISTS sdm_kv (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            expires_at TIMESTAMPTZ
+        )
+    """,
+    "sdm_hash": """
+        CREATE TABLE IF NOT EXISTS sdm_hash (
+            key TEXT NOT NULL,
+            field TEXT NOT NULL,
+            value TEXT NOT NULL,
+            PRIMARY KEY (key, field)
+        )
+    """,
+    "sdm_list": """
+        CREATE TABLE IF NOT EXISTS sdm_list (
+            pos BIGSERIAL PRIMARY KEY,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL
+        )
+    """,
+    "sdm_list_key_pos": """
+        CREATE INDEX IF NOT EXISTS sdm_list_key_pos ON sdm_list (key, pos DESC)
+    """,
+    # For sweep_expired: only rows that can expire are indexed.
+    "sdm_kv_expires": """
+        CREATE INDEX IF NOT EXISTS sdm_kv_expires ON sdm_kv (expires_at)
+        WHERE expires_at IS NOT NULL
+    """,
+}
+_PG_MISSING_SQL = "SELECT name FROM unnest(%s::text[]) AS n(name) WHERE to_regclass(name) IS NULL"
+
 
 def _is_local_host(host: str) -> bool:
     """A Unix socket (a path, or an abstract one starting with @) or a loopback address."""
@@ -297,15 +332,8 @@ class PostgresStore:
             if self._ready:
                 # Another thread may have finished while this one waited for the lock.
                 return  # type: ignore[unreachable]
-            # CREATE ... IF NOT EXISTS is not safe when two sessions run it at the same
-            # moment on a database that has no tables yet: one of them fails with a
-            # unique violation on the catalog. That happens when several instances (or
-            # test workers) start together on a fresh database. A transaction-level
-            # advisory lock makes them take turns; the lock is released at commit.
             try:
-                with conn.transaction():
-                    conn.execute("SELECT pg_advisory_xact_lock(%s)", (PG_SCHEMA_LOCK,))
-                    self._create_schema(conn)
+                self._create_schema(conn)
             except NoAnswerError:
                 self._schema_silent_at = time.monotonic()
                 raise
@@ -313,43 +341,24 @@ class PostgresStore:
 
     @staticmethod
     def _create_schema(conn: Any) -> None:
-        """The tables and indexes, each created only if missing."""
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS sdm_kv (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL,
-                expires_at TIMESTAMPTZ
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS sdm_hash (
-                key TEXT NOT NULL,
-                field TEXT NOT NULL,
-                value TEXT NOT NULL,
-                PRIMARY KEY (key, field)
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS sdm_list (
-                pos BIGSERIAL PRIMARY KEY,
-                key TEXT NOT NULL,
-                value TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute("CREATE INDEX IF NOT EXISTS sdm_list_key_pos ON sdm_list (key, pos DESC)")
-        # For sweep_expired: only rows that can expire are indexed.
-        conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS sdm_kv_expires ON sdm_kv (expires_at)
-            WHERE expires_at IS NOT NULL
-            """
-        )
+        """The tables and indexes, each created only if missing.
+
+        Looks first: CREATE INDEX IF NOT EXISTS locks its table against writes even when
+        the index is there. Every new instance did that to two tables in one transaction,
+        and a write that uses both at that moment ended in a deadlock.
+
+        CREATE ... IF NOT EXISTS is not safe when two sessions run it at the same moment:
+        one of them fails with a unique violation on the catalog. A transaction-level
+        advisory lock makes instances that start together take turns. One transaction for
+        each, so that none holds the locks of two tables."""
+        names = list(_PG_SCHEMA)
+        found = conn.execute(_PG_MISSING_SQL, (names,)).fetchall()
+        missing = {row[0] for row in found}
+        for name in names:
+            if name in missing:
+                with conn.transaction():
+                    conn.execute("SELECT pg_advisory_xact_lock(%s)", (PG_SCHEMA_LOCK,))
+                    conn.execute(_PG_SCHEMA[name])
 
     def _checkout(self) -> tuple[Any, bool]:
         """A connection, and whether it is one that was used before."""

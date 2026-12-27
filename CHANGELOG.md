@@ -108,6 +108,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - When the database accepts a connection and never answers, a page or an assistant's call now fails within
   seconds instead of waiting until the host stops it, also when many requests wait at once. `/health/ready` then
   answers 503 after about 5 seconds on Upstash and 10 on Postgres.
+- On Postgres, a new server instance that starts while another one saves no longer makes that save, or its own start,
+  fail with a deadlock.
 - An assistant is no longer disconnected when the database fails while its sign-in is being renewed. It can try again
   with the same token. A token that was already used still ends the connection.
 - **Keys**: when an API did what it was asked and the database then fails, the assistant gets the API's answer instead
