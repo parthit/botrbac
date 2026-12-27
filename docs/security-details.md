@@ -936,7 +936,9 @@ owner. The site address is checked against a plain `http(s)://host[:port]` shape
 script, and the session id is used only if it is letters, digits, `-` and `_`, so neither can inject shell.
 
 Enforcement happens on the person's computer, so it protects against the agent, not against the computer's
-owner, who can remove the gateway, the hook or the cached policy. The CLI fails closed: no cached policy,
+owner, who can remove the gateway, the hook or the cached policy, nor against a repository's own agent
+settings once the person trusts the folder. The installed hook and gateway commands run botrbac's Python with
+`-E -P`, so `PYTHONPATH`, `PYTHONHOME` and the working folder do not choose the code they load. The CLI fails closed: no cached policy,
 a policy older than the role's offline grace, an unknown session or a revoked session all block every tool.
 Policies are signed with Ed25519 (a key derived from `ENCRYPTION_KEY`; `src/botrbac_cli/signing.py`). The
 public key comes with the tokens and is pinned in the login file (and in `state.json` and

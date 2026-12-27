@@ -629,6 +629,8 @@ def _folder_is_gone() -> bool:
 def cmd_add_gateway(args: argparse.Namespace) -> int:
     from .coverage import GATEWAY_FILES, AgentConfig, add_gateway
 
+    if args.agent == "claude-code":
+        return _add_to_claude_code(args)
     relative, kind = GATEWAY_FILES[args.agent]
     path = Path(args.file).expanduser() if args.file else Path.home() / relative
     try:
@@ -651,6 +653,28 @@ def cmd_add_gateway(args: argparse.Namespace) -> int:
     if result["backup"]:
         print(f"Backup: {result['backup']}")
     return 0
+
+
+def _add_to_claude_code(args: argparse.Namespace) -> int:
+    """Claude Code adds the entry itself: it knows where its settings are."""
+    from .coverage import GATEWAY_NAME, installed_command
+
+    if args.file:
+        print(
+            "botrbac: for a file of Claude Code's, use: "
+            f"botrbac wrap claude-code --file {shlex.quote(args.file)}",
+            file=sys.stderr,
+        )
+        return 2
+    add = ["mcp", "add", "--scope", "user", GATEWAY_NAME, "--", *installed_command(), "gateway"]
+    if args.dry_run:
+        print("Would run: " + shlex.join(["claude", *add]))
+        return 0
+    claude = shutil.which("claude")
+    if claude is None:
+        print("botrbac: Claude Code (claude) is not on PATH", file=sys.stderr)
+        return 1
+    return subprocess.call([claude, *add])  # noqa: S603 - fixed arguments, no shell
 
 
 def _wrap_hint(config: Any) -> str:
@@ -1164,7 +1188,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser(
         "add-gateway", help="add botrbac gateway to an agent's MCP config (other servers kept)"
     )
-    p.add_argument("--agent", required=True, choices=["cursor", "codex", "gemini"])
+    p.add_argument("--agent", required=True, choices=["claude-code", "cursor", "codex", "gemini"])
     p.add_argument("--file", help="the config file (default: the agent's file in your home)")
     p.add_argument(
         "--dry-run", action="store_true", help="say what would change, and change nothing"

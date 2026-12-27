@@ -532,20 +532,21 @@ def test_the_startup_file_poc_is_blocked_by_the_hook() -> None:
     assert not allowed
 
 
-def test_the_fallback_hook_does_not_put_the_agents_folder_on_sys_path(monkeypatch) -> None:
+def test_the_fallback_hook_does_not_put_the_agents_folder_on_sys_path() -> None:
     """Red team 2026-12-17: without botrbac on PATH the hook ran `python -m botrbac_cli`,
     which puts the current folder first on sys.path: a project's json.py would run inside
     the hook. It now runs with -P, and entries written either way are recognised."""
     from botrbac_cli import agents, hooks, shell
     from botrbac_cli.coverage import pinned
 
-    monkeypatch.setattr(shell.shutil, "which", lambda _name: None)
     command = shell.botrbac_command()
-    assert command[1:4] == ["-P", "-m", "botrbac_cli"]
+    assert command[1:5] == ["-E", "-P", "-m", "botrbac_cli"]
     for line in (
+        "python -E -P -m botrbac_cli check --agent claude",
         "python -P -m botrbac_cli check --agent claude",
         "python -m botrbac_cli check --agent claude",
     ):
         assert agents.runs_check(line)
         assert hooks._ours({"hooks": [{"type": "command", "command": line}]})
+    assert pinned({"args": ["-E", "-P", "-m", "botrbac_cli", "--home=/x", "gateway"]})
     assert pinned({"args": ["-P", "-m", "botrbac_cli", "--home=/x", "gateway"]})

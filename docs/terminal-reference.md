@@ -349,8 +349,9 @@ does `botrbac doctor`.
 
 Every server called `botrbac` that the agent could be using has to be the real one, whichever file the agent
 prefers and whether or not the entry is switched off. The real one is what `botrbac add-gateway`,
-`botrbac wrap` and the documented `claude mcp add` write: this botrbac's program (by its full path, or
-`botrbac` found on `PATH`), or its Python with `-P -m botrbac_cli`; then `--home` with this botrbac's folder,
+`botrbac wrap` and `claude mcp add` as `botrbac doctor` prints it write: this botrbac's Python with
+`-E -P -m botrbac_cli`, or, as older ones wrote, with `-P` only or this botrbac's program (by its full path, or
+`botrbac` found on `PATH`); then `--home` with this botrbac's folder,
 `gateway`, and maybe `--agent NAME`. A wrapper around it (`sh -c`, `env`, `uvx`, `uv run`, `pipx run`), a relative
 path, other arguments, an address, another `--home` folder, or a variable that changes which code Python runs
 is not.
@@ -494,6 +495,10 @@ cover that, from strongest to weakest:
   `--home` wins over `BOTRBAC_HOME`, so an agent that starts a child with `BOTRBAC_HOME` pointing at a
   folder holding a policy it wrote does not change what the installed hook checks. Run `botrbac hooks
   install` and `botrbac wrap` again after upgrading so the entries get `--home`.
+- **Its own code only.** The hooks and the gateway are installed as botrbac's Python by its full path with
+  `-E -P -m botrbac_cli`, so `PYTHONPATH`, `PYTHONHOME` and the folder the agent works in do not choose what
+  they load. A project may set `PYTHONPATH` for its own code, and MCP servers behind the
+  gateway still get it. `botrbac doctor` names an entry from an older botrbac and the command that updates it.
 - **Protected files.** Whatever the role, a tool call that would change Claude Code's settings
   (`.claude/settings.json`, `.claude/settings.local.json`), `~/.claude.json`, `.mcp.json` (in the project
   or in home), the other agents' hook and MCP files (`.codex/hooks.json`, `.codex/config.toml`,
@@ -621,6 +626,11 @@ cover that, from strongest to weakest:
 For a limit on files that does not depend on reading the call's text, see the
 [sandbox VM prototype](sandbox-vm.md): the agent runs in a Linux sandbox and every file operation
 is checked against file rules.
+
+**Projects you trust.** A role limits the agent, not a repository's own agent settings. Once you trust a
+folder in your agent, its settings can start programs of their own and change or switch off hooks, with your
+account's rights and without asking botrbac. Read a repository's agent settings before you trust it, and
+use managed settings or a sandbox (below) for ones you do not.
 
 Extras for stricter setups, outside botrbac: put the hook and gateway in Claude Code's **managed settings**
 (an administrator's file the user and agent cannot override, including `disableAllHooks`); add

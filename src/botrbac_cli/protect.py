@@ -1591,7 +1591,7 @@ def _program_environment() -> tuple[list[Path], list[Path], list[Path]]:
     environment around them (its site-packages, `.pth` files and interpreter), and the
     Python it runs on (its interpreter and standard library). Running a program from the
     virtual environment (its `pip`) is a change too. The last: every absolute folder on
-    sys.path, where a new `.pth` or `sitecustomize.py` runs code at every start."""
+    sys.path or PYTHONPATH, where a new `.pth` or `sitecustomize.py` runs code at every start."""
     trees = set(_program_files())
     venv: set[Path] = set()
     if sys.prefix != sys.base_prefix:
@@ -1602,6 +1602,9 @@ def _program_environment() -> tuple[list[Path], list[Path], list[Path]]:
         if folder and os.path.isabs(folder):
             trees.add(Path(os.path.realpath(folder)))
     imports = {Path(os.path.realpath(p)) for p in sys.path if p and os.path.isabs(p)}
+    # The hook itself ignores PYTHONPATH; the person's other Python programs do not.
+    given = os.environ.get("PYTHONPATH", "").split(os.pathsep)
+    imports |= {Path(os.path.realpath(p)) for p in given if p}
     return sorted(trees), sorted(venv), sorted(imports)
 
 

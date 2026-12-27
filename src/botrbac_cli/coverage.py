@@ -22,7 +22,7 @@ from typing import Any, BinaryIO
 
 from . import state
 from .patterns import RESERVED_SERVERS, normalize_server
-from .shell import botrbac_command
+from .shell import OWN_CODE_ONLY, botrbac_command
 
 GATEWAY_NAME = "botrbac"
 
@@ -68,21 +68,41 @@ def pinned(spec: Any) -> bool:
     """A gateway entry that names botrbac's folder with --home (botrbac from before
     --home existed wrote entries without it)."""
     args = [str(a) for a in (spec or {}).get("args") or []] if isinstance(spec, dict) else []
-    if args[:1] == ["-P"]:
-        args = args[1:]
-    if args[:2] == ["-m", "botrbac_cli"]:
-        # Without botrbac on PATH the entry runs `python -m botrbac_cli --home PATH …`.
-        args = args[2:]
+    options, rest = python_options(args)
+    if rest[:2] == ["-m", "botrbac_cli"]:
+        args = rest[2:]
     return strip_home(args) != args
 
 
+def python_options(args: list[str]) -> tuple[tuple[str, ...], list[str]]:
+    """(the options botrbac has written after Python's name, the other arguments): `-E -P`,
+    `-P` before that, and none before that."""
+    for options in (OWN_CODE_ONLY, ("-P",)):
+        if tuple(args[: len(options)]) == options:
+            return options, args[len(options) :]
+    return (), args
+
+
+def loads_own_code(words: list[str]) -> bool:
+    """Whether a command botrbac wrote starts it so that Python's variables cannot change
+    the code it loads."""
+    options, rest = python_options(words[1:])
+    return options == OWN_CODE_ONLY and rest[:2] == ["-m", "botrbac_cli"]
+
+
+def up_to_date(spec: Any) -> bool:
+    """A gateway entry as this botrbac would write it, whichever install it names."""
+    return pinned(spec) and loads_own_code([str(spec["command"]), *map(str, spec["args"])])
+
+
 def stale_gateways(cwd: Path | None = None) -> list[AgentConfig]:
-    """Agent files whose botrbac gateway entry has no --home: run add-gateway (or, for
-    Claude Code, `claude mcp add` again) to bring it up to date."""
+    """Agent files whose botrbac gateway entry is from an older botrbac (no --home, or
+    Python's variables change what it loads): run add-gateway (or, for Claude Code, `claude
+    mcp add` again) to bring it up to date."""
     out = []
     for config in known_configs(cwd):
         spec = servers_in(config).get(GATEWAY_NAME)
-        if is_gateway(spec) and not pinned(spec):
+        if is_gateway(spec) and not up_to_date(spec):
             out.append(config)
     return out
 
@@ -102,8 +122,7 @@ def _after_launcher(command: str, args: list[str]) -> list[str] | None:
     name = Path(command).name
     if name == "botrbac":
         return args
-    if args[:1] == ["-P"]:
-        args = args[1:]
+    _, args = python_options(args)
     if name.lower().startswith("python") and args[:2] == ["-m", "botrbac_cli"]:
         return args[2:]
     return None
@@ -139,7 +158,7 @@ def parse_gateway(spec: dict[str, Any]) -> GatewayCommand | None:
     home = given[-1].removeprefix("--home=") if given else ""
     if given and not home:
         return None
-    return GatewayCommand(Path(command).name != "botrbac", args[:1] == ["-P"], home)
+    return GatewayCommand(Path(command).name != "botrbac", "-P" in python_options(args)[0], home)
 
 
 class UnreadableConfig(ValueError):
@@ -495,7 +514,7 @@ def add_gateway(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
         if not is_gateway(existing[GATEWAY_NAME]):
             result["name_taken"] = True
             return result
-        if pinned(existing[GATEWAY_NAME]) and _trusted(config, existing[GATEWAY_NAME]):
+        if up_to_date(existing[GATEWAY_NAME]) and _trusted(config, existing[GATEWAY_NAME]):
             return result
         update = True  # from an older botrbac, or not one the hook trusts: write it again
     entry = gateway_entry(config.agent)

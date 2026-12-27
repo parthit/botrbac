@@ -13,12 +13,17 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Upgrading
 
+- On each computer with Terminal, update botrbac, run `botrbac doctor` and the `fix:` commands it prints (they write the
+  hook and the gateway again), then restart the agent. In Codex, also run `/hooks` to trust the new hook.
 - `AUTH_MODE` can be deleted from your settings. It is ignored.
 - A script that reads `botrbac` output: messages about what went wrong now go to stderr, and some commands exit with
   code 1 where they exited with 0. See **Changed**.
 
 ### Security
 
+- Terminal: `PYTHONPATH` and `PYTHONHOME` no longer choose which code the hook and the gateway load, and a wrong value
+  no longer stops the hook. A project that sets `PYTHONPATH` keeps it for its own programs and MCP servers. Entries written before keep
+  working without this until you run the commands that `botrbac doctor` prints.
 - **Deleting an account** (**Settings**, or **Reset** on `/admin`) matches records by the whole address. Before, deleting
   `eve@example.com` also deleted shared records of an account whose address has a `|` or `#` before hers, like
   `x|eve@example.com`, and an account with such an address left records behind when it was deleted. Links to download a
@@ -44,12 +49,14 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- `botrbac add-gateway --agent claude-code`: runs `claude mcp add` with the command the gateway needs.
 - **Deny several requests at once.** With two or more waiting, tick them in **Inbox** or **Requests** and choose **Deny**.
 - `/.well-known/security.txt` says where to report a security problem: GitHub's private form, and `CONTACT_EMAIL` when
   it is set.
 
 ### Changed
 
+- `botrbac doctor`: the fix for an old hook keeps `--block-unguarded` when the hook has it.
 - **An assistant can pass a file to another of your assistants.** Naming a Drive file in a message's `file_ids`
   now lets the assistant that gets it read that file, even when it is limited to a file list without it.
   Before, it was refused. Only a file on the sender's own list is passed, to read only, for as long as the

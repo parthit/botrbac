@@ -51,6 +51,8 @@ from .coverage import (
     backup_file,
     is_gateway,
     json_text,
+    loads_own_code,
+    python_options,
     read_settings,
     servers_in,
     write_atomic,
@@ -114,8 +116,7 @@ def runs_check(command: Any) -> bool:
         return False
     runs_botrbac = bool(parts) and (
         Path(parts[0]).name == "botrbac"
-        or parts[1:3] == ["-m", "botrbac_cli"]
-        or parts[1:4] == ["-P", "-m", "botrbac_cli"]
+        or python_options(parts[1:])[1][:2] == ["-m", "botrbac_cli"]
     )
     return runs_botrbac and "check" in parts and "--agent" in parts
 
@@ -400,10 +401,11 @@ def doctor_report(say: Callable[[str], None], cwd: Path | None = None) -> None:
             say(f"    fix: botrbac hooks install {agent} --user --allow-unguarded")
         if not gateway:
             say(f"    fix: {gateway_fix(agent)}")
-    for agent, path in stale_hooks(cwd):
+    for agent, path, blocks in stale_hooks(cwd):
         say(f"! {agent}: the botrbac hook in {path} is from an older botrbac")
         user = " --user" if path.parent.parent == Path.home() else ""
-        say(f"    fix: botrbac hooks install {agent}{user} --allow-unguarded")
+        more = "" if blocks else " --allow-unguarded"
+        say(f"    fix: botrbac hooks install {agent}{user}{more}")
     from .coverage import stale_gateways
 
     for config in stale_gateways(cwd):
@@ -424,24 +426,28 @@ def _commands(data: Any) -> Iterator[str]:
             yield from _commands(value)
 
 
-def stale_hooks(cwd: Path | None = None) -> list[tuple[str, Path]]:
-    """(agent, file) for each botrbac hook written by a botrbac from before --home: it
-    still works, but follows an inherited BOTRBAC_HOME. `hooks install` again fixes it."""
+def stale_hooks(cwd: Path | None = None) -> list[tuple[str, Path, bool]]:
+    """(agent, file, has --block-unguarded) for each botrbac hook written by an older
+    botrbac: it still works, but follows an inherited BOTRBAC_HOME (no --home) or Python's
+    variables. `hooks install` again fixes it."""
     from .hooks import claude_code_settings_files
 
     here = cwd or Path.cwd()
     files = [("claude-code", f) for f in claude_code_settings_files(here)]
     for agent, relative in HOOK_FILES.items():
         files += [(agent, Path.home() / relative), (agent, here / relative)]
-    out: list[tuple[str, Path]] = []
+    out: list[tuple[str, Path, bool]] = []
     seen: set[Path] = set()
     for agent, path in files:
         if path in seen:
             continue
         seen.add(path)
         for command in _commands(_read_json(path)):
-            if runs_check(command) and "--home" not in shlex.split(command):
-                out.append((agent, path))
+            if not runs_check(command):
+                continue
+            words = shlex.split(command)
+            if "--home" not in words or not loads_own_code(words):
+                out.append((agent, path, "--block-unguarded" in words))
                 break
     return out
 
