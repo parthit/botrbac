@@ -206,14 +206,14 @@ def link_pages(kit: Kit) -> LinkPages:
         if ctx.link is None:
             return refused(request, 404, "Link is not set up on this server.")
 
-        def save() -> LinkSettings:
+        def save() -> tuple[LinkSettings, str]:
             # Limits that were lost read as paused, and stay so until the person resumes.
             limits = settings_from_form(form, ctx.link.settings().paused)
             ctx.link.save_settings(limits)
-            return limits
+            return limits, ctx.link.held_by()
 
         try:
-            limits = await blocking(save)
+            limits, other = await blocking(save)
         except LinkSettingsError as exc:
             return action_done(request, "error", str(exc), BACK, changed=False)
         audit_owner(
@@ -224,6 +224,10 @@ def link_pages(kit: Kit) -> LinkPages:
             currency=limits.currency.upper(),
             shops=str(len(limits.shops)),
         )
+        if other:
+            new, old = limits.currency.upper(), other.upper()
+            text = f"Saved. Buying in {new} starts 24 hours after the last {old} purchase."
+            return action_done(request, "ok", text, BACK)
         return action_done(request, "ok", "Saved.", BACK)
 
     async def link_pause(request: Request, form: dict[str, str]) -> Response:
