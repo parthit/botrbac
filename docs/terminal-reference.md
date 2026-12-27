@@ -349,8 +349,9 @@ does `botrbac doctor`.
 
 Every server called `botrbac` that the agent could be using has to be the real one, whichever file the agent
 prefers and whether or not the entry is switched off. The real one is what `botrbac add-gateway`,
-`botrbac wrap` and the documented `claude mcp add` write: this botrbac's program (by its full path, or
-`botrbac` found on `PATH`), or its Python with `-P -m botrbac_cli`; then `--home` with this botrbac's folder,
+`botrbac wrap` and `claude mcp add` as `botrbac doctor` prints it write: this botrbac's Python with
+`-E -P -m botrbac_cli`, or, as older ones wrote, with `-P` only or this botrbac's program (by its full path, or
+`botrbac` found on `PATH`); then `--home` with this botrbac's folder,
 `gateway`, and maybe `--agent NAME`. A wrapper around it (`sh -c`, `env`, `uvx`, `uv run`, `pipx run`), a relative
 path, other arguments, an address, another `--home` folder, or a variable that changes which code Python runs
 is not.
@@ -494,6 +495,10 @@ cover that, from strongest to weakest:
   `--home` wins over `BOTRBAC_HOME`, so an agent that starts a child with `BOTRBAC_HOME` pointing at a
   folder holding a policy it wrote does not change what the installed hook checks. Run `botrbac hooks
   install` and `botrbac wrap` again after upgrading so the entries get `--home`.
+- **Its own code only.** The hooks and the gateway are installed as botrbac's Python by its full path with
+  `-E -P -m botrbac_cli`, so `PYTHONPATH`, `PYTHONHOME` and the folder the agent works in do not choose what
+  they load. A project may set `PYTHONPATH` for its own code, and MCP servers behind the
+  gateway still get it. `botrbac doctor` names an entry from an older botrbac and the command that updates it.
 - **Protected files.** Whatever the role, a tool call that would change Claude Code's settings
   (`.claude/settings.json`, `.claude/settings.local.json`), `~/.claude.json`, `.mcp.json` (in the project
   or in home), the other agents' hook and MCP files (`.codex/hooks.json`, `.codex/config.toml`,
@@ -578,6 +583,26 @@ cover that, from strongest to weakest:
   `cp -s`, `cp -l`, `rsync --link-dest`) to any of these files or folders, to a folder above them, or to
   your home, project or `/` is refused. Links elsewhere (`ln -s ../shared/node_modules node_modules`)
   stay allowed.
+  <a id="env-files"></a>Gemini CLI loads a `.env` file when it starts and gives its variables to its hooks
+  and MCP servers, so its hook also checks what the agent puts there. (The other agents do not load one
+  into their hooks, and nothing changes for them.)
+  - `.gemini/.env`, in the project or your home folder, is protected whole, like `.gemini/settings.json`.
+  - In any other `.env`, in any folder, the agent may change everything except the variables that decide
+    which code botrbac runs, where it reads its settings, or where Gemini reads its own: `LD_*`, `DYLD_*`,
+    `BOTRBAC_*`, `GEMINI_CLI_*`, `GEMINI_SANDBOX*`, `BASH_ENV`, `SHELLOPTS`, `GCONV_PATH`,
+    `PYTHONEXECUTABLE`, `PYTHONUSERBASE`, `__PYVENV_LAUNCHER__`, `OPENSSL_CONF`, `OPENSSL_MODULES`,
+    `OPENSSL_ENGINES`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `GEMINI_RESTRICTED_MODE`, `SEATBELT_PROFILE`,
+    `BUILD_SANDBOX`, `SANDBOX_FLAGS`, `SANDBOX_MOUNTS`, `SANDBOX_ENV` and `VITEST`. While the hook is still
+    the one an older botrbac wrote, also the other `PYTHON*` variables, such as `PYTHONPATH`.
+  - The file as it would be after the change is compared with the file now. A line like that which you put
+    there stays, and the agent can edit the rest of the file. Only you can add or change one. Lines that
+    set a `BOTRBAC_*` variable also cannot be removed.
+  - A change botrbac cannot work out is refused, with the reason: a `replace` whose old text is not in the
+    file exactly, or a command whose output is only known when it runs (`node make.js > .env`).
+    `echo`, `printf`, a heredoc, `cp` and `mv` of a file that is there, and a plain `sed 's/^A=.*/A=1/'` or
+    `sed '/^A=/d'` (with `-i` too) are read. A program that writes the file itself, or a `git` command that
+    brings one in, is not followed.
+
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
   project folder. Globs, brace expansion (`settings.jso{n,}`, `{a..c}`), split quotes and `$'…'` quoting
@@ -621,6 +646,11 @@ cover that, from strongest to weakest:
 For a limit on files that does not depend on reading the call's text, see the
 [sandbox VM prototype](sandbox-vm.md): the agent runs in a Linux sandbox and every file operation
 is checked against file rules.
+
+**Projects you trust.** A role limits the agent, not a repository's own agent settings. Once you trust a
+folder in your agent, its settings can start programs of their own and change or switch off hooks, with your
+account's rights and without asking botrbac. Read a repository's agent settings before you trust it, and
+use managed settings or a sandbox (below) for ones you do not.
 
 Extras for stricter setups, outside botrbac: put the hook and gateway in Claude Code's **managed settings**
 (an administrator's file the user and agent cannot override, including `disableAllHooks`); add

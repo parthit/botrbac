@@ -936,7 +936,9 @@ owner. The site address is checked against a plain `http(s)://host[:port]` shape
 script, and the session id is used only if it is letters, digits, `-` and `_`, so neither can inject shell.
 
 Enforcement happens on the person's computer, so it protects against the agent, not against the computer's
-owner, who can remove the gateway, the hook or the cached policy. The CLI fails closed: no cached policy,
+owner, who can remove the gateway, the hook or the cached policy, nor against a repository's own agent
+settings once the person trusts the folder. The installed hook and gateway commands run botrbac's Python with
+`-E -P`, so `PYTHONPATH`, `PYTHONHOME` and the working folder do not choose the code they load. The CLI fails closed: no cached policy,
 a policy older than the role's offline grace, an unknown session or a revoked session all block every tool.
 Policies are signed with Ed25519 (a key derived from `ENCRYPTION_KEY`; `src/botrbac_cli/signing.py`). The
 public key comes with the tokens and is pinned in the login file (and in `state.json` and
@@ -955,7 +957,9 @@ until its own grace runs out. A cached policy with a signature but no pinned key
 removing both the pinned key and the signature makes it look unsigned, which only the protected-files
 check below and `botrbac doctor` stand against. Changing `ENCRYPTION_KEY` changes the key: terminals block until their next
 token refresh (at most an hour, when online) brings the new one. Whatever the role, the CLI refuses tool calls that would change Claude Code's settings files,
-`~/.claude.json`, `.mcp.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, an agent's skills,
+`~/.claude.json`, `.mcp.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, in Gemini CLI's calls
+`.gemini/.env` and the variables in other `.env` files that decide what botrbac or Gemini runs or reads
+([the list](terminal-reference.md#env-files), `src/botrbac_cli/envfile.py`), an agent's skills,
 subagents, commands, hooks and plugins (`.claude/skills` and the rest, `.codex/skills`, `.gemini/commands`),
 or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`, or that uninstall or reinstall botrbac,
 change or remove its program, its code, the virtual environment and Python it runs from, or a `.pth` or

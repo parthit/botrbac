@@ -629,6 +629,8 @@ def _folder_is_gone() -> bool:
 def cmd_add_gateway(args: argparse.Namespace) -> int:
     from .coverage import GATEWAY_FILES, AgentConfig, add_gateway
 
+    if args.agent == "claude-code":
+        return _add_to_claude_code(args)
     relative, kind = GATEWAY_FILES[args.agent]
     path = Path(args.file).expanduser() if args.file else Path.home() / relative
     try:
@@ -651,6 +653,58 @@ def cmd_add_gateway(args: argparse.Namespace) -> int:
     if result["backup"]:
         print(f"Backup: {result['backup']}")
     return 0
+
+
+def _claude_code_entry() -> dict[str, Any] | None:
+    """What Claude Code's own list for this user has under botrbac's name, None when there is
+    nothing (or the file cannot be read: then Claude Code says so itself)."""
+    from .coverage import GATEWAY_NAME, UnreadableConfig, known_configs, servers_in
+
+    for config in known_configs():
+        if config.agent == "claude-code" and config.path == Path.home() / ".claude.json":
+            try:
+                spec = servers_in(config).get(GATEWAY_NAME)
+            except UnreadableConfig:
+                return None
+            return spec if isinstance(spec, dict) else None
+    return None
+
+
+def _add_to_claude_code(args: argparse.Namespace) -> int:
+    """Claude Code adds the entry itself: it knows where its settings are."""
+    from .agents import gateway_fix
+    from .coverage import GATEWAY_NAME, installed_command, is_gateway
+
+    if args.file:
+        print(
+            "botrbac: for a file of Claude Code's, use: "
+            f"botrbac wrap claude-code --file {shlex.quote(args.file)}",
+            file=sys.stderr,
+        )
+        return 2
+    add = ["mcp", "add", "--scope", "user", GATEWAY_NAME, "--", *installed_command(), "gateway"]
+    if args.dry_run:
+        print("Would run: " + shlex.join(["claude", *add]))
+        return 0
+    there = _claude_code_entry()
+    if there is not None:
+        # Claude Code refuses a name it already has, whatever the entry says.
+        words = [there.get("command"), *(there.get("args") or [])]
+        if words == [*installed_command(), "gateway"]:
+            print("Claude Code already has the botrbac gateway. Nothing to change.")
+            return 0
+        what = "from another install or version" if is_gateway(there) else "not the gateway"
+        print(
+            f"botrbac: Claude Code already has a server called {GATEWAY_NAME}, {what}. "
+            f"To replace it: {gateway_fix('claude-code', update=True)}",
+            file=sys.stderr,
+        )
+        return 1
+    claude = shutil.which("claude")
+    if claude is None:
+        print("botrbac: Claude Code (claude) is not on PATH", file=sys.stderr)
+        return 1
+    return subprocess.call([claude, *add])  # noqa: S603 - fixed arguments, no shell
 
 
 def _wrap_hint(config: Any) -> str:
@@ -1164,7 +1218,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser(
         "add-gateway", help="add botrbac gateway to an agent's MCP config (other servers kept)"
     )
-    p.add_argument("--agent", required=True, choices=["cursor", "codex", "gemini"])
+    p.add_argument("--agent", required=True, choices=["claude-code", "cursor", "codex", "gemini"])
     p.add_argument("--file", help="the config file (default: the agent's file in your home)")
     p.add_argument(
         "--dry-run", action="store_true", help="say what would change, and change nothing"

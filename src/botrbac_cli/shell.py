@@ -8,18 +8,22 @@ exactly as before. Add `eval "$(botrbac shell-init)"` to your shell's startup fi
 
 import re
 import shlex
-import shutil
 import sys
 
 DEFAULT_AGENTS = ("claude", "codex", "gemini", "cursor-agent", "opencode", "aider")
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,40}$")
 
 
+# -E: PYTHONPATH, PYTHONHOME and the like, which a project may need for its own code, do
+# not choose what botrbac loads. -P: nor does the folder it starts in. They have to be on
+# the command line: Python loads files before any code of botrbac's could look.
+OWN_CODE_ONLY = ("-E", "-P")
+
+
 def botrbac_command() -> list[str]:
-    found = shutil.which("botrbac")
-    # -P: the folder the agent runs in is not put on sys.path, so a project file such as
-    # json.py cannot run inside the hook.
-    return [found] if found else [sys.executable, "-P", "-m", "botrbac_cli"]
+    """This botrbac, as written into agents' settings: its Python by full path, not the
+    `botrbac` program, whose first line cannot be relied on to hold the two options."""
+    return [sys.executable, *OWN_CODE_ONLY, "-m", "botrbac_cli"]
 
 
 def posix(agents: list[str]) -> str:

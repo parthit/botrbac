@@ -37,8 +37,9 @@ def test_doctor_names_an_old_hook_and_the_fix(home) -> None:
     agents.doctor_report(lines.append)
     text = "\n".join(lines)
     assert "hook in" in text and "older botrbac" in text
-    assert "fix: botrbac hooks install claude-code --user --allow-unguarded" in text
-    assert main(["hooks", "install", "claude-code", "--user", "--allow-unguarded"]) == 0
+    # It blocks unguarded servers, and the fix keeps that.
+    assert "    fix: botrbac hooks install claude-code --user" in lines
+    assert main(["hooks", "install", "claude-code", "--user"]) == 0
     assert agents.stale_hooks() == []
 
 
@@ -59,7 +60,7 @@ def test_add_gateway_brings_an_old_json_entry_up_to_date(home) -> None:
     assert any("fix: botrbac add-gateway --agent cursor" in line for line in lines)
     assert main(["add-gateway", "--agent", "cursor"]) == 0
     data = json.loads(path.read_text())
-    assert data["mcpServers"]["botrbac"]["args"][0] == "--home"
+    assert data["mcpServers"]["botrbac"]["args"][4] == "--home"
     assert data["mcpServers"]["github"] == {"command": "npx", "args": ["x"]}
     assert coverage.stale_gateways() == []
     before = path.read_text()
@@ -78,7 +79,7 @@ def test_add_gateway_brings_an_old_codex_table_up_to_date(home) -> None:
     data = tomllib.loads(path.read_text())
     assert data["model"] == "x"
     assert data["mcp_servers"]["github"] == {"command": "npx"}
-    assert data["mcp_servers"]["botrbac"]["args"][:1] == ["--home"]
+    assert data["mcp_servers"]["botrbac"]["args"][4:5] == ["--home"]
     assert coverage.stale_gateways() == []
 
 
