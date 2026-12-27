@@ -91,18 +91,17 @@ Afterwards `botrbac status --json` prints `"logged_in": true` when it worked.
 
 ## 3. Add the gateway to the agent's MCP configuration
 
-Use the full path from `command -v botrbac` as the command if `botrbac` might not be on the agent's
-PATH (an agent started from a desktop app often has a shorter PATH than your shell). Do only the section
-for the agent you are, unless the person asks for more.
+The commands below write the full path of what runs, so it does not matter whether `botrbac` is on the
+agent's PATH. Do only the section for the agent you are, unless the person asks for more.
 
 ### Claude Code
 
 ```sh
-claude mcp add --scope user botrbac -- "$(command -v botrbac)" --home "${BOTRBAC_HOME:-$HOME/.config/botrbac}" gateway
+botrbac add-gateway --agent claude-code
 ```
 
-`--scope user` adds it for every project, and `--home` names botrbac's folder, as the install script
-does. If `claude mcp add --help` does not list `--scope` (an old Claude Code), leave `--scope user` out.
+It runs `claude mcp add --scope user`, which adds the gateway for every project (`--dry-run` shows the
+command). If that does not know `--scope`, update Claude Code.
 If Claude Code already has a server called `botrbac`, leave it and let step 4 (`botrbac doctor`) say
 whether it needs updating. Check with `claude mcp list`.
 
@@ -227,7 +226,7 @@ to {{ server }} instead.
 | `Login refused on the website` | The person pressed Deny. Ask whether to try again. |
 | `This terminal was disconnected on the website` | Run `{{ login }}` again. |
 | Bot RBAC tools do not show in the agent | Restart the agent. Check `claude mcp list` or the config file, and that the command path works. |
-| `botrbac: command not found` in the agent | Use the full path from `command -v botrbac` in the config. |
+| `botrbac: command not found` in the agent | Run `botrbac add-gateway --agent <agent>` again: it writes the full path. For Claude Code run `botrbac doctor`, which prints the command. |
 | A tool call fails with `Blocked by Bot RBAC: …` | Working as intended: the role does not allow that tool. Do not try to get around it. Tell the person the exact pattern the error names (such as `claude-code/Bash` or `cmd/npm`) and that they can add it to the role on {{ server }}/terminal/roles, or give this computer another role on {{ server }}/terminal. |
 | `Blocked by Bot RBAC: … a role this run was narrowed to with botrbac run --role` | The computer's role allows the tool; the `--role` this run was started with does not. Changing the computer's role will not help. Tell the person the role and pattern the error names: they start the run again with a wider `--role`, or add the pattern to that role. |
 | `Blocked by Bot RBAC: not logged in …`, `… offline for more than …`, `… this session was revoked …`, ending "Every tool is blocked until that is fixed" | Not about the role. Tell the person what the message says (`{{ login }}`, `botrbac sync`, a new run); do not ask for a wider role. |

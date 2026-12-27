@@ -13,14 +13,46 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Upgrading
 
-- `AUTH_MODE` can be deleted from your settings. It is ignored.
 - If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).
   The same goes for your own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
+
+### Changed
+
+- The server's Python package is named `botrbac_server` (it was `scoped_drive_mcp`, the project's first name). Stored
+  data, settings, addresses and the `botrbac` command are unchanged.
+
+## [0.5.0] - 2026-12-27
+
+### Highlights
+
+- Terminal: the hook and the gateway load only their own code, and a project can no longer pass its own MCP server off as
+  the gateway. **Update botrbac and run `botrbac doctor` on each computer.**
+- Two of your assistants can pass each other files to read, with a tick box for each pairing.
+- Deleting an account removes that person's records and nobody else's.
+- 0.4.0 was not published on PyPI. Coming from 0.3.0, read what changed in 0.4.0 too.
+
+### Upgrading
+
+- On each computer with Terminal, update botrbac, run `botrbac doctor` and the `fix:` commands it prints (they write the
+  hook and the gateway again), then restart the agent. In Codex, also run `/hooks` to trust the new hook.
+- Terminal: a `botrbac` entry in an agent's MCP file that starts it through `uvx`, `uv run` or `pipx run`, or that a project
+  carries with settings of its own, is refused. The refusal and `botrbac doctor` name the command that puts it right.
+- Paired assistants can pass each other files from now on, also in pairings you already approved. Untick **Pass each other
+  files to read** on a pairing in **Mailbox** to turn it off.
+- `AUTH_MODE` can be deleted from your settings. It is ignored.
 - A script that reads `botrbac` output: messages about what went wrong now go to stderr, and some commands exit with
   code 1 where they exited with 0. See **Changed**.
 
 ### Security
 
+- Terminal: `PYTHONPATH` and `PYTHONHOME` no longer choose which code the hook and the gateway load, and a wrong value
+  no longer stops the hook. A project that sets `PYTHONPATH` keeps it for its own programs and MCP servers. Entries written before keep
+  working without this until you run the commands that `botrbac doctor` prints.
+- Terminal: Gemini CLI's hook protects `.gemini/.env` like the agents' other settings files. In every other `.env`, the
+  agent can no longer set a variable that decides which code botrbac or Gemini runs or which settings they read. The
+  rest of the file is the agent's to edit as before, and lines you put there stay. A change botrbac cannot work out,
+  such as a program's output sent to a `.env`, is refused with the reason.
+  [docs/terminal-reference.md](docs/terminal-reference.md#env-files)
 - **Deleting an account** (**Settings**, or **Reset** on `/admin`) matches records by the whole address. Before, deleting
   `eve@example.com` also deleted shared records of an account whose address has a `|` or `#` before hers, like
   `x|eve@example.com`, and an account with such an address left records behind when it was deleted. Links to download a
@@ -46,14 +78,15 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- `botrbac add-gateway --agent claude-code`: runs `claude mcp add` with the command the gateway needs. Run again, it says
+  that nothing has to change, or which command replaces an entry that is not right.
 - **Deny several requests at once.** With two or more waiting, tick them in **Inbox** or **Requests** and choose **Deny**.
 - `/.well-known/security.txt` says where to report a security problem: GitHub's private form, and `CONTACT_EMAIL` when
   it is set.
 
 ### Changed
 
-- The server's Python package is named `botrbac_server` (it was `scoped_drive_mcp`, the project's first name). Stored
-  data, settings, addresses and the `botrbac` command are unchanged.
+- `botrbac doctor`: the fix for an old hook keeps `--block-unguarded` when the hook has it.
 - **An assistant can pass a file to another of your assistants.** Naming a Drive file in a message's `file_ids`
   now lets the assistant that gets it read that file, even when it is limited to a file list without it.
   Before, it was refused. Only a file on the sender's own list is passed, to read only, for as long as the
@@ -1750,7 +1783,8 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/compare/v0.4.0...main
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.5.0...main
+[0.5.0]: https://github.com/parthit/botrbac/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/parthit/botrbac/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.3.0
 [0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0

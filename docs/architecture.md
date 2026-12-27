@@ -110,7 +110,7 @@ is a package of its own, and its `__init__.py` says what it is, its tier and its
 
 A few runtime names still come from the project's first name, "scoped-drive": the bearer realm and the `sdm:`
 prefix on store keys. They are kept on purpose: renaming the prefix would change every stored key, for no gain
-to anyone using it. The server's import package was `scoped_drive_mcp` up to 0.4.0.
+to anyone using it. The server's import package was `scoped_drive_mcp` up to 0.5.0.
 
 ```
 api/index.py ──▶ server.py            build_app(): the one place everything is wired together

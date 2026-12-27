@@ -164,8 +164,8 @@ def hook_report(cwd: Path | None = None) -> dict[str, str]:
 
 
 def _launcher(parts: list[str]) -> list[str]:
-    """The words of a hook command that start botrbac (`/x/bin/botrbac`, or `python -P -m
-    botrbac_cli`), without `--home`, `check` and what follows."""
+    """The words of a hook command that start botrbac (`/x/bin/botrbac`, or `python -E -P
+    -m botrbac_cli`), without `--home`, `check` and what follows."""
     for i, part in enumerate(parts):
         if part in ("check", "--home") or part.startswith("--home="):
             return parts[:i]

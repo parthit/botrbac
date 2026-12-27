@@ -50,7 +50,7 @@ for what you submit: read it, run `scripts/check`, and say in the pull request h
 The product, the CLI, the repository and the distribution are "Bot RBAC" / `botrbac`. The project's first
 name was `scoped-drive-mcp`: the distribution had it before 0.2.0 (installs made then are listed under that
 name, and the Terminal hook keeps refusing an agent's attempt to uninstall either), and the server's import
-package was `scoped_drive_mcp` up to 0.4.0. Older audits, changelog entries and `evals/` cases still say so.
+package was `scoped_drive_mcp` up to 0.5.0. Older audits, changelog entries and `evals/` cases still say so.
 
 Start with [docs/architecture.md](docs/architecture.md) for how a tool call travels through the role and
 allowlist checks. Each module's docstring says what it is for.

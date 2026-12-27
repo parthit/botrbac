@@ -7,9 +7,9 @@ using is the real one: no matter which of two files the agent prefers, one that 
 the gateway is enough to stop trusting the name.
 
 The real one is what `add-gateway`, `wrap` and the documented `claude mcp add` write:
-this botrbac's program, or this Python with `-P -m botrbac_cli`, then `--home` with this
-botrbac's folder, `gateway` and maybe `--agent NAME`, and nothing else. How far a file is
-believed depends on whose it is:
+this Python with `-E -P -m botrbac_cli` (older ones: without `-E`, or this botrbac's
+program), then `--home` with this botrbac's folder, `gateway` and maybe `--agent NAME`, and
+nothing else. How far a file is believed depends on whose it is:
 
 - **the person's own** (in their home folder, which agents may not change): botrbac may
   also be another install outside the project, and the entry may carry settings of theirs

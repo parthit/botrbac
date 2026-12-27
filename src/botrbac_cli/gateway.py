@@ -16,6 +16,7 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from mcp import ClientSession, types
@@ -24,7 +25,7 @@ from mcp.client.streamable_http import streamablehttp_client
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from . import __version__, handoff, policy, state
+from . import __version__, envfile, handoff, policy, state
 from .patterns import normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
@@ -221,7 +222,11 @@ class Gateway:
             **ids,
         }
         # Named as an agent names an MCP tool, so it is not read as one of the agent's own.
-        guarded = refusal(f"mcp__{route.tool_id.replace('/', '__', 1)}", arguments)
+        named = f"mcp__{route.tool_id.replace('/', '__', 1)}"
+        more = envfile.protected_files(self.agent)
+        guarded = refusal(named, arguments, None, more) or envfile.refusal(
+            self.agent, named, arguments, Path.cwd()
+        )
         if guarded:
             self._record(decision="deny", reason="protected file", **row)
             return _error(f"Blocked by Bot RBAC: {route.tool_id}: {guarded}.")

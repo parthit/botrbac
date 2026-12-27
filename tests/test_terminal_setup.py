@@ -37,7 +37,7 @@ def test_setup_md_is_public_markdown(world, memstore, oauth) -> None:
     text = r.text
     assert BASE_URL in text and "{{" not in text
     assert f"botrbac login --server {BASE_URL}" in text
-    assert "claude mcp add --scope user botrbac --" in text and "--home" in text
+    assert "botrbac add-gateway --agent claude-code" in text
     assert "~/.cursor/mcp.json" in text and "botrbac add-gateway --agent cursor" in text
     assert "~/.codex/config.toml" in text and "botrbac add-gateway --agent codex" in text
     assert "~/.gemini/settings.json" in text and "botrbac add-gateway --agent gemini" in text
@@ -95,12 +95,10 @@ _BODIES = {
         'case "$1" in\n'
         f'  status) [ -f "$HOME/.logged-in" ] || exit 1; echo "Server:   {BASE_URL}" ;;\n'
         '  login) echo "Link: x"; echo "Code: ABCD-EFGH"; touch "$HOME/.logged-in" ;;\n'
+        '  add-gateway) [ "$3" != claude-code ] || touch "$HOME/.claude-has-it" ;;\n'
         "esac"
     ),
-    "claude": (
-        'if [ "$1 $2" = "mcp get" ]; then [ -f "$HOME/.claude-has-it" ] || exit 1; fi\n'
-        'if [ "$1 $2" = "mcp add" ]; then touch "$HOME/.claude-has-it"; fi'
-    ),
+    "claude": ('if [ "$1 $2" = "mcp get" ]; then [ -f "$HOME/.claude-has-it" ] || exit 1; fi'),
 }
 
 
@@ -137,7 +135,7 @@ def test_install_sh_runs_install_login_and_mcp_add_in_order(tmp_path) -> None:
     names = [c.split()[0] + " " + c.split()[1] for c in calls]
     assert names.index("uv tool") < names.index("botrbac login") < names.index("claude mcp")
     assert f"botrbac login --server {BASE_URL}" in calls
-    assert any(c.startswith("claude mcp add --scope user botrbac -- ") for c in calls)
+    assert "botrbac add-gateway --agent claude-code" in calls
     assert "botrbac hooks install claude-code --user --allow-unguarded" in calls
     assert names.index("claude mcp") < names.index("botrbac hooks")
     assert "starts as Look only" in first.stdout
@@ -148,7 +146,7 @@ def test_install_sh_runs_install_login_and_mcp_add_in_order(tmp_path) -> None:
     assert second.returncode == 0, second.stderr + second.stdout
     again = log.read_text().splitlines()[len(calls) :]
     assert not any(c.startswith("botrbac login") for c in again)
-    assert not any(c.startswith("claude mcp add") for c in again)
+    assert "botrbac add-gateway --agent claude-code" not in again  # Claude Code has it
     assert any(c.startswith("uv tool install --upgrade") for c in again)
 
 
@@ -387,7 +385,7 @@ def test_terminal_page_leads_with_setup(world, memstore, oauth) -> None:
     assert 'href="/terminal/setup.md"' in page and "botrbac wrap" not in page
     guide = c.get("/terminal/setup.md").text
     assert f"botrbac login --server {BASE_URL}" in guide
-    assert "claude mcp add --scope user botrbac -- " in guide
+    assert "botrbac add-gateway --agent claude-code" in guide
 
 
 def test_roles_explain_themselves_when_nothing_is_connected(world, memstore, oauth) -> None:
