@@ -11,10 +11,24 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+### Highlights
+
+- Terminal: the hook and the gateway load only their own code, and a project can no longer pass its own MCP server off as
+  the gateway. **Update botrbac and run `botrbac doctor` on each computer.**
+- Two of your assistants can pass each other files to read, with a tick box for each pairing.
+- Deleting an account removes that person's records and nobody else's.
+- 0.4.0 was not published on PyPI. Coming from 0.3.0, read what changed in 0.4.0 too.
+
 ### Upgrading
 
 - On each computer with Terminal, update botrbac, run `botrbac doctor` and the `fix:` commands it prints (they write the
   hook and the gateway again), then restart the agent. In Codex, also run `/hooks` to trust the new hook.
+- Terminal: a `botrbac` entry in an agent's MCP file that starts it through `uvx`, `uv run` or `pipx run`, or that a project
+  carries with settings of its own, is refused. The refusal and `botrbac doctor` name the command that puts it right.
+- Paired assistants can pass each other files from now on, also in pairings you already approved. Untick **Pass each other
+  files to read** on a pairing in **Mailbox** to turn it off.
 - `AUTH_MODE` can be deleted from your settings. It is ignored.
 - A script that reads `botrbac` output: messages about what went wrong now go to stderr, and some commands exit with
   code 1 where they exited with 0. See **Changed**.
@@ -1759,7 +1773,8 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/compare/v0.4.0...main
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.5.0...main
+[0.5.0]: https://github.com/parthit/botrbac/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/parthit/botrbac/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.3.0
 [0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0
