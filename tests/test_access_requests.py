@@ -5,8 +5,8 @@ import re
 
 import pytest
 
-from scoped_drive_mcp.access import INDEX_MAX, PENDING_INDEX, REQUEST_TTL, AccessRequests
-from scoped_drive_mcp.store import MemoryStore, PrefixedStore
+from botrbac_server.access import INDEX_MAX, PENDING_INDEX, REQUEST_TTL, AccessRequests
+from botrbac_server.store import MemoryStore, PrefixedStore
 from tests.conftest import BASE_URL, OWNER_EMAIL, FakeClock, make_settings
 from tests.dash import client, login, mcp_call, post
 
@@ -479,7 +479,7 @@ def test_requests_expire_after_7_days() -> None:
 
 
 def test_no_access_service_without_base_url(world) -> None:
-    from scoped_drive_mcp.server import build_app
+    from botrbac_server.server import build_app
 
     app = build_app(
         make_settings(root_folder_id=None, app_base_url=None),

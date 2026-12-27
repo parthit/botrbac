@@ -1712,7 +1712,7 @@ def _program_files() -> list[Path]:
     for text in found:
         if text and os.path.basename(text).startswith("botrbac") and os.path.isabs(text):
             out |= {Path(os.path.abspath(text)), Path(os.path.realpath(text))}
-    for package in ("botrbac_cli", "scoped_drive_mcp"):
+    for package in ("botrbac_cli", "botrbac_server"):
         try:
             spec = importlib.util.find_spec(package)
         except (ImportError, ValueError):

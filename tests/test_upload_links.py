@@ -7,11 +7,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from scoped_drive_mcp import drop_storage
-from scoped_drive_mcp.drop_storage import SENDER_SHARE, BlobBudget, BlobParts
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.uploads import (
+from botrbac_server import drop_storage
+from botrbac_server.drop_storage import SENDER_SHARE, BlobBudget, BlobParts
+from botrbac_server.server import build_app
+from botrbac_server.store import MemoryStore
+from botrbac_server.uploads import (
     MAX_OPEN,
     DirectUploads,
     UploadError,

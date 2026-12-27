@@ -14,6 +14,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 ### Upgrading
 
 - `AUTH_MODE` can be deleted from your settings. It is ignored.
+- If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).
+  The same goes for your own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
 - A script that reads `botrbac` output: messages about what went wrong now go to stderr, and some commands exit with
   code 1 where they exited with 0. See **Changed**.
 
@@ -50,6 +52,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Changed
 
+- The server's Python package is named `botrbac_server` (it was `scoped_drive_mcp`, the project's first name). Stored
+  data, settings, addresses and the `botrbac` command are unchanged.
 - **An assistant can pass a file to another of your assistants.** Naming a Drive file in a message's `file_ids`
   now lets the assistant that gets it read that file, even when it is limited to a file list without it.
   Before, it was refused. Only a file on the sender's own list is passed, to read only, for as long as the

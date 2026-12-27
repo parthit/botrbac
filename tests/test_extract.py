@@ -22,8 +22,8 @@ from pathlib import Path
 
 import pytest
 
-from scoped_drive_mcp import extract_worker
-from scoped_drive_mcp.extract import (
+from botrbac_server import extract_worker
+from botrbac_server.extract import (
     Extracted,
     ExtractError,
     clean_text,
@@ -31,9 +31,9 @@ from scoped_drive_mcp.extract import (
     extract,
     extract_text,
 )
-from scoped_drive_mcp.extract_legacy import _doc_text
-from scoped_drive_mcp.extract_ooxml import xlsx_tabs
-from scoped_drive_mcp.extract_worker import extract_isolated, xlsx_tabs_isolated
+from botrbac_server.extract_legacy import _doc_text
+from botrbac_server.extract_ooxml import xlsx_tabs
+from botrbac_server.extract_worker import extract_isolated, xlsx_tabs_isolated
 from tests.office_files import (
     minimal_doc,
     minimal_docx,
@@ -302,7 +302,7 @@ def test_too_many_header_parts_are_refused() -> None:
 def test_word_attributes_count_as_work(monkeypatch: pytest.MonkeyPatch) -> None:
     """One element with 600 000 attributes took hundreds of MB and counted as one node.
     (The memory side is test_isolated_extraction_stops_at_the_memory_limit.)"""
-    monkeypatch.setattr("scoped_drive_mcp.extract_budget._NODE_VISIT_CAP", 5000)
+    monkeypatch.setattr("botrbac_server.extract_budget._NODE_VISIT_CAP", 5000)
     attributes = " ".join(f'a{i}=""' for i in range(6000))
     with pytest.raises(ExtractError, match="too complex"):
         extract_text(_word(f"<w:p {attributes}/>"), "docx", char_limit=1000)
@@ -313,7 +313,7 @@ def test_word_work_allowance_grows_with_the_character_limit(
 ) -> None:
     """Short paragraphs over the fixed allowance: a larger MAX_CHARS used to get a
     refusal instead of the text."""
-    monkeypatch.setattr("scoped_drive_mcp.extract_budget._NODE_VISIT_CAP", 5000)
+    monkeypatch.setattr("botrbac_server.extract_budget._NODE_VISIT_CAP", 5000)
     body = "<w:p><w:r><w:t>abc</w:t></w:r></w:p>" * 1800  # 5400 elements
     text = extract_text(_word(body), "docx", char_limit=20_000)
     assert text == "\n".join(["abc"] * 1800)
@@ -322,7 +322,7 @@ def test_word_work_allowance_grows_with_the_character_limit(
 def test_word_text_before_the_work_allowance_ran_out_is_returned(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("scoped_drive_mcp.extract_budget._NODE_VISIT_CAP", 5000)
+    monkeypatch.setattr("botrbac_server.extract_budget._NODE_VISIT_CAP", 5000)
     body = "<w:p><w:r><w:t>hello</w:t></w:r></w:p>" * 100 + "<w:x/>" * 6000
     result = extract(_word(body), "docx", char_limit=1000)
     assert result == Extracted("\n".join(["hello"] * 100), truncated=True)
@@ -450,8 +450,8 @@ def test_xlsx_large_shared_string_table_has_its_own_allowance(
     """A shared-string table with more tags than the workbook's allowance (260 000
     unique strings at the real caps) got a normal 1.5 MB workbook refused; the old code
     read its first 100 000 chars. Caps scaled down 100x to keep the test fast."""
-    monkeypatch.setattr("scoped_drive_mcp.extract_budget._XLSX_MARKUP_CAP", 5000)
-    monkeypatch.setattr("scoped_drive_mcp.extract_budget._XLSX_STRINGS_MARKUP_CAP", 20_000)
+    monkeypatch.setattr("botrbac_server.extract_budget._XLSX_MARKUP_CAP", 5000)
+    monkeypatch.setattr("botrbac_server.extract_budget._XLSX_STRINGS_MARKUP_CAP", 20_000)
     count, rows = 2600, 200
     strings = (
         f'<sst xmlns="{SHEET}">' + "".join(f"<si><t>s{i}</t></si>" for i in range(count)) + "</sst>"
@@ -794,7 +794,7 @@ def test_pdf_unused_form_with_an_unknown_filter_does_not_fail_the_file() -> None
 def test_pdf_out_of_work_returns_the_pages_read_marked_truncated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("scoped_drive_mcp.extract_pdf._PDF_OPERATION_CAP", 50_000)
+    monkeypatch.setattr("botrbac_server.extract_pdf._PDF_OPERATION_CAP", 50_000)
     busy = b"0 0 m\n" * 20_000  # 20 000 operators, no text
     data = _pdf_with_pages(
         [_text("page one"), _text("page two"), busy, busy, busy, _text("last page")],
@@ -861,7 +861,7 @@ def test_pdf_deadline_is_checked_while_a_page_is_parsed(monkeypatch: pytest.Monk
     """Each page took about a second to parse, all of it past the deadline."""
     content = b"BT /F1 12 Tf 10 10 Td (x) Tj ET " + b"0 " * 900_000  # numbers, no operator
     data = _pdf_with_pages([content] * 3, b"<< /Font << /F1 3 0 R >> >>", [_FONT])
-    monkeypatch.setattr("scoped_drive_mcp.extract_pdf._PDF_SECONDS", 0.2)
+    monkeypatch.setattr("botrbac_server.extract_pdf._PDF_SECONDS", 0.2)
     # A full garbage collection walks everything the test run holds, thousands of tests:
     # one inside the timed block took longer than the parser may.
     gc.collect()
@@ -953,7 +953,7 @@ _READ = "import sys; sys.stdin.read(); "
         # No reply at all: the server's setup is broken, and that is logged as an error.
         # Every such failure used to read as "too large or complex", so a broken
         # deployment looked like a run of hard files.
-        ("import scoped_drive_mcp_missing_module", extract_worker._BROKEN),
+        ("import botrbac_server_missing_module", extract_worker._BROKEN),
         ("import sys; sys.stdin.read()", extract_worker._BROKEN),
         ("import sys; sys.exit(3)", extract_worker._BROKEN),
     ],
@@ -1012,7 +1012,7 @@ def test_isolated_child_gets_no_secrets_and_sets_its_limits(
     probe = (
         "import json, resource, sys; sys.argv[1:] = ['[]', '300', '7'];"
         f"sys.path.insert(0, {package_parent!r});"
-        "from scoped_drive_mcp.extract_worker import _set_limits;"
+        "from botrbac_server.extract_worker import _set_limits;"
         "_set_limits(300 * 1024 * 1024, 7);"
         "print(json.dumps([resource.getrlimit(resource.RLIMIT_AS),"
         " resource.getrlimit(resource.RLIMIT_CPU)]))"
@@ -1194,9 +1194,9 @@ def test_a_child_started_late_still_gets_its_whole_timeout(
 
 
 def test_the_caller_is_the_person_or_token_of_the_call() -> None:
-    from scoped_drive_mcp.auth import Principal, current_actor, current_principal
-    from scoped_drive_mcp.config import Role
-    from scoped_drive_mcp.extract_worker import current_caller
+    from botrbac_server.auth import Principal, current_actor, current_principal
+    from botrbac_server.config import Role
+    from botrbac_server.extract_worker import current_caller
 
     assert current_caller() is None
     for variable, value, expected in [

@@ -36,16 +36,16 @@ VERSION_PLACES = (
 # Sections that mean an upgrade can need work: below 1.0 they make it a minor version.
 BREAKING = ("### Upgrading", "### Removed")
 # Top-level names a wheel may hold besides its own .dist-info folder.
-WHEEL_PACKAGES = {"botrbac_cli", "scoped_drive_mcp"}
+WHEEL_PACKAGES = {"botrbac_cli", "botrbac_server"}
 # Files that must be in it: the CLI, the server, a page template and the installer it serves.
 WHEEL_NEEDS = (
     "botrbac_cli/main.py",
-    "scoped_drive_mcp/server.py",
-    "scoped_drive_mcp/serve.py",
-    "scoped_drive_mcp/__main__.py",
-    "scoped_drive_mcp/templates/base.html",
-    "scoped_drive_mcp/templates/terminal_install.sh",
-    "scoped_drive_mcp/templates/terminal_setup.md",
+    "botrbac_server/server.py",
+    "botrbac_server/serve.py",
+    "botrbac_server/__main__.py",
+    "botrbac_server/templates/base.html",
+    "botrbac_server/templates/terminal_install.sh",
+    "botrbac_server/templates/terminal_setup.md",
 )
 # What `pip install botrbac` pulls in besides the package: the CLI's needs and no more. The
 # server's packages are the `server` extra (pyproject.toml).

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 
-const SOURCE = readFileSync(new URL("../../src/scoped_drive_mcp/templates/sw.js", import.meta.url), "utf8");
+const SOURCE = readFileSync(new URL("../../src/botrbac_server/templates/sw.js", import.meta.url), "utf8");
 
 function worker({ kept, badges = true, cacheWorks = true, pages = 0, shows = true } = {}) {
   const on = {};

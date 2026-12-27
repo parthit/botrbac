@@ -1017,7 +1017,7 @@ def cmd_servers(args: argparse.Namespace) -> int:
 # The one door from the CLI to the server package, opened by name when `serve` runs: a
 # CLI-only install has no server packages, and nothing else here may import them
 # (tests/test_repo_guards.py).
-_SERVE_MODULE = "scoped_drive_mcp.serve"
+_SERVE_MODULE = "botrbac_server.serve"
 # Packages only the `server` extra installs (the CLI's own requirements bring some of the
 # server's others along). Checked before anything runs, so a CLI-only install is told what
 # to install, not shown a traceback from half-way through starting.
@@ -1040,7 +1040,7 @@ def _server_extra_hint(missing: str) -> str:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    """Run the website and MCP server here. The work is in scoped_drive_mcp.serve."""
+    """Run the website and MCP server here. The work is in botrbac_server.serve."""
     if (args.push or args.cron) and not args.init:
         print("--push and --cron go with --init.", file=sys.stderr)
         return 2

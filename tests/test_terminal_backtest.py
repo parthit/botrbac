@@ -5,8 +5,8 @@ import uuid
 
 import pytest
 
-from scoped_drive_mcp.terminal import backtest
-from scoped_drive_mcp.terminal.backtest import (
+from botrbac_server.terminal import backtest
+from botrbac_server.terminal.backtest import (
     NEWLY_ALLOWED,
     NEWLY_BLOCKED,
     OTHER,

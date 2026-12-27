@@ -66,7 +66,7 @@ as well, it tries the release on PyPI first.
 ## What is in the package
 
 One wheel and one source distribution, named `botrbac`, holding both Python packages: `botrbac_cli` (the
-`botrbac` command) and `scoped_drive_mcp` (the website and MCP server).
+`botrbac` command) and `botrbac_server` (the website and MCP server).
 
 | | |
 | --- | --- |

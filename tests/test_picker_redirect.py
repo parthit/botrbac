@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from scoped_drive_mcp.oauth import GoogleOAuthClient
+from botrbac_server.oauth import GoogleOAuthClient
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, mcp_call, start_oauth
 from tests.test_ui_and_limits import with_picker

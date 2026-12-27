@@ -7,11 +7,11 @@ from datetime import timedelta
 
 import pytest
 
-from scoped_drive_mcp import dashboard, drop_storage
-from scoped_drive_mcp import drops as drops_module
-from scoped_drive_mcp.drive_client import FOLDER_MIME
-from scoped_drive_mcp.external import acting_as
-from scoped_drive_mcp.server import build_app
+from botrbac_server import dashboard, drop_storage
+from botrbac_server import drops as drops_module
+from botrbac_server.drive_client import FOLDER_MIME
+from botrbac_server.external import acting_as
+from botrbac_server.server import build_app
 from tests.conftest import EVE, OWNER_EMAIL, make_settings
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.test_external_sharing import _error, _pair
@@ -360,10 +360,10 @@ def test_a_strange_drop_id_never_reaches_the_store(setup) -> None:
 
 
 def test_without_an_encryption_key_the_server_warns(memstore, caplog) -> None:
-    with caplog.at_level(logging.WARNING, logger="scoped_drive_mcp.server"):
+    with caplog.at_level(logging.WARNING, logger="botrbac_server.server"):
         build_app(make_settings(encryption_key=None), store=memstore)
     assert any("held unencrypted" in r.getMessage() for r in caplog.records)
     caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="scoped_drive_mcp.server"):
+    with caplog.at_level(logging.WARNING, logger="botrbac_server.server"):
         build_app(make_settings(), store=memstore)
     assert not any("held unencrypted" in r.getMessage() for r in caplog.records)

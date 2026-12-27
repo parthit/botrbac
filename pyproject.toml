@@ -35,7 +35,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The web app and MCP server (src/scoped_drive_mcp): `pip install "botrbac[server]"`, then
+# The web app and MCP server (src/botrbac_server): `pip install "botrbac[server]"`, then
 # `botrbac serve`. Everything the CLI does not import lives here.
 server = [
     "google-api-python-client>=2.150",
@@ -104,7 +104,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/scoped_drive_mcp", "src/botrbac_cli"]
+packages = ["src/botrbac_server", "src/botrbac_cli"]
 # Hatchling writes the newest metadata version it knows (2.5 today), which upload tools a
 # few months old refuse. Nothing here needs more than 2.4 (the PEP 639 license fields).
 core-metadata-version = "2.4"
@@ -150,7 +150,7 @@ precision = 2
 skip_covered = true
 
 # Type checking covers everything that ships: the botrbac CLI, the server package
-# (src/scoped_drive_mcp) and the Vercel entry point (api). All of it is clean under these settings.
+# (src/botrbac_server) and the Vercel entry point (api). All of it is clean under these settings.
 [tool.mypy]
 python_version = "3.12"
 files = ["src", "api", "hatch_build.py"]

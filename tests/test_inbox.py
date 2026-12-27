@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.access import AccessRequest
-from scoped_drive_mcp.humanize import human_size
-from scoped_drive_mcp.inbox import (
+from botrbac_server.access import AccessRequest
+from botrbac_server.humanize import human_size
+from botrbac_server.inbox import (
     FORCED_UNREAD,
     READ_KEY,
     ReadMarks,
@@ -16,7 +16,7 @@ from scoped_drive_mcp.inbox import (
     pairing_items,
     request_items,
 )
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.store import MemoryStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.test_external_sharing import _error
@@ -285,8 +285,8 @@ def test_own_assistants_pairing_then_mail_in_the_inbox(world, memstore, oauth) -
 
 
 def _items(app):
-    from scoped_drive_mcp.auth import current_actor
-    from scoped_drive_mcp.pages.settings import group_conversations
+    from botrbac_server.auth import current_actor
+    from botrbac_server.pages.settings import group_conversations
 
     reset = current_actor.set(OWNER_EMAIL)
     try:
@@ -401,7 +401,7 @@ def test_a_page_that_only_looks_again_reads_nothing(world, memstore, oauth) -> N
     owner = client(app)
     assert login(owner).status_code == 303
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("scoped_drive_mcp.pages.inbox.group_conversations", lambda _messages: items)
+        patch.setattr("botrbac_server.pages.inbox.group_conversations", lambda _messages: items)
         key = mail_items(items)[0].key
         assert 'class="inbox-row unread"' in owner.get("/inbox").text
         assert 'class="inbox-row unread"' in owner.get(f"/inbox?item={key}&peek=1").text

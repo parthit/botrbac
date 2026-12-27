@@ -24,7 +24,7 @@ changes nothing.
 import argparse
 from pathlib import Path
 
-from scoped_drive_mcp.envfile import (
+from botrbac_server.envfile import (
     VAPID_NAMES,
     is_set,
     new_cron,

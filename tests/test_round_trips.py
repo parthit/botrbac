@@ -12,10 +12,10 @@ import threading
 
 import pytest
 
-from scoped_drive_mcp import access as access_module
-from scoped_drive_mcp.access import AccessRequests
-from scoped_drive_mcp.auth import current_actor
-from scoped_drive_mcp.store import (
+from botrbac_server import access as access_module
+from botrbac_server.access import AccessRequests
+from botrbac_server.auth import current_actor
+from botrbac_server.store import (
     ACTIVITY_CHANGES_KEY,
     ACTIVITY_KEY,
     ActivityLog,
@@ -23,7 +23,7 @@ from scoped_drive_mcp.store import (
     PrefixedStore,
     SignedStore,
 )
-from scoped_drive_mcp.store.records import APP_ROWS_PER_HOUR
+from botrbac_server.store.records import APP_ROWS_PER_HOUR
 from tests.conftest import OWNER_EMAIL, make_settings
 from tests.dash import client, login, post
 from tests.mail import cross_pair
@@ -263,7 +263,7 @@ def test_activity_row_survives_a_failed_check(caplog) -> None:
     log = ActivityLog(store)
     token = current_actor.set(OWNER_EMAIL)
     try:
-        with caplog.at_level(logging.WARNING, logger="scoped_drive_mcp.store"):
+        with caplog.at_level(logging.WARNING, logger="botrbac_server.store"):
             log(_call(1))
     finally:
         current_actor.reset(token)

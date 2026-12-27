@@ -8,8 +8,8 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from scoped_drive_mcp.access import AccessRequests
-from scoped_drive_mcp.humanize import (
+from botrbac_server.access import AccessRequests
+from botrbac_server.humanize import (
     app_names,
     assistant_label,
     describe,
@@ -17,7 +17,7 @@ from scoped_drive_mcp.humanize import (
     matches,
     when,
 )
-from scoped_drive_mcp.store import ACTIVITY_KEY
+from botrbac_server.store import ACTIVITY_KEY
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import (
     client,
@@ -317,7 +317,7 @@ def test_dashboard_pages_render_times_not_iso_strings(owner_c) -> None:
 def test_ui_script_localises_times() -> None:
     from pathlib import Path
 
-    script = (Path(__file__).parents[1] / "src/scoped_drive_mcp/templates/ui.js").read_text()
+    script = (Path(__file__).parents[1] / "src/botrbac_server/templates/ui.js").read_text()
     assert 'querySelectorAll("time[data-time]")' in script
     assert "RelativeTimeFormat" in script
 
@@ -428,7 +428,7 @@ def test_activity_names_missing_files_and_requests(owner_c) -> None:
 def test_decided_request_headline_is_past_tense() -> None:
     from types import SimpleNamespace
 
-    from scoped_drive_mcp.rendering import request_headline
+    from botrbac_server.rendering import request_headline
 
     req = SimpleNamespace(
         token_name="viewer-tok", file_name="old notes", description=None, tool="request_access"
@@ -505,7 +505,7 @@ def test_what_a_refused_caller_calls_itself_is_shown_as_its_own_words() -> None:
 
 
 def test_list_allowed_reads_as_a_check_not_a_file_used() -> None:
-    from scoped_drive_mcp.humanize import describe
+    from botrbac_server.humanize import describe
 
     row = describe(
         {

@@ -10,8 +10,8 @@ from botrbac_cli import policy, sealing, state
 from botrbac_cli.check import check
 from botrbac_cli.gateway import Gateway
 from botrbac_cli.queue import AuditQueue
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.terminal.ingest import TerminalActivity, clean_row
+from botrbac_server.store import MemoryStore
+from botrbac_server.terminal.ingest import TerminalActivity, clean_row
 from tests import dash
 from tests.terminal_helpers import (
     bearer,
@@ -214,7 +214,7 @@ def test_record_commands_over_http(world, memstore, oauth) -> None:
 def test_a_rotated_key_drops_the_command_and_never_errors() -> None:
     """After ENCRYPTION_KEY changes, a command sealed to the old key is dropped on
     upload (row kept), and one already stored shows as unreadable, not a 500."""
-    from scoped_drive_mcp.terminal.feature import TerminalFeature
+    from botrbac_server.terminal.feature import TerminalFeature
 
     old = _row()
     old["command"] = sealing.seal(PUBLIC, old["event_id"], "sealed to the old key")

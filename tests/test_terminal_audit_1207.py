@@ -24,7 +24,7 @@ from botrbac_cli.gateway import Gateway
 from botrbac_cli.patterns import matches
 from botrbac_cli.protect import refusal
 from botrbac_cli.queue import AuditQueue
-from scoped_drive_mcp.terminal.roles import BUILTIN, READ_ONLY
+from botrbac_server.terminal.roles import BUILTIN, READ_ONLY
 from tests.terminal_helpers import cache_policy
 
 FAKE = str(Path(__file__).parent / "fixtures" / "fake_upstream.py")

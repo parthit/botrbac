@@ -11,7 +11,7 @@ so (or the maintainer can file them under the `good first issue` label), then fo
 - **What:** find out what Notion's API answers when a database id is fetched as a page: 404
   `object_not_found`, or 400 `validation_error`. The code that allows and reads databases depends
   on the answer, and it has only been run against a fake.
-- **Where:** `src/scoped_drive_mcp/notion/` (`service.py` and `client.py`); item U19 in
+- **Where:** `src/botrbac_server/notion/` (`service.py` and `client.py`); item U19 in
   [audits/AUDIT-2026-12-03.md](audits/AUDIT-2026-12-03.md), still open in [the one of 2026-12-07](audits/AUDIT-2026-12-07.md).
 - **Why:** if the answer is 400, a database cannot be allowed or read. You need a free Notion
   workspace and an internal integration; no change to the hosted site.
@@ -33,7 +33,7 @@ so (or the maintainer can file them under the `good first issue` label), then fo
 
 - **What:** go through sign-in, Files, an access request and the consent page in Safari and with
   VoiceOver (or NVDA), and write down what does not work.
-- **Where:** the pages are in `src/scoped_drive_mcp/templates/`; `tests/test_a11y_markup.py` pins
+- **Where:** the pages are in `src/botrbac_server/templates/`; `tests/test_a11y_markup.py` pins
   the markup rules already found.
 - **Why:** the self-review of 2026-12-07 lists Safari and a screen reader as not exercised.
 - **Done when:** each problem is an issue with the page, the steps and what was announced or shown.

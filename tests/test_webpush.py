@@ -11,10 +11,10 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from scoped_drive_mcp import webpush
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.webpush import (
+from botrbac_server import webpush
+from botrbac_server.server import build_app
+from botrbac_server.store import MemoryStore
+from botrbac_server.webpush import (
     PushError,
     PushNotifier,
     PushSubscriptions,

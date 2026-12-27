@@ -14,15 +14,15 @@ from pathlib import Path
 
 import pytest
 
-from scoped_drive_mcp.pages.common import warm
-from scoped_drive_mcp.store import (
+from botrbac_server.pages.common import warm
+from botrbac_server.store import (
     ONEDRIVE_EPOCH_KEY,
     PrefixedStore,
     SignedStore,
     TokenVault,
     page_reads,
 )
-from scoped_drive_mcp.store.wrappers import tenant_prefix
+from botrbac_server.store.wrappers import tenant_prefix
 from tests.conftest import ENCRYPTION_KEY, OWNER_EMAIL, make_settings
 from tests.dash import client, csrf, login, post
 from tests.test_mcp_oauth import INIT, LIST, bearer, call_tool, connect
@@ -374,7 +374,7 @@ def test_the_session_check_is_one_round_trip(connected, memstore) -> None:
 
 
 def test_signed_in_is_both_checks() -> None:
-    from scoped_drive_mcp.store import MemoryStore, TenantDirectory
+    from botrbac_server.store import MemoryStore, TenantDirectory
 
     directory = TenantDirectory(PrefixedStore(MemoryStore()), OWNER_EMAIL, None)
     sid = directory.open_session(OWNER_EMAIL, 100)
@@ -472,7 +472,7 @@ def test_the_bundle_keeps_the_one_google_api_description_it_reads() -> None:
     assert left_out("youtube.v3.json") and left_out("compute.v1.json")
     assert left_out("dataflow.v1b3.json") and left_out("dns.v1.json")
     assert all(p.startswith("**/googleapiclient/") for p in docs), folder
-    source = (ROOT / "src/scoped_drive_mcp/drive_client.py").read_text()
+    source = (ROOT / "src/botrbac_server/drive_client.py").read_text()
     assert re.search(r'build\(\s*"drive",\s*"v3"', source)
 
 

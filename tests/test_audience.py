@@ -5,11 +5,11 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.access import AccessRequests
-from scoped_drive_mcp.auth import current_actor, current_guest
-from scoped_drive_mcp.grants import KEEP, GrantError, GrantService
-from scoped_drive_mcp.scope import ScopeGuard
-from scoped_drive_mcp.store import (
+from botrbac_server.access import AccessRequests
+from botrbac_server.auth import current_actor, current_guest
+from botrbac_server.grants import KEEP, GrantError, GrantService
+from botrbac_server.scope import ScopeGuard
+from botrbac_server.store import (
     AUDIENCE_LINKED,
     EXTERNAL_ALLOWLIST_KEY,
     KEY_PREFIX,
@@ -84,7 +84,7 @@ def _active_link(box, peer: str) -> str:
 
 def test_a_long_shared_file_downloads_a_part_at_a_time(three, world, monkeypatch) -> None:
     _app_, owner, (eve, token), carol = three
-    monkeypatch.setattr("scoped_drive_mcp.service.DOWNLOAD_BYTE_CAP", 100)
+    monkeypatch.setattr("botrbac_server.service.DOWNLOAD_BYTE_CAP", 100)
     data = bytes(range(250))
     world.add(
         "big-bin", "big.bin", "application/octet-stream", ["owner-root"], data, owner=OWNER_EMAIL

@@ -18,8 +18,8 @@ from cryptography.fernet import Fernet
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp import mcp_oauth
-from scoped_drive_mcp.mcp_oauth import (
+from botrbac_server import mcp_oauth
+from botrbac_server.mcp_oauth import (
     CLIENTS_KEY,
     GRANTS_KEY,
     MAX_ACCESS_TOKENS,
@@ -34,8 +34,8 @@ from scoped_drive_mcp.mcp_oauth import (
     TokenError,
     pkce_s256,
 )
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.store.wrappers import ActorStore
+from botrbac_server.store import MemoryStore
+from botrbac_server.store.wrappers import ActorStore
 
 BASE = "https://drive-test.example.com"
 MCP = f"{BASE}/mcp"

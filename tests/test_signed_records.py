@@ -11,11 +11,11 @@ import time
 import pytest
 from pydantic import ValidationError
 
-from scoped_drive_mcp import mcp_oauth
-from scoped_drive_mcp.drive_client import DRIVE_FILE_SCOPE as DRIVE_FILE
-from scoped_drive_mcp.mcp_oauth import GRANTS_KEY, McpOAuth
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import (
+from botrbac_server import mcp_oauth
+from botrbac_server.drive_client import DRIVE_FILE_SCOPE as DRIVE_FILE
+from botrbac_server.mcp_oauth import GRANTS_KEY, McpOAuth
+from botrbac_server.server import build_app
+from botrbac_server.store import (
     KEY_PREFIX,
     MemoryStore,
     SignedStore,
@@ -571,7 +571,7 @@ def test_mail_and_held_file_records_cannot_be_rewritten_or_moved(monkeypatch) ->
     """The server decrypts mail and held files for whoever the record names, so a store
     writer must not be able to re-address a message, copy a held file's row or pieces
     into their own account, or point the save folder somewhere else."""
-    from scoped_drive_mcp.store import UNSIGNED_CONTENT_UNTIL, signs
+    from botrbac_server.store import UNSIGNED_CONTENT_UNTIL, signs
 
     for key in ("drops:folder", "drops:index", "drops:part:abc:0", "bridge:msg:m1"):
         assert signs(key) and (key.startswith("bridge:") or signs(f"u:a@example.com:{key}"))
@@ -626,14 +626,14 @@ def test_a_sealed_sign_in_opens_only_in_its_own_slot() -> None:
     """Every connection is sealed with the same key. A record copied into another
     connection's slot (a Gmail token into X's, the Drive sign-in into Notion's) is
     refused, so it is never sent to the other service (audit 2026-12-11)."""
-    from scoped_drive_mcp.store.keys import (
+    from botrbac_server.store.keys import (
         GMAIL_TOKEN_KEY,
         NOTION_TOKEN_KEY,
         ONEDRIVE_TOKEN_KEY,
         OWNER_TOKEN_KEY,
         TWITTER_TOKEN_KEY,
     )
-    from scoped_drive_mcp.store.memory import MemoryStore
+    from botrbac_server.store.memory import MemoryStore
 
     kv = MemoryStore()
     vault = TokenVault(kv, ENCRYPTION_KEY, expected=lambda: OWNER_EMAIL)
@@ -654,8 +654,8 @@ def test_a_sealed_sign_in_opens_only_in_its_own_slot() -> None:
 def test_a_sign_in_saved_before_slots_were_named_still_opens() -> None:
     from cryptography.fernet import Fernet
 
-    from scoped_drive_mcp.store.keys import OWNER_TOKEN_KEY
-    from scoped_drive_mcp.store.memory import MemoryStore
+    from botrbac_server.store.keys import OWNER_TOKEN_KEY
+    from botrbac_server.store.memory import MemoryStore
 
     kv = MemoryStore()
     old = {"t": "drive-rt", "email": OWNER_EMAIL, "at": "2026-01-01", "scopes": DRIVE_FILE}

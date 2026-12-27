@@ -39,7 +39,7 @@ from .protocol import (
 )
 
 # One logger name for the whole package, which log searches use.
-logger = logging.getLogger("scoped_drive_mcp.store")
+logger = logging.getLogger("botrbac_server.store")
 
 
 class PrefixedStore:

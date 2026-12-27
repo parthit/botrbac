@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 from typing import Any
 
-from scoped_drive_mcp.rendering import _env
+from botrbac_server.rendering import _env
 
 
 def _health(**fields: Any) -> str:

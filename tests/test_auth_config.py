@@ -8,10 +8,10 @@ import pytest
 from google.auth import exceptions
 from pydantic import ValidationError
 
-from scoped_drive_mcp.auth import extract_token, hash_token, verify_token
-from scoped_drive_mcp.config import Role, Settings, parse_api_tokens
-from scoped_drive_mcp.drive_client import DRIVE_SCOPE, TOKEN_URI, oauth_credentials
-from scoped_drive_mcp.oauth import USERINFO_URL, GoogleOAuthClient, OAuthError
+from botrbac_server.auth import extract_token, hash_token, verify_token
+from botrbac_server.config import Role, Settings, parse_api_tokens
+from botrbac_server.drive_client import DRIVE_SCOPE, TOKEN_URI, oauth_credentials
+from botrbac_server.oauth import USERINFO_URL, GoogleOAuthClient, OAuthError
 from tests.conftest import (
     API_TOKENS,
     CLIENT_ID,

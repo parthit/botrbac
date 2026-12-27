@@ -30,7 +30,7 @@ from .wrappers import (
 )
 
 # One logger name for the whole package, which log searches use.
-logger = logging.getLogger("scoped_drive_mcp.store")
+logger = logging.getLogger("botrbac_server.store")
 
 
 # An address belongs to the Google account that first signed in with it. Google's own

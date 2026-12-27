@@ -20,8 +20,8 @@ from urllib.parse import urlparse
 
 import pytest
 
-from scoped_drive_mcp.store import MemoryStore, PostgresStore, RedisStore
-from scoped_drive_mcp.store import backends as store_module
+from botrbac_server.store import MemoryStore, PostgresStore, RedisStore
+from botrbac_server.store import backends as store_module
 from tests.conftest import FakeClock
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
@@ -435,7 +435,7 @@ def test_log_rows_under_concurrency(b: Backend) -> None:
 
 
 def test_postgres_reuses_a_fresh_connection(pg_store, monkeypatch) -> None:
-    from scoped_drive_mcp.store.pg_connection import Connection
+    from botrbac_server.store.pg_connection import Connection
 
     opened: list[object] = []
     real = Connection.connect

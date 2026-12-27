@@ -5,10 +5,10 @@ number of lookups, not timings."""
 
 import pytest
 
-from scoped_drive_mcp.access import AccessRequests
-from scoped_drive_mcp.grants import GrantService
-from scoped_drive_mcp.pages.common import fetch_parents
-from scoped_drive_mcp.store import Allowlist, MemoryStore, PrefixedStore
+from botrbac_server.access import AccessRequests
+from botrbac_server.grants import GrantService
+from botrbac_server.pages.common import fetch_parents
+from botrbac_server.store import Allowlist, MemoryStore, PrefixedStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, post
 
@@ -138,7 +138,7 @@ def test_allowed_tab_logs_failed_lookups(owner_c, world, monkeypatch, caplog) ->
         return original(self, file_id, fields)
 
     monkeypatch.setattr(type(world), "get_file", flaky)
-    with caplog.at_level("WARNING", logger="scoped_drive_mcp.dashboard"):
+    with caplog.at_level("WARNING", logger="botrbac_server.dashboard"):
         page = c.get("/files?tab=allowed")
     assert page.status_code == 200
     # No guess for the item whose lookup failed: neither covered nor "needs pick".
@@ -170,7 +170,7 @@ def test_parallel_lookups_refresh_an_expired_token_once(monkeypatch) -> None:
     thread asks Google; the others wait and use its (already checked) token."""
     import threading
 
-    from scoped_drive_mcp.drive_client import oauth_credentials
+    from botrbac_server.drive_client import oauth_credentials
     from tests.conftest import make_settings
 
     calls = _counting_grant(monkeypatch, delay=0.05)
@@ -193,7 +193,7 @@ def test_parallel_lookups_refresh_an_expired_token_once(monkeypatch) -> None:
 def test_refresh_after_a_rejected_token_still_asks_google(monkeypatch) -> None:
     """A 401 makes the HTTP layer call refresh() on a token that still looks valid. That
     must not be mistaken for "another thread just refreshed"."""
-    from scoped_drive_mcp.drive_client import oauth_credentials
+    from botrbac_server.drive_client import oauth_credentials
     from tests.conftest import make_settings
 
     calls = _counting_grant(monkeypatch)
@@ -205,7 +205,7 @@ def test_refresh_after_a_rejected_token_still_asks_google(monkeypatch) -> None:
 
 
 def test_entry_status_reads_every_level_it_fetches(world, monkeypatch) -> None:
-    from scoped_drive_mcp import grants as grants_module
+    from botrbac_server import grants as grants_module
 
     monkeypatch.setattr(grants_module, "MAX_COVER_DEPTH", 1)
     owner, grants = _grants(world, ["proj-notes"])
@@ -225,7 +225,7 @@ def test_entry_status_reads_every_level_it_fetches(world, monkeypatch) -> None:
 
 
 def test_folder_memo_keeps_folders_for_a_while_and_no_longer() -> None:
-    from scoped_drive_mcp.pages.common import FolderMemo
+    from botrbac_server.pages.common import FolderMemo
 
     now = [100.0]
     memo = FolderMemo(60, clock=lambda: now[0])
@@ -245,7 +245,7 @@ def test_folder_memo_keeps_folders_for_a_while_and_no_longer() -> None:
 
 def test_lookup_folders_never_keeps_not_visible(world) -> None:
     """Picking a folder is what makes it visible, and the next page must show that."""
-    from scoped_drive_mcp.pages.common import FolderMemo, lookup_folders
+    from botrbac_server.pages.common import FolderMemo, lookup_folders
 
     owner = world.as_user(OWNER_EMAIL)
     memo = FolderMemo(60)
@@ -261,7 +261,7 @@ def test_lookup_folders_never_keeps_not_visible(world) -> None:
 
 
 def test_folder_memo_is_one_per_person_and_per_connection(p2_app) -> None:
-    from scoped_drive_mcp.auth import current_actor
+    from botrbac_server.auth import current_actor
 
     ctx = p2_app.state.dashboard
     reset = current_actor.set("ann@example.com")
@@ -282,7 +282,7 @@ def test_folder_memo_is_one_per_person_and_per_connection(p2_app) -> None:
 
 
 def test_fetch_metas_uses_one_batch_and_falls_back_when_it_fails(world, caplog) -> None:
-    from scoped_drive_mcp.pages.common import fetch_metas
+    from botrbac_server.pages.common import fetch_metas
 
     owner = world.as_user(OWNER_EMAIL)
     found = fetch_metas(owner, ["proj", "no-such-file", "proj"], "id,parents")
@@ -297,7 +297,7 @@ def test_fetch_metas_uses_one_batch_and_falls_back_when_it_fails(world, caplog) 
         def get_file(self, file_id, fields):
             return owner.get_file(file_id, fields)
 
-    with caplog.at_level("WARNING", logger="scoped_drive_mcp.dashboard"):
+    with caplog.at_level("WARNING", logger="botrbac_server.dashboard"):
         again = fetch_metas(NoBatch(), ["proj", "no-such-file"], "id,parents")
     assert again == found
     assert any("batch lookup failed" in r.getMessage() for r in caplog.records)
@@ -305,7 +305,7 @@ def test_fetch_metas_uses_one_batch_and_falls_back_when_it_fails(world, caplog) 
 
 def test_fetch_metas_asks_again_for_what_the_batch_answered_with_an_error(world) -> None:
     """A throttled part of a batch is asked for again on its own (get_file retries)."""
-    from scoped_drive_mcp.pages.common import fetch_metas
+    from botrbac_server.pages.common import fetch_metas
 
     owner = world.as_user(OWNER_EMAIL)
     single: list[str] = []
@@ -427,7 +427,7 @@ def test_pages_say_how_long_they_took(owner_c) -> None:
 def test_the_picker_allows_everything_picked_in_one_request() -> None:
     from pathlib import Path
 
-    script = (Path(__file__).parents[1] / "src/scoped_drive_mcp/templates/ui.js").read_text()
+    script = (Path(__file__).parents[1] / "src/botrbac_server/templates/ui.js").read_text()
     assert 'postForm("/files/batch", { action: "allow", file_id: group, next: next })' in script
     # Not one request per picked item, one after another.
     assert 'postForm("/grant"' not in script
@@ -438,7 +438,7 @@ def test_refresh_reports_whether_google_renewed_the_connection(monkeypatch) -> N
     import pytest
     from google.auth import exceptions
 
-    from scoped_drive_mcp.drive_client import oauth_credentials
+    from botrbac_server.drive_client import oauth_credentials
     from tests.conftest import make_settings
 
     _counting_grant(monkeypatch)
@@ -465,7 +465,7 @@ def test_refresh_reports_whether_google_renewed_the_connection(monkeypatch) -> N
 
 
 def test_a_failing_refresh_note_does_not_fail_the_drive_call(monkeypatch) -> None:
-    from scoped_drive_mcp.drive_client import oauth_credentials
+    from botrbac_server.drive_client import oauth_credentials
     from tests.conftest import make_settings
 
     _counting_grant(monkeypatch)

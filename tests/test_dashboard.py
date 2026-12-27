@@ -7,17 +7,17 @@ from html import unescape
 
 import pytest
 
-from scoped_drive_mcp import oauth as google_oauth
-from scoped_drive_mcp import ratelimit
-from scoped_drive_mcp.config import Settings
-from scoped_drive_mcp.drive_client import FOLDER_MIME, DriveNotFoundError
-from scoped_drive_mcp.grants import GrantError, GrantService
-from scoped_drive_mcp.mcp_oauth import McpOAuth, done_redirect
-from scoped_drive_mcp.pages.common import MAX_BREADCRUMBS, describe_mime
-from scoped_drive_mcp.pages.common import SECURE_SESSION_COOKIE as SESSION_COOKIE
-from scoped_drive_mcp.ratelimit import client_ip
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import (
+from botrbac_server import oauth as google_oauth
+from botrbac_server import ratelimit
+from botrbac_server.config import Settings
+from botrbac_server.drive_client import FOLDER_MIME, DriveNotFoundError
+from botrbac_server.grants import GrantError, GrantService
+from botrbac_server.mcp_oauth import McpOAuth, done_redirect
+from botrbac_server.pages.common import MAX_BREADCRUMBS, describe_mime
+from botrbac_server.pages.common import SECURE_SESSION_COOKIE as SESSION_COOKIE
+from botrbac_server.ratelimit import client_ip
+from botrbac_server.server import build_app
+from botrbac_server.store import (
     BOT_TOKEN_KEY,
     KEY_PREFIX,
     OWNER_TOKEN_KEY,
@@ -247,8 +247,8 @@ def test_setup_page_lists_every_step_in_order_and_no_value(world) -> None:
 
 
 def test_every_required_setting_has_a_setup_step() -> None:
-    from scoped_drive_mcp.config import Settings
-    from scoped_drive_mcp.setup_check import setup_steps
+    from botrbac_server.config import Settings
+    from botrbac_server.setup_check import setup_steps
 
     empty = Settings()
     named = {name for step in setup_steps(empty, on_vercel=True) for name in step.names}
@@ -873,7 +873,7 @@ def test_an_ignored_forwarded_address_is_said_once(monkeypatch, caplog) -> None:
     monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.delenv("TRUSTED_PROXY_HOPS", raising=False)
     monkeypatch.setattr(ratelimit, "_warned", set())
-    with caplog.at_level("WARNING", logger="scoped_drive_mcp.ratelimit"):
+    with caplog.at_level("WARNING", logger="botrbac_server.ratelimit"):
         for _ in range(3):
             client_ip([(b"x-forwarded-for", b"6.6.6.6")], "10.0.0.1")
         monkeypatch.setenv("TRUSTED_PROXY_HOPS", "two")

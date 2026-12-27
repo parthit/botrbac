@@ -7,12 +7,12 @@ import re
 
 import pytest
 
-from scoped_drive_mcp.pages import signin as signin_module
-from scoped_drive_mcp.ratelimit import AccountLimiter
-from scoped_drive_mcp.rendering import FLASH_NAME_MAX, SESSION_JSON_MAX, flash
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.site_notice import NOTICE_KEY, NOTICE_MAX, clean_notice
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.pages import signin as signin_module
+from botrbac_server.ratelimit import AccountLimiter
+from botrbac_server.rendering import FLASH_NAME_MAX, SESSION_JSON_MAX, flash
+from botrbac_server.server import build_app
+from botrbac_server.site_notice import NOTICE_KEY, NOTICE_MAX, clean_notice
+from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL, make_settings
 from tests.dash import client, csrf, login, post, sign_in, start_oauth
 from tests.test_account_erase import about_eve, full, use_everything  # noqa: F401
@@ -350,7 +350,7 @@ def test_pages_name_an_opener_policy_except_on_the_way_through_connecting(full):
 
 
 def test_the_pages_of_a_server_that_cannot_start_carry_the_security_headers(monkeypatch):
-    from scoped_drive_mcp.server import _storage_missing_app
+    from botrbac_server.server import _storage_missing_app
 
     c = client(_storage_missing_app(make_settings()))
     page = c.get("/")
@@ -381,6 +381,6 @@ def test_the_vault_can_be_reached_from_the_menu_connections_and_overview(limited
 def test_no_page_calls_a_file_list_a_role():
     from pathlib import Path
 
-    templates = Path(__file__).parent.parent / "src/scoped_drive_mcp/templates"
+    templates = Path(__file__).parent.parent / "src/botrbac_server/templates"
     for path in [*templates.glob("*.html"), *templates.glob("site/*.html")]:
         assert "named role" not in path.read_text().lower(), path.name

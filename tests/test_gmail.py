@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
-from scoped_drive_mcp.gmail.client import (
+from botrbac_server.gmail.client import (
     COMPOSE_SCOPE,
     READONLY_SCOPE,
     GmailApiError,
@@ -26,8 +26,8 @@ from scoped_drive_mcp.gmail.client import (
     received_at,
     valid_id,
 )
-from scoped_drive_mcp.humanize import describe
-from scoped_drive_mcp.policy import (
+from botrbac_server.humanize import describe
+from botrbac_server.policy import (
     AGENT_ROLE_TOOLS,
     EDITOR_TOOLS,
     FEATURE_TOOLS,
@@ -37,8 +37,8 @@ from scoped_drive_mcp.policy import (
     feature_default,
     tools_off,
 )
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import (
+from botrbac_server.server import build_app
+from botrbac_server.store import (
     GMAIL_ALLOWLIST_KEY,
     GMAIL_TOKEN_KEY,
     KEY_PREFIX,
@@ -325,7 +325,7 @@ def test_no_gmail_call_sends_changes_or_deletes() -> None:
     """Google's compose scope could send; Bot RBAC must have no call that does."""
     import inspect
 
-    from scoped_drive_mcp.gmail import client as gmail_client
+    from botrbac_server.gmail import client as gmail_client
 
     source = inspect.getsource(gmail_client.HttpGmailApi)
     assert "/send" not in source and ".delete(" not in source and ".put(" not in source
@@ -506,7 +506,7 @@ def test_other_system_labels_and_unknown_ones_cannot_be_allowed(c, memstore, lab
 
 
 def test_only_the_inbox_system_label_is_allowable() -> None:
-    from scoped_drive_mcp.gmail.client import ALLOWABLE_SYSTEM_LABELS, BLOCKED_LABELS
+    from botrbac_server.gmail.client import ALLOWABLE_SYSTEM_LABELS, BLOCKED_LABELS
 
     assert ALLOWABLE_SYSTEM_LABELS == {"INBOX": "Inbox"}
     assert not set(ALLOWABLE_SYSTEM_LABELS) & BLOCKED_LABELS
@@ -1058,7 +1058,7 @@ def test_an_admin_reset_ends_gmail(world, memstore, oauth, g, g_oauth) -> None:
 
 
 def test_search_says_when_not_every_allowed_label_was_searched(allowed, g, memstore) -> None:
-    from scoped_drive_mcp.gmail.service import MAX_SEARCH_LABELS
+    from botrbac_server.gmail.service import MAX_SEARCH_LABELS
 
     for n in range(MAX_SEARCH_LABELS):
         label_id = f"Label_x{n}"
@@ -1173,7 +1173,7 @@ def test_create_draft_refuses_anything_but_plain_addresses(drafting, g, to) -> N
 
 
 def test_drafts_are_capped_an_hour_across_both_tools(drafting, g, monkeypatch) -> None:
-    from scoped_drive_mcp.gmail import service
+    from botrbac_server.gmail import service
 
     monkeypatch.setattr(service, "DRAFTS_PER_HOUR", 2)
     args = {"to": ["a@example.org"], "subject": "s", "body": "b"}

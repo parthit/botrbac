@@ -3,8 +3,8 @@ in-place updates (JSON replies instead of a redirect and a full page reload)."""
 
 import re
 
-from scoped_drive_mcp.bridge import Assistant, as_assistant
-from scoped_drive_mcp.wake import WakeSettings
+from botrbac_server.bridge import Assistant, as_assistant
+from botrbac_server.wake import WakeSettings
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, post
 from tests.test_multi_user import _app, _grok

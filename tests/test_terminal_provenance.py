@@ -14,9 +14,9 @@ from botrbac_cli.check import check
 from botrbac_cli.hooks import EVENTS, install_claude_code, remove_claude_code
 from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.terminal.feature import TerminalFeature
-from scoped_drive_mcp.terminal.ingest import TerminalActivity, clean_row
+from botrbac_server.store import MemoryStore
+from botrbac_server.terminal.feature import TerminalFeature
+from botrbac_server.terminal.ingest import TerminalActivity, clean_row
 from tests import dash
 from tests.conftest import OWNER_EMAIL
 from tests.terminal_helpers import bearer, cache_policy, connect_terminal, terminal_app

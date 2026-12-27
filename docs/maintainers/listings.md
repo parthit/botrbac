@@ -63,7 +63,7 @@ Card extension ([SEP-2127](https://modelcontextprotocol.io/seps/2127-mcp-server-
 Neither lists tools: the extension leaves them out, because what a caller may use is only known after
 sign-in. A directory that wants the tool list still has to sign in with a test account. The card
 repeats `server.json`; `tests/test_server_card.py` fails when the two differ, so change the words in
-both (`src/scoped_drive_mcp/server_card.py`). A copy with no `APP_BASE_URL` serves neither.
+both (`src/botrbac_server/server_card.py`). A copy with no `APP_BASE_URL` serves neither.
 
 ### Official MCP Registry
 

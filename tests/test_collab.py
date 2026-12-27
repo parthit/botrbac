@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.bridge import (
+from botrbac_server.bridge import (
     HANDLING,
     HANDLING_ACT,
     Assistant,
@@ -14,13 +14,13 @@ from scoped_drive_mcp.bridge import (
     MailboxError,
     as_assistant,
 )
-from scoped_drive_mcp.bridge.common import (
+from botrbac_server.bridge.common import (
     BOARD_MAX_NOTES,
     BOARD_WRITES_PER_HOUR,
     MAX_WAIT_SECONDS,
 )
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.wake import WakeSettings
+from botrbac_server.store import MemoryStore
+from botrbac_server.wake import WakeSettings
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login
 from tests.fences import plain
@@ -683,7 +683,7 @@ def test_two_connected_apps_work_together_and_the_human_sees_it(world, memstore,
 
 
 def test_the_human_can_have_one_assistant_treated_as_themselves_one_way() -> None:
-    from scoped_drive_mcp.bridge import HANDLING_ME, UNTRUSTED_START
+    from botrbac_server.bridge import HANDLING_ME, UNTRUSTED_START
 
     box = _box()
     link_id = self_pair(box)  # Grok is side a, Claude side b
@@ -805,7 +805,7 @@ def test_a_wait_reads_the_mail_only_when_the_inbox_changed_and_one_at_a_time() -
 def test_waits_are_capped_per_process() -> None:
     """A wait sleeps in a shared worker thread; past the cap it answers at once so that
     many apps cannot hold every worker (audit 2026-12-11)."""
-    from scoped_drive_mcp.bridge import mail
+    from botrbac_server.bridge import mail
 
     clock = Clock()
 
@@ -866,7 +866,7 @@ def test_one_account_has_at_most_two_waits_open() -> None:
 def test_a_store_error_while_a_wait_starts_gives_its_permit_back() -> None:
     """Review of #180: a store error after the process permit was taken skipped every
     release, and eight such errors would end waiting in that process for good."""
-    from scoped_drive_mcp.bridge import mail
+    from botrbac_server.bridge import mail
 
     clock = Clock()
     box = _box(clock)

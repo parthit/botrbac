@@ -3,8 +3,8 @@ checking the attachment byte caps, must not store files that were never counted.
 
 import pytest
 
-from scoped_drive_mcp.bridge import MailboxError, as_assistant
-from scoped_drive_mcp.bridge.common import counted_as
+from botrbac_server.bridge import MailboxError, as_assistant
+from botrbac_server.bridge.common import counted_as
 from tests.conftest import OWNER_EMAIL
 from tests.mail import READER
 from tests.test_attachments import _paired, _send

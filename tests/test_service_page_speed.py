@@ -11,12 +11,12 @@ import threading
 import httpx
 import pytest
 
-from scoped_drive_mcp.httppool import SharedTransport
-from scoped_drive_mcp.notion.client import HttpNotionApi
-from scoped_drive_mcp.onedrive.client import HttpOneDriveApi
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import KEY_PREFIX
-from scoped_drive_mcp.twitter.client import HttpTwitterApi
+from botrbac_server.httppool import SharedTransport
+from botrbac_server.notion.client import HttpNotionApi
+from botrbac_server.onedrive.client import HttpOneDriveApi
+from botrbac_server.server import build_app
+from botrbac_server.store import KEY_PREFIX
+from botrbac_server.twitter.client import HttpTwitterApi
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, login, post
 from tests.test_external_sharing import _pair
@@ -287,7 +287,7 @@ def test_onedrive_failed_early_listing_is_logged_not_shown(owner, monkeypatch, c
         return children(self, item_id, cursor)
 
     monkeypatch.setattr(FakeOneDriveApi, "children", failing)
-    with caplog.at_level("INFO", logger="scoped_drive_mcp.onedrive"):
+    with caplog.at_level("INFO", logger="botrbac_server.onedrive"):
         page = owner.get(f"/files?tab=onedrive&folder={ESSAY}")
     assert page.status_code == 200
     assert "diary.txt" in page.text  # the top of the drive, as before

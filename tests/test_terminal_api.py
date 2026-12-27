@@ -4,8 +4,8 @@ import uuid
 
 import pytest
 
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.terminal.ingest import BATCH_MAX, TerminalActivity, clean_row
+from botrbac_server.store import MemoryStore
+from botrbac_server.terminal.ingest import BATCH_MAX, TerminalActivity, clean_row
 from tests import dash
 from tests.conftest import OWNER_EMAIL
 from tests.terminal_helpers import bearer, connect_terminal, terminal_app
@@ -160,7 +160,7 @@ def test_activity_is_per_person(world, memstore, oauth) -> None:
 
 
 def test_audit_body_limits(world, memstore, oauth, monkeypatch) -> None:
-    from scoped_drive_mcp.terminal import feature
+    from botrbac_server.terminal import feature
 
     c = dash.client(terminal_app(world, memstore, oauth))
     dash.login(c)

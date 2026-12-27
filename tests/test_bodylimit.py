@@ -7,8 +7,8 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp.bodylimit import DEFAULT_LIMIT, SMALL_LIMIT, BodyLimitMiddleware
-from scoped_drive_mcp.server import MCP_PATH, body_limit_for
+from botrbac_server.bodylimit import DEFAULT_LIMIT, SMALL_LIMIT, BodyLimitMiddleware
+from botrbac_server.server import MCP_PATH, body_limit_for
 
 
 async def _echo(scope, receive, send) -> None:

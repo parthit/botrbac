@@ -93,7 +93,7 @@ _BROKEN = "text extraction is not working on this server; use download_file"
 _OUT_OF_MEMORY = (b"MemoryError", b"Cannot allocate memory", b"out of memory")
 # Packages the child imports, compiled once into the bytecode cache.
 _WARM_PACKAGES = (
-    __package__ or "scoped_drive_mcp",
+    __package__ or "botrbac_server",
     "pypdf",
     "openpyxl",
     "et_xmlfile",

@@ -11,18 +11,18 @@ import zipfile
 
 import pytest
 
-from scoped_drive_mcp.access import (
+from botrbac_server.access import (
     MAX_PENDING_PER_APP,
     OWNER_INDEX,
     AccessRequests,
     TooManyPending,
 )
-from scoped_drive_mcp.bridge import UNTRUSTED_END, preview_untrusted
-from scoped_drive_mcp.config import Settings
-from scoped_drive_mcp.external import SHARED_END, SHARED_START, wrap_untrusted
-from scoped_drive_mcp.extract import ExtractError, extract_text
-from scoped_drive_mcp.extract_ooxml import xlsx_tabs
-from scoped_drive_mcp.store import ACTIVITY_MAX, ActivityLog, MemoryStore
+from botrbac_server.bridge import UNTRUSTED_END, preview_untrusted
+from botrbac_server.config import Settings
+from botrbac_server.external import SHARED_END, SHARED_START, wrap_untrusted
+from botrbac_server.extract import ExtractError, extract_text
+from botrbac_server.extract_ooxml import xlsx_tabs
+from botrbac_server.store import ACTIVITY_MAX, ActivityLog, MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, login, mcp_call, post
 from tests.fences import plain

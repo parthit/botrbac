@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from scoped_drive_mcp.policy import ATTACHMENT_READ_TOOLS, FEATURE_TOOLS, VIEWER_TOOLS
+from botrbac_server.policy import ATTACHMENT_READ_TOOLS, FEATURE_TOOLS, VIEWER_TOOLS
 from tests.dash import client, csrf, login, post
 from tests.mail import READER, SENDER, self_pair
 from tests.test_mcp_oauth import GROK, call_tool, connect, tool_names
@@ -133,7 +133,7 @@ def test_settings_says_what_each_assistant_can_open(owner_c, p2_app) -> None:
 
 
 def test_mailbox_page_shows_messages_escaped_and_marks_nothing_read(owner_c, p2_app) -> None:
-    from scoped_drive_mcp.bridge import as_assistant
+    from botrbac_server.bridge import as_assistant
 
     box = p2_app.state.mailbox
     link = self_pair(box)
@@ -149,7 +149,7 @@ def test_mailbox_page_shows_messages_escaped_and_marks_nothing_read(owner_c, p2_
 
 
 def test_mailbox_page_groups_messages_by_conversation(owner_c, p2_app) -> None:
-    from scoped_drive_mcp.bridge import as_assistant
+    from botrbac_server.bridge import as_assistant
 
     box = p2_app.state.mailbox
     link = self_pair(box)
@@ -171,7 +171,7 @@ def test_mailbox_page_groups_messages_by_conversation(owner_c, p2_app) -> None:
 
 
 def test_group_conversations_orders_and_counts() -> None:
-    from scoped_drive_mcp.pages.settings import group_conversations
+    from botrbac_server.pages.settings import group_conversations
 
     def msg(i: str, thread: str | None, read: bool = False, body: str = "hi") -> dict:
         return {
@@ -197,7 +197,7 @@ def test_group_conversations_orders_and_counts() -> None:
 
 
 def test_group_conversations_tolerates_missing_fields() -> None:
-    from scoped_drive_mcp.pages.settings import group_conversations
+    from botrbac_server.pages.settings import group_conversations
 
     bare = {"msg_id": "m1", "from": "A", "to": "B", "body": "hi"}
     naive = {**bare, "msg_id": "m2", "created_at": "2026-12-03T10:00:00"}
@@ -213,7 +213,7 @@ def test_mailbox_page_empty_state(owner_c) -> None:
 
 
 def test_sent_mail_is_not_labelled_allowed_in_activity(owner_c, p2_app) -> None:
-    from scoped_drive_mcp.humanize import _MAIL_BADGES
+    from botrbac_server.humanize import _MAIL_BADGES
 
     assert _MAIL_BADGES["send_message"].label == "Sent"
     assert _MAIL_BADGES["request_link"].label == "Pairing"
@@ -323,9 +323,9 @@ def test_the_menu_stays_while_connecting_drive(p2_app) -> None:
 
 
 def test_check_permission_refuses_a_switched_off_part() -> None:
-    from scoped_drive_mcp.auth import Principal
-    from scoped_drive_mcp.config import Role
-    from scoped_drive_mcp.policy import (
+    from botrbac_server.auth import Principal
+    from botrbac_server.config import Role
+    from botrbac_server.policy import (
         PermissionDeniedError,
         check_permission,
         may_call,

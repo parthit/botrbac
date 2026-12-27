@@ -11,9 +11,9 @@ import pytest
 from botrbac_cli import api as cli_api
 from botrbac_cli import chain
 from botrbac_cli.queue import SEND_BATCH
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.terminal import ingest
-from scoped_drive_mcp.terminal.ingest import BATCH_MAX, DENIES_KEY, TerminalActivity
+from botrbac_server.store import MemoryStore
+from botrbac_server.terminal import ingest
+from botrbac_server.terminal.ingest import BATCH_MAX, DENIES_KEY, TerminalActivity
 from tests.test_round_trips import TripCounter
 
 NOW = 1_800_000_000.0

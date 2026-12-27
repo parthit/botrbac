@@ -4,8 +4,8 @@
 import pytest
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.server import build_app
+from botrbac_server.store import MemoryStore
 from tests.conftest import build_tree, make_settings
 
 LIVE = ("/health", "/healthz")
@@ -49,7 +49,7 @@ def test_readiness_is_503_under_both_names_when_the_store_is_down(caplog) -> Non
 
 
 def test_readiness_recovers_when_the_store_comes_back(monkeypatch) -> None:
-    from scoped_drive_mcp import ops
+    from botrbac_server import ops
 
     monkeypatch.setattr(ops, "READY_TTL", 0.0)
     store = DownStore()

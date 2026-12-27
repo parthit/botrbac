@@ -17,11 +17,11 @@ from starlette.testclient import TestClient
 from botrbac_cli import identity, policy, sealing, state, trailer
 from botrbac_cli.api import Api, ApiError
 from botrbac_cli.main import main
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.terminal.device import Terminal
-from scoped_drive_mcp.terminal.export import SCHEMA_URL, otlp_logs
-from scoped_drive_mcp.terminal.identity import chain_text, stamper
-from scoped_drive_mcp.terminal.webhook import AuditWebhook, WebhookError, check_url, outgoing
+from botrbac_server.store import MemoryStore
+from botrbac_server.terminal.device import Terminal
+from botrbac_server.terminal.export import SCHEMA_URL, otlp_logs
+from botrbac_server.terminal.identity import chain_text, stamper
+from botrbac_server.terminal.webhook import AuditWebhook, WebhookError, check_url, outgoing
 from tests import dash
 from tests.conftest import BASE_URL, OWNER_EMAIL
 from tests.terminal_helpers import (
@@ -86,7 +86,7 @@ def site(world, memstore, oauth):
 
 def _poll_anyway(monkeypatch):
     """Polling twice within 5 seconds answers slow_down; the tests do not wait."""
-    from scoped_drive_mcp.terminal import device
+    from botrbac_server.terminal import device
 
     monkeypatch.setattr(device, "POLL_INTERVAL", 0)
 
@@ -515,7 +515,7 @@ def test_trailer_needs_a_site_and_a_repo(tmp_path, capsys) -> None:
 
 
 def test_webhook_pauses_after_repeated_failures() -> None:
-    from scoped_drive_mcp.terminal import webhook as webhook_module
+    from botrbac_server.terminal import webhook as webhook_module
 
     now = [1_800_000_000.0]
     calls: list[dict] = []
@@ -569,7 +569,7 @@ def _flash_after_saving(browser, url: str) -> str:
 def test_webhook_form_does_not_say_whether_a_host_resolves(site) -> None:
     """A name that does not resolve and one that resolves to a private address get the
     same words, so the form does not map this server's network."""
-    from scoped_drive_mcp.terminal.feature import WEBHOOK_HOST_REFUSED
+    from botrbac_server.terminal.feature import WEBHOOK_HOST_REFUSED
 
     app, browser = site
     feature = app.state.terminal

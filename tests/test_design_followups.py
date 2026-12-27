@@ -8,7 +8,7 @@ import pytest
 from tests.dash import client, login, post
 from tests.test_mcp_oauth import connect
 
-UI_JS = Path("src/scoped_drive_mcp/templates/ui.js").read_text()
+UI_JS = Path("src/botrbac_server/templates/ui.js").read_text()
 
 
 @pytest.fixture

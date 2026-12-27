@@ -11,7 +11,7 @@ from botrbac_cli.api import Api
 from botrbac_cli.gateway import Gateway
 from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
-from scoped_drive_mcp.item_vault import terminal_reader
+from botrbac_server.item_vault import terminal_reader
 from tests import dash
 from tests.conftest import BASE_URL, OWNER_EMAIL
 from tests.terminal_helpers import bearer, connect_terminal, http_client, terminal_app
@@ -27,7 +27,7 @@ def _add_item(browser, name="DEPLOY_KEY") -> str:
     )
     assert r.status_code == 303, r.text
     vault = browser.app.state.dashboard.item_vault
-    from scoped_drive_mcp.auth import current_actor
+    from botrbac_server.auth import current_actor
 
     token = current_actor.set(OWNER_EMAIL)
     try:
