@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 # Inbox rows are msg_id|link_id|created_epoch|expires_epoch|unread. Anything else is dropped.
-_INBOX_TOKEN = re.compile(r"^([^|]+)\|([^|]+)\|([0-9]+)\|([0-9]+)\|([01])$")
+_INBOX_TOKEN = re.compile(r"^([^|]+)\|([^|]+)\|([0-9]+)\|([0-9]+)\|([01])\Z")
 
 # (key, hash field) for `read_many`; the field is None for a plain string.
 Read = tuple[str, str | None]

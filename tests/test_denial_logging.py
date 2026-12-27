@@ -57,7 +57,7 @@ def test_probing_an_address_with_no_account_writes_nothing(setup, memstore) -> N
     nobody = "nobody@example.com"
     result = _mcp(carol, token, "read_shared_file", owner=nobody, file_id="loose-doc")
     assert _error(result)["error"] == "not_linked"
-    assert not [k for k in memstore._values if f"u:{nobody}:" in k]  # noqa: SLF001
+    assert not [k for k in memstore._values if f"u:{nobody}:" in k]
 
 
 def test_refusals_about_the_caller_itself_go_on_the_callers_own_log(setup, memstore) -> None:

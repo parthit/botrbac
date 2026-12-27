@@ -23,7 +23,7 @@ from tests.test_agent_roles import role_call, save_role
 from tests.test_mcp_oauth import DONE, RESOURCE, call_tool, connect
 
 ROOT = Path(__file__).resolve().parents[1]
-ZWSP = "​"
+ZWSP = "\u200b"
 
 
 @pytest.fixture

@@ -18,7 +18,7 @@ from tests import dash
 from tests.conftest import OWNER_EMAIL, FakeOAuth, build_world
 from tests.test_multi_user import _app
 
-RLO = "‮"
+RLO = "\u202e"
 FILE_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345"
 
 
@@ -53,7 +53,7 @@ def test_templates_drop_bidi_controls_from_every_value() -> None:
     out = page.render(name=f"invoice{RLO}gpj.exe", n=3, data={"k": "v"})
     assert out == '<b title="invoicegpj.exe">invoicegpj.exe</b> 3 {"k": "v"}'
     isolates = "".join(map(chr, range(0x2066, 0x206A)))
-    assert _env.from_string("{{ x }}").render(x=f"a{isolates}‪b") == "ab"
+    assert _env.from_string("{{ x }}").render(x=f"a{isolates}\u202ab") == "ab"
     # Joiners that scripts and emoji need are kept.
     assert _env.from_string("{{ x }}").render(x="a‍b") == "a‍b"
 

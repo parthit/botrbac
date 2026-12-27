@@ -99,7 +99,7 @@ def _box(app):
 
 
 @pytest.mark.parametrize("scheme", ["bearer", "bearer_and_x_automation_key"])
-def test_a_saved_key_is_not_carried_to_another_path(app, scheme) -> None:  # noqa: F811
+def test_a_saved_key_is_not_carried_to_another_path(app, scheme) -> None:
     from scoped_drive_mcp.bridge import MailboxError
 
     box = _box(app)
@@ -112,13 +112,13 @@ def test_a_saved_key_is_not_carried_to_another_path(app, scheme) -> None:  # noq
     assert box.get_webhook(OWNER_EMAIL, "")["url"] == HOOK_URL
 
 
-def test_the_same_url_keeps_its_key(app) -> None:  # noqa: F811
+def test_the_same_url_keeps_its_key(app) -> None:
     box = _box(app)
     kept = box.set_webhook(OWNER_EMAIL, HOOK_URL, enabled=False, app="")
     assert kept["secret_hint"] == "1234" and kept["enabled"] is False
 
 
-def test_set_webhook_does_not_show_the_assistant_its_url_or_key(app) -> None:  # noqa: F811
+def test_set_webhook_does_not_show_the_assistant_its_url_or_key(app) -> None:
     from tests.dash import client, mcp_call
 
     _box(app)

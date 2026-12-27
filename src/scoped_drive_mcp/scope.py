@@ -46,7 +46,7 @@ from typing import Any
 from .auth import GUEST_PARTITION_SEP, current_actor
 from .drive_client import FOLDER_MIME, DriveClient, DriveNotFoundError
 
-_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
+_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,200}\Z")
 # Drive resolves these to a different item for each caller. They must never be stored
 # on an access request: the owner would then be shown their own My Drive or app-data folder.
 _DRIVE_ALIASES = frozenset({"root", "appDataFolder"})

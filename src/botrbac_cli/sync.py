@@ -50,7 +50,7 @@ def _coverage(unguarded: Any) -> dict[str, Any]:
 
     try:
         return coverage_summary(unguarded=unguarded if isinstance(unguarded, list) else None)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - the rows are sent without it
         return {}
 
 
@@ -102,7 +102,7 @@ def _probe(api: Any, row: dict[str, Any]) -> bool:
     """Whether the server takes one row on its own (any failure counts as no)."""
     try:
         api.send_audit({"rows": [row]})
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - any failure is a no
         return False
     return True
 

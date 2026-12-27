@@ -29,7 +29,7 @@ from typing import Any, BinaryIO
 
 from . import state
 from .chrome import ChromePolicyError, is_extension_id, missing_policy, role_rules
-from .coverage import installed_command
+from .coverage import installed_command, write_atomic
 from .patterns import TAB_GUARD_SERVER, host_in, limits_browser
 from .policy import site
 
@@ -100,7 +100,7 @@ def install(browser: str, extension_ids: list[str], folder: str | None = None) -
     wrapper = state.home() / WRAPPER
     command = " ".join(shlex.quote(part) for part in [*installed_command(), "tab-guard", "host"])
     wrapper.parent.mkdir(parents=True, exist_ok=True)
-    wrapper.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+    write_atomic(wrapper, f'#!/bin/sh\nexec {command} "$@"\n')
     wrapper.chmod(0o700)
     target.parent.mkdir(parents=True, exist_ok=True)
     manifest = {
@@ -110,7 +110,7 @@ def install(browser: str, extension_ids: list[str], folder: str | None = None) -
         "type": "stdio",
         "allowed_origins": [f"chrome-extension://{i}/" for i in ids],
     }
-    target.write_text(json.dumps(manifest, indent=2) + "\n")
+    write_atomic(target, json.dumps(manifest, indent=2) + "\n")
     return target
 
 

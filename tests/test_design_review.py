@@ -184,7 +184,7 @@ def test_assistant_card_saves_one_change_at_a_time() -> None:
     the card back past the newer change."""
     from pathlib import Path
 
-    js = Path("src/scoped_drive_mcp/templates/ui.js").read_text()
+    js = Path("src/scoped_drive_mcp/templates/ui.js").read_text(encoding="utf-8")
     block = js.split("An assistant's card saves itself", 1)[1].split("})();", 1)[0]
     assert "if (busy) { again = true; return; }" in block
     assert "if (again) { again = false; save(); }" in block

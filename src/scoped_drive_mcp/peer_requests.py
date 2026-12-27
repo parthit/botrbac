@@ -38,6 +38,7 @@ from .audit import audit_owner
 from .drive_client import SHORTCUT_MIME
 from .external import acting_as
 from .grants import KEEP, GrantError, GrantService
+from .jsontext import json_object, record_of
 from .scope import InvalidInputError, validate_drive_id
 from .store import (
     ACCESS_EDIT,
@@ -92,9 +93,7 @@ class PeerRequest:
 
     @classmethod
     def from_json(cls, raw: str) -> "PeerRequest":
-        data = json.loads(raw)
-        known = set(cls.__dataclass_fields__)
-        req = cls(**{k: v for k, v in data.items() if k in known})
+        req = record_of(cls, json_object(raw))
         if req.kind not in KINDS or not usable_email(req.requester):
             raise ValueError("not a peer request")
         return req
@@ -384,7 +383,7 @@ class PeerRequestService:
         out: list[dict[str, Any]] = []
         for raw in self.directory.store_for(you).lrange(SENT_KEY, 0, SENT_MAX - 1):
             try:
-                row = json.loads(raw)
+                row = json_object(raw)
                 owner, rid = _email(row["o"]), str(row["id"])
             except (ValueError, KeyError, TypeError):
                 continue

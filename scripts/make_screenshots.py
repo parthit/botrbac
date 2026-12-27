@@ -500,7 +500,7 @@ def main() -> None:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     # The app writes one audit line per call to stdout; they are not wanted here.
-    sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - for the life of the process
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 - for the life of the process
     server = serve(base, port)
     bare = None
     try:

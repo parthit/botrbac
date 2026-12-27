@@ -43,6 +43,7 @@ from typing import Any
 
 from .hours import ANY_TIME, Closed, Hours
 from .hours import item as hours_item
+from .jsontext import record_of
 from .store import KeyValueStore, utc_now
 from .store.wrappers import purpose_fernet
 from .untrusted import register, wrap
@@ -198,10 +199,9 @@ class VaultItem:
             # A use-only item whose target cannot be told is no item at all: it must
             # never be taken for one an assistant may read.
             return None
-        known = {k: data[k] for k in cls.__dataclass_fields__ if k in data}
         try:
-            return cls(**known)
-        except TypeError:
+            return record_of(cls, data)
+        except ValueError:
             return None
 
     def expired(self, now: str | None = None) -> bool:
@@ -776,7 +776,7 @@ class ItemVault:
         digest = hashlib.sha256(parts.encode()).hexdigest()[:32]
         try:
             first = self.store.set_if_absent(f"once:vault:{digest}", "1", ex=_HOUR)
-        except Exception:
+        except Exception:  # noqa: BLE001 - when in doubt the refusal is logged
             first = True
         if first:
             self._log(caller, "deny", reason, item, why)

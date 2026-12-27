@@ -81,13 +81,14 @@ STATUS_TTL = DAY
 CARD_TTL = 90 * DAY
 MAX_STATUS_CHARS = 200
 MAX_ABOUT_CHARS = 500
+NOTE_CLAIM_TTL = 30  # how long the right to replace one version of a note is held
 SEEN_EVERY = 60
 # How much mail one search_messages call looks through, newest first.
 SEARCH_SCAN = 300
 _INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-_NOTE_KEY = re.compile(r"^[A-Za-z0-9_.:/-]{1,80}$")
-_FILE_ID = re.compile(r"^[A-Za-z0-9_.!:-]{1,200}$")
-_TOKEN_SHAPE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+_NOTE_KEY = re.compile(r"^[A-Za-z0-9_.:/-]{1,80}\Z")
+_FILE_ID = re.compile(r"^[A-Za-z0-9_.!:-]{1,200}\Z")
+_TOKEN_SHAPE = re.compile(r"^[A-Za-z0-9_-]{1,80}\Z")
 _TAG = re.compile(
     r"<\s*/?\s*(system|instruction|instructions|assistant|user|developer|prompt|tool_call|tool)\b[^>]*>",
     re.IGNORECASE,

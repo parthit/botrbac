@@ -23,7 +23,7 @@ from .bridge import Mailbox, MailboxError
 from .bridge.attachments import DOWNLOAD_PATH
 from .ratelimit import allow, ip_identity
 
-_TOKEN = re.compile(r"^[A-Za-z0-9_-]{32}$")
+_TOKEN = re.compile(r"^[A-Za-z0-9_-]{32}\Z")
 _ASCII_NAME = re.compile(r"[^A-Za-z0-9._ -]")
 # Downloads per address in a window: plenty for an assistant fetching a message's files,
 # and a ceiling on whole-file reads through links (each up to 10 MB).

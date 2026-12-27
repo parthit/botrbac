@@ -55,6 +55,21 @@ def home(tmp_path, monkeypatch):
         "echo '{\"disableAll''Hooks\":true}' > x.json",
         "botrbac  hooks  remove claude-code --user",
         "botrbac 'hooks' remove claude-code",
+        # Every way a command writes to a file (found by tests/test_shell_against_bash.py).
+        "echo x &> ~/.claude/settings.json",
+        "echo x >| ~/.claude/settings.json",
+        "echo x <> ~/.claude/settings.json",
+        "echo x >& ~/.claude/settings.json",
+        "echo ~/.claude/settings.json | xargs rm",
+        "echo ~/.claude/settings.json | sort | xargs sed -i d",
+        "ln -sf /tmp/a/settings.json ~/.claude",
+        "builtin exec rm ~/.claude/settings.json",
+        "rm ~/.$(echo claude)/settings.json",
+        "cat > ~/.$NAME/settings.json",
+        # What is not a command must not hide the one after it.
+        "ls # it's\nrm ~/.claude/settings.json",
+        "cat <<EOF\nit's\nEOF\nrm ~/.claude/settings.json",
+        "rm ~/.claude/sett\\\nings.json",
         # The login, even only to read it.
         "cat ~/.config/botrbac/cred*",
     ],

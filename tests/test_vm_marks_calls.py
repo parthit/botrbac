@@ -512,7 +512,7 @@ def test_a_run_hands_its_own_call_rows_to_the_queue(home):
     audit = home / "fs-audit.jsonl"
     audit.write_text(json.dumps(call_row(tool_use_id="old")) + "\n")
     offset = audit.stat().st_size
-    with open(audit, "a") as fh:
+    with open(audit, "a", encoding="utf-8") as fh:
         fh.write(json.dumps({"op": "read", "path": "a", "decision": "allow"}) + "\n")
         fh.write(json.dumps(call_row()) + "\n")
         fh.write(json.dumps(call_row(run="another-run", tool_use_id="theirs")) + "\n")

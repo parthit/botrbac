@@ -27,11 +27,15 @@ from scoped_drive_mcp.service import DOC_MIME, SHEET_MIME, DriveService
 from scoped_drive_mcp.store import MemoryStore, PrefixedStore
 from scoped_drive_mcp.tool_families import DRIVE, FAMILIES
 from scoped_drive_mcp.tool_listing import ToolListing
+from tests import watch
 from tests.fake_drive import FakeDrive
+from tests.watch import nothing_beside_the_test_went_wrong  # noqa: F401 - on for every test
 
 # Tests look into a built app (`app.state.dashboard...`) from outside any request, as its
 # admin. Inside a request the app still raises when nobody said whose data it is after.
 _auth.unset_actor_outside_requests = True
+# What must hold in every test (tests/watch.py). A test it fails says what it noticed.
+watch.install()
 
 
 def _remember_tool_schemas() -> None:

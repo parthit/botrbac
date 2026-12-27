@@ -172,7 +172,7 @@ SELECT key FROM claimed
 
 
 def _close_quietly(conn: Any) -> None:
-    with contextlib.suppress(Exception):  # already unusable; nothing to report
+    with contextlib.suppress(Exception):  # noqa: BLE001 - already unusable
         conn.close()
 
 
@@ -256,7 +256,7 @@ def _default_sslmode(url: str) -> dict[str, Any]:
         from psycopg.conninfo import conninfo_to_dict
 
         params = conninfo_to_dict(url)
-    except Exception:
+    except Exception:  # noqa: BLE001 - see below
         # psycopg reports a URL it cannot read when it connects; its text is not repeated
         # here because it can contain the password.
         return {}

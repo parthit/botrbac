@@ -89,5 +89,10 @@ class Mailbox(
     def _iso(self, at: float | None = None) -> str:
         return _iso(self._now() if at is None else at)
 
-    def _stamp(self, value: str) -> float:
-        return datetime.fromisoformat(value).timestamp()
+    def _stamp(self, value: Any) -> float:
+        """`value` as seconds. A stamp that cannot be read is one long past, so a damaged
+        record has run out: it never lasts for ever, and it takes no page down."""
+        try:
+            return datetime.fromisoformat(value).timestamp()
+        except (ValueError, TypeError, OverflowError):
+            return 0.0

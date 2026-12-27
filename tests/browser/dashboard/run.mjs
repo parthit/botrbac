@@ -51,6 +51,9 @@ const SIZES = [
   ["small desktop, light", { viewport: { width: 1000, height: 800 }, colorScheme: "light" }],
   ["phone, light", { viewport: { width: 390, height: 844 }, colorScheme: "light" }],
   ["phone, dark", { viewport: { width: 390, height: 844 }, colorScheme: "dark" }],
+  // Between the two, and as small as phones get: only how the page is laid out is new here.
+  ["tablet on desktop, layout", { viewport: { width: 820, height: 1100 }, colorScheme: "light" }],
+  ["small phone, layout", { viewport: { width: 360, height: 640 }, colorScheme: "light" }],
 ];
 const PART = process.argv[2] ?? "";
 assert.ok(["", "desktop", "phone"].includes(PART), `desktop, phone or nothing, not ${PART}`);
@@ -135,7 +138,69 @@ function cutOff() {
   return found;
 }
 
-async function check(page, url) {
+// Things that fit and still look broken: tabs on two lines, a button against another, a tick
+// box on a line of its own above its words, a tag shown as text.
+function outOfPlace() {
+  const [GAP, GAP_ABOVE] = [64, 52];
+  const found = [];
+  const shown = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const words = (el) => el.textContent.trim().replace(/\s+/g, " ").slice(0, 40);
+  for (const bar of document.querySelectorAll("nav.tabs")) {
+    const tabs = [...bar.querySelectorAll("a")].filter(shown).map((a) => a.getBoundingClientRect());
+    const tops = tabs.map((t) => t.top);
+    const room = document.querySelector("main").getBoundingClientRect().width - 32;
+    const needed = tabs.reduce((sum, t) => sum + t.width, 0);
+    // They wrap on a phone when they have to (app.css), and only then.
+    if (needed < room && Math.max(...tops) - Math.min(...tops) > 8) found.push(`tabs "${bar.ariaLabel}" take more than one line`);
+  }
+  const buttons = [...document.querySelectorAll("main .btn, main button")].filter(shown);
+  const boxes = buttons.map((b) => b.getBoundingClientRect());
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const [a, b] = [boxes[i], boxes[j]];
+      if (a.width < 2 || b.width < 2 || buttons[i].contains(buttons[j]) || buttons[j].contains(buttons[i])) continue;
+      const apart = Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+      if (apart < 3) found.push(`"${words(buttons[i])}" touches "${words(buttons[j])}"`);
+    }
+  }
+  for (const label of document.querySelectorAll("main label")) {
+    const tick = label.querySelector("input[type=radio], input[type=checkbox]");
+    if (!tick || !shown(tick) || !shown(label)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const box = tick.getBoundingClientRect();
+    const lines = [...range.getClientRects()].filter((line) => line.width > 4 && line.left >= box.right - 1);
+    if (box.width > 2 && words(label) && !lines.some((line) => line.top < box.bottom && line.bottom > box.top)) {
+      found.push(`the box of "${words(label)}" is not beside it`);
+    }
+  }
+  for (const icon of document.querySelectorAll("main svg")) {
+    const text = icon.nextElementSibling;
+    if (!text || !words(text) || !shown(icon) || !shown(text) || !/flex/.test(getComputedStyle(icon.parentElement).display)) continue;
+    if (!getComputedStyle(icon.parentElement).flexDirection.startsWith("row")) continue;
+    const [i, t] = [icon.getBoundingClientRect(), text.getBoundingClientRect()];
+    if (i.width > 2 && (t.top >= i.bottom || t.bottom <= i.top)) found.push(`"${words(text)}" is not beside its icon`);
+  }
+  // Room nobody meant: a gap between two things on a page, or above the first in a box, that
+  // is far wider than any the design has.
+  const boxed = (el) => el.getBoundingClientRect();
+  for (const el of document.querySelectorAll("main, main section, main form, main fieldset, main .card, main .roles")) {
+    const style = getComputedStyle(el);
+    if (!shown(el) || /flex|grid/.test(style.display)) continue;
+    const inside = [...el.children].filter((c) => shown(c) && boxed(c).height > 0 && !/absolute|fixed/.test(getComputedStyle(c).position));
+    let edge = boxed(el).top + parseFloat(style.borderTopWidth);
+    inside.forEach((child, i) => {
+      const gap = boxed(child).top - edge;
+      const most = i ? GAP : GAP_ABOVE;
+      if (gap > most && el !== document.querySelector("main")) found.push(`${Math.round(gap)}px of nothing above "${words(child)}"`);
+      edge = Math.max(edge, boxed(child).bottom);
+    });
+  }
+  if (/<\/?(?:a|b|br|code|div|p|span|strong|time)\b[^<>]*>/.test(document.querySelector("main")?.innerText ?? "")) found.push("a tag shows as text");
+  return found;
+}
+
+async function check(page, url, layoutOnly = false) {
   page.problems.length = 0;
   // A different address first: going from one #tab to another would not load the page.
   await page.goto("about:blank");
@@ -151,9 +216,10 @@ async function check(page, url) {
   assert.equal(seen.h1, 1, `${seen.h1} h1 headings`);
   assert.ok(seen.sideways <= 0, `scrolls sideways by ${seen.sideways}px`);
   assert.deepEqual(await page.evaluate(cutOff), [], "text is cut off");
-  await page.evaluate(axe);
-  const axeRun = () =>
-    page.evaluate(async (runOnly) => {
+  assert.deepEqual(await page.evaluate(outOfPlace), [], "out of place");
+  if (!layoutOnly) await page.evaluate(axe);
+  const axeRun = async () =>
+    layoutOnly ? [] : page.evaluate(async (runOnly) => {
       const { violations } = await window.axe.run(document, { runOnly });
       return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
     }, RULES);
@@ -167,6 +233,7 @@ async function check(page, url) {
   if (folds) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "scrolls sideways with every fold open");
     assert.deepEqual(await page.evaluate(cutOff), [], "text is cut off with every fold open");
+    assert.deepEqual(await page.evaluate(outOfPlace), [], "out of place with every fold open");
     assert.deepEqual(await axeRun(), []);
   }
   assert.deepEqual(page.problems, []);
@@ -210,14 +277,15 @@ try {
   // Every size at once, each in its own browser contexts: these steps only look at pages.
   // The steps after them change what the demo holds, so they run one at a time.
   await Promise.all(sizes.map(async ([name, options]) => {
+    const look = (page, url) => check(page, url, name.endsWith("layout"));
     for (const [label, site, pages] of [
       ["", base, PAGES], ["new account, ", fresh.base, NEW_ACCOUNT], ["every service, ", every.base, EVERY_SERVICE],
     ]) {
       const page = await signedIn(site, options);
-      for (const at of pages) await step(`${at} (${label}${name})`, () => check(page, site + at));
+      for (const at of pages) await step(`${at} (${label}${name})`, () => look(page, site + at));
       const [, , consent] = consents.find(([l]) => l === label);
       await step(`consent page (${label}${name})`, async () => {
-        await check(page, consent);
+        await look(page, consent);
         // Without Drive, connecting it comes first and the assistant waits.
         const next = site === fresh.base ? page.locator("#waiting-client") : page.getByRole("button", { name: "Allow" });
         assert.ok(await next.count(), "nothing to go on with");
@@ -226,19 +294,40 @@ try {
         await step(`a request (${name})`, async () => {
           await page.goto(`${base}/requests`);
           const at = await page.locator('main a[href^="/requests/"]').first().getAttribute("href");
-          await check(page, base + at);
+          await look(page, base + at);
+        });
+        // What a tap opens is on the screen, wherever the page puts it.
+        await step(`an Inbox item opens in view (${name})`, async () => {
+          await page.goto(`${base}/inbox`);
+          await page.locator("a.inbox-row").first().click();
+          await page.waitForLoadState();
+          const inView = await page.locator("#inbox-item h2").evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            return box.top >= 0 && box.bottom <= innerHeight;
+          });
+          assert.ok(inView, "the item it opened is not on the screen");
         });
         await step(`a computer's code (${name})`, async () => {
-          await check(page, `${base}/device${code}`);
+          await look(page, `${base}/device${code}`);
           assert.ok(await page.getByRole("button", { name: /Approve/ }).count(), "no Approve button");
         });
       }
       await page.context().close();
     }
     const guest = await visitor(options);
-    for (const at of SIGNED_OUT) await step(`${at} (signed out, ${name})`, () => check(guest, base + at));
+    for (const at of SIGNED_OUT) await step(`${at} (signed out, ${name})`, () => look(guest, base + at));
     await guest.context().close();
   }));
+
+  if (PART !== "desktop") await step("Without JavaScript the phone's menu still opens", async () => {
+    const page = await signedIn(base, { ...SIZES[3][1], javaScriptEnabled: false });
+    await page.goto(`${base}/files`);
+    const link = page.locator("#site-nav").getByRole("link", { name: "Activity" });
+    assert.ok(!(await link.isVisible()), "the menu is open before it is asked for");
+    await page.locator("a.nav-menu-link").click();
+    assert.ok(await link.isVisible(), "Menu opened nothing");
+    await page.context().close();
+  });
 
   await click("A new account goes from Overview to Google in one click, then to Files", async () => {
     const page = await signedIn(fresh.base, SIZES[0][1]);

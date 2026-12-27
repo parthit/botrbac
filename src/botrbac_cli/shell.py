@@ -11,7 +11,7 @@ import shlex
 import sys
 
 DEFAULT_AGENTS = ("claude", "codex", "gemini", "cursor-agent", "opencode", "aider")
-_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,40}$")
+_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,40}\Z")
 
 
 # -E: PYTHONPATH, PYTHONHOME and the like, which a project may need for its own code, do

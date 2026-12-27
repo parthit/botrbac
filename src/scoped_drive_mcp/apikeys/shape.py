@@ -42,7 +42,7 @@ MAX_SHAPE_NAMES = 40
 
 _LITERAL = re.compile(r"[A-Za-z0-9._~-]{1,128}")
 _PARAM = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]{0,39})\}")
-_HOST = re.compile(r"(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{1,63})+")
+_HOST = re.compile(r"(?=.{4,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{1,63})+")
 _NAME = re.compile(r"[A-Za-z0-9_.\[\]-]{1,80}")
 _HEADER_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _HEADER_VALUE = re.compile(rf"[\x20-\x7e]{{1,{MAX_HEADER_VALUE}}}")

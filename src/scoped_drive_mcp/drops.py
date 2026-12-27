@@ -75,6 +75,7 @@ from .external import (
     normalize_email,
     wrap_untrusted,
 )
+from .jsontext import json_object
 from .scope import InvalidInputError
 from .service import DOWNLOAD_BYTE_CAP, DriveService, byte_part, check_byte_offset
 from .store import AllowEntry, Allowlist, KeyValueStore, utc_now
@@ -465,7 +466,7 @@ class DropBox:
         path = BlobParts.path(str(row["id"]), int(row["exp"]), n)
         try:
             url = signer.sign_get(path, DIRECT_GET_SECONDS)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - reported there
             self._signer_failed(exc)
             return None
         return {"key": base64.b64encode(key).decode(), "url": url, "path": path}
@@ -904,7 +905,7 @@ class DropBox:
                     path, self._stored_size(row, n), DIRECT_PUT_SECONDS, self.ttl_days
                 )
                 puts.append({"url": signed["url"], "headers": signed["headers"], "path": path})
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - reported there
             self._signer_failed(exc)
             return None
         return puts
@@ -1164,10 +1165,10 @@ class DropBox:
         pending: list[tuple[str, int]] = []
         for upload_id, raw in self.store.hgetall(DROPS_PENDING_KEY).items():
             try:
-                entry = json.loads(raw)
+                entry = json_object(raw)
                 size, until = int(entry["size"]), int(entry["until"])
             except (ValueError, KeyError, TypeError):
-                size, until = 0, 0
+                entry, size, until = {}, 0, 0
             if until <= now:
                 self.store.hdel(DROPS_PENDING_KEY, upload_id)
                 continue

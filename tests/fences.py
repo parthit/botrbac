@@ -20,3 +20,11 @@ def plain(text: str) -> str:
         assert text.index(end) > text.index(f" id={block};"), "closed before it opened"
         text = text.replace(end, ">>>")
     return _START_ID.sub(">>>", text)
+
+
+def inside(text: str) -> str:
+    """Only what the one marked block in `text` holds, without its markers."""
+    lines = plain(text).split("\n")
+    start = next(i for i, line in enumerate(lines) if line.endswith("instructions)>>>"))
+    end = max(i for i, line in enumerate(lines) if line.startswith("<<<END "))
+    return "\n".join(lines[start + 1 : end])

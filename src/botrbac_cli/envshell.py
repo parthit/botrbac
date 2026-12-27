@@ -51,7 +51,7 @@ _WRITERS = frozenset(
     {"dd", "truncate", "sponge", "patch", "ed", "ex", "tee", "cp", "mv", "install", "ln",
      "link", "rsync", "scp", "ditto"}
 )  # fmt: skip
-_OUTPUT_OPTION = re.compile(r"(?:-[A-Za-z]*[oO]|--out(?:put)?(?:-file|-document)?)(?:=|$)")
+_OUTPUT_OPTION = re.compile(r"(?:-[A-Za-z]*[oO]|--out(?:put)?(?:-file|-document)?)(?:=|\Z)")
 # Options of the copying programs whose next word is a value, not a file.
 _VALUES = {
     "install": frozenset({"-m", "-o", "-g", "-S", "--mode", "--owner", "--group", "--suffix"}),

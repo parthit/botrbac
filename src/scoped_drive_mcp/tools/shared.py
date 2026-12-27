@@ -8,7 +8,7 @@ from mcp.server.fastmcp import FastMCP
 
 from ..auth import current_principal
 from ..external import MAX_SHARED_SEARCH_OFFSET, ExternalShares, SharedAccessError
-from ..paging import PAGED_TO_THE_END, add_next, add_note, next_token, start_offset
+from ..paging import MAX_OFFSET, PAGED_TO_THE_END, add_next, add_note, next_token, start_offset
 from ..policy import PayloadToolError, require
 from .common import (
     BYTE_OFFSET,
@@ -117,7 +117,9 @@ def register(mcp: FastMCP, run_shared: RunShared) -> None:
         who = _owner_key(owner)
         offset = start_offset("list_shared_folder", page_token, who, folder_id)
         result = await _run(run_shared, "list_folder", owner, folder_id, max_results, offset)
-        return add_next(result, "list_shared_folder", offset, "files", who, folder_id)
+        return add_next(
+            result, "list_shared_folder", offset, "files", who, folder_id, furthest=MAX_OFFSET
+        )
 
     @mcp.tool(title="Shared with me: read a file as text", annotations=READ_ONLY)
     @require("read_shared_file")

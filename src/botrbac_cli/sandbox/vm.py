@@ -458,14 +458,14 @@ def _queue_effects(fs_audit: Path, offset: int, run_id: str) -> None:
                 f"botrbac: {len(rows) - MAX_EFFECT_ROWS} more calls are only in {fs_audit}",
                 file=sys.stderr,
             )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - said below
         print(f"botrbac: could not record what the calls did: {exc}", file=sys.stderr)
 
 
 def _clone_out(given: str | None) -> Path:
     if given:
         return Path(given).expanduser().resolve()
-    base = state.home_path() / "vm-clones" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    base = state.home_path() / "vm-clones" / datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
     out, n = base, 1
     while out.exists():
         n += 1
@@ -481,7 +481,7 @@ def _report_clone(out: Path, folder: Path) -> None:
     if not patch.exists() or not files.exists():
         print(f"botrbac: no patch was written to {out}; your folder is unchanged.", file=sys.stderr)
         return
-    rows = [r for r in files.read_text(errors="replace").splitlines() if r]
+    rows = [r for r in files.read_text(encoding="utf-8", errors="replace").splitlines() if r]
     if not rows:
         print(f"botrbac: the agent changed no files. Your folder is unchanged ({out}).")
     else:

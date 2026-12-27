@@ -31,8 +31,9 @@ from email.utils import getaddresses
 from itertools import islice
 from typing import Any
 
+from ..auth import current_principal
 from ..paging import part_length, read_reach, read_window, window
-from ..policy import PayloadToolError, invalid_input
+from ..policy import PayloadToolError, invalid_input, may_call
 from ..scope import InvalidInputError
 from ..store import GMAIL_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
 from ..untrusted import register, wrap
@@ -453,20 +454,25 @@ class GmailService:
             for e in sorted(self.allowlist.entries().values(), key=lambda e: e.name.lower())
             if e.mime_type == LABEL_MIME
         ]
+        # Drafts can be allowed at Google and switched off for this app: then it has no such
+        # tools, and is not told to use them.
+        principal = current_principal.get()
+        granted = self.drafts_granted()
+        if not granted:
+            drafts = "Your human hasn't allowed drafts. "
+        elif principal is None or may_call(principal, "gmail_create_draft"):
+            drafts = (
+                "gmail_create_draft and gmail_draft_reply save drafts your human sends themselves. "
+            )
+        else:
+            drafts = ""
         return {
             "items": items,
-            "drafts": self.drafts_granted(),
+            "drafts": granted,
             "note": (
                 "Only messages under these labels can be read. Use gmail_search to find "
                 "them, gmail_read_message for one, and gmail_read_thread for a "
-                "conversation. "
-                + (
-                    "gmail_create_draft and gmail_draft_reply save drafts your human sends "
-                    "themselves. "
-                    if self.drafts_granted()
-                    else "Your human hasn't allowed drafts. "
-                )
-                + "Nothing here can send, label or delete mail."
+                "conversation. " + drafts + "Nothing here can send, label or delete mail."
             ),
         }
 

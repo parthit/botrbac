@@ -127,7 +127,7 @@ def network(folder: Path, rules: Path) -> None:
     check("--no-network: nothing gets out", "OUT" not in done.stdout and done.stderr, done)
 
     limited = rules.with_name("net.txt")
-    limited.write_text(rules.read_text() + "net/allow:allowed.example\n")
+    limited.write_text(rules.read_text(encoding="utf-8") + "net/allow:allowed.example\n")
     ask = (
         "python3 -c 'import urllib.request as u; u.urlopen(\"http://denied.example/\", timeout=5)' "
         "2>&1 | tail -1"
@@ -163,7 +163,9 @@ def main() -> int:
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
             (folder / name).write_text(text)
         rules.parent.mkdir()
-        rules.write_text("fs/write:src/**\nfs/read:docs/**\nfs/read:*\nfs/deny:**/.env\n")
+        rules.write_text(
+            "fs/write:src/**\nfs/read:docs/**\nfs/read:*\nfs/deny:**/.env\n", encoding="utf-8"
+        )
         files(folder, rules)
         privileges(folder, rules)
         network(folder, rules)

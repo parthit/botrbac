@@ -374,7 +374,7 @@ def _harmful_config(path: Path) -> str:
     """The first setting in a repository's config file that is not known to be harmless,
     or "" (also when there is no file). A file that cannot be read counts as harmful."""
     try:
-        text = path.read_text(errors="replace")
+        text = path.read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
         return ""
     except OSError:
@@ -439,7 +439,7 @@ def _remote_folders(folder: Path) -> list[str]:
         path = place / ".git" / "config"
         if path.is_file():
             try:
-                text = path.read_text(errors="replace")[:200_000]
+                text = path.read_text(encoding="utf-8", errors="replace")[:200_000]
             except OSError:
                 return []
             return [

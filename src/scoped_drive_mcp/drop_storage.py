@@ -139,7 +139,7 @@ class KvParts:
                 return None
             try:
                 out.append(self._open(raw))
-            except Exception:
+            except Exception:  # noqa: BLE001 - whatever a changed piece raises, it does not open
                 return None
         return b"".join(out) if out or n == 0 else None
 
@@ -266,7 +266,7 @@ class BlobParts:
             return None
         try:
             key = self._wrap.decrypt(wrapped.encode())
-        except Exception:
+        except Exception:  # noqa: BLE001 - whatever a changed key raises, it does not open
             return None
         return key if len(key) == 32 else None
 
@@ -286,7 +286,7 @@ class BlobParts:
             return None
         try:
             return bytes(aead.decrypt(raw[1:13], raw[13:], path.encode()))
-        except Exception:
+        except Exception:  # noqa: BLE001 - whatever a changed piece raises, it does not open
             return None
 
     def _open(self, path: str, raw: bytes) -> bytes | None:

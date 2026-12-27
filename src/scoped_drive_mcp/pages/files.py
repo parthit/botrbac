@@ -1227,7 +1227,7 @@ def file_pages(kit: Kit) -> FilePages:
                 return {}, set()
             try:
                 drive, token = ctx.owner_drive_and_token()
-            except Exception:
+            except Exception:  # noqa: BLE001 - the list shows without its notes
                 return {}, set()
             memo = ctx.folder_memo(token)
             ids = [entry.id for entry in rows[:COVER_CHECK_LIMIT]]

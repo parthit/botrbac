@@ -32,7 +32,7 @@ _ALLOWS = ("allow", "allow-marked")
 MARKED_ONLY = "a marked file was read: only net/allow-marked hosts are reachable now"
 # Anything that looks like it was meant as a network rule (`NET/allow:`, `net:allow`) must parse.
 _LOOKS_LIKE_RULE = re.compile(r"(?i)^net\s*[/:\\]")
-_LABEL = re.compile(r"^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$")
+_LABEL = re.compile(r"^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\Z")
 # Never public, whatever `is_global` says about them in this Python version.
 _ALWAYS_LOCAL = tuple(
     ipaddress.ip_network(n)
@@ -91,7 +91,7 @@ def parse_ip(text: str) -> IPAddress | None:
 # decimal, octal (leading 0) or hex (0x) number. `16843009`, `0x1010101`, `1.1.257` and
 # `01.1.1.1` all mean 1.1.1.1 to getaddrinfo, which turns them into that address without asking
 # DNS, so they must not pass as names. No top-level domain is all digits.
-_NUMERIC_LABEL = re.compile(r"^(?:0x[0-9a-f]*|[0-9]+)$")
+_NUMERIC_LABEL = re.compile(r"^(?:0x[0-9a-f]*|[0-9]+)\Z")
 
 
 def numeric_address(host: str) -> bool:

@@ -50,7 +50,7 @@ ACTIVITY_PAGE = 50
 ACTIVITY_LOOKUPS = 10
 MAX_BREADCRUMBS = 25
 
-_LOGIN_HINT = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_LOGIN_HINT = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+\Z")
 
 # Files sent from the dashboard. Vercel refuses request bodies over 4.5 MB, so the form
 # stays under it; an assistant's send_file has the larger MAX_BYTES limit.
@@ -150,7 +150,7 @@ def fetch_metas(drive: Any, ids: list[str], fields: str) -> dict[str, Meta]:
             return drive.get_file(fid, fields=fields)
         except DriveNotFoundError:
             return None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - handed back, for the caller to raise
             return exc
 
     if len(rest) == 1:

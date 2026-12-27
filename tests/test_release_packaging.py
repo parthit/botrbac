@@ -272,9 +272,7 @@ def test_with_the_flag_the_script_carries_the_pypi_version_only_when_there_is_on
     ):
         assert "PYPI=''" in script and "{{" not in script
     for script in (install_script(BASE_URL, None, TAG, True), install_script(BASE_URL, FORK, SHA)):
-        result = subprocess.run(  # noqa: S603 - the script this repo serves
-            ["/bin/sh", "-n"], input=script, text=True, capture_output=True
-        )
+        result = subprocess.run(["/bin/sh", "-n"], input=script, text=True, capture_output=True)
         assert result.returncode == 0, result.stderr
 
 
@@ -384,7 +382,7 @@ def _run(
         "STUB_LOG": str(log),
         **env,
     }
-    result = subprocess.run(  # noqa: S603 - the script this repo serves
+    result = subprocess.run(
         ["/bin/sh", "-s", "--"],
         input=script,
         text=True,

@@ -234,7 +234,8 @@ class RedisStore:
 
     def set_if_absent(self, key: str, value: str, ex: int) -> bool:
         """SET NX with a TTL. True only when this caller created the key."""
-        result = self._redis.set(key, value, nx=True, ex=ex)
+        # redis-py says True here, Upstash's client "OK"; the stub knows only the first.
+        result: object = self._redis.set(key, value, nx=True, ex=ex)
         return result is True or result == "OK"
 
     def replace_list(self, key: str, items: list[str]) -> None:

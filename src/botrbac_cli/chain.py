@@ -23,7 +23,7 @@ from . import signing
 
 GENESIS = "0" * 64
 CHECKPOINT_KIND = "botrbac.checkpoint.v1"
-_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+_HEX64 = re.compile(r"^[0-9a-f]{64}\Z")
 
 
 def _plain(value: Any) -> Any:

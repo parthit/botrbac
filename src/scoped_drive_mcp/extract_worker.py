@@ -54,6 +54,7 @@ from pathlib import Path
 from typing import Any
 
 from .extract import Extracted, ExtractError, clean_text
+from .jsontext import json_object
 
 logger = logging.getLogger(__name__)
 
@@ -529,14 +530,14 @@ def main() -> None:
     header, _, data = raw.partition(b"\n")
     del raw
     try:
-        request = json.loads(header)
+        request = json_object(header)
         reply = _serve(request, data)
     except MemoryError:
         del data
         reply = {"error": _TOO_BIG}
     except ExtractError as exc:
         reply = {"error": str(exc)}
-    except Exception:
+    except Exception:  # noqa: BLE001 - the parent process reports it
         reply = {"error": _FAILED}
     # json escapes any surrogate the extractors missed; the parent cleans it again.
     sys.stdout.buffer.write(json.dumps(reply).encode("ascii"))

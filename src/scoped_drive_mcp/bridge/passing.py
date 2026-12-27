@@ -24,6 +24,7 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+from ..jsontext import json_object
 from ..store import KeyValueStore
 from .common import (
     Access,
@@ -61,7 +62,7 @@ class PassingMixin:
     on_passed: Callable[[str, str], None] | None
     # From the other mixins.
     _now: Callable[[], float]
-    _stamp: Callable[[str], float]
+    _stamp: Callable[[Any], float]
     _message: Callable[[str], dict[str, Any] | None]
     _link: Callable[[str], dict[str, Any] | None]
     _status: Callable[[dict[str, Any]], str]
@@ -89,7 +90,7 @@ class PassingMixin:
                 if (passing_period(link) is not None) == on:
                     return {"link_id": link_id, "passing": on}
                 # From the same read as the swap, so no other change to the record is lost.
-                changed = {**json.loads(raw or "{}"), "passing": _id("pass") if on else False}
+                changed = {**json_object(raw or "{}"), "passing": _id("pass") if on else False}
                 if raw and replace(f"bridge:link:{link_id}", raw, json.dumps(changed)):
                     return {"link_id": link_id, "passing": on}
         raise MailboxError("retry", "That pairing was just changed. Try again.")

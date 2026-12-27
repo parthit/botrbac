@@ -107,9 +107,10 @@ def read_through(key: tuple[Any, ...], read: Callable[[], Any]) -> Any:
                 # A copy: the caller may change the dict or list it is given.
                 return copy.copy(reads.values[key])
             waiting = reads.pending.get(key)
+            mine = _Pending()
+            generation = reads.generation
             if waiting is None:
-                mine = reads.pending[key] = _Pending()
-                generation = reads.generation
+                reads.pending[key] = mine
         if waiting is None:
             try:
                 value = read()

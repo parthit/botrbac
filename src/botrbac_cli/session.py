@@ -159,6 +159,6 @@ def run(
         from .sync import sync
 
         # Offline: the rows wait for the next sync.
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(Exception):  # noqa: BLE001 - offline: the rows wait
             sync(api, AuditQueue())
     return code

@@ -234,7 +234,7 @@ def refresh(api: Any) -> dict[str, Any] | None:
         policy = api.policy()
     except Exception:  # noqa: BLE001 - offline, server down, or logged out
         return None
-    if not isinstance(policy, dict):
+    if not isinstance(policy, dict) or not isinstance(policy.get("role", {}), dict):
         return None
     refused = save(policy)
     if refused and state.problem("state.json"):

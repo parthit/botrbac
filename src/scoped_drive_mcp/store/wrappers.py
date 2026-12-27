@@ -3,13 +3,13 @@
 import base64
 import hashlib
 import hmac
-import json
 import logging
 import re
 import time
 from typing import Any
 
 from ..auth import current_actor, require_actor
+from ..jsontext import json_object
 from ..observability import note_store_op
 from . import page_reads
 from .keys import (
@@ -228,7 +228,7 @@ _TENANT_PREFIX = re.compile(r"^u:[^:]+:")
 # A tenant email becomes part of `u:{email}:`, so it may not hold the ':' delimiter (the
 # prefix would end early and `signs()` would read the rest as the record name), nor
 # whitespace, control characters or Redis glob characters.
-_TENANT_EMAIL = re.compile(r"^[^@:\s\x00-\x1f\x7f*?\[\]\\]+@[^@:\s\x00-\x1f\x7f*?\[\]\\]+$")
+_TENANT_EMAIL = re.compile(r"^[^@:\s\x00-\x1f\x7f*?\[\]\\]+@[^@:\s\x00-\x1f\x7f*?\[\]\\]+\Z")
 
 
 def usable_email(email: object) -> bool:
@@ -568,10 +568,13 @@ class SignedStore:
         """Change one hash field from `old` to `new` only if it still says `old`."""
         raw = self.inner.hget(key, field)
         swap = getattr(self.inner, "hswap", None)
-        if raw is None or swap is None or self._open(key, field, raw) != old:
+        if raw is None or swap is None:
             return False
-        stored = self._seal(key, field, new) if signs(key) else new
-        return bool(swap(key, field, raw, stored))
+        if not signs(key):
+            return bool(swap(key, field, old, new))  # as `replace`: never refused as unsigned
+        if self._open(key, field, raw) != old:
+            return False
+        return bool(swap(key, field, raw, self._seal(key, field, new)))
 
     def sign_in_place(self, key: str, field: str | None = None) -> str:
         """Sign one record from before signing. "signed", "already", "missing", or
@@ -632,7 +635,7 @@ def sign_existing_records(
             sign(f"bridge:peer:{link_id}")
             sign(f"bridge:selfclaim:{link_id}")
             try:
-                code = json.loads(store.get(f"bridge:link:{link_id}") or "{}").get("invite_code")
+                code = json_object(store.get(f"bridge:link:{link_id}") or "{}").get("invite_code")
             except (ValueError, AttributeError):
                 code = None
             if isinstance(code, str) and code:
@@ -642,7 +645,7 @@ def sign_existing_records(
         for name in ("role", "rolechosen", "seen", "revoked"):
             sign(f"oauth:{name}:{grant_id}")
         try:
-            grant = json.loads(store.hget("oauth:grants", grant_id) or "{}")
+            grant = json_object(store.hget("oauth:grants", grant_id) or "{}")
         except ValueError:
             continue
         for digest in grant.get("access_hashes") or []:

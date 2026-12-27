@@ -491,7 +491,7 @@ def test_two_backups_in_one_second_keep_the_first_file(home, monkeypatch) -> Non
         "mcp.json.botrbac-backup-1800000000-2",
         "mcp.json.botrbac-backup-1800000000-3",
     ]
-    assert Path(names[0]).read_text() == "the person's own"
+    assert Path(names[0]).read_text(encoding="utf-8") == "the person's own"
     assert {Path(n).stat().st_mode & 0o777 for n in names} == {0o600}
 
 

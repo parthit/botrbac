@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from mcp.server.fastmcp import FastMCP
 
 from ..paging import add_next, start_offset
-from ..service import MAX_SEARCH_OFFSET, DriveService
+from ..service import MAX_LIST_OFFSET, MAX_SEARCH_OFFSET, DriveService
 from .common import (
     BYTE_OFFSET,
     CONTENT_BASE64,
@@ -61,7 +61,7 @@ def register(mcp: FastMCP, guarded: Guarded, service: DriveService) -> None:
         there. If truncated, pass next_page_token as page_token."""
         offset = start_offset("list_folder", page_token, folder_id)
         result = await _run(service.list_folder, folder_id, max_results, offset)
-        return add_next(result, "list_folder", offset, "files", folder_id)
+        return add_next(result, "list_folder", offset, "files", folder_id, furthest=MAX_LIST_OFFSET)
 
     @mcp.tool(title="Drive: file details", annotations=READ_ONLY)
     @guarded("get_metadata")

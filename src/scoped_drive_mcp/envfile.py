@@ -43,10 +43,10 @@ def is_set(path: Path, name: str) -> bool:
     """Whether the env file at `path` gives `name` a value."""
     if not path.exists():
         return False
-    pattern = re.compile(rf"^\s*(?:export\s+)?{re.escape(name)}\s*=(.*)$")
+    pattern = re.compile(rf"^\s*(?:export\s+)?{re.escape(name)}\s*=(.*)\Z")
     return any(
         (found := pattern.match(line)) and has_value(found.group(1))
-        for line in path.read_text().splitlines()
+        for line in path.read_text(encoding="utf-8").splitlines()
     )
 
 
@@ -121,7 +121,7 @@ def write_env(path: Path, values: dict[str, str]) -> dict[str, str]:
     lines = text.splitlines() if text is not None else []
     done: dict[str, str] = {}
     for name, value in values.items():
-        pattern = re.compile(rf"^(\s*(?:export\s+)?){re.escape(name)}\s*=(.*)$")
+        pattern = re.compile(rf"^(\s*(?:export\s+)?){re.escape(name)}\s*=(.*)\Z")
         for i, line in enumerate(lines):
             found = pattern.match(line)
             if not found:

@@ -179,7 +179,7 @@ def test_no_key_is_in_a_tracked_file() -> None:
 
 
 def _imports(path: Path) -> set[str]:
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     pkg = path.relative_to(SRC.parent).with_suffix("").parts[:-1]
     names: set[str] = set()
     for node in ast.walk(tree):
@@ -316,7 +316,7 @@ def _anchors(path: Path) -> set[str]:
     found: set[str] = set()
     counts: dict[str, int] = {}
     fenced = False
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     for line in text.splitlines():
         if _FENCE.match(line.strip()):
             fenced = not fenced
