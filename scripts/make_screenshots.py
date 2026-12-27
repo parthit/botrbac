@@ -44,14 +44,14 @@ from cryptography.fernet import Fernet
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from scoped_drive_mcp import audit  # noqa: E402
-from scoped_drive_mcp.config import Settings  # noqa: E402
-from scoped_drive_mcp.drive_client import FOLDER_MIME  # noqa: E402
-from scoped_drive_mcp.external import acting_as  # noqa: E402
-from scoped_drive_mcp.gmail.client import SCOPES as GMAIL_SCOPES  # noqa: E402
-from scoped_drive_mcp.server import build_app  # noqa: E402
-from scoped_drive_mcp.service import DOC_MIME, SHEET_MIME  # noqa: E402
-from scoped_drive_mcp.store import MemoryStore, protocol  # noqa: E402
+from botrbac_server import audit  # noqa: E402
+from botrbac_server.config import Settings  # noqa: E402
+from botrbac_server.drive_client import FOLDER_MIME  # noqa: E402
+from botrbac_server.external import acting_as  # noqa: E402
+from botrbac_server.gmail.client import SCOPES as GMAIL_SCOPES  # noqa: E402
+from botrbac_server.server import build_app  # noqa: E402
+from botrbac_server.service import DOC_MIME, SHEET_MIME  # noqa: E402
+from botrbac_server.store import MemoryStore, protocol  # noqa: E402
 from tests.conftest import FakeOAuth  # noqa: E402
 from tests.fake_drive import FakeDrive  # noqa: E402
 

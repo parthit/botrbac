@@ -39,7 +39,7 @@ from .protocol import Budget, KeyValueStore, Once, OverNote, log_row, utc_now
 from .wrappers import ring_fernet
 
 # One logger name for the whole package, which log searches use.
-logger = logging.getLogger("scoped_drive_mcp.store")
+logger = logging.getLogger("botrbac_server.store")
 
 # ---- allowlist -------------------------------------------------------------
 

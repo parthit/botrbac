@@ -8,14 +8,14 @@ import os
 import pytest
 from mcp.server.fastmcp.exceptions import ToolError
 
-from scoped_drive_mcp.auth import Principal, current_principal
-from scoped_drive_mcp.config import Role
-from scoped_drive_mcp.drive_client import DriveExportTooLargeError
-from scoped_drive_mcp.scope import InvalidInputError, OutOfScopeError, ScopeGuard
-from scoped_drive_mcp.server import create_mcp
-from scoped_drive_mcp.service import DOC_MIME, PDF_MIME, DriveService
-from scoped_drive_mcp.store import ActivityLog, MemoryStore
-from scoped_drive_mcp.uploads import (
+from botrbac_server.auth import Principal, current_principal
+from botrbac_server.config import Role
+from botrbac_server.drive_client import DriveExportTooLargeError
+from botrbac_server.scope import InvalidInputError, OutOfScopeError, ScopeGuard
+from botrbac_server.server import create_mcp
+from botrbac_server.service import DOC_MIME, PDF_MIME, DriveService
+from botrbac_server.store import ActivityLog, MemoryStore
+from botrbac_server.uploads import (
     MAX_CHUNKS,
     MAX_OPEN,
     MAX_STARTS,

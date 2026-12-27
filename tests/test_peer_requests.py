@@ -8,12 +8,12 @@ import pkgutil
 
 import pytest
 
-from scoped_drive_mcp import access, bridge, external, policy, server, service
-from scoped_drive_mcp import tools as tools_package
-from scoped_drive_mcp.access import AccessRequests
-from scoped_drive_mcp.grants import GrantError, GrantService
-from scoped_drive_mcp.peer_request_pages import SENT_MESSAGE
-from scoped_drive_mcp.peer_requests import (
+from botrbac_server import access, bridge, external, policy, server, service
+from botrbac_server import tools as tools_package
+from botrbac_server.access import AccessRequests
+from botrbac_server.grants import GrantError, GrantService
+from botrbac_server.peer_request_pages import SENT_MESSAGE
+from botrbac_server.peer_requests import (
     DAY,
     DESCRIBE,
     EDIT,
@@ -23,8 +23,8 @@ from scoped_drive_mcp.peer_requests import (
     PeerRequestService,
     share_with_person,
 )
-from scoped_drive_mcp.scope import InvalidInputError
-from scoped_drive_mcp.store import (
+from botrbac_server.scope import InvalidInputError
+from botrbac_server.store import (
     AUDIENCE_LINKED,
     EXTERNAL_ALLOWLIST_KEY,
     KEY_PREFIX,
@@ -266,7 +266,7 @@ def test_no_assistant_on_either_side_can_see_a_request(three, memstore) -> None:
             importlib.import_module(f"{package.__name__}.{found.name}")
             for found in pkgutil.iter_modules(package.__path__)
         ]
-    assert {"scoped_drive_mcp.tools.drive", "scoped_drive_mcp.bridge.mail"} <= {
+    assert {"botrbac_server.tools.drive", "botrbac_server.bridge.mail"} <= {
         module.__name__ for module in modules
     }
     for module in modules:

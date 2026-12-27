@@ -9,7 +9,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from scoped_drive_mcp.terminal.feature import setup_markdown
+from botrbac_server.terminal.feature import setup_markdown
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "terminal-agent-setup.md"
 

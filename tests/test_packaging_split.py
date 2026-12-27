@@ -96,10 +96,10 @@ def test_the_command_imports_only_what_a_plain_install_has() -> None:
 
 
 def test_the_server_imports_only_what_the_server_extra_has() -> None:
-    allowed = _modules(BASE) | _modules(EXTRAS["server"]) | {"scoped_drive_mcp", "botrbac_cli"}
-    strays = {m: f for m, f in _third_party("scoped_drive_mcp").items() if m not in allowed}
+    allowed = _modules(BASE) | _modules(EXTRAS["server"]) | {"botrbac_server", "botrbac_cli"}
+    strays = {m: f for m, f in _third_party("botrbac_server").items() if m not in allowed}
     assert not strays, (
-        f"scoped_drive_mcp imports {strays}. Add the package to the `server` extra in "
+        f"botrbac_server imports {strays}. Add the package to the `server` extra in "
         "pyproject.toml; `botrbac[server]` installs would not have it."
     )
     assert set(EXTRAS) == release.WHEEL_EXTRAS
@@ -194,7 +194,7 @@ def test_only_a_pull_request_skips_the_macos_job() -> None:
 
 def test_typed_packages_carry_the_marker() -> None:
     assert "Typing :: Typed" in PROJECT["project"]["classifiers"]
-    for package in ("botrbac_cli", "scoped_drive_mcp"):
+    for package in ("botrbac_cli", "botrbac_server"):
         assert (SRC / package / "py.typed").is_file()
 
 
@@ -212,7 +212,7 @@ def test_ci_builds_and_checks_the_package_on_every_pull_request() -> None:
         '"botrbac[server] @ file://$wheel"',
         "serve --init",
         "serve --check",
-        "import scoped_drive_mcp.server",
+        "import botrbac_server.server",
     ):
         assert step in script, step
 

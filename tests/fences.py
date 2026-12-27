@@ -1,4 +1,4 @@
-"""Reading the marked blocks of untrusted text (scoped_drive_mcp/untrusted.py) in tests.
+"""Reading the marked blocks of untrusted text (botrbac_server/untrusted.py) in tests.
 
 Each block has its own random id in both markers. `plain` checks that every block that opens
 is closed once, by the marker with its id, and gives the text back without the ids, so a test

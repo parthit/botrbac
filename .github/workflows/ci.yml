@@ -135,7 +135,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           node --check api/blob-sign.mjs
-          node --check src/scoped_drive_mcp/templates/ui.js
+          node --check src/botrbac_server/templates/ui.js
           npm test
 
   # The one check `main` requires (docs/maintainers/releasing.md): green only when every job

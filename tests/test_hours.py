@@ -7,13 +7,13 @@ from datetime import UTC, datetime
 
 import pytest
 
-from scoped_drive_mcp import hours as hours_module
-from scoped_drive_mcp.auth import Principal
-from scoped_drive_mcp.config import Role
-from scoped_drive_mcp.hours import ALL, Hours, HoursError, Window, item, new_window
-from scoped_drive_mcp.mcp_oauth import GRANTS_KEY, _hours_key
-from scoped_drive_mcp.oauth_records import OAuthGrant
-from scoped_drive_mcp.policy import (
+from botrbac_server import hours as hours_module
+from botrbac_server.auth import Principal
+from botrbac_server.config import Role
+from botrbac_server.hours import ALL, Hours, HoursError, Window, item, new_window
+from botrbac_server.mcp_oauth import GRANTS_KEY, _hours_key
+from botrbac_server.oauth_records import OAuthGrant
+from botrbac_server.policy import (
     ADMIN_TOOLS,
     ATTACHMENT_READ,
     HOUR_PARTS,
@@ -67,7 +67,7 @@ def clock(monkeypatch):
 
     fake = Clock()
     monkeypatch.setattr(hours_module, "time", fake)
-    monkeypatch.setattr("scoped_drive_mcp.pages.hours.time", fake)
+    monkeypatch.setattr("botrbac_server.pages.hours.time", fake)
     return fake
 
 

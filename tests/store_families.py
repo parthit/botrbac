@@ -1,7 +1,7 @@
 """Which kinds of record the code writes to the store, read from the code itself.
 
 `written_families()` finds every write (`store.set(...)`, `store.hset(...)`, ...) in
-src/scoped_drive_mcp and works out how its key starts: `bridge:inbox:*`, `items:index`.
+src/botrbac_server and works out how its key starts: `bridge:inbox:*`, `items:index`.
 tests/test_account_erase.py compares that with what it seeds, so a new kind of record
 fails there until someone has shown that deleting an account deletes it.
 """
@@ -9,7 +9,7 @@ fails there until someone has shown that deleting an account deletes it.
 import ast
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent.parent / "src" / "scoped_drive_mcp"
+SRC = Path(__file__).resolve().parent.parent / "src" / "botrbac_server"
 WRITES = {"set", "hset", "lpush", "incr", "set_if_absent", "replace_list", "log_row"}
 # Methods that hand their first argument on to a write.
 PASS_ON = {"_push_once", "_add_bytes", "_put_refreshed", "_put", "once"}

@@ -9,25 +9,25 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.account_erase import (
+from botrbac_server.account_erase import (
     UNCONFIRMED_KEY,
     end_connections,
     erase_account,
     erase_records,
 )
-from scoped_drive_mcp.auth import current_actor
-from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.bridge.attachments import AttachmentRights
-from scoped_drive_mcp.bridge.common import Access, counted_as, split_address
-from scoped_drive_mcp.bridge.mail import WAITS_PER_ACCOUNT
-from scoped_drive_mcp.store import (
+from botrbac_server.auth import current_actor
+from botrbac_server.bridge import Mailbox, MailboxError, as_assistant
+from botrbac_server.bridge.attachments import AttachmentRights
+from botrbac_server.bridge.common import Access, counted_as, split_address
+from botrbac_server.bridge.mail import WAITS_PER_ACCOUNT
+from botrbac_server.store import (
     EXTERNAL_ALLOWLIST_KEY,
     MemoryStore,
     SignedStore,
     TenantDirectory,
     usable_email,
 )
-from scoped_drive_mcp.tools.mailbox import reader_rights_lookup
+from botrbac_server.tools.mailbox import reader_rights_lookup
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, login, post, sign_in
 from tests.mail import READER, SENDER, THIRD, cross_pair, self_pair

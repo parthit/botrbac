@@ -10,7 +10,7 @@ The website signs a checkpoint, {kind, terminal_id, seq, row_hash, ts}, with the
 key as the policy (pinned at login), and `botrbac verify` checks this computer's
 audit.db against it.
 
-Shared with the server (scoped_drive_mcp.terminal.integrity), so both hash the same way.
+Shared with the server (botrbac_server.terminal.integrity), so both hash the same way.
 """
 
 import contextlib

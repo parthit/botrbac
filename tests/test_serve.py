@@ -14,8 +14,8 @@ import botrbac_cli
 from botrbac_cli import main as cli
 from botrbac_cli import policy
 from botrbac_cli.queue import AuditQueue
-from scoped_drive_mcp import serve
-from scoped_drive_mcp.config import Settings
+from botrbac_server import serve
+from botrbac_server.config import Settings
 from tests.terminal_helpers import cache_policy
 
 REPO = Path(__file__).resolve().parent.parent
@@ -329,7 +329,7 @@ def test_a_settings_file_never_sets_the_network_tls_or_python(clean, capsys, nam
 
 
 def test_settings_names_are_never_refused() -> None:
-    from scoped_drive_mcp.config import Settings as S
+    from botrbac_server.config import Settings as S
 
     names = {
         alias
@@ -433,7 +433,7 @@ def test_without_the_server_extra_serve_says_how_to_get_it(monkeypatch, capsys) 
 
 def test_a_server_package_missing_at_import_gets_the_same_answer(monkeypatch, capsys) -> None:
     def missing(name: str):
-        assert name == "scoped_drive_mcp.serve"
+        assert name == "botrbac_server.serve"
         raise ModuleNotFoundError("No module named 'pypdf'", name="pypdf")
 
     monkeypatch.setattr(cli.importlib, "import_module", missing)
@@ -450,12 +450,12 @@ def test_a_module_missing_once_running_is_not_blamed_on_the_extra(monkeypatch) -
         cli.main(["serve"])
 
 
-def test_python_m_scoped_drive_mcp_is_botrbac_serve(capsys) -> None:
+def test_python_m_botrbac_server_is_botrbac_serve(capsys) -> None:
     argv = sys.argv
-    sys.argv = ["scoped_drive_mcp", "--check"]
+    sys.argv = ["botrbac_server", "--check"]
     try:
         with pytest.raises(SystemExit) as stopped:
-            runpy.run_module("scoped_drive_mcp", run_name="__main__")
+            runpy.run_module("botrbac_server", run_name="__main__")
     finally:
         sys.argv = argv
     assert stopped.value.code == 1 and "Not ready" in capsys.readouterr().out
@@ -582,7 +582,7 @@ def test_the_port_probe_does_not_share_ports_on_windows(monkeypatch) -> None:
     """On Windows SO_REUSEADDR lets bind succeed on a port in use, hiding the problem."""
     import socket
 
-    from scoped_drive_mcp import serve
+    from botrbac_server import serve
 
     options: list[int] = []
 

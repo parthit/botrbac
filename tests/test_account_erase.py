@@ -11,14 +11,14 @@ import json
 import pytest
 from cryptography.fernet import Fernet
 
-from scoped_drive_mcp.account_erase import HELD_FILES, erase_account, erase_records
-from scoped_drive_mcp.auth import current_actor
-from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant, attachments, mail
-from scoped_drive_mcp.bridge.attachments import AttachmentRights, give_back_held
-from scoped_drive_mcp.bridge.common import counted_as
-from scoped_drive_mcp.ratelimit import AccountLimiter
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore, SignedStore, TenantDirectory
+from botrbac_server.account_erase import HELD_FILES, erase_account, erase_records
+from botrbac_server.auth import current_actor
+from botrbac_server.bridge import Mailbox, MailboxError, as_assistant, attachments, mail
+from botrbac_server.bridge.attachments import AttachmentRights, give_back_held
+from botrbac_server.bridge.common import counted_as
+from botrbac_server.ratelimit import AccountLimiter
+from botrbac_server.server import build_app
+from botrbac_server.store import MemoryStore, SignedStore, TenantDirectory
 from tests.conftest import EVE, OWNER_EMAIL, make_settings
 from tests.dash import client, csrf, login, post
 from tests.mail import SENDER, self_pair
@@ -475,7 +475,7 @@ def test_pieces_that_cannot_be_deleted_are_reported_and_do_not_stop_the_rest():
 
 @pytest.fixture
 def full(world, memstore, oauth):
-    from scoped_drive_mcp.drive_client import FOLDER_MIME
+    from botrbac_server.drive_client import FOLDER_MIME
 
     world.roots[EVE] = "eve-home"
     world.add("eve-home", "My Drive", FOLDER_MIME, [], owner=EVE)

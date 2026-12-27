@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from scoped_drive_mcp.store.wrappers import _looks_signed
+from botrbac_server.store.wrappers import _looks_signed
 from tests import test_gmail, test_notion, test_onedrive
 from tests.conftest import OffLoopStore
 from tests.everything import World, build, pages

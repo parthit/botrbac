@@ -14,9 +14,9 @@ from typing import Any
 import httpx
 import pytest
 
-from scoped_drive_mcp.mcp_oauth import GRANTS_KEY, McpOAuth, TokenError
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.store.wrappers import SignedStore
+from botrbac_server.mcp_oauth import GRANTS_KEY, McpOAuth, TokenError
+from botrbac_server.store import MemoryStore
+from botrbac_server.store.wrappers import SignedStore
 from tests.test_mcp_oauth_refusals import (
     MCP,
     OWNER,

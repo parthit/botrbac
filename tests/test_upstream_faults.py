@@ -20,9 +20,9 @@ from typing import Any
 import httpx
 import pytest
 
-from scoped_drive_mcp import oauth
+from botrbac_server import oauth
 
-SRC = Path(__file__).resolve().parent.parent / "src" / "scoped_drive_mcp"
+SRC = Path(__file__).resolve().parent.parent / "src" / "botrbac_server"
 _TALKS = re.compile(r"\bhttpx\.(?:Client|get|post|request|stream|put|delete)\(")
 MODULES = {
     str(p.relative_to(SRC)): p.read_text(encoding="utf-8")
@@ -77,7 +77,7 @@ def clients() -> list[type]:
     found = []
     for name in MODULES:
         module = importlib.import_module(
-            "scoped_drive_mcp." + name.removesuffix(".py").replace("/", ".")
+            "botrbac_server." + name.removesuffix(".py").replace("/", ".")
         )
         for thing in vars(module).values():
             if (

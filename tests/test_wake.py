@@ -12,12 +12,12 @@ import threading
 import pytest
 from cryptography.exceptions import InvalidTag
 
-from scoped_drive_mcp import wake as wake_module
-from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.server import MAILBOX_INSTRUCTIONS
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.tools.instructions import WATCH_MAIL
-from scoped_drive_mcp.wake import (
+from botrbac_server import wake as wake_module
+from botrbac_server.bridge import Mailbox, MailboxError, as_assistant
+from botrbac_server.server import MAILBOX_INSTRUCTIONS
+from botrbac_server.store import MemoryStore
+from botrbac_server.tools.instructions import WATCH_MAIL
+from botrbac_server.wake import (
     TARGET_BOUND,
     WakeSettings,
     _public,
@@ -762,7 +762,7 @@ def test_one_assistant_in_two_pairings_is_listed_per_sender() -> None:
 
 
 def test_overview_counts_each_unwakeable_assistant_once() -> None:
-    from scoped_drive_mcp.rendering import _env
+    from botrbac_server.rendering import _env
 
     rows = [
         {"grant_id": "g-claude", "assistant": "Claude", "sender": "Grok", "paused": False},

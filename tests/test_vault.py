@@ -10,8 +10,8 @@ from dataclasses import replace
 import pytest
 from cryptography.fernet import Fernet
 
-from scoped_drive_mcp.hours import Hours
-from scoped_drive_mcp.item_vault import (
+from botrbac_server.hours import Hours
+from botrbac_server.item_vault import (
     ADDING_KEY,
     INDEX_KEY,
     LOG_KEY,
@@ -27,7 +27,7 @@ from scoped_drive_mcp.item_vault import (
     expiry_for,
     reads_limit,
 )
-from scoped_drive_mcp.policy import (
+from botrbac_server.policy import (
     FEATURE_DEFAULTS,
     VAULT_ALL,
     VAULT_TOOLS,
@@ -35,8 +35,8 @@ from scoped_drive_mcp.policy import (
     is_allowed,
     tools_off,
 )
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.store.wrappers import SignedStore, signing_key, signs
+from botrbac_server.store import MemoryStore
+from botrbac_server.store.wrappers import SignedStore, signing_key, signs
 from tests.conftest import TOKENS
 from tests.dash import client, csrf, login, post
 from tests.test_mcp_oauth import call_tool, connect, tool_names
@@ -439,7 +439,7 @@ def test_an_app_saves_only_so_many_items_an_hour(vault) -> None:
 
 
 def test_assistants_cannot_fill_the_vault(vault, monkeypatch) -> None:
-    monkeypatch.setattr("scoped_drive_mcp.item_vault.MAX_SAVED", 2)
+    monkeypatch.setattr("botrbac_server.item_vault.MAX_SAVED", 2)
     vault.save_for_assistant("A", "", SAVER, text="v")
     vault.save_for_assistant("B", "", OTHER, text="v")
     with pytest.raises(VaultError) as exc:
@@ -636,7 +636,7 @@ def test_a_typed_value_keeps_its_lines_but_not_the_forms_line_ends(owner_c, p2_a
 
 
 def _as_owner(fn):
-    from scoped_drive_mcp.auth import current_actor
+    from botrbac_server.auth import current_actor
 
     reset = current_actor.set("owner@example.com")
     try:
@@ -741,7 +741,7 @@ def test_an_api_token_never_reaches_the_vault(owner_c, p2_app) -> None:
 
 
 def test_one_persons_vault_is_not_anothers(owner_c, p2_app) -> None:
-    from scoped_drive_mcp.auth import current_actor
+    from botrbac_server.auth import current_actor
 
     add_item(owner_c)
     vault = p2_app.state.dashboard.item_vault
@@ -756,7 +756,7 @@ def test_one_persons_vault_is_not_anothers(owner_c, p2_app) -> None:
 
 
 def test_without_an_encryption_key_there_is_no_vault(world, memstore, oauth) -> None:
-    from scoped_drive_mcp.server import build_app
+    from botrbac_server.server import build_app
     from tests.conftest import make_settings
 
     settings = make_settings(root_folder_id=None, allowlist_cache_ttl=0, encryption_key=None)

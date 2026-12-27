@@ -20,19 +20,19 @@ import httplib2
 import pytest
 from googleapiclient.errors import HttpError
 
-from scoped_drive_mcp import errors
-from scoped_drive_mcp.gmail.client import GmailApiError, GmailRateLimitedError
-from scoped_drive_mcp.notion.client import NotionApiError
-from scoped_drive_mcp.onedrive.client import OneDriveApiError
-from scoped_drive_mcp.store import KEY_PREFIX, MemoryStore
-from scoped_drive_mcp.store.wrappers import (
+from botrbac_server import errors
+from botrbac_server.gmail.client import GmailApiError, GmailRateLimitedError
+from botrbac_server.notion.client import NotionApiError
+from botrbac_server.onedrive.client import OneDriveApiError
+from botrbac_server.store import KEY_PREFIX, MemoryStore
+from botrbac_server.store.wrappers import (
     SIGNED_MARK,
     SignedStore,
     _looks_signed,
     signing_key,
     signs,
 )
-from scoped_drive_mcp.twitter.client import TwitterApiError, TwitterRateLimitedError
+from botrbac_server.twitter.client import TwitterApiError, TwitterRateLimitedError
 from tests.conftest import OffLoopStore, make_settings
 from tests.everything import World, build, pages
 

@@ -10,13 +10,13 @@ import pytest
 
 from botrbac_cli import chain, identity, policy
 from botrbac_cli.sync import PERMANENT
-from scoped_drive_mcp.audit import actor_tag
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.terminal import feature as feature_module
-from scoped_drive_mcp.terminal import integrity, present, provenance
-from scoped_drive_mcp.terminal.device import Terminals
-from scoped_drive_mcp.terminal.feature import TerminalFeature, safe_site
-from scoped_drive_mcp.terminal.ingest import (
+from botrbac_server.audit import actor_tag
+from botrbac_server.store import MemoryStore
+from botrbac_server.terminal import feature as feature_module
+from botrbac_server.terminal import integrity, present, provenance
+from botrbac_server.terminal.device import Terminals
+from botrbac_server.terminal.feature import TerminalFeature, safe_site
+from botrbac_server.terminal.ingest import (
     DENIES_KEY,
     LOCK_KEY,
     SEEN_KEY,
@@ -25,7 +25,7 @@ from scoped_drive_mcp.terminal.ingest import (
     TerminalActivity,
     clean_row,
 )
-from scoped_drive_mcp.terminal.roles import TerminalRoles
+from botrbac_server.terminal.roles import TerminalRoles
 from tests import dash
 from tests.conftest import OWNER_EMAIL, FakeClock, make_settings
 from tests.terminal_helpers import bearer, connect_terminal, terminal_app

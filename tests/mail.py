@@ -5,7 +5,7 @@ with another person shares documents only, so its mail tests use `legacy_peer_ma
 put a message in the store the way the server wrote them before that was turned off.
 """
 
-from scoped_drive_mcp.bridge import MESSAGE_TTL, Assistant, Mailbox, _id, _iso, as_assistant
+from botrbac_server.bridge import MESSAGE_TTL, Assistant, Mailbox, _id, _iso, as_assistant
 from tests.conftest import EVE, OWNER_EMAIL
 
 # Two OAuth apps of OWNER_EMAIL: SENDER writes, READER reads (either can do both).

@@ -11,10 +11,10 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from jwt.algorithms import ECAlgorithm
 
-from scoped_drive_mcp import wag
-from scoped_drive_mcp.mcp_oauth import GRANTS_KEY, OAuthGrant, clean_agents
-from scoped_drive_mcp.oauth_keys import _features_key, _seen_key
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server import wag
+from botrbac_server.mcp_oauth import GRANTS_KEY, OAuthGrant, clean_agents
+from botrbac_server.oauth_keys import _features_key, _seen_key
+from botrbac_server.store import MemoryStore
 from tests.conftest import BASE_URL, OWNER_EMAIL, make_settings
 from tests.dash import MCP_HEADERS, client, csrf, login
 from tests.test_mcp_oauth import INIT, LIST, _app
@@ -394,7 +394,7 @@ def test_a_role_that_does_not_exist_is_refused(owner, memstore) -> None:
 
 
 def test_a_trusted_issuer_is_never_cleaned_up_as_an_unused_approval(owner, memstore) -> None:
-    from scoped_drive_mcp.mcp_oauth import CODE_TTL
+    from botrbac_server.mcp_oauth import CODE_TTL
 
     trust(owner)
     oauth = owner.app.state.dashboard.mcp_oauth
@@ -433,7 +433,7 @@ def test_key_sets_with_private_or_symmetric_keys_are_filtered(issuer) -> None:
 
 
 def test_a_trusted_issuer_is_not_the_first_to_go_when_connections_are_full(owner) -> None:
-    from scoped_drive_mcp.mcp_oauth import MAX_GRANTS_PER_ACCOUNT
+    from botrbac_server.mcp_oauth import MAX_GRANTS_PER_ACCOUNT
 
     trust(owner)
     kept = issuer_grant(owner).id
@@ -457,7 +457,7 @@ def test_a_trusted_issuer_is_not_the_first_to_go_when_connections_are_full(owner
 
 
 def test_the_issuer_used_most_recently_outlives_connections_used_before_it(owner) -> None:
-    from scoped_drive_mcp.mcp_oauth import MAX_GRANTS_PER_ACCOUNT
+    from botrbac_server.mcp_oauth import MAX_GRANTS_PER_ACCOUNT
 
     trust(owner)
     kept = issuer_grant(owner)

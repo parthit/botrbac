@@ -7,7 +7,7 @@ import anyio
 import httpx
 import pytest
 
-from scoped_drive_mcp.server import build_app
+from botrbac_server.server import build_app
 from tests.conftest import CLIENT_SECRET, REFRESH_TOKEN, TOKENS, make_settings
 from tests.dash import MCP_HEADERS
 from tests.test_mcp_oauth import INIT

@@ -20,11 +20,11 @@ import hashlib
 
 import pytest
 
-from scoped_drive_mcp import paging
-from scoped_drive_mcp.drive_client import FOLDER_MIME
-from scoped_drive_mcp.policy import AGENT_ROLE_TOOLS
-from scoped_drive_mcp.scope import InvalidInputError, OutOfScopeError, ScopeGuard, TrashedError
-from scoped_drive_mcp.service import XLSX_MIME, DriveService, decode_text
+from botrbac_server import paging
+from botrbac_server.drive_client import FOLDER_MIME
+from botrbac_server.policy import AGENT_ROLE_TOOLS
+from botrbac_server.scope import InvalidInputError, OutOfScopeError, ScopeGuard, TrashedError
+from botrbac_server.service import XLSX_MIME, DriveService, decode_text
 from tests.conftest import BASE_URL, EVE, ROOT, make_settings
 from tests.dash import client, login, mcp_call, post
 from tests.office_files import minimal_xlsx
@@ -144,7 +144,7 @@ def test_decoding_keeps_binary_out_and_mostly_utf8_as_utf8() -> None:
 
 
 def test_the_top_level_is_paged_past_500(drive, clock, settings, monkeypatch) -> None:
-    from scoped_drive_mcp import service as service_module
+    from botrbac_server import service as service_module
 
     ids = [f"top-{n:03d}" for n in range(7)]
     for n, file_id in enumerate(ids):
@@ -319,7 +319,7 @@ def test_a_named_role_has_export_and_chunked_uploads_inside_its_own_items(role_o
 def test_binary_with_no_nul_bytes_is_not_read_as_windows_1252() -> None:
     """Review of #170: bytes that are not UTF-8 fell through to Windows-1252 as text even
     when most of them were control characters."""
-    from scoped_drive_mcp.service import decode_text
+    from botrbac_server.service import decode_text
 
     controls = bytes(b for b in range(1, 32) if b not in b"\t\n\r") + bytes(range(0x80, 0xA0))
     blob = (controls + b"\xff\xfeAB") * 200

@@ -11,6 +11,16 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Upgrading
+
+- If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).
+  The same goes for your own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
+
+### Changed
+
+- The server's Python package is named `botrbac_server` (it was `scoped_drive_mcp`, the project's first name). Stored
+  data, settings, addresses and the `botrbac` command are unchanged.
+
 ### Security
 
 - Terminal: Protected files also refuses writes made with `&>`, `>|`, `<>` and `>&`, names handed to a command through

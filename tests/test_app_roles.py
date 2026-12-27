@@ -4,10 +4,10 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.bridge import Assistant, Mailbox, as_assistant
-from scoped_drive_mcp.humanize import app_names, assistant_label
-from scoped_drive_mcp.mcp_oauth import GRANTS_KEY, clean_label, principal_name
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.bridge import Assistant, Mailbox, as_assistant
+from botrbac_server.humanize import app_names, assistant_label
+from botrbac_server.mcp_oauth import GRANTS_KEY, clean_label, principal_name
+from botrbac_server.store import MemoryStore
 from tests.conftest import BASE_URL, OWNER_EMAIL, before_signing, unsealed
 from tests.dash import client, csrf, login, post
 from tests.test_mcp_oauth import DONE, auth_params, call_tool, connect, register, tool_names

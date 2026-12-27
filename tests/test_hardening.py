@@ -2,8 +2,8 @@
 
 import pytest
 
-from scoped_drive_mcp.dashboard import safe_next
-from scoped_drive_mcp.static_assets import TEMPLATES_DIR
+from botrbac_server.dashboard import safe_next
+from botrbac_server.static_assets import TEMPLATES_DIR
 from tests.dash import client, csrf, login
 
 

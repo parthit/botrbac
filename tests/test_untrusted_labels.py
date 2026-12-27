@@ -1,5 +1,5 @@
 """Untrusted text cannot end its own block, and names other people chose are cleaned before a
-tool returns them outside one (scoped_drive_mcp/untrusted.py)."""
+tool returns them outside one (botrbac_server/untrusted.py)."""
 
 import ast
 import re
@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from scoped_drive_mcp import untrusted
-from scoped_drive_mcp.bridge.common import handling_for
-from scoped_drive_mcp.untrusted import (
+from botrbac_server import untrusted
+from botrbac_server.bridge.common import handling_for
+from botrbac_server.untrusted import (
     LABEL_FIELDS,
     MAX_LABEL,
     defang_markers,

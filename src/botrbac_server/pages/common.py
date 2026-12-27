@@ -27,7 +27,7 @@ from ..grants import OWNER_FIELDS
 from ..policy import PayloadToolError
 from ..store import page_reads
 
-logger = logging.getLogger("scoped_drive_mcp.dashboard")
+logger = logging.getLogger("botrbac_server.dashboard")
 
 # The dashboard's session cookie. A request without it has no session at all. Over HTTPS
 # it carries the `__Host-` prefix: the browser then keeps it only for this exact host,

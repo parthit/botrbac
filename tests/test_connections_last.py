@@ -18,11 +18,11 @@ from typing import Any
 import pytest
 from google.auth.exceptions import RefreshError
 
-from scoped_drive_mcp import errors
-from scoped_drive_mcp.gmail.client import GmailOAuthError
-from scoped_drive_mcp.notion.client import NotionOAuthError
-from scoped_drive_mcp.onedrive.client import OneDriveOAuthError
-from scoped_drive_mcp.twitter.client import TwitterOAuthError
+from botrbac_server import errors
+from botrbac_server.gmail.client import GmailOAuthError
+from botrbac_server.notion.client import NotionOAuthError
+from botrbac_server.onedrive.client import OneDriveOAuthError
+from botrbac_server.twitter.client import TwitterOAuthError
 from tests import test_onedrive
 from tests.conftest import OWNER_EMAIL, OffLoopStore
 from tests.everything import World, build, pages
@@ -134,7 +134,7 @@ def test_a_sign_in_that_ended_says_to_connect_again(
         monkeypatch.setattr(world.signs_in[service], "refresh", refused)
         world.fakes[service].tokens.clear()
     before = lists(world)
-    with caplog.at_level(logging.WARNING, logger="scoped_drive_mcp"):
+    with caplog.at_level(logging.WARNING, logger="botrbac_server"):
         tool, arguments = READS[service]
         said = world.call(tool, **arguments)
         for path in pages(world.app, world.ids):

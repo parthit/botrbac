@@ -5,8 +5,8 @@ import re
 
 import pytest
 
-from scoped_drive_mcp.external import SHARED_END, SHARED_START, wrap_untrusted
-from scoped_drive_mcp.store import KEY_PREFIX
+from botrbac_server.external import SHARED_END, SHARED_START, wrap_untrusted
+from botrbac_server.store import KEY_PREFIX
 from tests.conftest import EVE, OWNER_EMAIL, TOKENS, offered
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.fences import plain
@@ -398,8 +398,8 @@ def _carol_shares(app, world):
 
 def carol_drive_fails(monkeypatch, message: str = "Google said 503") -> list[str]:
     """Make every Drive search run for Carol fail. Returns whose Drives were searched."""
-    from scoped_drive_mcp.auth import current_actor
-    from scoped_drive_mcp.service import DriveService
+    from botrbac_server.auth import current_actor
+    from botrbac_server.service import DriveService
 
     real = DriveService.search_files
     searched: list[str] = []
@@ -434,8 +434,8 @@ def test_a_sharer_whose_drive_connection_ended_is_not_a_try_again(
     to reconnect. A search of everyone still skips her."""
     from google.auth.exceptions import RefreshError
 
-    from scoped_drive_mcp.auth import current_actor
-    from scoped_drive_mcp.service import DriveService
+    from botrbac_server.auth import current_actor
+    from botrbac_server.service import DriveService
 
     app, owner, eve, token = people
     _pair(app, OWNER_EMAIL, EVE)
@@ -597,8 +597,8 @@ def test_a_shared_page_token_is_tied_to_the_owner_and_checked_again(people, worl
 
 
 def test_a_shared_search_gives_no_token_it_would_refuse(people, world, monkeypatch) -> None:
-    import scoped_drive_mcp.external as external_module
-    import scoped_drive_mcp.tools.shared as shared_tools
+    import botrbac_server.external as external_module
+    import botrbac_server.tools.shared as shared_tools
 
     app, owner, eve, token = people
     _pair(app, OWNER_EMAIL, EVE)

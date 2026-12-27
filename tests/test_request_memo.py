@@ -15,11 +15,11 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp import request_memo
-from scoped_drive_mcp.auth import current_actor
-from scoped_drive_mcp.drive_client import FOLDER_MIME, BotNotConnectedError, RoutingDriveClient
-from scoped_drive_mcp.request_memo import DRIVE_SIGN_IN, RequestMemoMiddleware, forget, recall
-from scoped_drive_mcp.store import KEY_PREFIX
+from botrbac_server import request_memo
+from botrbac_server.auth import current_actor
+from botrbac_server.drive_client import FOLDER_MIME, BotNotConnectedError, RoutingDriveClient
+from botrbac_server.request_memo import DRIVE_SIGN_IN, RequestMemoMiddleware, forget, recall
+from botrbac_server.store import KEY_PREFIX
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import MCP_HEADERS, client, csrf, login, post
 from tests.test_multi_user import CAROL, _app, _grok, _mcp

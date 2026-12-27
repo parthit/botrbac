@@ -6,9 +6,9 @@ import json
 import pytest
 from mcp.types import Tool as MCPTool
 
-from scoped_drive_mcp.rendering import PUBLIC_PAGE_CACHE
-from scoped_drive_mcp.server import _plain_optionals, _without_titles, lean_tool
-from scoped_drive_mcp.tool_families import _ONLY_WITH
+from botrbac_server.rendering import PUBLIC_PAGE_CACHE
+from botrbac_server.server import _plain_optionals, _without_titles, lean_tool
+from botrbac_server.tool_families import _ONLY_WITH
 from tests.conftest import make_settings
 from tests.dash import client, login, post
 from tests.test_mcp_oauth import INIT, LIST, bearer, call_tool, connect

@@ -6,10 +6,10 @@ from urllib.parse import unquote
 
 import pytest
 
-import scoped_drive_mcp.drops as drops_module
-from scoped_drive_mcp.drops import runs_when_opened
-from scoped_drive_mcp.external import acting_as
-from scoped_drive_mcp.pages.common import attachment_disposition
+import botrbac_server.drops as drops_module
+from botrbac_server.drops import runs_when_opened
+from botrbac_server.external import acting_as
+from botrbac_server.pages.common import attachment_disposition
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, login, mcp_call, post
 from tests.test_drops import _held, _send

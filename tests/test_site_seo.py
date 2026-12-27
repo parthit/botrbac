@@ -12,16 +12,16 @@ from html import unescape
 import pytest
 from starlette.routing import Mount, Route
 
-from scoped_drive_mcp.public_site import (
+from botrbac_server.public_site import (
     AI_CRAWLERS,
     HOME_UPDATED,
     LEGAL_UPDATED,
     sitemap_entries,
 )
-from scoped_drive_mcp.rendering import _env
-from scoped_drive_mcp.security_headers import STRICT_CSP
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.site_pages import SITE_PAGES, SitePage, faq_items
+from botrbac_server.rendering import _env
+from botrbac_server.security_headers import STRICT_CSP
+from botrbac_server.server import build_app
+from botrbac_server.site_pages import SITE_PAGES, SitePage, faq_items
 from tests.conftest import BASE_URL, OWNER_EMAIL, make_settings
 from tests.dash import client, login
 

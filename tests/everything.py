@@ -16,9 +16,9 @@ from starlette.applications import Starlette
 from starlette.routing import Mount, Route
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp.policy import FEATURES
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import KEY_PREFIX, MemoryStore
+from botrbac_server.policy import FEATURES
+from botrbac_server.server import build_app
+from botrbac_server.store import KEY_PREFIX, MemoryStore
 from tests import (
     test_gmail,
     test_keys,

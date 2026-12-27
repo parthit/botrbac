@@ -15,7 +15,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .drop_storage import BLOB_API_HOST, BLOB_API_PATH
 
 # Logged under the dashboard's name, which log searches use.
-logger = logging.getLogger("scoped_drive_mcp.dashboard")
+logger = logging.getLogger("botrbac_server.dashboard")
 
 # Connect Notion posts a form that redirects to Notion's consent screen, which may pass
 # through Notion's sign-in. form-action is checked along that redirect chain.

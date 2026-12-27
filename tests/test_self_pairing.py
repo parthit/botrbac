@@ -3,9 +3,9 @@ carries mail."""
 
 import pytest
 
-from scoped_drive_mcp.bridge import UNTRUSTED_START, Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.bridge.common import counted_as
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.bridge import UNTRUSTED_START, Mailbox, MailboxError, as_assistant
+from botrbac_server.bridge.common import counted_as
+from botrbac_server.store import MemoryStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, post
 from tests.fences import plain
@@ -205,7 +205,7 @@ def test_revoking_an_assistant_ends_its_links_and_open_invites() -> None:
 
 
 def test_an_unknown_grant_revoke_calls_no_mailbox_hook() -> None:
-    from scoped_drive_mcp.mcp_oauth import McpOAuth
+    from botrbac_server.mcp_oauth import McpOAuth
 
     seen: list[tuple[str, str]] = []
     oauth = McpOAuth(MemoryStore(), "https://drive-test.example.com", OWNER_EMAIL)

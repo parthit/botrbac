@@ -19,10 +19,10 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from scoped_drive_mcp.config import Settings
-from scoped_drive_mcp.drive_client import DRIVE_FILE_SCOPE as DRIVE_FILE
-from scoped_drive_mcp.drive_client import BotNotConnectedError, LazyBotDriveClient
-from scoped_drive_mcp.store import (
+from botrbac_server.config import Settings
+from botrbac_server.drive_client import DRIVE_FILE_SCOPE as DRIVE_FILE
+from botrbac_server.drive_client import BotNotConnectedError, LazyBotDriveClient
+from botrbac_server.store import (
     REDIS_IMPORT_FLAG,
     REDIS_IMPORT_LOCK,
     REDIS_IMPORT_STARTED,
@@ -312,7 +312,7 @@ def test_tenant_keys_refuse_an_address_that_breaks_the_prefix(email) -> None:
     "email", ["a:b@example.com", "a*@example.com", "a@ex[1].com", "a\x01@x.com"]
 )
 def test_shared_owner_address_refuses_tenant_delimiters(email) -> None:
-    from scoped_drive_mcp.external import SharedAccessError, normalize_email
+    from botrbac_server.external import SharedAccessError, normalize_email
 
     with pytest.raises(SharedAccessError):
         normalize_email(email)
@@ -413,7 +413,7 @@ def test_import_admin_keys_runs_once() -> None:
 
 
 def test_import_failure_does_not_mark_done(monkeypatch) -> None:
-    import scoped_drive_mcp.store as store_mod
+    import botrbac_server.store as store_mod
 
     source = _admin_source("rid")
     dest = MemoryStore()
@@ -441,7 +441,7 @@ def test_import_failure_does_not_mark_done(monkeypatch) -> None:
 
 
 def test_concurrent_import_has_one_winner(monkeypatch) -> None:
-    import scoped_drive_mcp.store as store_mod
+    import botrbac_server.store as store_mod
 
     source = _admin_source("rid-a", "rid-b")
     dest = MemoryStore()
@@ -473,7 +473,7 @@ def test_concurrent_import_has_one_winner(monkeypatch) -> None:
 
 
 def test_build_store_does_not_serve_postgres_when_import_fails(monkeypatch) -> None:
-    import scoped_drive_mcp.store as store_mod
+    import botrbac_server.store as store_mod
 
     created: dict[str, MemoryStore] = {}
 
@@ -501,7 +501,7 @@ def test_build_store_does_not_serve_postgres_when_import_fails(monkeypatch) -> N
 
 
 def _signed(raw: MemoryStore):
-    from scoped_drive_mcp.store import SignedStore, signing_key
+    from botrbac_server.store import SignedStore, signing_key
 
     return SignedStore(PrefixedStore(raw), signing_key(ENCRYPTION_KEY), require=True)
 
@@ -568,7 +568,7 @@ def test_a_redis_that_refuses_the_mark_does_not_stop_the_server(caplog) -> None:
 
 
 def test_a_copy_that_failed_part_way_is_finished_next_time(monkeypatch) -> None:
-    import scoped_drive_mcp.store as store_mod
+    import botrbac_server.store as store_mod
 
     redis = _admin_source("rid")
     redis.hset("sdm:allowlist", "file-1", "{}")
@@ -591,7 +591,7 @@ def test_a_copy_that_failed_part_way_is_finished_next_time(monkeypatch) -> None:
 
 
 def test_build_store_warns_while_both_stores_are_configured(monkeypatch, caplog) -> None:
-    import scoped_drive_mcp.store as store_mod
+    import botrbac_server.store as store_mod
 
     class FakePg(MemoryStore):
         kind = "postgres"
@@ -604,7 +604,7 @@ def test_build_store_warns_while_both_stores_are_configured(monkeypatch, caplog)
     settings = make_settings(
         database_url=PG_URL, redis_rest_url="https://x.upstash.io", redis_rest_token="tok"
     )
-    with caplog.at_level("WARNING", logger="scoped_drive_mcp.store"):
+    with caplog.at_level("WARNING", logger="botrbac_server.store"):
         build_store(settings)
     assert "remove the Redis variables" in caplog.text
     assert "secret-token" not in caplog.text
@@ -632,7 +632,7 @@ def test_the_upstash_client_never_retries_a_command() -> None:
 )
 def test_postgres_to_another_computer_requires_tls(monkeypatch, url, expected) -> None:
     """Red-team S8: libpq's default `prefer` falls back to plain text."""
-    from scoped_drive_mcp.store.backends import _default_sslmode
+    from botrbac_server.store.backends import _default_sslmode
 
     for name in ("PGSSLMODE", "PGHOST", "PGHOSTADDR"):
         monkeypatch.delenv(name, raising=False)
@@ -641,7 +641,7 @@ def test_postgres_to_another_computer_requires_tls(monkeypatch, url, expected) -
 
 
 def test_postgres_tls_follows_the_libpq_environment(monkeypatch) -> None:
-    from scoped_drive_mcp.store.backends import _default_sslmode
+    from botrbac_server.store.backends import _default_sslmode
 
     monkeypatch.delenv("PGSSLMODE", raising=False)
     monkeypatch.setenv("PGHOST", "db.example.com")
@@ -653,7 +653,7 @@ def test_postgres_tls_follows_the_libpq_environment(monkeypatch) -> None:
 def test_postgres_tls_default_reaches_the_driver(monkeypatch) -> None:
     import psycopg
 
-    from scoped_drive_mcp.store.pg_connection import Connection
+    from botrbac_server.store.pg_connection import Connection
 
     seen: dict[str, object] = {}
 
@@ -690,8 +690,8 @@ IDENTITY = [
 
 
 def test_scope_allowlist() -> None:
-    from scoped_drive_mcp.connections import GOOGLE_DRIVE
-    from scoped_drive_mcp.drive_client import scopes_acceptable
+    from botrbac_server.connections import GOOGLE_DRIVE
+    from botrbac_server.drive_client import scopes_acceptable
 
     assert scopes_acceptable(" ".join([DRIVE_FILE, *IDENTITY]))
     assert scopes_acceptable([DRIVE_FILE, "openid"])
@@ -718,7 +718,7 @@ def test_refresh_refuses_a_token_with_an_extra_scope(monkeypatch, extra) -> None
     """Every refresh, whichever sign-in the token came from."""
     from google.auth import exceptions
 
-    from scoped_drive_mcp.drive_client import oauth_credentials
+    from botrbac_server.drive_client import oauth_credentials
 
     _fake_grant(monkeypatch, f"{DRIVE_FILE} {extra}")
     creds = oauth_credentials(make_settings(), "1//rt")
@@ -728,7 +728,7 @@ def test_refresh_refuses_a_token_with_an_extra_scope(monkeypatch, extra) -> None
 
 
 def test_picker_token_with_an_extra_scope_is_not_issued(monkeypatch) -> None:
-    from scoped_drive_mcp import oauth
+    from botrbac_server import oauth
 
     answer: dict = {"access_token": "ya29-token"}
     response = type("Answer", (), {"status_code": 200, "json": lambda self: answer})()
@@ -784,7 +784,7 @@ def _spy_on_token(creds) -> list:
 def test_a_refused_token_is_never_set_on_the_shared_credentials(monkeypatch) -> None:
     from google.auth import exceptions
 
-    from scoped_drive_mcp.drive_client import oauth_credentials
+    from botrbac_server.drive_client import oauth_credentials
 
     _fake_grant(monkeypatch, f"{DRIVE_FILE} {NEWLY_REFUSED[0]}", token="at-wide")
     creds = oauth_credentials(make_settings(), "1//rt")
@@ -820,7 +820,7 @@ def test_a_refused_token_is_never_set_on_the_shared_credentials(monkeypatch) -> 
 
 
 def test_audit_fields_are_capped(capsys) -> None:
-    from scoped_drive_mcp.audit import audit_auth_failure, audit_owner
+    from botrbac_server.audit import audit_auth_failure, audit_owner
 
     audit_auth_failure("bad_token", "/mcp/" + "x" * 10_000)
     audit_owner("grant", file_id="f" * 10_000, client="n" * 10_000, label="x", count=3)

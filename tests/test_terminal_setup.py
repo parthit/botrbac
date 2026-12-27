@@ -12,7 +12,7 @@ import pytest
 
 from botrbac_cli import state
 from botrbac_cli.main import main
-from scoped_drive_mcp.terminal.feature import (
+from botrbac_server.terminal.feature import (
     install_command,
     install_script,
     login_command,

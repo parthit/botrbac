@@ -299,7 +299,7 @@ def limits() -> dict[str, list[Any]]:
     """The modules that hold each limit on how far a listing goes."""
     held: dict[str, list[Any]] = {}
     for name, module in list(sys.modules.items()):
-        if name.startswith("scoped_drive_mcp"):
+        if name.startswith("botrbac_server"):
             for limit in filter(OFFSETS.fullmatch, vars(module)):
                 held.setdefault(limit, []).append(module)
     return held

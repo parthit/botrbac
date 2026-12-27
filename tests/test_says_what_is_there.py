@@ -142,7 +142,7 @@ def test_every_page_link_opens_the_tab_it_names(seen: dict[str, Page]) -> None:
     """`?tab=` with a name the page does not know opens the first tab without a word."""
     known = {
         value
-        for path in (ROOT / "src/scoped_drive_mcp/pages").glob("*.py")
+        for path in (ROOT / "src/botrbac_server/pages").glob("*.py")
         for value in re.findall(r'"([a-z-]+)"', path.read_text(encoding="utf-8"))
     }
     for page, has in seen.items():

@@ -7,7 +7,7 @@ import json
 import pytest
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp import paging
+from botrbac_server import paging
 from tests.conftest import ROOT
 from tests.test_app import auth, rpc
 from tests.test_mcp_oauth import INIT
@@ -279,8 +279,8 @@ def test_list_allowed_is_read_only_and_listed_first(app) -> None:
 
 
 def test_a_search_gives_no_token_past_how_far_it_can_be_paged(mcp, many, monkeypatch) -> None:
-    import scoped_drive_mcp.service as service_module
-    import scoped_drive_mcp.tools.drive as drive_tools
+    import botrbac_server.service as service_module
+    import botrbac_server.tools.drive as drive_tools
 
     # A search can be paged to offset 450 (12 matches here, so pretend it is 6). The last
     # token must not point past that: following every token always works.
@@ -367,7 +367,7 @@ def test_list_allowed_says_drive_is_not_connected_when_there_is_no_sign_in(
 ) -> None:
     """Listing the top level asks Google nothing when nothing is allowed, so a missing
     sign-in is checked for first: the assistant hears 'connect Drive', not 'no files'."""
-    from scoped_drive_mcp.drive_client import BotNotConnectedError
+    from botrbac_server.drive_client import BotNotConnectedError
     from tests.conftest import FakeDrive
 
     def no_sign_in(self) -> None:
@@ -379,7 +379,7 @@ def test_list_allowed_says_drive_is_not_connected_when_there_is_no_sign_in(
 
 
 def test_checking_for_a_sign_in_asks_google_nothing() -> None:
-    from scoped_drive_mcp.drive_client import BotNotConnectedError, LazyBotDriveClient
+    from botrbac_server.drive_client import BotNotConnectedError, LazyBotDriveClient
 
     built: list[str] = []
 

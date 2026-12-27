@@ -23,7 +23,7 @@ from .protocol import (
 )
 
 # One logger name for the whole package, which log searches use.
-logger = logging.getLogger("scoped_drive_mcp.store")
+logger = logging.getLogger("botrbac_server.store")
 
 
 # A fixed window, like Redis and MemoryStore: the expiry is set when the counter starts

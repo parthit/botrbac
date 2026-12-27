@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 import pytest
 
-from scoped_drive_mcp import errors
+from botrbac_server import errors
 from tests.conftest import OffLoopStore
 from tests.everything import World, build, pages, takes_forms
 from tests.test_says_what_is_there import Page

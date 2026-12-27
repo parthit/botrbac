@@ -5,9 +5,9 @@ from urllib.parse import quote
 
 import pytest
 
-from scoped_drive_mcp.pages.common import attachment_disposition, shared_href
-from scoped_drive_mcp.service import SHEET_MIME, XLSX_MIME
-from scoped_drive_mcp.store import KEY_PREFIX
+from botrbac_server.pages.common import attachment_disposition, shared_href
+from botrbac_server.service import SHEET_MIME, XLSX_MIME
+from botrbac_server.store import KEY_PREFIX
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, login, post
 from tests.office_files import compact_xlsx, minimal_xlsx
@@ -150,7 +150,7 @@ def test_sheet_too_big_to_send_but_readable_downloads_first_tab_csv(
     pair, world, monkeypatch
 ) -> None:
     # Readable whole (under max_bytes) but over the response cap: still a real CSV.
-    import scoped_drive_mcp.service as service_module
+    import botrbac_server.service as service_module
 
     monkeypatch.setattr(service_module, "DOWNLOAD_BYTE_CAP", 64)
     app, owner, eve = pair
@@ -331,8 +331,8 @@ def test_search_skips_a_sharer_whose_drive_fails(pair, world, monkeypatch) -> No
 def test_shared_search_is_rate_limited(pair, monkeypatch) -> None:
     from types import SimpleNamespace
 
-    import scoped_drive_mcp.dashboard as dash
-    import scoped_drive_mcp.ratelimit as ratelimit
+    import botrbac_server.dashboard as dash
+    import botrbac_server.ratelimit as ratelimit
 
     app, owner, eve = pair
     _pair(app, OWNER_EMAIL, EVE)

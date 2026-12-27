@@ -184,7 +184,7 @@ def test_assistant_card_saves_one_change_at_a_time() -> None:
     the card back past the newer change."""
     from pathlib import Path
 
-    js = Path("src/scoped_drive_mcp/templates/ui.js").read_text(encoding="utf-8")
+    js = Path("src/botrbac_server/templates/ui.js").read_text(encoding="utf-8")
     block = js.split("An assistant's card saves itself", 1)[1].split("})();", 1)[0]
     assert "if (busy) { again = true; return; }" in block
     assert "if (again) { again = false; save(); }" in block
@@ -262,7 +262,7 @@ def test_the_assistants_reason_is_set_apart_the_same_way_everywhere(owner_c) -> 
 
 
 def test_phone_targets_are_44px_and_row_boxes_have_a_wider_hit_area() -> None:
-    from scoped_drive_mcp.static_assets import TEMPLATES_DIR
+    from botrbac_server.static_assets import TEMPLATES_DIR
 
     css = (TEMPLATES_DIR / "app.css").read_text()
     phone = css.split("every control a thumb can hit is at least 44px", 1)[1].split("\n}\n", 1)[0]

@@ -8,13 +8,13 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from scoped_drive_mcp.config import (
+from botrbac_server.config import (
     DEFAULT_SOURCE_REPO,
     Settings,
     clean_install_ref,
     clean_source_repo,
 )
-from scoped_drive_mcp.terminal.feature import install_script, install_source, setup_markdown
+from botrbac_server.terminal.feature import install_script, install_source, setup_markdown
 from tests import dash
 from tests.conftest import BASE_URL, make_settings
 from tests.terminal_helpers import terminal_app

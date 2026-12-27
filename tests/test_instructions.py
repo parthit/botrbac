@@ -4,7 +4,7 @@ keeps only the start of it, and a refusal must carry a code as well as prose."""
 import pytest
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp.tools import instructions as text
+from botrbac_server.tools import instructions as text
 from tests.test_app import auth, rpc
 from tests.test_mcp_oauth import INIT
 
@@ -115,7 +115,7 @@ def test_an_ended_drive_connection_says_reconnect_not_retry(mcp, monkeypatch, ca
     assert payload["error"] == "not_connected" and payload["retryable"] is False
     assert "Connections" in payload["message"] and "under Services" in payload["message"]
     assert "invalid_grant" not in refused["content"][0]["text"]
-    logged = [r for r in caplog.records if r.name == "scoped_drive_mcp.policy"]
+    logged = [r for r in caplog.records if r.name == "botrbac_server.policy"]
     assert [(r.levelname, r.getMessage()) for r in logged if r.levelname != "INFO"] == [
         ("WARNING", "tool search_files: Google ended the Drive connection")
     ]
@@ -156,7 +156,7 @@ def test_an_unexpected_failure_is_not_marked_retryable(mcp, monkeypatch) -> None
 def test_a_real_refresh_error_is_recognised_and_look_alikes_are_not() -> None:
     from google.auth.exceptions import RefreshError
 
-    from scoped_drive_mcp.drive_client import is_connection_ended
+    from botrbac_server.drive_client import is_connection_ended
 
     class Narrower(RefreshError):
         pass
@@ -167,7 +167,7 @@ def test_a_real_refresh_error_is_recognised_and_look_alikes_are_not() -> None:
     assert not is_connection_ended(look_alike("same name, another class"))
     assert not is_connection_ended(RuntimeError("drive list refused"))
     # Google's token service down or busy: not ended, just unavailable for now.
-    from scoped_drive_mcp.drive_client import is_drive_unavailable
+    from botrbac_server.drive_client import is_drive_unavailable
 
     busy = RefreshError("Internal Error", retryable=True)
     assert not is_connection_ended(busy) and is_drive_unavailable(busy)

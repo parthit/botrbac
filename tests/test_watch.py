@@ -11,9 +11,9 @@ from starlette.applications import Starlette
 from starlette.responses import HTMLResponse
 from starlette.routing import Mount, Route
 
-from scoped_drive_mcp import audit, request_memo
-from scoped_drive_mcp.auth import Principal, Role
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server import audit, request_memo
+from botrbac_server.auth import Principal, Role
+from botrbac_server.store import MemoryStore
 from tests import watch
 from tests.dash import client, login
 
@@ -27,7 +27,7 @@ def noticed() -> str:
 def as_app_code(source: str, name: str = "drops.py") -> dict:
     """Run `source` as if it stood in a module of the app."""
     names: dict = {}
-    exec(compile(source, f"/x/scoped_drive_mcp/{name}", "exec"), names)  # noqa: S102 - our own text
+    exec(compile(source, f"/x/botrbac_server/{name}", "exec"), names)  # noqa: S102 - our own text
     return names
 
 
@@ -140,7 +140,7 @@ def test_a_tool_the_caller_lacks_is_noticed() -> None:
 
 
 def test_an_address_in_the_log_is_noticed() -> None:
-    logging.getLogger("scoped_drive_mcp.x").warning("could not mail %s", "eve@example.com")
+    logging.getLogger("botrbac_server.x").warning("could not mail %s", "eve@example.com")
     assert "an address or a token" in noticed()
     audit.sys.stdout.write('{"who":"eve@example.com"}\n')
     assert "an address or a token" in noticed()

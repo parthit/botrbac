@@ -56,8 +56,8 @@ if grep -q 'SESSION_SECRET is not set' check.out; then
   exit 1
 fi
 full/bin/python - <<'PY'
-import scoped_drive_mcp.server
-import scoped_drive_mcp.terminal.feature as feature
+import botrbac_server.server
+import botrbac_server.terminal.feature as feature
 
 assert feature.INSTALL_SH.is_file() and feature.SETUP_MD.is_file()
 PY

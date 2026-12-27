@@ -32,7 +32,7 @@ MISTAKES = {
     "an ignore that names nothing": "x: int = 'a'  # type: ignore\n",
 }
 FINE = (
-    "import json\nfrom scoped_drive_mcp.jsontext import json_object\n"
+    "import json\nfrom botrbac_server.jsontext import json_object\n"
     'a = json_object("{}").get("a")\nb = json.loads("[]")\n'
     'c = b.get("a") if isinstance(b, dict) else None\n'
 )

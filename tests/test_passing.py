@@ -6,10 +6,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from scoped_drive_mcp.bridge import Mailbox, MailboxError
-from scoped_drive_mcp.bridge.common import Access
-from scoped_drive_mcp.mcp_oauth import GRANTS_KEY
-from scoped_drive_mcp.store import MemoryStore, SignedStore
+from botrbac_server.bridge import Mailbox, MailboxError
+from botrbac_server.bridge.common import Access
+from botrbac_server.mcp_oauth import GRANTS_KEY
+from botrbac_server.store import MemoryStore, SignedStore
 from tests.conftest import EVE, OWNER_EMAIL, unsealed
 from tests.dash import csrf, post
 from tests.mail import READER, SENDER, THIRD, as_assistant, cross_pair, self_pair
@@ -285,8 +285,8 @@ def test_hours_hold_for_both_sides(pair, memstore, monkeypatch, slug, what, pass
             return self.now
 
     clock = Clock()
-    monkeypatch.setattr("scoped_drive_mcp.hours.time", clock)
-    monkeypatch.setattr("scoped_drive_mcp.pages.hours.time", clock)
+    monkeypatch.setattr("botrbac_server.hours.time", clock)
+    monkeypatch.setattr("botrbac_server.pages.hours.time", clock)
     window = {"start": "05:00", "end": "05:05", "tz": "UTC", "repeat": "daily"}
     added = post(c, "/hours/add", grant_id=grant_of(memstore, slug), what=what, **window)
     assert added.headers["location"] == "/connections#hours"

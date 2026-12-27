@@ -15,7 +15,7 @@ timestamp, a one-time nonce and the key id, and travels in these headers:
     X-Botrbac-Nonce:     <random>
 
 The server accepts a signature for 5 minutes and each nonce once. The same module
-verifies on the server (scoped_drive_mcp.terminal.identity).
+verifies on the server (botrbac_server.terminal.identity).
 """
 
 import base64

@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from scoped_drive_mcp.agent_roles import (
+from botrbac_server.agent_roles import (
     MAX_ROLES,
     AgentRole,
     AgentRoleError,
@@ -13,16 +13,16 @@ from scoped_drive_mcp.agent_roles import (
     narrowed,
     slugify,
 )
-from scoped_drive_mcp.auth import Principal
-from scoped_drive_mcp.config import Role
-from scoped_drive_mcp.mcp_oauth import OAuthGrant
-from scoped_drive_mcp.policy import (
+from botrbac_server.auth import Principal
+from botrbac_server.config import Role
+from botrbac_server.mcp_oauth import OAuthGrant
+from botrbac_server.policy import (
     AGENT_ROLE_TOOLS,
     PermissionDeniedError,
     check_permission,
     may_call,
 )
-from scoped_drive_mcp.store import AGENT_ROLES_KEY, MemoryStore, PrefixedStore
+from botrbac_server.store import AGENT_ROLES_KEY, MemoryStore, PrefixedStore
 from tests.conftest import BASE_URL, OWNER_EMAIL, TOKENS
 from tests.dash import MCP_HEADERS, client, login, mcp_call, post
 from tests.test_mcp_oauth import (
@@ -559,7 +559,7 @@ def test_role_page_ids_never_match_a_role_card(owner_c) -> None:
 def test_claude_code_recipe_needs_the_loopback_callback(owner_c, monkeypatch) -> None:
     """Claude Code signs in on http://localhost:<port>/callback. Only port 8787, and only with
     OAUTH_LOOPBACK_CALLBACK on, is accepted, so the command must pin that port."""
-    from scoped_drive_mcp.rendering import _env
+    from botrbac_server.rendering import _env
 
     monkeypatch.setitem(_env.globals["site"], "claude_code", True)
     assert "--callback-port 8787 botrbac" in owner_c.get("/docs/connect").text
@@ -570,9 +570,9 @@ def test_claude_code_recipe_needs_the_loopback_callback(owner_c, monkeypatch) ->
 
 
 def test_the_recipe_follows_the_setting() -> None:
-    from scoped_drive_mcp.mcp_oauth import LOOPBACK_REDIRECT_URIS, redirect_allowlist
-    from scoped_drive_mcp.rendering import _env
-    from scoped_drive_mcp.server import build_app
+    from botrbac_server.mcp_oauth import LOOPBACK_REDIRECT_URIS, redirect_allowlist
+    from botrbac_server.rendering import _env
+    from botrbac_server.server import build_app
     from tests.conftest import make_settings
     from tests.fake_drive import FakeDrive
 

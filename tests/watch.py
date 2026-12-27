@@ -35,11 +35,11 @@ import pytest
 from starlette.routing import Match
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp import audit, observability, request_memo
-from scoped_drive_mcp.auth import current_principal
-from scoped_drive_mcp.policy import ALL_TOOLS, may_call
-from scoped_drive_mcp.server import ScopedFastMCP
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server import audit, observability, request_memo
+from botrbac_server.auth import current_principal
+from botrbac_server.policy import ALL_TOOLS, may_call
+from botrbac_server.server import ScopedFastMCP
+from botrbac_server.store import MemoryStore
 
 # "file:function" that reads a record and then writes over it, and why nothing is lost.
 OVERWRITES_ON_PURPOSE = {
@@ -78,7 +78,7 @@ problems: list[str] = []
 
 
 def app_source() -> Path:
-    return Path(__file__).resolve().parent.parent / "src" / "scoped_drive_mcp"
+    return Path(__file__).resolve().parent.parent / "src" / "botrbac_server"
 
 
 def note(kind: str, what: str) -> None:
@@ -90,7 +90,7 @@ def note(kind: str, what: str) -> None:
 # ---- the store ---------------------------------------------------------------------------
 
 LOCK_NAMES = re.compile(r"lock|saving")
-SOURCE = "/scoped_drive_mcp/"
+SOURCE = "/botrbac_server/"
 
 
 # How often one function may call the store in one request. Each call is a round trip to a
@@ -344,7 +344,7 @@ _PRIVATE = re.compile(r"[\w.+-]+@[\w-]+\.[a-z]{2,}|\bbrt_[a-z]+_\w{8}|\bBearer [
 
 class _LogWatch(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
-        if record.name.startswith("scoped_drive_mcp") and _PRIVATE.search(record.getMessage()):
+        if record.name.startswith("botrbac_server") and _PRIVATE.search(record.getMessage()):
             note("log", f"{record.name} wrote an address or a token: {record.msg!r}")
 
 
@@ -370,7 +370,7 @@ def install() -> None:
     ScopedFastMCP.call_tool = _watched_call  # type: ignore[method-assign]
     for module in (audit, observability):
         module.sys = SimpleNamespace(stdout=_Stdout())
-    logging.getLogger("scoped_drive_mcp").addHandler(_LogWatch())
+    logging.getLogger("botrbac_server").addHandler(_LogWatch())
 
 
 @pytest.fixture(autouse=True)

@@ -3,9 +3,9 @@ one to the other by mail as each step is finished."""
 
 import pytest
 
-from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.bridge.common import PER_LINK_PER_HOUR, PLAN_MAX_STEPS
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.bridge import Mailbox, MailboxError, as_assistant
+from botrbac_server.bridge.common import PER_LINK_PER_HOUR, PLAN_MAX_STEPS
+from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login
 from tests.mail import READER, SENDER, THIRD, self_pair
@@ -395,7 +395,7 @@ def test_a_refused_hand_off_puts_the_plan_back_on_a_store_that_swaps() -> None:
 
 
 def test_step_owners_by_name_when_names_collide() -> None:
-    from scoped_drive_mcp.bridge.common import Assistant
+    from botrbac_server.bridge.common import Assistant
 
     box = _box()
     them = Assistant("grant-them", "Them")
@@ -513,7 +513,7 @@ def test_a_hand_off_treated_as_me_carries_only_the_sender_s_own_text() -> None:
 
 
 def test_a_pairing_s_message_index_drops_expired_ids_as_new_mail_is_sent() -> None:
-    from scoped_drive_mcp.bridge.common import LINK_INDEX_TRIM, MESSAGE_TTL
+    from botrbac_server.bridge.common import LINK_INDEX_TRIM, MESSAGE_TTL
 
     box = _box()
     link_id = self_pair(box)

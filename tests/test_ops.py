@@ -1,4 +1,4 @@
-"""Readiness and the scheduled clean-up route (src/scoped_drive_mcp/ops.py)."""
+"""Readiness and the scheduled clean-up route (src/botrbac_server/ops.py)."""
 
 import json
 from pathlib import Path
@@ -7,9 +7,9 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp import ops
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server import ops
+from botrbac_server.server import build_app
+from botrbac_server.store import MemoryStore
 from tests.conftest import FakeClock, build_tree, make_settings
 
 SECRET = "cron-secret-for-tests-0123456789"

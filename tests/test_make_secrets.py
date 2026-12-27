@@ -108,7 +108,7 @@ def test_a_failed_write_leaves_the_old_file_whole(tmp_path, monkeypatch) -> None
 
 
 def test_push_writes_a_vapid_pair_once_and_never_half_of_one(tmp_path, capsys) -> None:
-    from scoped_drive_mcp.webpush import VapidKeys
+    from botrbac_server.webpush import VapidKeys
 
     env = tmp_path / ".env"
     _load().main(["--push", "--write-env", str(env)])
@@ -126,7 +126,7 @@ def test_write_env_refuses_a_link_and_leaves_its_target_alone(tmp_path) -> None:
     """Red-team S4: a planted `.env -> ~/.ssh/config` must not be chmod-ed or get secrets."""
     import pytest
 
-    from scoped_drive_mcp.envfile import write_env
+    from botrbac_server.envfile import write_env
 
     victim = tmp_path / "ssh_config"
     victim.write_text("Host example\n")
@@ -148,7 +148,7 @@ def test_write_env_refuses_a_file_that_belongs_to_someone_else(tmp_path, monkeyp
 
     import pytest
 
-    from scoped_drive_mcp.envfile import write_env
+    from botrbac_server.envfile import write_env
 
     if not hasattr(os, "getuid"):
         pytest.skip("no file owners here")
@@ -164,7 +164,7 @@ def test_write_env_refuses_a_file_that_belongs_to_someone_else(tmp_path, monkeyp
 def test_write_env_refuses_something_that_is_not_a_file(tmp_path) -> None:
     import pytest
 
-    from scoped_drive_mcp.envfile import write_env
+    from botrbac_server.envfile import write_env
 
     (tmp_path / ".env").mkdir()
     with pytest.raises(ValueError, match="not a regular file"):

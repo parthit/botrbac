@@ -14,11 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from scoped_drive_mcp.config import Role
-from scoped_drive_mcp.policy import OPT_IN_TOOLS, ROLE_TOOLS
+from botrbac_server.config import Role
+from botrbac_server.policy import OPT_IN_TOOLS, ROLE_TOOLS
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src" / "scoped_drive_mcp"
+SRC = REPO / "src" / "botrbac_server"
 
 
 def _git_files() -> list[str]:
@@ -201,11 +201,11 @@ def test_nothing_imports_the_composition_root() -> None:
     offenders = sorted(
         str(p.relative_to(REPO))
         for p in SRC.rglob("*.py")
-        if p.name not in ("server.py", "serve.py") and "scoped_drive_mcp.server" in _imports(p)
+        if p.name not in ("server.py", "serve.py") and "botrbac_server.server" in _imports(p)
     )
     assert not offenders, (
         "only the two ways in (api/index.py for Vercel, serve.py for `botrbac serve`) and "
-        f"tests may import scoped_drive_mcp.server: {offenders}"
+        f"tests may import botrbac_server.server: {offenders}"
     )
 
 
@@ -215,18 +215,18 @@ def test_botrbac_cli_does_not_import_the_server() -> None:
     offenders = sorted(
         str(p.relative_to(REPO))
         for p in cli.rglob("*.py")
-        if any(n.startswith("scoped_drive_mcp") for n in _imports(p))
+        if any(n.startswith("botrbac_server") for n in _imports(p))
     )
-    assert not offenders, f"botrbac_cli must not import scoped_drive_mcp: {offenders}"
-    # The one door: `botrbac serve` loads scoped_drive_mcp.serve by name when it runs, so an
+    assert not offenders, f"botrbac_cli must not import botrbac_server: {offenders}"
+    # The one door: `botrbac serve` loads botrbac_server.serve by name when it runs, so an
     # install without the `server` extra never touches the server package.
     named = {
-        str(p.relative_to(cli)): p.read_text().count('"scoped_drive_mcp.')
+        str(p.relative_to(cli)): p.read_text().count('"botrbac_server.')
         for p in cli.rglob("*.py")
-        if '"scoped_drive_mcp.' in p.read_text()
+        if '"botrbac_server.' in p.read_text()
     }
     assert named == {"main.py": 1}, f"only `serve` may load the server, by name: {named}"
-    assert '_SERVE_MODULE = "scoped_drive_mcp.serve"' in (cli / "main.py").read_text()
+    assert '_SERVE_MODULE = "botrbac_server.serve"' in (cli / "main.py").read_text()
 
 
 # --- scripts/check runs what CI runs ---------------------------------------------------------
@@ -449,9 +449,9 @@ def test_vercelignore_keeps_every_file_the_deploy_needs() -> None:
 _PUBLIC_TEXT = (
     "README.md",
     "docs/*.md",
-    "src/scoped_drive_mcp/site_pages.py",
-    "src/scoped_drive_mcp/templates/**/*.html",
-    "src/scoped_drive_mcp/templates/**/*.txt",
+    "src/botrbac_server/site_pages.py",
+    "src/botrbac_server/templates/**/*.html",
+    "src/botrbac_server/templates/**/*.txt",
 )
 
 _NOT_AGAIN: tuple[tuple[str, str], ...] = (

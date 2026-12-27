@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from cryptography.fernet import Fernet, InvalidToken
 
-from scoped_drive_mcp.key_rotation import PURPOSES, STATE_KEY, KeyRotation
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import (
+from botrbac_server.key_rotation import PURPOSES, STATE_KEY, KeyRotation
+from botrbac_server.server import build_app
+from botrbac_server.store import (
     KEY_PREFIX,
     KeyRing,
     MemoryStore,
@@ -21,7 +21,7 @@ from scoped_drive_mcp.store import (
 from tests.conftest import EVE, make_settings
 from tests.dash import client, login, post
 
-SRC = Path(__file__).resolve().parents[1] / "src" / "scoped_drive_mcp"
+SRC = Path(__file__).resolve().parents[1] / "src" / "botrbac_server"
 OLD, NEW = Fernet.generate_key().decode(), Fernet.generate_key().decode()
 
 

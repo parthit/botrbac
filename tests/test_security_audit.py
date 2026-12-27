@@ -8,15 +8,15 @@ from pathlib import Path
 
 import pytest
 
-from scoped_drive_mcp.audit import actor_tag, app_tag, audit_owner
-from scoped_drive_mcp.auth import current_actor
-from scoped_drive_mcp.bridge import UNTRUSTED_END, present_untrusted, preview_untrusted
-from scoped_drive_mcp.external import SHARED_END, SHARED_START, wrap_untrusted
-from scoped_drive_mcp.notion import service as notion_mod
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.store.records import APP_ROWS_PER_HOUR, ActivityLog
-from scoped_drive_mcp.terminal.device import Terminals
-from scoped_drive_mcp.untrusted import defang_markers, wrap
+from botrbac_server.audit import actor_tag, app_tag, audit_owner
+from botrbac_server.auth import current_actor
+from botrbac_server.bridge import UNTRUSTED_END, present_untrusted, preview_untrusted
+from botrbac_server.external import SHARED_END, SHARED_START, wrap_untrusted
+from botrbac_server.notion import service as notion_mod
+from botrbac_server.store import MemoryStore
+from botrbac_server.store.records import APP_ROWS_PER_HOUR, ActivityLog
+from botrbac_server.terminal.device import Terminals
+from botrbac_server.untrusted import defang_markers, wrap
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.fences import plain
 from tests.test_agent_roles import role_call, save_role
@@ -201,7 +201,7 @@ def test_dr3_retry_warning_has_no_query_or_ids() -> None:
     from googleapiclient.discovery import build
     from googleapiclient.http import HttpMockSequence
 
-    from scoped_drive_mcp.drive_client import GoogleDriveClient
+    from botrbac_server.drive_client import GoogleDriveClient
 
     buf = io.StringIO()
     handler = logging.StreamHandler(buf)
@@ -358,7 +358,7 @@ def test_rt3_every_write_is_its_own_row() -> None:
 
 
 def test_rt3_policy_marks_writes_and_sends_as_changes(owner_c, capsys) -> None:
-    from scoped_drive_mcp.policy import changes_something
+    from botrbac_server.policy import changes_something
 
     assert changes_something("trash_file") and changes_something("send_message")
     assert changes_something("set_webhook") and not changes_something("read_file")
@@ -399,7 +399,7 @@ def test_rt4_disconnect_all_also_ends_an_approval_not_yet_exchanged(owner_c) -> 
 
 
 def test_rt5_no_address_reaches_the_server_log(capsys) -> None:
-    from scoped_drive_mcp.audit import audit
+    from botrbac_server.audit import audit
 
     audit(
         tool="update_shared_file",
@@ -437,14 +437,14 @@ def test_rt6_activity_can_still_show_a_disconnected_app(owner_c) -> None:
 
 def _through_audit(log: ActivityLog):
     """Audit calls go to `log` exactly as in production (audit -> sinks)."""
-    from scoped_drive_mcp import audit as audit_mod
+    from botrbac_server import audit as audit_mod
 
     audit_mod.set_sinks([log])
     return audit_mod.audit
 
 
 def test_rt2_rt3_through_audit_writes_are_never_folded_or_budgeted(capsys) -> None:
-    from scoped_drive_mcp import audit as audit_mod
+    from botrbac_server import audit as audit_mod
 
     log = ActivityLog(MemoryStore())
     audit = _through_audit(log)
@@ -518,7 +518,7 @@ def test_review_disconnect_all_catches_an_approval_made_during_it() -> None:
     import secrets
     from urllib.parse import parse_qs, urlsplit
 
-    from scoped_drive_mcp.mcp_oauth import GRANTS_KEY, McpOAuth, QueryMapping, pkce_s256
+    from botrbac_server.mcp_oauth import GRANTS_KEY, McpOAuth, QueryMapping, pkce_s256
 
     store = MemoryStore()
     oauth = McpOAuth(

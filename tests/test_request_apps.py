@@ -3,9 +3,9 @@ words (access.py, rendering.py)."""
 
 import re
 
-from scoped_drive_mcp.access import AccessRequest, AccessRequests
-from scoped_drive_mcp.rendering import request_headline
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.access import AccessRequest, AccessRequests
+from botrbac_server.rendering import request_headline
+from botrbac_server.store import MemoryStore
 from tests.dash import client, login, post
 from tests.test_multi_user import _app, _grok, _mcp
 

@@ -7,7 +7,7 @@ from starlette.testclient import TestClient
 
 from botrbac_cli import state
 from botrbac_cli.api import Api
-from scoped_drive_mcp.server import build_app
+from botrbac_server.server import build_app
 from tests.conftest import BASE_URL, OWNER_EMAIL, make_settings
 
 

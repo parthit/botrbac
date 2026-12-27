@@ -152,7 +152,7 @@ def test_remove_says_when_a_folder_still_covers_an_item(owner_c) -> None:
 
 
 def test_remove_does_not_claim_unreachable_when_drive_cannot_be_asked(owner_c, monkeypatch) -> None:
-    from scoped_drive_mcp.grants import GrantService
+    from botrbac_server.grants import GrantService
 
     batch(owner_c, "allow", "proj", "proj-notes", "loose-doc")
 

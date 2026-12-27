@@ -11,18 +11,18 @@ import re
 
 import pytest
 
-from scoped_drive_mcp.access import AccessRequests
-from scoped_drive_mcp.drive_client import FOLDER_MIME
-from scoped_drive_mcp.grants import GrantError, GrantService, NotCoveredError
-from scoped_drive_mcp.scope import (
+from botrbac_server.access import AccessRequests
+from botrbac_server.drive_client import FOLDER_MIME
+from botrbac_server.grants import GrantError, GrantService, NotCoveredError
+from botrbac_server.scope import (
     HOLDS_KEPT_OUT,
     ForbiddenError,
     OutOfScopeError,
     ScopeGuard,
     TrashedError,
 )
-from scoped_drive_mcp.service import DriveService
-from scoped_drive_mcp.store import (
+from botrbac_server.service import DriveService
+from botrbac_server.store import (
     KEPT_OUT_FIELD,
     KEY_PREFIX,
     AllowEntry,

@@ -1,4 +1,4 @@
-"""The store counters (src/scoped_drive_mcp/metrics.py), the admin's view of them, the
+"""The store counters (src/botrbac_server/metrics.py), the admin's view of them, the
 token-protected Prometheus route, and what the clean-up run leaves for the admin page."""
 
 import json
@@ -8,11 +8,11 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp import metrics as m
-from scoped_drive_mcp import ops
-from scoped_drive_mcp.observability import TOOL_OUTCOMES
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore, PrefixedStore
+from botrbac_server import metrics as m
+from botrbac_server import ops
+from botrbac_server.observability import TOOL_OUTCOMES
+from botrbac_server.server import build_app
+from botrbac_server.store import MemoryStore, PrefixedStore
 from tests.conftest import OWNER_EMAIL, FakeClock, build_tree, make_settings
 from tests.dash import client, login, mcp_call
 

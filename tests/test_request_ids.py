@@ -1,4 +1,4 @@
-"""Request ids (src/scoped_drive_mcp/observability.py): made or taken from the caller,
+"""Request ids (src/botrbac_server/observability.py): made or taken from the caller,
 returned in a header, written on every log line of the request, shown on error pages."""
 
 import json
@@ -13,10 +13,10 @@ from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp import observability as obs
-from scoped_drive_mcp.errors import report_exception
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server import observability as obs
+from botrbac_server.errors import report_exception
+from botrbac_server.server import build_app
+from botrbac_server.store import MemoryStore
 from tests.conftest import build_tree, make_settings
 from tests.dash import mcp_call
 
@@ -245,8 +245,8 @@ def test_a_refused_request_says_what_the_caller_called_itself(c, capsys, monkeyp
 def test_a_tool_call_outside_a_request_writes_its_audit_line_only(app, capsys) -> None:
     import anyio
 
-    from scoped_drive_mcp.auth import Principal, current_principal
-    from scoped_drive_mcp.config import Role
+    from botrbac_server.auth import Principal, current_principal
+    from botrbac_server.config import Role
 
     async def call() -> None:
         current_principal.set(Principal("direct", Role("viewer")))
@@ -338,7 +338,7 @@ def test_a_reported_exception_writes_its_class_and_the_id(capsys) -> None:
 
 
 def test_the_error_page_and_json_error_show_the_reference(p2_app, monkeypatch) -> None:
-    from scoped_drive_mcp.pages import admin as admin_module
+    from botrbac_server.pages import admin as admin_module
     from tests.dash import client, login
 
     c = client(p2_app)

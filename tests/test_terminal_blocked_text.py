@@ -8,7 +8,7 @@ from botrbac_cli import policy, session
 from botrbac_cli.check import check
 from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
-from scoped_drive_mcp.terminal import present
+from botrbac_server.terminal import present
 from tests.terminal_helpers import cache_policy
 
 ROLES = [

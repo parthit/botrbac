@@ -3,9 +3,9 @@
 import pytest
 from itsdangerous import URLSafeTimedSerializer
 
-from scoped_drive_mcp.dashboard import STATE_SALT
-from scoped_drive_mcp.drive_client import DRIVE_SCOPE
-from scoped_drive_mcp.store import KEY_PREFIX, OWNER_TOKEN_KEY
+from botrbac_server.dashboard import STATE_SALT
+from botrbac_server.drive_client import DRIVE_SCOPE
+from botrbac_server.store import KEY_PREFIX, OWNER_TOKEN_KEY
 from tests.conftest import OWNER_EMAIL, SESSION_SECRET
 from tests.dash import client, connect_drive, csrf, sign_in, start_oauth
 from tests.test_mcp_oauth import DONE, auth_params, register
@@ -285,7 +285,7 @@ def test_an_ended_mark_for_another_token_is_ignored(signed_in, p2_app) -> None:
 
 
 def test_disconnecting_forgets_the_ended_mark(signed_in, p2_app, memstore) -> None:
-    from scoped_drive_mcp.store import OWNER_ENDED_KEY
+    from botrbac_server.store import OWNER_ENDED_KEY
 
     connect_drive(signed_in)
     vault = p2_app.state.dashboard.vault
@@ -301,8 +301,8 @@ def test_a_refused_refresh_marks_that_persons_vault_not_the_admins(
     where no actor is set (a worker thread), and never touches the admin's mark."""
     from google.auth import exceptions
 
-    from scoped_drive_mcp.auth import current_actor
-    from scoped_drive_mcp.server import _bot_factory, _drive_noter_for_actor
+    from botrbac_server.auth import current_actor
+    from botrbac_server.server import _bot_factory, _drive_noter_for_actor
 
     directory = p2_app.state.dashboard.directory
     admin = directory.vault_for(None)

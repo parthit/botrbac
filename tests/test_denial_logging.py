@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.store import KEY_PREFIX
+from botrbac_server.store import KEY_PREFIX
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login, post
 from tests.test_external_sharing import _error, _pair
@@ -111,7 +111,7 @@ def test_browsing_shared_with_me_yourself_is_not_a_new_reader(setup) -> None:
 
 
 def test_a_failed_first_read_notice_is_tried_again() -> None:
-    from scoped_drive_mcp.store import FirstReads, MemoryStore
+    from botrbac_server.store import FirstReads, MemoryStore
 
     class Flaky(MemoryStore):
         fail = True
