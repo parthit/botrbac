@@ -71,6 +71,8 @@ async function startDemo(...flags) {
   const port = await freePort();
   const child = spawn("uv", ["run", "-q", "python", "scripts/demo.py", "--port", String(port), ...flags], {
     cwd: REPO,
+    // One person opens every page at every size here: hundreds a minute, more than anyone may.
+    env: { ...process.env, DASHBOARD_RATE_LIMIT: "100000" },
     stdio: ["ignore", "pipe", "inherit"],
     detached: true,
   });
