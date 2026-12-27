@@ -174,6 +174,10 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP", "S", "SIM", "D100"]
 ignore = ["S101", "SIM300"]
 
+[tool.ruff.lint.isort]
+# The server package's name up to 0.4.0. The cases in evals/replays run on commits from then.
+known-first-party = ["scoped_drive_mcp"]
+
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106", "D100"]
 # Every module under src/ and api/ says what it is for in its docstring (D100): that, not a
