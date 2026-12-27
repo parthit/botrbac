@@ -7,8 +7,8 @@ from pathlib import Path
 from mcp.shared.version import SUPPORTED_PROTOCOL_VERSIONS
 
 import botrbac_cli
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.server_card import CARD_SCHEMA, CARD_TYPE, CATALOG_TYPE, server_card
+from botrbac_server.server import build_app
+from botrbac_server.server_card import CARD_SCHEMA, CARD_TYPE, CATALOG_TYPE, server_card
 from tests.conftest import BASE_URL, OWNER_EMAIL, make_settings
 from tests.dash import client
 

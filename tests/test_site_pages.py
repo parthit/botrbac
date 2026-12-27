@@ -8,10 +8,10 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from scoped_drive_mcp.site_pages import FAQ_ITEMS, SITE_PAGES, nav_pages
+from botrbac_server.site_pages import FAQ_ITEMS, SITE_PAGES, nav_pages
 from tests.dash import client
 
-TEMPLATES = Path(__file__).resolve().parents[1] / "src/scoped_drive_mcp/templates"
+TEMPLATES = Path(__file__).resolve().parents[1] / "src/botrbac_server/templates"
 PAGE_IDS = [p.path for p in SITE_PAGES]
 PAGES = {p.path: p for p in SITE_PAGES}
 
@@ -184,7 +184,7 @@ def test_about_names_no_person() -> None:
 
 
 def test_site_pages_render_without_a_github_repo(world, memstore) -> None:
-    from scoped_drive_mcp.server import build_app
+    from botrbac_server.server import build_app
     from tests.conftest import OWNER_EMAIL, make_settings
 
     app = build_app(
@@ -200,7 +200,7 @@ def test_site_pages_render_without_a_github_repo(world, memstore) -> None:
 
 
 def test_the_legal_pages_say_how_to_reach_the_operator(world, memstore) -> None:
-    from scoped_drive_mcp.server import build_app
+    from botrbac_server.server import build_app
     from tests.conftest import OWNER_EMAIL, make_settings
 
     for contact in ("help@example.org", None):
@@ -228,7 +228,7 @@ _PROMISES = ("limit_drive.html", "roles.html", "compare.html", "prompt_injection
 
 
 def _every_tool() -> set[str]:
-    from scoped_drive_mcp import policy
+    from botrbac_server import policy
 
     names: set[str] = set()
     for attr, value in vars(policy).items():
@@ -251,8 +251,8 @@ def test_no_tool_shares_moves_or_deletes() -> None:
 
 
 def test_only_full_can_trash() -> None:
-    from scoped_drive_mcp.config import Role
-    from scoped_drive_mcp.policy import ROLE_TOOLS
+    from botrbac_server.config import Role
+    from botrbac_server.policy import ROLE_TOOLS
 
     can_trash = {role for role, tools in ROLE_TOOLS.items() if "trash_file" in tools}
     assert can_trash == {Role.ADMIN}, (
@@ -262,7 +262,7 @@ def test_only_full_can_trash() -> None:
 
 
 def test_revoking_takes_about_two_seconds() -> None:
-    from scoped_drive_mcp.config import Settings
+    from botrbac_server.config import Settings
 
     ttl = Settings.model_fields["allowlist_cache_ttl"].default
     pages = sorted(

@@ -17,8 +17,8 @@ import pytest
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from scoped_drive_mcp import drop_storage
-from scoped_drive_mcp.drop_storage import (
+from botrbac_server import drop_storage
+from botrbac_server.drop_storage import (
     ENC_CLIENT,
     SEAL_OVERHEAD,
     BlobParts,
@@ -30,7 +30,7 @@ from scoped_drive_mcp.drop_storage import (
     signer_key,
     signer_url_from_env,
 )
-from scoped_drive_mcp.external import acting_as
+from botrbac_server.external import acting_as
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.test_drop_pieces import PIECE, FakeBlob, _start
@@ -689,7 +689,7 @@ def test_one_sender_cannot_use_up_everyones_blob_budget(setup, signer) -> None:
 
 
 def test_a_sender_with_nothing_counted_may_send_one_file_over_the_share() -> None:
-    from scoped_drive_mcp.store import MemoryStore
+    from botrbac_server.store import MemoryStore
 
     budget = drop_storage.BlobBudget(
         MemoryStore(),

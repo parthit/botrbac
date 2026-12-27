@@ -11,9 +11,9 @@ import pytest
 from botrbac_cli import policy, repeats, sealing, state
 from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
-from scoped_drive_mcp.terminal import present
-from scoped_drive_mcp.terminal.feature import REPEAT_LIMIT
-from scoped_drive_mcp.terminal.ingest import clean_row
+from botrbac_server.terminal import present
+from botrbac_server.terminal.feature import REPEAT_LIMIT
+from botrbac_server.terminal.ingest import clean_row
 from tests import dash
 from tests.terminal_helpers import bearer, cache_policy, connect_terminal, terminal_app
 

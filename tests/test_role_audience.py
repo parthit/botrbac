@@ -4,14 +4,14 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.agent_roles import (
+from botrbac_server.agent_roles import (
     EVERYONE_FIELD,
     MAX_ROLE_ITEMS,
     MAX_ROLES,
     AgentRoleError,
     AgentRoles,
 )
-from scoped_drive_mcp.store import AGENT_ROLES_KEY, MemoryStore, PrefixedStore
+from botrbac_server.store import AGENT_ROLES_KEY, MemoryStore, PrefixedStore
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.test_agent_roles import error_text, role_call, role_connect, save_role
 from tests.test_role_mailbox import call_at

@@ -1,6 +1,6 @@
 """The Activity page in plain words (terminal/present.py)."""
 
-from scoped_drive_mcp.terminal import present
+from botrbac_server.terminal import present
 
 
 def test_actions_read_as_sentences() -> None:

@@ -8,7 +8,7 @@ import time
 import pytest
 
 from botrbac_cli import check, patterns, policy, state
-from scoped_drive_mcp.terminal import present
+from botrbac_server.terminal import present
 from tests import dash
 from tests.conftest import OWNER_EMAIL
 from tests.dash import MCP_HEADERS, post

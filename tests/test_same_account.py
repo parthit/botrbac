@@ -2,8 +2,8 @@
 
 import pytest
 
-from scoped_drive_mcp.grants import GrantError
-from scoped_drive_mcp.server import build_app
+from botrbac_server.grants import GrantError
+from botrbac_server.server import build_app
 from tests.conftest import BASE_URL, OWNER_EMAIL, make_settings
 from tests.dash import client, login, mcp_call, post
 
@@ -157,7 +157,7 @@ def test_pages_describe_the_allowlist(c) -> None:
 def test_bot_oauth_flow_is_rejected(c, same_app) -> None:
     from itsdangerous import URLSafeTimedSerializer
 
-    from scoped_drive_mcp.dashboard import STATE_SALT
+    from botrbac_server.dashboard import STATE_SALT
     from tests.conftest import SESSION_SECRET
     from tests.dash import start_oauth
 

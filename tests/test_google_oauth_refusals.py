@@ -12,9 +12,9 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
-from scoped_drive_mcp import oauth
-from scoped_drive_mcp.drive_client import DRIVE_FILE_SCOPE, TOKEN_URI
-from scoped_drive_mcp.oauth import GoogleOAuthClient, OAuthError, refresh_access_token
+from botrbac_server import oauth
+from botrbac_server.drive_client import DRIVE_FILE_SCOPE, TOKEN_URI
+from botrbac_server.oauth import GoogleOAuthClient, OAuthError, refresh_access_token
 
 SECRET = "client-secret-value"
 REDIRECT = "https://drive-test.example.com/auth/callback"

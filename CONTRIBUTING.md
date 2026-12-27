@@ -37,8 +37,8 @@ for what you submit: read it, run `scripts/check`, and say in the pull request h
 
 | Path | What is there |
 | --- | --- |
-| `src/scoped_drive_mcp/` | The server: MCP tools, the allowlist and role checks, the dashboard, the stores |
-| `src/scoped_drive_mcp/notion/`, `onedrive/`, `twitter/`, `gmail/`, `bridge/` | The optional features, a package each: Notion, OneDrive, X, Gmail, and pairing with the mailbox |
+| `src/botrbac_server/` | The server: MCP tools, the allowlist and role checks, the dashboard, the stores |
+| `src/botrbac_server/notion/`, `onedrive/`, `twitter/`, `gmail/`, `bridge/` | The optional features, a package each: Notion, OneDrive, X, Gmail, and pairing with the mailbox |
 | `src/botrbac_cli/` | The `botrbac` command (Terminal) |
 | `src/botrbac_cli/sandbox/` | The sandbox VM (`botrbac vm`), experimental |
 | `src/botrbac_cli/tab_guard_extension/`, `tabguard.py` | The Tab Guard Chrome extension and its link to `botrbac` ([docs/tab-guard.md](docs/tab-guard.md#changing-the-extension)) |
@@ -47,19 +47,18 @@ for what you submit: read it, run `scripts/check`, and say in the pull request h
 | `tests/` | The test suite: a fake Drive (`tests/fake_drive.py`) and an in-memory store, no network |
 | `docs/` | User and developer documentation |
 
-The product, the CLI, the repository and the distribution are "Bot RBAC" / `botrbac`. The server's
-import package is still called `scoped_drive_mcp`, the project's first name, and so was the distribution
-before 0.2.0 (`scoped-drive-mcp`; installs made then are listed under that name, and the Terminal hook
-keeps refusing an agent's attempt to uninstall either). They are the same project; please do not rename
-the import package in a pull request.
+The product, the CLI, the repository and the distribution are "Bot RBAC" / `botrbac`. The project's first
+name was `scoped-drive-mcp`: the distribution had it before 0.2.0 (installs made then are listed under that
+name, and the Terminal hook keeps refusing an agent's attempt to uninstall either), and the server's import
+package was `scoped_drive_mcp` up to 0.5.0. Older audits, changelog entries and `evals/` cases still say so.
 
 Start with [docs/architecture.md](docs/architecture.md) for how a tool call travels through the role and
 allowlist checks. Each module's docstring says what it is for.
 
 A page's address does not always name its module. The route table in
-`src/scoped_drive_mcp/dashboard.py` says which function serves each address (for example `/files` is
+`src/botrbac_server/dashboard.py` says which function serves each address (for example `/files` is
 `files_page` in `pages/settings.py`); the Terminal pages and `/api/terminal/*` are registered in
-`src/scoped_drive_mcp/terminal/feature.py`, and the public pages (`/docs`, `/privacy`) in `site_pages.py`. A tab inside a dashboard page is a query
+`src/botrbac_server/terminal/feature.py`, and the public pages (`/docs`, `/privacy`) in `site_pages.py`. A tab inside a dashboard page is a query
 string served by that page's one handler (`/files?tab=allowed`); each Terminal page is an address of its
 own (`/terminal/roles`, `/terminal/activity`), because the Terminal feature adds its routes separately.
 [docs/security.md](docs/security.md) explains what the checks promise.
@@ -112,7 +111,7 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
 
 ### Adding an MCP tool
 
-1. **Write it** in the group's file under `src/scoped_drive_mcp/tools/` (Drive tools in `drive.py`,
+1. **Write it** in the group's file under `src/botrbac_server/tools/` (Drive tools in `drive.py`,
    mailbox tools in `mailbox.py`, and so on), inside that file's `register()`, as `@mcp.tool(...)` over
    `@guarded("<tool name>")`. `guarded` is `policy.require` with the "ask for access" handlers filled
    in, passed to `register()` by `server.create_mcp`; groups that take no `guarded` import `require`
@@ -120,7 +119,7 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
    the audit row. A tool without it, or wrapped for another name, is refused at registration.
 2. **Reach files only through `DriveService`** (or the OneDrive/Notion client the group already uses),
    so the allowlist check runs on every call. Never call Google's client from a tool.
-3. **Give it a level** in `src/scoped_drive_mcp/policy.py`: add the name to `VIEWER_TOOLS` (read),
+3. **Give it a level** in `src/botrbac_server/policy.py`: add the name to `VIEWER_TOOLS` (read),
    `EDITOR_TOOLS` (write) or `ADMIN_TOOLS` (trash). Each level includes the one below it. If a
    connection's switch on the consent page should turn it off, add it to that entry of
    `FEATURE_TOOLS`; if a named file list (role) may use it, to `AGENT_ROLE_TOOLS`.
@@ -190,7 +189,7 @@ These rules are tests (`tests/test_repo_guards.py`): `requirements.txt` matches 
 
 **Adding a dependency.** The package has two lists in `pyproject.toml`, and which one a package goes in
 decides who has to install it. `dependencies` is what every install of `botrbac` gets: only what
-`src/botrbac_cli` imports. Everything `src/scoped_drive_mcp` needs goes in the `server` extra
+`src/botrbac_cli` imports. Everything `src/botrbac_server` needs goes in the `server` extra
 (`uv add --optional server <package>`). `tests/test_packaging_split.py` fails when an import is on the
 wrong side. `uv sync` installs both, through the `site` dependency group, which is also how the hosted
 site gets the server's packages; leave that group as it is.

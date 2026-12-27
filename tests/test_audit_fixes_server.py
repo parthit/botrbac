@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.mcp_oauth import GRANTS_KEY, _features_key
+from botrbac_server.mcp_oauth import GRANTS_KEY, _features_key
 from tests.conftest import OWNER_EMAIL
 from tests.test_multi_user import _mcp
 from tests.test_peer_edit import setup  # noqa: F401
@@ -100,7 +100,7 @@ def _box(app):
 
 @pytest.mark.parametrize("scheme", ["bearer", "bearer_and_x_automation_key"])
 def test_a_saved_key_is_not_carried_to_another_path(app, scheme) -> None:  # noqa: F811
-    from scoped_drive_mcp.bridge import MailboxError
+    from botrbac_server.bridge import MailboxError
 
     box = _box(app)
     with pytest.raises(MailboxError) as exc:

@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from scoped_drive_mcp import policy
-from scoped_drive_mcp.bridge import as_assistant
-from scoped_drive_mcp.external import acting_as
-from scoped_drive_mcp.gmail.client import SCOPES as GMAIL_SCOPES
-from scoped_drive_mcp.pages.common import ROLE_LABELS
-from scoped_drive_mcp.policy import (
+from botrbac_server import policy
+from botrbac_server.bridge import as_assistant
+from botrbac_server.external import acting_as
+from botrbac_server.gmail.client import SCOPES as GMAIL_SCOPES
+from botrbac_server.pages.common import ROLE_LABELS
+from botrbac_server.policy import (
     BOARD_TOOLS,
     CHECKOUT_TOOLS,
     ERROR_ACTIONS,
@@ -32,10 +32,10 @@ from scoped_drive_mcp.policy import (
     WAKEUP_TOOLS,
     complete_error,
 )
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.tool_families import DRIVE, FOLDED, as_called
-from scoped_drive_mcp.tool_families import FAMILIES as SAME_JOB
-from scoped_drive_mcp.tool_listing import (
+from botrbac_server.server import build_app
+from botrbac_server.tool_families import DRIVE, FOLDED, as_called
+from botrbac_server.tool_families import FAMILIES as SAME_JOB
+from botrbac_server.tool_listing import (
     FEATURES,
     PAIRING_TOOLS,
     RECEIVED_TOOLS,

@@ -7,7 +7,7 @@ import pytest
 
 from tests.dash import client, login, mcp_call, post
 
-TEMPLATES = Path(__file__).resolve().parents[1] / "src/scoped_drive_mcp/templates"
+TEMPLATES = Path(__file__).resolve().parents[1] / "src/botrbac_server/templates"
 
 
 @pytest.fixture

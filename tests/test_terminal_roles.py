@@ -12,8 +12,8 @@ from botrbac_cli.patterns import (
     validate,
     validate_all,
 )
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.terminal.roles import BUILTIN, DEFAULT_ROLE, RoleError, TerminalRoles
+from botrbac_server.store import MemoryStore
+from botrbac_server.terminal.roles import BUILTIN, DEFAULT_ROLE, RoleError, TerminalRoles
 from tests import dash
 from tests.terminal_helpers import terminal_app
 

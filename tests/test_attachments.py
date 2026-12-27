@@ -10,11 +10,11 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp.agent_roles import AgentRole
-from scoped_drive_mcp.attachment_route import attachment_download_route
-from scoped_drive_mcp.auth import Principal
-from scoped_drive_mcp.bridge import MAX_BODY_BYTES, Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.bridge.attachments import (
+from botrbac_server.agent_roles import AgentRole
+from botrbac_server.attachment_route import attachment_download_route
+from botrbac_server.auth import Principal
+from botrbac_server.bridge import MAX_BODY_BYTES, Mailbox, MailboxError, as_assistant
+from botrbac_server.bridge.attachments import (
     MAX_ATTACHMENT_BYTES,
     MAX_ATTACHMENTS,
     OVERFLOW_NAME,
@@ -23,8 +23,8 @@ from scoped_drive_mcp.bridge.attachments import (
     clean_filename,
     prepare,
 )
-from scoped_drive_mcp.config import Role
-from scoped_drive_mcp.policy import (
+from botrbac_server.config import Role
+from botrbac_server.policy import (
     ATTACHMENT_READ,
     ATTACHMENT_SEND,
     FEATURES,
@@ -35,7 +35,7 @@ from scoped_drive_mcp.policy import (
     may_call,
     tools_off,
 )
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.store import MemoryStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, post
 from tests.fences import plain
@@ -646,7 +646,7 @@ def test_a_download_link_refuses_when_the_rights_cannot_be_looked_up() -> None:
 
 
 def test_download_links_are_rate_limited_per_address() -> None:
-    from scoped_drive_mcp import attachment_route
+    from botrbac_server import attachment_route
 
     box, link, _ = _paired()
     path, web = _link(box, link)

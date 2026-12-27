@@ -12,11 +12,11 @@ import httpx
 import pytest
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp.ratelimit import allow
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore, PostgresStore, RedisStore
-from scoped_drive_mcp.store import pg_connection as pg_module
-from scoped_drive_mcp.store import redis as redis_module
+from botrbac_server.ratelimit import allow
+from botrbac_server.server import build_app
+from botrbac_server.store import MemoryStore, PostgresStore, RedisStore
+from botrbac_server.store import pg_connection as pg_module
+from botrbac_server.store import redis as redis_module
 from tests.conftest import BASE_URL, OWNER_EMAIL, build_tree, make_settings
 from tests.dash import client, login, post
 from tests.terminal_helpers import bearer as terminal_bearer

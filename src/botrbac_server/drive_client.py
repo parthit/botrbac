@@ -24,7 +24,7 @@ from .config import Settings
 from .observability import upstream_call
 from .request_memo import DRIVE_SIGN_IN, forget, recall
 
-logger = logging.getLogger("scoped_drive_mcp.drive_client")
+logger = logging.getLogger("botrbac_server.drive_client")
 
 # googleapiclient logs a warning with the full request URL before each retry, and a list
 # request's URL holds the search text (`q=`) and file ids. Keep the warning and the

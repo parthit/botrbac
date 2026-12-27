@@ -5,8 +5,8 @@ import re
 
 import pytest
 
-from scoped_drive_mcp.site_markdown import guide_markdown
-from scoped_drive_mcp.site_pages import SITE_PAGES
+from botrbac_server.site_markdown import guide_markdown
+from botrbac_server.site_pages import SITE_PAGES
 from tests.conftest import BASE_URL
 from tests.dash import client
 

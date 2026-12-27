@@ -3,9 +3,9 @@ cannot write there until it is checked in, runs out, or the person releases it."
 
 import pytest
 
-from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.bridge.common import HOLD_MAX, HOLD_MAX_TTL, HOLD_TTL
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.bridge import Mailbox, MailboxError, as_assistant
+from botrbac_server.bridge.common import HOLD_MAX, HOLD_MAX_TTL, HOLD_TTL
+from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login, post
 from tests.mail import READER, SENDER
@@ -247,7 +247,7 @@ def test_an_item_too_deep_to_walk_is_refused_and_not_let_through(world, memstore
     grok, claude = _editor(owner, "Grok Ada"), _editor(owner, "Claude Ada")
     assert _mcp(owner, grok, "checkout", file_id="proj-notes")["isError"] is False
 
-    from scoped_drive_mcp.scope import ScopeGuard
+    from botrbac_server.scope import ScopeGuard
 
     real = ScopeGuard.chain_ids
 
@@ -319,10 +319,10 @@ def test_a_role_without_the_mailbox_is_not_shown_the_holds_note(
 ) -> None:
     """Audit 2026-12-11: a `checked_out` answer carried the holder's note and name, a way
     for another app's text to reach a named role whose owner left messaging off."""
-    from scoped_drive_mcp.auth import Principal, current_principal
-    from scoped_drive_mcp.config import Role
-    from scoped_drive_mcp.policy import PayloadToolError
-    from scoped_drive_mcp.tools.checkouts import write_gate
+    from botrbac_server.auth import Principal, current_principal
+    from botrbac_server.config import Role
+    from botrbac_server.policy import PayloadToolError
+    from botrbac_server.tools.checkouts import write_gate
 
     box, _clock = _box()
     _hold(box, GROK, "folder", ["root"], note="the payroll total is 1,234,567")

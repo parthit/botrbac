@@ -4,14 +4,14 @@ from typing import Any
 
 import pytest
 
-from scoped_drive_mcp.drive_client import (
+from botrbac_server.drive_client import (
     GoogleDriveClient,
     GoogleOwnerDriveClient,
     LazyBotDriveClient,
     check_update_metadata,
 )
-from scoped_drive_mcp.scope import InvalidInputError, OutOfScopeError, ScopeGuard
-from scoped_drive_mcp.service import DriveService
+from botrbac_server.scope import InvalidInputError, OutOfScopeError, ScopeGuard
+from botrbac_server.service import DriveService
 from tests.conftest import BOT_EMAIL, ROOT, make_settings
 
 # ---- shortcuts --------------------------------------------------------------

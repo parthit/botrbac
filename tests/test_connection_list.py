@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from scoped_drive_mcp import mcp_oauth
-from scoped_drive_mcp.mcp_oauth import GRANTS_KEY, McpOAuth
-from scoped_drive_mcp.oauth_keys import _of_key
+from botrbac_server import mcp_oauth
+from botrbac_server.mcp_oauth import GRANTS_KEY, McpOAuth
+from botrbac_server.oauth_keys import _of_key
 from tests.dash import client, login
 from tests.test_mcp_oauth_refusals import (
     OTHER,

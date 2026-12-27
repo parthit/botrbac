@@ -1,4 +1,4 @@
-"""`python -m scoped_drive_mcp`: the same as `botrbac serve`."""
+"""`python -m botrbac_server`: the same as `botrbac serve`."""
 
 import sys
 

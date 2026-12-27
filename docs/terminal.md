@@ -163,7 +163,7 @@ It goes by what each row recorded, and puts a call under **Can't tell** when tha
   could not read) are counted apart and never change.
 
 It covers only what Activity still holds (`TERMINAL_ACTIVITY_DAYS`, `TERMINAL_ACTIVITY_MAX_ROWS`, below), and
-says so when that is less than the days asked for. `src/scoped_drive_mcp/terminal/backtest.py` has the rules.
+says so when that is less than the days asked for. `src/botrbac_server/terminal/backtest.py` has the rules.
 
 Underneath, a role is a list of tool patterns. You only need them (under "Patterns and offline use") for
 tools that are not listed yet or for wider rules:

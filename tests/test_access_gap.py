@@ -6,9 +6,9 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.bridge.common import Access, Assistant
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.bridge import Mailbox, MailboxError, as_assistant
+from botrbac_server.bridge.common import Access, Assistant
+from botrbac_server.store import MemoryStore
 from tests.conftest import OWNER_EMAIL as ME
 from tests.dash import client, csrf, login, post
 from tests.mail import self_pair

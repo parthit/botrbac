@@ -3,10 +3,10 @@ import json
 import pytest
 from mcp.server.fastmcp.exceptions import ToolError
 
-from scoped_drive_mcp.audit import audit
-from scoped_drive_mcp.auth import Principal, current_principal
-from scoped_drive_mcp.config import Role
-from scoped_drive_mcp.policy import (
+from botrbac_server.audit import audit
+from botrbac_server.auth import Principal, current_principal
+from botrbac_server.config import Role
+from botrbac_server.policy import (
     ADMIN_TOOLS,
     EDITOR_TOOLS,
     GUEST_TOOLS,
@@ -17,7 +17,7 @@ from scoped_drive_mcp.policy import (
     is_allowed,
     require,
 )
-from scoped_drive_mcp.server import UnguardedToolError, create_mcp
+from botrbac_server.server import UnguardedToolError, create_mcp
 from tests.conftest import offered
 
 VALID_ARGS = {
@@ -402,7 +402,7 @@ async def test_a_tool_put_into_the_manager_directly_is_neither_listed_nor_callab
 
 def test_every_tool_has_words_for_the_activity_page() -> None:
     """Without an entry Activity falls back to "used <item>": say what the tool does."""
-    from scoped_drive_mcp.humanize import _TOOL_TEXT
+    from botrbac_server.humanize import _TOOL_TEXT
 
     every = set().union(*ROLE_TOOLS.values())
     missing = sorted(every - set(_TOOL_TEXT))

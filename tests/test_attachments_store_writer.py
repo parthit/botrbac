@@ -9,14 +9,14 @@ import threading
 
 import pytest
 
-from scoped_drive_mcp.bridge import Assistant, Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.bridge.attachments import (
+from botrbac_server.bridge import Assistant, Mailbox, MailboxError, as_assistant
+from botrbac_server.bridge.attachments import (
     ATTACHMENT_BYTES_PER_DAY,
     AttachmentRights,
     _download_key,
 )
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.store.wrappers import SignedStore, signing_key
+from botrbac_server.store import MemoryStore
+from botrbac_server.store.wrappers import SignedStore, signing_key
 from tests.mail import self_pair
 
 KEY = base64.urlsafe_b64encode(bytes(range(32))).decode()

@@ -8,11 +8,11 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from scoped_drive_mcp.connections import GOOGLE_DRIVE
-from scoped_drive_mcp.drop_storage import BlobBudget
-from scoped_drive_mcp.oauth import GoogleOAuthClient
-from scoped_drive_mcp.pages.common import browse_href, normalize_page_token
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.connections import GOOGLE_DRIVE
+from botrbac_server.drop_storage import BlobBudget
+from botrbac_server.oauth import GoogleOAuthClient
+from botrbac_server.pages.common import browse_href, normalize_page_token
+from botrbac_server.store import MemoryStore
 from tests.conftest import OWNER_EMAIL, make_settings
 from tests.dash import client, csrf, login, mcp_call
 
@@ -27,7 +27,7 @@ def _settings(**overrides):
 
 
 with_picker = pytest.mark.parametrize("p2_settings", [_settings(**PICKER_KEYS)], ids=["picker"])
-UI_JS = Path(__file__).resolve().parents[1] / "src/scoped_drive_mcp/templates/ui.js"
+UI_JS = Path(__file__).resolve().parents[1] / "src/botrbac_server/templates/ui.js"
 
 
 @pytest.fixture
@@ -180,7 +180,7 @@ def test_browse_sends_opaque_page_token(owner_c, monkeypatch) -> None:
         return original(self, q, fields, page_size, None)
 
     monkeypatch.setattr(FakeDrive, "list_files", wrapped)
-    monkeypatch.setattr("scoped_drive_mcp.dashboard.BROWSE_PAGE_SIZE", 1)
+    monkeypatch.setattr("botrbac_server.dashboard.BROWSE_PAGE_SIZE", 1)
     token = "Cjx~!*|token"
     page = owner_c.get("/files", params={"folder": "root", "page": token})
     assert page.status_code == 200
@@ -233,7 +233,7 @@ def test_request_page_picker_approves_an_unopened_file(owner_c) -> None:
 
 
 def test_browse_previous_and_next(owner_c, monkeypatch) -> None:
-    monkeypatch.setattr("scoped_drive_mcp.dashboard.BROWSE_PAGE_SIZE", 1)
+    monkeypatch.setattr("botrbac_server.dashboard.BROWSE_PAGE_SIZE", 1)
     first = owner_c.get("/files")
     assert first.status_code == 200
     assert 'aria-disabled="true">Previous' in first.text
@@ -282,7 +282,7 @@ def test_picker_session_hidden_until_configured(owner_c) -> None:
 @with_picker
 def test_picker_session_returns_access_token_not_refresh(owner_c, monkeypatch) -> None:
     monkeypatch.setattr(
-        "scoped_drive_mcp.dashboard.refresh_access_token",
+        "botrbac_server.dashboard.refresh_access_token",
         lambda *_args, **_kwargs: "ya29-test-token",
     )
     body = owner_c.get("/picker/session")
@@ -299,7 +299,7 @@ def test_picker_session_returns_access_token_not_refresh(owner_c, monkeypatch) -
 def test_picker_session_refuses_a_request_another_site_made(owner_c, monkeypatch, site) -> None:
     asked = []
     monkeypatch.setattr(
-        "scoped_drive_mcp.dashboard.refresh_access_token",
+        "botrbac_server.dashboard.refresh_access_token",
         lambda *_args, **_kwargs: asked.append(1) or "ya29-test-token",
     )
     denied = owner_c.get("/picker/session", headers={"sec-fetch-site": site})
@@ -313,7 +313,7 @@ def test_picker_session_refuses_a_request_another_site_made(owner_c, monkeypatch
 @pytest.mark.parametrize("site", ["same-origin", "none"])
 def test_picker_session_serves_this_sites_own_requests(owner_c, monkeypatch, site) -> None:
     monkeypatch.setattr(
-        "scoped_drive_mcp.dashboard.refresh_access_token",
+        "botrbac_server.dashboard.refresh_access_token",
         lambda *_args, **_kwargs: "ya29-test-token",
     )
     body = owner_c.get("/picker/session", headers={"sec-fetch-site": site})

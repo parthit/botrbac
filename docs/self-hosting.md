@@ -241,7 +241,7 @@ disconnect them. Each card shows the date the connection ends: 30 days after you
 often it is used. After that the assistant has to be approved again.
 
 Other OAuth clients: the server only accepts the sign-in return addresses (redirect URLs) of the
-assistants above, plus a few more, listed in `ALLOWED_REDIRECT_URIS` in `src/scoped_drive_mcp/mcp_oauth.py`.
+assistants above, plus a few more, listed in `ALLOWED_REDIRECT_URIS` in `src/botrbac_server/mcp_oauth.py`.
 Adding another one is a code change: a developer adds its exact callback there and redeploys, or
 [open an issue](https://github.com/parthit/botrbac/issues/new/choose) naming the assistant.
 
@@ -367,7 +367,7 @@ given commit, install `"botrbac[server] @ git+https://github.com/parthit/botrbac
 | `--env-file FILE` | The settings file to read or write. Default: `.env` in the current folder, when there is one and it is a plain file that is yours and that nobody else can change; the command then prints that file's full path, because it decides who the admin is (`OWNER_EMAIL`). A variable set in the environment wins over the file. |
 | `--host`, `--port` | Where to listen. Default `127.0.0.1:8000`: this computer only. |
 
-`python -m scoped_drive_mcp` is the same command.
+`python -m botrbac_server` is the same command.
 
 **Beyond your own computer.** `botrbac serve` speaks plain http and keeps data in memory unless you set
 `DATABASE_URL` (Postgres) or the Upstash Redis pair. To let anyone else reach it, put an https proxy in
@@ -389,15 +389,15 @@ project, and what to do about each:
 | The version of `botrbac` the installer installs | `TERMINAL_INSTALL_REF`, or automatic on Vercel | See [terminal-reference.md](terminal-reference.md#which-version-gets-installed). A Vercel deployment built from the repository in `SOURCE_REPO_URL` pins the installer to the commit it runs. A fork that leaves `SOURCE_REPO_URL` unset is not pinned unless you set `TERMINAL_INSTALL_REF` to an upstream tag or commit |
 | The site a computer logs in to | `APP_BASE_URL` | Nothing extra. `/terminal/install.sh`, `/terminal/setup.md` and the **Terminal** page carry your `APP_BASE_URL`, so `botrbac login --server <your site>` is what people run. The CLI's built-in default is `https://botrbac.com`: someone who types a bare `botrbac login` reaches that site, not yours, so point people at your Terminal page or have them set `BOTRBAC_SERVER` |
 | Who to write to | `CONTACT_EMAIL` | Set it to show a contact address in the footer and on the About page, the FAQ, the privacy policy and the terms, and in `/.well-known/security.txt` and the site's structured data |
-| The public guides, FAQ and About page | `src/scoped_drive_mcp/site_pages.py` and `templates/site/` | They describe Bot RBAC itself and are written for botrbac.com. Edit them if your copy differs, or remove a page from `SITE_PAGES` ([public pages and search engines](#public-pages-and-search-engines)) |
-| Privacy policy and terms | `src/scoped_drive_mcp/templates/privacy.html`, `terms.html` | Read them and edit them to describe how you run your copy |
-| Assistants allowed to connect | `ALLOWED_REDIRECT_URIS` in `src/scoped_drive_mcp/mcp_oauth.py` | Only if you add an assistant that is not listed ([step 6](#6-connect-an-assistant)) |
+| The public guides, FAQ and About page | `src/botrbac_server/site_pages.py` and `templates/site/` | They describe Bot RBAC itself and are written for botrbac.com. Edit them if your copy differs, or remove a page from `SITE_PAGES` ([public pages and search engines](#public-pages-and-search-engines)) |
+| Privacy policy and terms | `src/botrbac_server/templates/privacy.html`, `terms.html` | Read them and edit them to describe how you run your copy |
+| Assistants allowed to connect | `ALLOWED_REDIRECT_URIS` in `src/botrbac_server/mcp_oauth.py` | Only if you add an assistant that is not listed ([step 6](#6-connect-an-assistant)) |
 | Links in the docs and README | the `docs/` folder | They point at the original repository. Change them only if your docs differ |
 
 ## Public pages and search engines
 
 Anyone can read these without signing in: the home page, `/privacy`, `/terms`, the guides under `/docs`,
-`/faq` and `/about`. One list, `SITE_PAGES` in `src/scoped_drive_mcp/site_pages.py`, says which guides
+`/faq` and `/about`. One list, `SITE_PAGES` in `src/botrbac_server/site_pages.py`, says which guides
 exist; the routes, `/sitemap.xml`, `/robots.txt` and each page's canonical address and structured data are
 built from it.
 

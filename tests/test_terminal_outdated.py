@@ -6,7 +6,7 @@ import re
 import pytest
 
 from botrbac_cli import api, main, policy, state, versions
-from scoped_drive_mcp.terminal import feature
+from botrbac_server.terminal import feature
 from tests import dash
 from tests.conftest import BASE_URL
 from tests.terminal_helpers import (

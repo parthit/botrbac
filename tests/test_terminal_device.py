@@ -5,14 +5,14 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.terminal.device import (
+from botrbac_server.store import MemoryStore
+from botrbac_server.terminal.device import (
     POLL_INTERVAL,
     DeviceError,
     Terminals,
     normalize_user_code,
 )
-from scoped_drive_mcp.terminal.roles import TerminalRoles
+from botrbac_server.terminal.roles import TerminalRoles
 from tests import dash
 from tests.conftest import OWNER_EMAIL, FakeClock
 from tests.terminal_helpers import DEVICE_GRANT, connect_terminal, terminal_app
@@ -225,7 +225,7 @@ def test_terminal_actions(world, memstore, oauth) -> None:
 
 
 def test_rate_limits(world, memstore, oauth, monkeypatch) -> None:
-    from scoped_drive_mcp.terminal import feature
+    from botrbac_server.terminal import feature
 
     monkeypatch.setattr(feature, "TOKEN_LIMIT", 2)
     monkeypatch.setattr(feature, "APPROVE_LIMIT", 1)
@@ -311,7 +311,7 @@ def test_an_edit_racing_a_disconnect_does_not_bring_the_terminal_back() -> None:
 
 
 def test_device_lookups_are_throttled(world, memstore, oauth, monkeypatch) -> None:
-    from scoped_drive_mcp.terminal import feature
+    from botrbac_server.terminal import feature
 
     monkeypatch.setattr(feature, "LOOKUP_LIMIT", 1)
     c = dash.client(terminal_app(world, memstore, oauth))

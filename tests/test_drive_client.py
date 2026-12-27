@@ -12,7 +12,7 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.errors import HttpError
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp.drive_client import (
+from botrbac_server.drive_client import (
     DRIVE_RETRIES,
     DRIVE_TIMEOUT_SECONDS,
     SIMPLE_UPLOAD_BYTES,

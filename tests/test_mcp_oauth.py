@@ -15,11 +15,11 @@ from urllib.parse import parse_qs, urlparse
 import itsdangerous
 import pytest
 
-from scoped_drive_mcp import mcp_oauth as mcp_oauth_module
-from scoped_drive_mcp import ratelimit
-from scoped_drive_mcp.config import Settings
-from scoped_drive_mcp.humanize import describe
-from scoped_drive_mcp.mcp_oauth import (
+from botrbac_server import mcp_oauth as mcp_oauth_module
+from botrbac_server import ratelimit
+from botrbac_server.config import Settings
+from botrbac_server.humanize import describe
+from botrbac_server.mcp_oauth import (
     ACCESS_TTL,
     ALLOWED_REDIRECT_URIS,
     CLIENTS_KEY,
@@ -30,9 +30,9 @@ from scoped_drive_mcp.mcp_oauth import (
     OAuthGrant,
     done_redirect,
 )
-from scoped_drive_mcp.pages.common import SECURE_SESSION_COOKIE as SESSION_COOKIE
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.pages.common import SECURE_SESSION_COOKIE as SESSION_COOKIE
+from botrbac_server.server import build_app
+from botrbac_server.store import MemoryStore
 from tests.conftest import BASE_URL, OWNER_EMAIL, SESSION_SECRET, TOKENS, make_settings, offered
 from tests.dash import MCP_HEADERS, client, login, pending_consent_id, post
 

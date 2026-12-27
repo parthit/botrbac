@@ -2,9 +2,9 @@
 
 import json
 
-from scoped_drive_mcp.bridge import Assistant, Mailbox, as_assistant
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.tools.instructions import MAILBOX_INSTRUCTIONS, WATCH_MAIL
+from botrbac_server.bridge import Assistant, Mailbox, as_assistant
+from botrbac_server.store import MemoryStore
+from botrbac_server.tools.instructions import MAILBOX_INSTRUCTIONS, WATCH_MAIL
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, login
 from tests.mail import READER, SENDER, THIRD, cross_pair, self_pair
@@ -98,7 +98,7 @@ def test_any_tool_call_carries_the_notice_until_the_mail_is_read(world, memstore
 def test_an_app_with_its_mailbox_off_is_not_told(world, memstore, oauth, monkeypatch) -> None:
     _, owner, grok, claude = _two_apps(world, memstore, oauth)
     _mcp(owner, grok, "send_message", body="hello")
-    from scoped_drive_mcp import server
+    from botrbac_server import server
 
     real = server.may_call_now
     monkeypatch.setattr(server, "may_call_now", lambda p, t: t != "check_messages" and real(p, t))

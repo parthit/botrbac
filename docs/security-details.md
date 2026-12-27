@@ -882,7 +882,7 @@ Audit rows are **hash-chained** per computer (`src/botrbac_cli/chain.py`): `seq`
 processes sharing `audit.db` never reuse one. The server recomputes each hash over the raw row before
 anything is dropped or capped, compares it with the last `(seq, row_hash)` it accepted from that terminal,
 and marks the stored row `ok`, `gap`, `fork` or `unchained`
-(`src/scoped_drive_mcp/terminal/integrity.py`). It returns a checkpoint `{terminal_id, seq, row_hash, ts}`
+(`src/botrbac_server/terminal/integrity.py`). It returns a checkpoint `{terminal_id, seq, row_hash, ts}`
 signed with the policy key (a `kind` field keeps it from being taken for a policy), which `botrbac verify`
 checks against the pinned key and the local chain. This makes deletion, reordering and edits of rows
 detectable once the server or a checkpoint has seen them. It does not make rows true: code running as the
@@ -919,7 +919,7 @@ or fragment, and not an IP address; every address the name resolves to must be p
 loopback, link-local, site-local, multicast, reserved, documentation or carrier-grade NAT ranges, and
 no NAT64, 6to4 or Teredo address, which carries an IPv4 address inside it), checked at save and again at each
 delivery, and the connection goes to the address that was checked, with the certificate checked against
-the name (`src/scoped_drive_mcp/wake.py`). A host that is refused gets one answer on the form and
+the name (`src/botrbac_server/wake.py`). A host that is refused gets one answer on the form and
 on the page, whether its name did not resolve or resolved to a private address; only the server log
 says which. The form is CSRF-checked and the setting is signed in the store.
 The secret is random, shown once (on a `no-store` page), and stored encrypted with a key derived from

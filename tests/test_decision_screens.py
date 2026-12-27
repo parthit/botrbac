@@ -1,7 +1,7 @@
 """What the decision screens show before their buttons: labelled rows on a service's card,
 and the optional switches on the consent page."""
 
-from scoped_drive_mcp.connections import CONNECTIONS, GMAIL, twitter_connection
+from botrbac_server.connections import CONNECTIONS, GMAIL, twitter_connection
 from tests.dash import client, login
 from tests.test_mcp_oauth import GROK, auth_params, register
 
@@ -37,9 +37,9 @@ def test_optional_switches_are_shown_and_start_unticked(p2_app) -> None:
 def test_a_request_says_who_gets_the_item_and_how_to_take_it_back() -> None:
     from pathlib import Path
 
-    import scoped_drive_mcp
+    import botrbac_server
 
-    page = (Path(scoped_drive_mcp.__file__).parent / "templates" / "request.html").read_text()
+    page = (Path(botrbac_server.__file__).parent / "templates" / "request.html").read_text()
     block = page[
         page.index('id="approve-outcome"') : page.index("</dl>", page.index("approve-outcome"))
     ]

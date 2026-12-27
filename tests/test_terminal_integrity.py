@@ -12,9 +12,9 @@ from botrbac_cli.api import Api
 from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
 from botrbac_cli.sync import sync
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.terminal.feature import TerminalFeature
-from scoped_drive_mcp.terminal.ingest import TerminalActivity
+from botrbac_server.store import MemoryStore
+from botrbac_server.terminal.feature import TerminalFeature
+from botrbac_server.terminal.ingest import TerminalActivity
 from tests import dash
 from tests.conftest import BASE_URL, OWNER_EMAIL
 from tests.terminal_helpers import FakeApi, bearer, connect_terminal, http_client, terminal_app
@@ -408,8 +408,8 @@ def test_verify_allows_rows_pruned_after_sending(monkeypatch) -> None:
 
 
 def test_a_forged_huge_seq_does_not_poison_the_chain() -> None:
-    from scoped_drive_mcp.store import MemoryStore
-    from scoped_drive_mcp.terminal import integrity
+    from botrbac_server.store import MemoryStore
+    from botrbac_server.terminal import integrity
 
     chains = integrity.Chains(MemoryStore())
     rows = []
