@@ -819,6 +819,23 @@ def test_a_card_set_up_but_lost_on_the_way_can_be_had_again(ready, world_link, m
     assert refused(card(c, token, purchase))["error"] == "link_card_given"
 
 
+def test_a_card_lost_on_the_way_and_changed_since_is_not_given(ready, world_link) -> None:
+    c, token = ready
+    purchase = approved(c, token, world_link)
+    world_link.issues = True
+    world_link.fail["card"] = LinkApiError(0, "unreachable")
+    assert refused(card(c, token, purchase))["error"] == "link_unavailable"
+    del world_link.fail["card"]
+    world_link.requests["spr_1"]["status"] = "submitted"
+    # The next reads: first as asked for, then the card of a different purchase.
+    world_link.during["card"] = lambda: world_link.change.update(amount=9999)
+    said = refused(card(c, token, purchase))
+    assert said["error"] == "link_mismatch" and NUMBER not in json.dumps(said)
+    world_link.change.clear()
+    again = refused(card(c, token, purchase))
+    assert NUMBER not in json.dumps(again)
+
+
 def test_a_card_link_set_up_and_does_not_give_is_said(ready, world_link) -> None:
     c, token = ready
     purchase = approved(c, token, world_link)
@@ -1045,6 +1062,36 @@ def test_saving_limits_does_not_undo_a_pause(ready) -> None:
         service(c).save_settings(before)  # a form that had read them just before the pause
         assert service(c).settings().paused is True
     assert refused(buy(c, token))["error"] == "link_paused"
+
+
+def test_a_pause_during_a_resume_wins(ready, monkeypatch) -> None:
+    c, token = ready
+    do_pause(c)
+    link = service(c)
+    original = link.save_settings
+
+    def slow(settings):
+        # The resume has read what is paused. Someone presses Pause before it is through.
+        monkeypatch.setattr(link, "save_settings", original)
+        link.pause(True)
+        original(settings)
+
+    with as_actor(OWNER_EMAIL):
+        monkeypatch.setattr(link, "save_settings", slow)
+        assert link.pause(False) is True
+        assert link.settings().paused is True
+    assert refused(buy(c, token))["error"] == "link_paused"
+    c.post("/link/pause", data={"csrf": csrf(c, "/link"), "to": "resume"})
+    ok(buy(c, token))
+
+
+def test_a_pause_from_before_marks_had_names_can_be_ended(ready) -> None:
+    c, token = ready
+    with as_actor(OWNER_EMAIL):
+        service(c).store.hset("link:marks", "all:pause", "1")
+    assert refused(buy(c, token))["error"] == "link_paused"
+    c.post("/link/pause", data={"csrf": csrf(c, "/link"), "to": "resume"})
+    ok(buy(c, token))
 
 
 def test_lost_limits_are_not_replaced_by_open_ones(ready, world_link) -> None:
@@ -1458,3 +1505,40 @@ def test_a_slow_link_does_not_hold_the_page_with_the_pause_button(
     assert opened() == 2
     monkeypatch.setattr(link_module, "PAGE_SECONDS", -1)  # the first call took too long
     assert opened() == 1
+
+
+def test_the_page_does_not_wait_out_another_call_that_holds_the_token(
+    ready, world_link, oauth, monkeypatch
+) -> None:
+    c, token = ready
+    ok(buy(c, token))
+    world_link.tokens = set()
+    link = service(c)
+    slept: list[float] = []
+    link.sleep = slept.append
+    with as_actor(OWNER_EMAIL):
+        link.store.set(link_module.REFRESH_LOCK_KEY, "another", ex=30)
+    monkeypatch.setattr(link_module, "PAGE_SECONDS", 1.0)
+    assert "Pause all" in c.get("/link").text
+    assert slept == [0.2, 0.4, 0.8] and oauth.refreshed == []
+    # A call from an assistant still waits the whole time.
+    slept.clear()
+    asked = refused(buy(c, token, amount="3"))
+    assert asked["error"] == "link_unavailable" and tuple(slept) == link_module.REFRESH_WAITS
+
+
+def test_calls_to_link_end_with_the_page(monkeypatch) -> None:
+    seen: list[float] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"]["read"])
+        return httpx.Response(200, json={"id": "spr_1"})
+
+    api = http(monkeypatch, answer)
+    api.request("spr_1")
+    with link_client.within(3):
+        api.request("spr_1")
+    with link_client.within(-1):
+        api.request("spr_1")
+    api.request("spr_1")
+    assert seen[0] == seen[3] == 20 and 2 < seen[1] <= 3 and seen[2] == link_client.LEAST_SECONDS

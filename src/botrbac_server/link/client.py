@@ -16,6 +16,9 @@ import hashlib
 import re
 import secrets
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import urlencode, urlsplit
@@ -205,6 +208,28 @@ class LinkOAuth:
             return False
 
 
+# When the page being built should stop waiting for Link (time.monotonic), if there is one.
+_ENDS: ContextVar[float | None] = ContextVar("link_ends", default=None)
+# A call that is started gets at least this long.
+LEAST_SECONDS = 0.5
+
+
+@contextmanager
+def within(seconds: float) -> Iterator[None]:
+    """Calls to Link's API, and waits for another call's token, end by then."""
+    before = _ENDS.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _ENDS.reset(before)
+
+
+def time_left() -> float | None:
+    """Seconds until `within` ends, or None where nothing is waiting."""
+    ends = _ENDS.get()
+    return None if ends is None else ends - time.monotonic()
+
+
 class LinkApi(Protocol):
     def create(self, body: dict[str, Any]) -> dict[str, Any]: ...
     def request(self, request_id: str, card: bool = False) -> dict[str, Any]: ...
@@ -220,6 +245,7 @@ class HttpLinkApi:
     """Link's API with one person's access token. Redirects are never followed."""
 
     def __init__(self, access_token: str, timeout: float = 20) -> None:
+        self._timeout = timeout
         self._client = httpx.Client(
             base_url=API_BASE,
             headers={"Authorization": f"Bearer {access_token}"},
@@ -233,7 +259,11 @@ class HttpLinkApi:
 
     def _send(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         try:
-            resp = self._client.request(method, path, **kwargs)
+            left = time_left()
+            timeout = self._timeout
+            if left is not None:
+                timeout = min(timeout, max(left, LEAST_SECONDS))
+            resp = self._client.request(method, path, timeout=timeout, **kwargs)
         except httpx.HTTPError:
             raise LinkApiError(0, "unreachable") from None
         try:
