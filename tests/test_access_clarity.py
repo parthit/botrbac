@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from scoped_drive_mcp.access import DENIAL_WINDOW
+from botrbac_server.access import DENIAL_WINDOW
 from tests.conftest import BASE_URL, EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.test_multi_user import _app, _grok
@@ -149,7 +149,7 @@ def test_remove_json_message_is_truthful_too(c) -> None:
 
 
 def test_remove_does_not_claim_unreachable_when_drive_lookup_fails(c, monkeypatch) -> None:
-    from scoped_drive_mcp.grants import GrantService
+    from botrbac_server.grants import GrantService
 
     post(c, "/grant", file_id="proj-notes")
 
@@ -355,8 +355,8 @@ def test_shortcut_target_in_allowed_folder_shows_via_folder(c) -> None:
 
 def test_denial_records_expire_with_the_window() -> None:
     """Denial records must not pile up: each is stored with DENIAL_WINDOW as its TTL."""
-    from scoped_drive_mcp.access import DENIED, AccessRequests
-    from scoped_drive_mcp.store import MemoryStore, PrefixedStore
+    from botrbac_server.access import DENIED, AccessRequests
+    from botrbac_server.store import MemoryStore, PrefixedStore
 
     class Spy(MemoryStore):
         def __init__(self) -> None:
@@ -388,7 +388,7 @@ def test_denial_records_expire_with_the_window() -> None:
 def test_search_stops_guessing_when_the_lookup_budget_runs_out(c, monkeypatch) -> None:
     """A search page makes a bounded number of folder lookups. Past that, a row says to
     open its folder rather than claiming "Not allowed" when a folder may allow it."""
-    import scoped_drive_mcp.dashboard as dashboard_module
+    import botrbac_server.dashboard as dashboard_module
 
     assert post(c, "/grant", file_id="proj").status_code == 303
     monkeypatch.setattr(dashboard_module, "SEARCH_LOOKUPS", 0)

@@ -2,8 +2,8 @@
 
 import pytest
 
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import (
+from botrbac_server.server import build_app
+from botrbac_server.store import (
     ACCOUNT_BOUND,
     ACCOUNT_CHANGED,
     ACCOUNT_NO_ID,
@@ -17,7 +17,7 @@ from scoped_drive_mcp.store import (
     TenantDirectory,
     signing_key,
 )
-from scoped_drive_mcp.store.wrappers import PrefixedStore, signs
+from botrbac_server.store.wrappers import PrefixedStore, signs
 from tests.conftest import EVE, OWNER_EMAIL, make_settings
 from tests.dash import client, connect_drive, csrf, login, sign_in
 from tests.test_multi_user import _app, as_actor
@@ -654,7 +654,7 @@ def test_ending_one_addresss_sessions_leaves_the_others() -> None:
 
 
 def test_the_session_list_is_bounded_and_drops_expired_entries(monkeypatch) -> None:
-    from scoped_drive_mcp.store import tenancy
+    from botrbac_server.store import tenancy
 
     directory, raw = _directory()
     directory.remember_user(EVE)
@@ -752,7 +752,7 @@ def test_a_binding_from_before_the_key_id_is_kept_and_gets_the_id() -> None:
     directory = _with_key(raw, "k" * 44)
     store = directory.store
     # As written before this version: the digest alone.
-    from scoped_drive_mcp.store.tenancy import _account_id_digest
+    from botrbac_server.store.tenancy import _account_id_digest
 
     store.set(f"acct:sub:{EVE}", _account_id_digest("111"))
     assert directory.bind_account_id(EVE, "222") == ACCOUNT_CHANGED
@@ -765,7 +765,7 @@ def test_a_binding_from_before_the_key_id_is_kept_and_gets_the_id() -> None:
 def test_an_old_style_binding_after_a_key_change_frees_only_the_admin() -> None:
     raw = MemoryStore()
     old = _with_key(raw, "k" * 44)
-    from scoped_drive_mcp.store.tenancy import _account_id_digest
+    from botrbac_server.store.tenancy import _account_id_digest
 
     for email in (EVE, OWNER_EMAIL):
         old.store.set(f"acct:sub:{email}", _account_id_digest("111"))

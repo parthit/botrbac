@@ -20,7 +20,7 @@ import time
 
 import pytest
 
-from botrbac_cli import agents, chain, coverage, policy, shell, signing, state
+from botrbac_cli import agents, chain, coverage, policy, signing, state
 from botrbac_cli.api import Api, disconnected
 from botrbac_cli.main import build_parser, main
 from botrbac_cli.queue import AuditQueue
@@ -130,12 +130,13 @@ def test_doctor_carries_on_when_the_website_times_out(connected, monkeypatch, ca
 
 
 def test_a_fresh_gateway_entry_is_not_called_old_without_botrbac_on_path(home, monkeypatch, capsys):
-    monkeypatch.setattr(shell.shutil, "which", lambda _name: None)
+    monkeypatch.setenv("PATH", "/nowhere")
     path = home / ".cursor" / "mcp.json"
     assert main(["add-gateway", "--agent", "cursor"]) == 0
     entry = json.loads(path.read_text())["mcpServers"]["botrbac"]
     # -P keeps the agent's folder off sys.path (red team 2026-12-17).
-    assert entry["command"] == sys.executable and entry["args"][:4] == [
+    assert entry["command"] == sys.executable and entry["args"][:5] == [
+        "-E",
         "-P",
         "-m",
         "botrbac_cli",

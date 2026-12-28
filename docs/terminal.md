@@ -89,8 +89,8 @@ terminal. The same steps can be done by hand. Each way ends with you approving o
   2. `botrbac login`. Open the link it prints, check the code matches, pick a role and approve. It connects
      to `https://botrbac.com` unless you give `--server URL` or set `BOTRBAC_SERVER`; the setup steps show
      the right command for the site you are on.
-  3. `claude mcp add --scope user botrbac -- botrbac --home ~/.config/botrbac gateway` for Claude Code, or `botrbac add-gateway --agent cursor`
-     (also `codex`, `gemini`), which adds the gateway to that agent's file in your home directory, keeps the
+  3. `botrbac add-gateway --agent claude-code` (it runs `claude mcp add`; run again, it says whether the entry is right), or `--agent cursor`, `codex` or
+     `gemini`, which adds the gateway to that agent's file in your home directory, keeps the
      other servers and a backup, and does nothing when it is already there.
 
 Then put MCP servers behind the gateway so their tools follow the role:
@@ -118,6 +118,7 @@ asks you for the right thing:
 | `botrbac does not check …` / `could not read this command` … "no role change is needed" | The command uses `$(…)` outside single quotes, a loop, a heredoc or similar, which a role with `cmd/` patterns cannot check. | Nothing on the site: the agent runs it again as plain commands. |
 | `not logged in` / `offline for more than N days` / `this session was revoked` … "Every tool is blocked until that is fixed" | No usable login, policy or session. | `botrbac login`, `botrbac sync`, or a new run. A wider role changes nothing. |
 | `… does not go through the botrbac gateway` | An unguarded server, with the hook's `--block-unguarded`. | You run `botrbac wrap` (an agent may not change its own MCP settings). |
+| `a server called botrbac here does not run the botrbac gateway` | A file defines a server called `botrbac` that is not [the real one](terminal-reference.md#which-server-is-the-real-gateway). If you did not write it, it may be trying to get past your role. | Look at the file it names, then do what the message says. |
 
 The audit row's reason, which **Activity** reads, is unchanged.
 
@@ -162,7 +163,7 @@ It goes by what each row recorded, and puts a call under **Can't tell** when tha
   could not read) are counted apart and never change.
 
 It covers only what Activity still holds (`TERMINAL_ACTIVITY_DAYS`, `TERMINAL_ACTIVITY_MAX_ROWS`, below), and
-says so when that is less than the days asked for. `src/scoped_drive_mcp/terminal/backtest.py` has the rules.
+says so when that is less than the days asked for. `src/botrbac_server/terminal/backtest.py` has the rules.
 
 Underneath, a role is a list of tool patterns. You only need them (under "Patterns and offline use") for
 tools that are not listed yet or for wider rules:
@@ -279,7 +280,7 @@ missing program.
 | Command | |
 | --- | --- |
 | `botrbac login [--server URL] [--new-key]` | Connect this computer (device code approved on the website; default `https://botrbac.com`). A server whose role-signing key differs from the one this computer trusts is refused; `--new-key` accepts it after you confirm at the keyboard, and refuses to run through an agent |
-| `botrbac add-gateway --agent A` | Add the gateway to Cursor's, Codex's or Gemini CLI's config (others kept, backed up) |
+| `botrbac add-gateway --agent A` | Add the gateway to Claude Code's (by `claude mcp add`), Cursor's, Codex's or Gemini CLI's config (others kept, backed up) |
 | `botrbac status` | Account, role, policy age, rows waiting, current session. Without a saved role it says that every tool is blocked. `--json` prints one JSON object (`"policy_age_seconds": null` without a saved role; `"fix"` names the command to run when there is one); exit code 1 when not logged in or disconnected on the website (`"disconnected": true`) |
 | `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns. `--json` prints `{"role", "narrowed_to", "roles": [{"id", "name", "patterns", "this_computer"}]}` with every pattern of every role, or `{"error": "not_logged_in"\|"no_policy"\|"no_such_role", …}` with exit code 1 |
 | `botrbac servers add/remove/list [--url U]` | The MCP servers the gateway sits in front of. `add` does not replace a server that is already there. `list --json` prints `{"servers": [{"name", "url"}, {"name", "command", "args"}]}` |

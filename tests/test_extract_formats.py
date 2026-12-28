@@ -13,8 +13,8 @@ import zipfile
 
 import pytest
 
-from scoped_drive_mcp import extract_legacy, extract_ooxml
-from scoped_drive_mcp.extract import (
+from botrbac_server import extract_legacy, extract_ooxml
+from botrbac_server.extract import (
     Extracted,
     ExtractError,
     clean_text,

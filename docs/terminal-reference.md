@@ -153,9 +153,9 @@ top of `src/botrbac_cli/agents.py` has the details):
   sends `file_path`, checked as `cursor/Read` (the file's content in the payload is never read or kept);
   the MCP event sends `tool_name`, `tool_input` as a JSON string, and the server's `url` or `command` but
   not its name, so the server is named after the url's host or the command's program (`npx -y
-  @modelcontextprotocol/server-github` is `server-github`), and only a server whose command is the gateway's own
-  (`botrbac gateway`) is treated as the gateway; one merely called `botrbac` is checked as
-  `botrbac-upstream/<tool>`. Cursor reads the answer from stdout, `{"permission": "allow"}` or `{"permission": "deny",
+  @modelcontextprotocol/server-github` is `server-github`), and only a server whose command is the
+  [real gateway's](#which-server-is-the-real-gateway) is treated as the gateway; one merely called `botrbac` is
+  checked as `botrbac-upstream/<tool>`. Cursor reads the answer from stdout, `{"permission": "allow"}` or `{"permission": "deny",
   "user_message": …, "agent_message": …}`, so `botrbac check --agent cursor` always prints JSON and exits
   0. Cursor lets an action go ahead when a hook crashes unless the entry has `failClosed`, which the
   installer sets. If your Cursor version ignores `failClosed`, a missing botrbac lets calls through.
@@ -338,13 +338,42 @@ its hook runs out of the time they give it, 60 seconds or so, and the check ends
 The hook command uses botrbac's full path. If that file is removed, the agent cannot run the hook, and most
 agents (Claude Code included) then let the call go ahead: run `botrbac doctor` after moving or reinstalling
 botrbac. The hook refuses an agent's own attempt to uninstall, reinstall, change or remove it (see Protected files below). MCP tools named `mcp__botrbac__…` are left to the gateway, which checks them itself. The name
-alone is not enough: the hook reads the agent's MCP config files (the ones `botrbac doctor` reads, plus
-`.mcp.json` in the working folder) and the list of tools the gateway last offered. A call is treated as going
-around the gateway, and checked as `botrbac-upstream/…`, when a server called `botrbac` there runs something
-other than `botrbac gateway`, when the name belongs to another server such as `botrbac__x`, or when the
-gateway never offered a tool with that name. The same goes for every such call while one of those config files
-is there and cannot be read or parsed: the refusal names the file, so correct it. A server the agent gets from somewhere those files do not show
-(a plugin, a command-line flag) is not seen by the first two checks.
+alone is not enough: the hook reads the MCP config files described below and the list of tools the gateway
+last offered. A call is treated as going around the gateway, and checked as `botrbac-upstream/…`, when any
+server called `botrbac` there is not the real gateway, when the name belongs to another server such as
+`botrbac__x`, or when the gateway never offered a tool with that name. The same goes for every such call while
+one of those files is there and cannot be read or parsed. The refusal names the file and what to do, and so
+does `botrbac doctor`.
+
+#### Which server is the real gateway
+
+Every server called `botrbac` that the agent could be using has to be the real one, whichever file the agent
+prefers and whether or not the entry is switched off. The real one is what `botrbac add-gateway`,
+`botrbac wrap` and `claude mcp add` as `botrbac doctor` prints it write: this botrbac's Python with
+`-E -P -m botrbac_cli`, or, as older ones wrote, with `-P` only or this botrbac's program (by its full path, or
+`botrbac` found on `PATH`); then `--home` with this botrbac's folder,
+`gateway`, and maybe `--agent NAME`. A wrapper around it (`sh -c`, `env`, `uvx`, `uv run`, `pipx run`), a relative
+path, other arguments, an address, another `--home` folder, or a variable that changes which code Python runs
+is not.
+
+How much else an entry may hold depends on whose file it is:
+
+| File | What counts as the gateway |
+| --- | --- |
+| Yours: `~/.claude.json` (with the current project's block under `projects`), `~/.cursor/mcp.json`, `~/.gemini/settings.json`, `~/.codex/config.toml` | The above, and also another botrbac install outside the project. `env` may hold settings of yours, such as a proxy |
+| The project's: `.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.codex/config.toml`, and subagents in `.claude/agents`, `.gemini/agents`, `.cursor/agents` and `.codex/agents`, in the working folder, the project's folder and every folder above | Only the exact entry: no `env`, no `cwd`, no other install, no key twice. A subagent may list `botrbac` by name, not define it |
+
+Two entries that used to be left alone need the command that the refusal and `botrbac doctor` name: one an older
+botrbac wrote without `-P` when `botrbac` was not on `PATH` (a file in the project could run in its place), and
+one whose program is no longer there.
+
+The hook reads only so much of a project: ordinary files, up to 1 MB each (250 KB for Codex's, 100 KB for the
+front matter of a subagent), 8 MB and 5,000 entries in the subagents' folders in all. Past that, or for a pipe or
+a device in a file's place, the gateway's tools are refused and the refusal names the file. `botrbac wrap` says
+`Not put right`, with the fix, when the file it changed still holds a `botrbac` that is not the real one.
+
+A server the agent gets from somewhere those files do not show
+(a plugin, a command-line flag) is only held to the list of tools.
 
 ## Browser extensions: `site/<host>`
 
@@ -466,6 +495,10 @@ cover that, from strongest to weakest:
   `--home` wins over `BOTRBAC_HOME`, so an agent that starts a child with `BOTRBAC_HOME` pointing at a
   folder holding a policy it wrote does not change what the installed hook checks. Run `botrbac hooks
   install` and `botrbac wrap` again after upgrading so the entries get `--home`.
+- **Its own code only.** The hooks and the gateway are installed as botrbac's Python by its full path with
+  `-E -P -m botrbac_cli`, so `PYTHONPATH`, `PYTHONHOME` and the folder the agent works in do not choose what
+  they load. A project may set `PYTHONPATH` for its own code, and MCP servers behind the
+  gateway still get it. `botrbac doctor` names an entry from an older botrbac and the command that updates it.
 - **Protected files.** Whatever the role, a tool call that would change Claude Code's settings
   (`.claude/settings.json`, `.claude/settings.local.json`), `~/.claude.json`, `.mcp.json` (in the project
   or in home), the other agents' hook and MCP files (`.codex/hooks.json`, `.codex/config.toml`,
@@ -550,6 +583,26 @@ cover that, from strongest to weakest:
   `cp -s`, `cp -l`, `rsync --link-dest`) to any of these files or folders, to a folder above them, or to
   your home, project or `/` is refused. Links elsewhere (`ln -s ../shared/node_modules node_modules`)
   stay allowed.
+  <a id="env-files"></a>Gemini CLI loads a `.env` file when it starts and gives its variables to its hooks
+  and MCP servers, so its hook also checks what the agent puts there. (The other agents do not load one
+  into their hooks, and nothing changes for them.)
+  - `.gemini/.env`, in the project or your home folder, is protected whole, like `.gemini/settings.json`.
+  - In any other `.env`, in any folder, the agent may change everything except the variables that decide
+    which code botrbac runs, where it reads its settings, or where Gemini reads its own: `LD_*`, `DYLD_*`,
+    `BOTRBAC_*`, `GEMINI_CLI_*`, `GEMINI_SANDBOX*`, `BASH_ENV`, `SHELLOPTS`, `GCONV_PATH`,
+    `PYTHONEXECUTABLE`, `PYTHONUSERBASE`, `__PYVENV_LAUNCHER__`, `OPENSSL_CONF`, `OPENSSL_MODULES`,
+    `OPENSSL_ENGINES`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `GEMINI_RESTRICTED_MODE`, `SEATBELT_PROFILE`,
+    `BUILD_SANDBOX`, `SANDBOX_FLAGS`, `SANDBOX_MOUNTS`, `SANDBOX_ENV` and `VITEST`. While the hook is still
+    the one an older botrbac wrote, also the other `PYTHON*` variables, such as `PYTHONPATH`.
+  - The file as it would be after the change is compared with the file now. A line like that which you put
+    there stays, and the agent can edit the rest of the file. Only you can add or change one. Lines that
+    set a `BOTRBAC_*` variable also cannot be removed.
+  - A change botrbac cannot work out is refused, with the reason: a `replace` whose old text is not in the
+    file exactly, or a command whose output is only known when it runs (`node make.js > .env`).
+    `echo`, `printf`, a heredoc, `cp` and `mv` of a file that is there, and a plain `sed 's/^A=.*/A=1/'` or
+    `sed '/^A=/d'` (with `-i` too) are read. A program that writes the file itself, or a `git` command that
+    brings one in, is not followed.
+
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
   project folder. Globs, brace expansion (`settings.jso{n,}`, `{a..c}`), split quotes and `$'…'` quoting
@@ -593,6 +646,11 @@ cover that, from strongest to weakest:
 For a limit on files that does not depend on reading the call's text, see the
 [sandbox VM prototype](sandbox-vm.md): the agent runs in a Linux sandbox and every file operation
 is checked against file rules.
+
+**Projects you trust.** A role limits the agent, not a repository's own agent settings. Once you trust a
+folder in your agent, its settings can start programs of their own and change or switch off hooks, with your
+account's rights and without asking botrbac. Read a repository's agent settings before you trust it, and
+use managed settings or a sandbox (below) for ones you do not.
 
 Extras for stricter setups, outside botrbac: put the hook and gateway in Claude Code's **managed settings**
 (an administrator's file the user and agent cannot override, including `disableAllHooks`); add

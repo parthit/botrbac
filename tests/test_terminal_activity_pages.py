@@ -7,8 +7,8 @@ import uuid
 
 import pytest
 
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.terminal.ingest import (
+from botrbac_server.store import MemoryStore
+from botrbac_server.terminal.ingest import (
     ACTIVITY_KEY,
     DENIES_KEY,
     PAGE_SCAN,
@@ -145,7 +145,7 @@ def test_activity_page_links_to_older_rows(site_with_rows) -> None:
 def test_a_long_chain_of_helpers_renders_with_capped_nesting(world, memstore, oauth) -> None:
     """Audit 2026-12-07: chained helper rows nest the page's templates one level each.
     Past MAX_HELPER_DEPTH they are shown after the prompt's steps, and the page says why."""
-    from scoped_drive_mcp.terminal.present import MAX_HELPER_DEPTH
+    from botrbac_server.terminal.present import MAX_HELPER_DEPTH
 
     browser = dash.client(terminal_app(world, memstore, oauth))
     dash.login(browser)

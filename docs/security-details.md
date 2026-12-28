@@ -121,8 +121,14 @@ How an assistant proves who it is and what its role lets it call.
   A role offers the mailbox only when its owner ticks **May message your other assistants** on it, and only to
   a connected app. Through a role the mailbox is narrowed as well: the assistant joins only its own person's
   invites, an invite it makes cannot be joined by another person, and it sees only the pairings it is a side
-  of. Text in a message is the one deliberate path between two roles: an assistant can repeat what its own
-  files say, so the switch is off by default and the owner can read every message.
+  of. A message is the one deliberate path between two roles, so the switch is off by default and the owner can
+  read every message. Its text can repeat what the sender's own files say, and the Drive files it names in
+  `file_ids` are [passed](mailbox.md#passing-a-file): the reader may read them outside its own role. Only a file
+  the sender's own role reaches is passed (never a folder, nor one it was itself passed), to read whatever the
+  reader's level, while the message, the pairing, its **Pass each other files to read** box (ticked until the owner
+  unticks it), the reader's mailbox and the owner's Allowed list all still
+  stand. Each is checked on every read, and the record is signed. An assistant steered by a document could
+  pass a file its human did not mean to hand over, as it could already repeat that file's text.
 - <a id="tokens"></a>**Tokens:** only SHA-256 hashes are stored on the server and compared in constant time. Tokens you give to
   xAI are stored by xAI as part of your requests. Use long random tokens (the script makes 256-bit ones) and
   rotate them by editing `API_TOKENS`. To hash a token you already have, run
@@ -211,7 +217,8 @@ What an assistant's request for access can and cannot carry.
   signed-in browser cannot make the server send requests elsewhere. At most 12 an hour per person, of
   which a paired person's items may use only 8, so they cannot crowd out an assistant asking for access;
   errors are logged by type, since a push address works as a secret. The service worker has no `fetch`
-  handler: it never answers or caches a page. For the number on the app's icon the browser keeps the
+  handler: it never answers or caches a page. It tells open pages only that something came in; each then
+  fetches its own page again, signed in, which marks nothing as read. For the number on the app's icon the browser keeps the
   Inbox count, a number and nothing else.
 
 ### Documents are untrusted
@@ -899,7 +906,7 @@ Audit rows are **hash-chained** per computer (`src/botrbac_cli/chain.py`): `seq`
 processes sharing `audit.db` never reuse one. The server recomputes each hash over the raw row before
 anything is dropped or capped, compares it with the last `(seq, row_hash)` it accepted from that terminal,
 and marks the stored row `ok`, `gap`, `fork` or `unchained`
-(`src/scoped_drive_mcp/terminal/integrity.py`). It returns a checkpoint `{terminal_id, seq, row_hash, ts}`
+(`src/botrbac_server/terminal/integrity.py`). It returns a checkpoint `{terminal_id, seq, row_hash, ts}`
 signed with the policy key (a `kind` field keeps it from being taken for a policy), which `botrbac verify`
 checks against the pinned key and the local chain. This makes deletion, reordering and edits of rows
 detectable once the server or a checkpoint has seen them. It does not make rows true: code running as the
@@ -936,7 +943,7 @@ or fragment, and not an IP address; every address the name resolves to must be p
 loopback, link-local, site-local, multicast, reserved, documentation or carrier-grade NAT ranges, and
 no NAT64, 6to4 or Teredo address, which carries an IPv4 address inside it), checked at save and again at each
 delivery, and the connection goes to the address that was checked, with the certificate checked against
-the name (`src/scoped_drive_mcp/wake.py`). A host that is refused gets one answer on the form and
+the name (`src/botrbac_server/wake.py`). A host that is refused gets one answer on the form and
 on the page, whether its name did not resolve or resolved to a private address; only the server log
 says which. The form is CSRF-checked and the setting is signed in the store.
 The secret is random, shown once (on a `no-store` page), and stored encrypted with a key derived from
@@ -953,7 +960,9 @@ owner. The site address is checked against a plain `http(s)://host[:port]` shape
 script, and the session id is used only if it is letters, digits, `-` and `_`, so neither can inject shell.
 
 Enforcement happens on the person's computer, so it protects against the agent, not against the computer's
-owner, who can remove the gateway, the hook or the cached policy. The CLI fails closed: no cached policy,
+owner, who can remove the gateway, the hook or the cached policy, nor against a repository's own agent
+settings once the person trusts the folder. The installed hook and gateway commands run botrbac's Python with
+`-E -P`, so `PYTHONPATH`, `PYTHONHOME` and the working folder do not choose the code they load. The CLI fails closed: no cached policy,
 a policy older than the role's offline grace, an unknown session or a revoked session all block every tool.
 Policies are signed with Ed25519 (a key derived from `ENCRYPTION_KEY`; `src/botrbac_cli/signing.py`). The
 public key comes with the tokens and is pinned in the login file (and in `state.json` and
@@ -972,7 +981,9 @@ until its own grace runs out. A cached policy with a signature but no pinned key
 removing both the pinned key and the signature makes it look unsigned, which only the protected-files
 check below and `botrbac doctor` stand against. Changing `ENCRYPTION_KEY` changes the key: terminals block until their next
 token refresh (at most an hour, when online) brings the new one. Whatever the role, the CLI refuses tool calls that would change Claude Code's settings files,
-`~/.claude.json`, `.mcp.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, an agent's skills,
+`~/.claude.json`, `.mcp.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, in Gemini CLI's calls
+`.gemini/.env` and the variables in other `.env` files that decide what botrbac or Gemini runs or reads
+([the list](terminal-reference.md#env-files), `src/botrbac_cli/envfile.py`), an agent's skills,
 subagents, commands, hooks and plugins (`.claude/skills` and the rest, `.codex/skills`, `.gemini/commands`),
 or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`, or that uninstall or reinstall botrbac,
 change or remove its program, its code, the virtual environment and Python it runs from, or a `.pth` or

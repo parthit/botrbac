@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.access import AccessRequest
-from scoped_drive_mcp.humanize import human_size
-from scoped_drive_mcp.inbox import (
+from botrbac_server.access import AccessRequest
+from botrbac_server.humanize import human_size
+from botrbac_server.inbox import (
     FORCED_UNREAD,
     READ_KEY,
     ReadMarks,
@@ -16,7 +16,7 @@ from scoped_drive_mcp.inbox import (
     pairing_items,
     request_items,
 )
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server.store import MemoryStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.test_external_sharing import _error
@@ -285,8 +285,8 @@ def test_own_assistants_pairing_then_mail_in_the_inbox(world, memstore, oauth) -
 
 
 def _items(app):
-    from scoped_drive_mcp.auth import current_actor
-    from scoped_drive_mcp.pages.settings import group_conversations
+    from botrbac_server.auth import current_actor
+    from botrbac_server.pages.settings import group_conversations
 
     reset = current_actor.set(OWNER_EMAIL)
     try:
@@ -332,3 +332,89 @@ def test_a_refused_file_the_assistant_described_is_labelled_as_its_words() -> No
     assert ("The assistant says it is", "Q3 budget (Google Drive)") in item.facts
     assert all(label != "Item" for label, _ in item.facts)
     assert item.request is None  # no one-click approve for a file only described
+
+
+# ---- several requests at once, and looking again ------------------------------------
+
+
+def _ask(c, what: str) -> str:
+    filed = mcp_call(c, "request_access", description=what, reason="for a test")
+    return filed["structuredContent"]["request_id"]
+
+
+def _status(c, rid: str) -> str:
+    return mcp_call(c, "check_access_request", request_id=rid)["structuredContent"]["status"]
+
+
+def test_tick_boxes_only_with_several_requests_waiting(c) -> None:
+    one = _ask(c, "memo one")
+    for page in ("/inbox", "/requests"):
+        assert "batch-requests" not in c.get(page).text
+    two = _ask(c, "memo two")
+    for page in ("/inbox", "/requests"):
+        text = c.get(page).text
+        assert 'action="/requests/deny"' in text
+        for rid in (one, two):
+            assert f'name="request" value="{rid}" form="batch-requests"' in text
+
+
+def test_ticked_requests_are_denied_and_the_others_still_wait(c) -> None:
+    one, two, three = (_ask(c, f"memo {n}") for n in ("one", "two", "three"))
+    done = post(c, "/requests/deny", request=[one, two], next="/inbox")
+    assert done.status_code == 303 and done.headers["location"] == "/inbox"
+    page = c.get("/inbox").text
+    assert "2 requests denied." in page and 'aria-label="1 waiting"' in page
+    assert [_status(c, r) for r in (one, two, three)] == ["denied", "denied", "pending"]
+
+
+def test_denying_several_never_undoes_a_decision(c) -> None:
+    """A request approved in another tab, and one that is gone, are skipped."""
+    rid = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]["request_id"]
+    waiting = _ask(c, "memo one")
+    assert post(c, f"/requests/{rid}/approve").status_code == 303
+    c.get("/inbox")
+    done = post(c, "/requests/deny", request=[rid, waiting, "nope"], next="/requests")
+    assert done.headers["location"] == "/requests"
+    assert "1 request denied. 2 already decided or expired." in c.get("/requests").text
+    assert _status(c, rid) == "approved" and _status(c, waiting) == "denied"
+    assert not mcp_call(c, "read_file", file_id="priv-secret").get("isError")
+
+
+def test_denying_several_refuses_without_token_ticks_or_a_safe_return(c, p2_app) -> None:
+    rid = _ask(c, "memo one")
+    assert c.post("/requests/deny", data={"request": rid}).status_code == 403
+    signed_out = client(p2_app).post("/requests/deny", data={"request": rid})
+    assert signed_out.status_code == 403
+    away = post(c, "/requests/deny", next="https://evil.example")
+    assert away.headers["location"] == "/inbox"
+    assert "Tick at least one request first." in c.get("/inbox").text
+    post(c, "/requests/deny", request=[f"r{n}" for n in range(101)])
+    assert "Choose at most 100 requests at a time." in c.get("/inbox").text
+    assert _status(c, rid) == "pending"
+
+
+def test_a_page_that_only_looks_again_reads_nothing(world, memstore, oauth) -> None:
+    """ui.js fetches the Inbox in the background with `peek`. A wake-up note or a message
+    that came in meanwhile must not count as read because its conversation is open."""
+    items = [_conversation("c1", "2026-12-01T10:00:00+00:00")]
+    app = _app(world, memstore, oauth)
+    owner = client(app)
+    assert login(owner).status_code == 303
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("botrbac_server.pages.inbox.group_conversations", lambda _messages: items)
+        key = mail_items(items)[0].key
+        assert 'class="inbox-row unread"' in owner.get("/inbox").text
+        assert 'class="inbox-row unread"' in owner.get(f"/inbox?item={key}&peek=1").text
+        assert 'class="inbox-row unread"' in owner.get("/inbox").text
+        owner.get(f"/inbox?item={key}")
+        assert 'class="inbox-row unread"' not in owner.get("/inbox").text
+
+
+def test_denying_several_says_when_one_is_open_some_other_way(c) -> None:
+    rid = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]["request_id"]
+    other = _ask(c, "memo one")
+    assert post(c, "/grant", file_id="priv-secret").status_code == 303
+    c.get("/inbox")
+    post(c, "/requests/deny", request=[rid, other])
+    page = c.get("/inbox").text
+    assert "Assistants can still open some of these: “payroll.txt” on your Allowed list." in page

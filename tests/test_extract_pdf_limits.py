@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
-from scoped_drive_mcp import extract_pdf
-from scoped_drive_mcp.extract import Extracted, ExtractError, extract
+from botrbac_server import extract_pdf
+from botrbac_server.extract import Extracted, ExtractError, extract
 from tests.office_files import minimal_pdf
 from tests.test_extract import (
     _FONT,

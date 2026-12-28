@@ -6,9 +6,9 @@ import re
 
 import pytest
 
-from scoped_drive_mcp.pages.common import for_owner
-from scoped_drive_mcp.policy import PayloadToolError
-from scoped_drive_mcp.rendering import _env, started_text
+from botrbac_server.pages.common import for_owner
+from botrbac_server.policy import PayloadToolError
+from botrbac_server.rendering import _env, started_text
 from tests.dash import client, login, post
 from tests.test_mcp_oauth import GROK, auth_params, register
 
@@ -79,7 +79,7 @@ def test_the_way_back_to_a_waiting_connection(owner_c) -> None:
 
 
 def test_a_service_that_opens_the_whole_account_says_so_while_connected() -> None:
-    from scoped_drive_mcp.connections import CONNECTIONS
+    from botrbac_server.connections import CONNECTIONS
 
     assert {k for k, c in CONNECTIONS.items() if c.whole} == {
         "onedrive",

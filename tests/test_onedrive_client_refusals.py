@@ -12,8 +12,8 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
-from scoped_drive_mcp.onedrive import client as onedrive_client
-from scoped_drive_mcp.onedrive.client import (
+from botrbac_server.onedrive import client as onedrive_client
+from botrbac_server.onedrive.client import (
     GRAPH,
     READ_SCOPES,
     SCOPES,
@@ -379,7 +379,7 @@ def test_a_host_that_ignores_the_range_still_gives_the_right_part(monkeypatch) -
     assert api.download(ITEM, 3, start=4) == b"456"
     assert api.download(ITEM, 3, start=40) == b""
     # It reads and drops only so much to get there.
-    monkeypatch.setattr("scoped_drive_mcp.onedrive.client.MAX_SKIP", 3)
+    monkeypatch.setattr("botrbac_server.onedrive.client.MAX_SKIP", 3)
     assert api_error(lambda: api.download(ITEM, 3, start=4)).code == "no_ranges"
 
 

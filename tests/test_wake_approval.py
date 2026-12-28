@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.bridge import MailboxError, as_assistant
-from scoped_drive_mcp.bridge.webhooks import HOOK_ASK, HOOK_ASK_TTL
-from scoped_drive_mcp.wake import open_record
+from botrbac_server.bridge import MailboxError, as_assistant
+from botrbac_server.bridge.webhooks import HOOK_ASK, HOOK_ASK_TTL
+from botrbac_server.wake import open_record
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, login, post
 from tests.mail import READER, SENDER

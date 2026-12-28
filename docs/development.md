@@ -65,6 +65,10 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   the Requests table, `/requests/<id>`): `request_pill`/`status_pill`, `reason_quote` for an assistant's
   own words, and `quick_decide` for Approve / Deny / More choices. Change them there, not per page; the
   Inbox's facts (`inbox.py`) keep the request page's order.
+- Several waiting requests can be ticked and denied together (`deny_bar` in `_batch.html`, `POST /requests/deny`),
+  never approved together: each approval is read on its own. `ui.js` fetches Inbox and Requests again when `sw.js`
+  says something came in or the page is looked at again, and swaps the `data-fresh` parts. It asks with `?peek=1`,
+  so nothing is marked read.
 - The header menu lists every page as a plain link: Overview, Inbox, Files, Connections, Activity, Sharing,
   Mailbox, Vault, Terminal (the last four only where the server offers them), then **Help** (the public
   guides), **Settings** and **Sign out** as round icon buttons at the right. Admins reach Manage people from

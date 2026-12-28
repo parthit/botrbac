@@ -4,8 +4,8 @@ import re
 import time
 from pathlib import Path
 
-from scoped_drive_mcp.dashboard import _env
-from scoped_drive_mcp.terminal import identity, present
+from botrbac_server.dashboard import _env
+from botrbac_server.terminal import identity, present
 from tests.test_terminal_setup import _run, _stubs
 
 # Values a hostile or broken computer could put in an audit row. The server's own checks

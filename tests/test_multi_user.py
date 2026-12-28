@@ -4,11 +4,11 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from scoped_drive_mcp.auth import current_actor
-from scoped_drive_mcp.drive_client import FOLDER_MIME
-from scoped_drive_mcp.scope import ScopeGuard
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import KEY_PREFIX
+from botrbac_server.auth import current_actor
+from botrbac_server.drive_client import FOLDER_MIME
+from botrbac_server.scope import ScopeGuard
+from botrbac_server.server import build_app
+from botrbac_server.store import KEY_PREFIX
 from tests.conftest import EVE, OWNER_EMAIL, make_settings, unsealed
 from tests.dash import MCP_HEADERS, client, login, post
 from tests.fake_drive import FakeDrive
@@ -286,7 +286,7 @@ def test_refused_sign_ins_are_kept_once_an_hour(world, memstore, oauth) -> None:
 
 
 def test_rate_limit_keys_keep_similar_addresses_apart() -> None:
-    from scoped_drive_mcp.ratelimit import _key
+    from botrbac_server.ratelimit import _key
 
     assert _key("x", "a+b@corp.example", 60, 0) != _key("x", "ab@corp.example", 60, 0)
     assert _key("x", "o'brien@corp.example", 60, 0) != _key("x", "obrien@corp.example", 60, 0)

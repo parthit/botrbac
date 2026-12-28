@@ -8,7 +8,7 @@ import logging
 
 import pytest
 
-from scoped_drive_mcp import errors
+from botrbac_server import errors
 
 
 def _boom() -> ValueError:

@@ -16,8 +16,8 @@ import pytest
 
 import botrbac_cli
 from botrbac_cli.protect import refusal
-from scoped_drive_mcp.config import DEFAULT_SOURCE_REPO, Settings
-from scoped_drive_mcp.terminal.feature import (
+from botrbac_server.config import DEFAULT_SOURCE_REPO, Settings
+from botrbac_server.terminal.feature import (
     install_script,
     install_source,
     pypi_requirement,
@@ -165,16 +165,16 @@ def test_the_wheel_check_refuses_what_should_not_ship(tmp_path) -> None:
     for extra, said in (
         ({"tests/test_x.py": ""}, "unexpected file: tests/test_x.py"),
         (
-            {"scoped_drive_mcp/tests/test_x.py": ""},
-            "must not ship: scoped_drive_mcp/tests/test_x.py",
+            {"botrbac_server/tests/test_x.py": ""},
+            "must not ship: botrbac_server/tests/test_x.py",
         ),
-        ({"scoped_drive_mcp/.env": "X=1"}, "must not ship: scoped_drive_mcp/.env"),
+        ({"botrbac_server/.env": "X=1"}, "must not ship: botrbac_server/.env"),
         ({"botrbac_cli/credentials.json": "{}"}, "must not ship: botrbac_cli/credentials.json"),
         ({"botrbac_cli/id.pem": ""}, "must not ship: botrbac_cli/id.pem"),
     ):
         assert said in release.wheel_problems(_wheel(tmp_path / name, extra), "0.2.0")
     for missing in (
-        "scoped_drive_mcp/templates/terminal_install.sh",
+        "botrbac_server/templates/terminal_install.sh",
         "botrbac-0.2.0.dist-info/licenses/LICENSE",
     ):
         found = release.wheel_problems(_wheel(tmp_path / name, skip=missing), "0.2.0")
@@ -318,7 +318,7 @@ def test_what_the_site_serves_never_installs_an_unpinned_version_from_pypi() -> 
     from_git = f'uv tool install --force "botrbac[server] @ git+{DEFAULT_SOURCE_REPO}@v0.3.0"'
     assert not _BARE_PYPI.search(from_git)
     files = sorted(
-        p for p in (REPO / "src" / "scoped_drive_mcp" / "templates").rglob("*") if p.is_file()
+        p for p in (REPO / "src" / "botrbac_server" / "templates").rglob("*") if p.is_file()
     )
     files += [REPO / "docs" / "terminal-agent-setup.md"]
     found = [

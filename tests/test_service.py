@@ -3,11 +3,11 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.drive_client import FOLDER_MIME, DriveExportTooLargeError
-from scoped_drive_mcp.extract import Extracted
-from scoped_drive_mcp.extract_worker import ExtractBusy
-from scoped_drive_mcp.scope import ForbiddenError, InvalidInputError
-from scoped_drive_mcp.service import (
+from botrbac_server.drive_client import FOLDER_MIME, DriveExportTooLargeError
+from botrbac_server.extract import Extracted
+from botrbac_server.extract_worker import ExtractBusy
+from botrbac_server.scope import ForbiddenError, InvalidInputError
+from botrbac_server.service import (
     DOC_MIME,
     DOWNLOAD_BYTE_CAP,
     SHEET_MIME,
@@ -280,7 +280,7 @@ def test_read_file_reads_a_pdf_in_the_child_process(drive, service) -> None:
 
 
 def test_service_reads_in_process_when_isolation_is_off(monkeypatch) -> None:
-    from scoped_drive_mcp import service as service_module
+    from botrbac_server import service as service_module
 
     def no_child(*args: object, **kwargs: object) -> None:
         raise AssertionError("isolation is off")
@@ -656,8 +656,8 @@ def test_no_output_mentions_outside_ids(service: DriveService) -> None:
 
 def test_read_sheet_when_the_server_is_busy_says_so(drive, guard, monkeypatch) -> None:
     """A busy reader is not a broken workbook: say "try again", don't fall back quietly."""
-    from scoped_drive_mcp import service as service_module
-    from scoped_drive_mcp.extract_worker import ExtractBusy
+    from botrbac_server import service as service_module
+    from botrbac_server.extract_worker import ExtractBusy
 
     service = DriveService(drive, guard, make_settings(max_bytes=100_000))
     workbook = minimal_xlsx([["Day", "Place"], [1, "Maui"]], sheet="Itinerary")
@@ -688,7 +688,7 @@ def _bomb_workbook() -> bytes:
 def test_a_first_read_asks_the_extractor_for_no_more_than_before(drive, guard, monkeypatch) -> None:
     """Without an offset the extractor's character limit is max_chars, exactly as it was
     before offsets existed; with one it is where the part being read ends."""
-    from scoped_drive_mcp import service as service_module
+    from botrbac_server import service as service_module
 
     asked: list[int] = []
 
@@ -711,7 +711,7 @@ def test_a_first_read_asks_the_extractor_for_no_more_than_before(drive, guard, m
 
 
 def test_an_extractor_that_crashes_is_reported_as_unreadable(drive, guard, monkeypatch) -> None:
-    from scoped_drive_mcp import service as service_module
+    from botrbac_server import service as service_module
 
     asked: list[int] = []
 

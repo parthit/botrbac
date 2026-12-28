@@ -24,8 +24,8 @@ from collections.abc import Iterator
 
 import pytest
 
-from scoped_drive_mcp import extract_worker as worker
-from scoped_drive_mcp.extract import Extracted, ExtractError
+from botrbac_server import extract_worker as worker
+from botrbac_server.extract import Extracted, ExtractError
 from tests.office_files import minimal_docx, minimal_pdf, minimal_xlsx
 
 # ---- the child's side, in-process ----
@@ -471,7 +471,7 @@ def test_a_waiting_read_gets_the_slot_when_it_is_released() -> None:
 def test_the_caller_comes_from_the_request_when_not_given(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from scoped_drive_mcp.auth import current_actor, current_guest
+    from botrbac_server.auth import current_actor, current_guest
 
     seen: list[set[str]] = []
 

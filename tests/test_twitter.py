@@ -11,8 +11,8 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
-from scoped_drive_mcp.humanize import describe
-from scoped_drive_mcp.policy import (
+from botrbac_server.humanize import describe
+from botrbac_server.policy import (
     ADMIN_TOOLS,
     AGENT_ROLE_TOOLS,
     EDITOR_TOOLS,
@@ -21,8 +21,8 @@ from scoped_drive_mcp.policy import (
     VIEWER_TOOLS,
     may_call,
 )
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import (
+from botrbac_server.server import build_app
+from botrbac_server.store import (
     KEY_PREFIX,
     TWITTER_ALLOWLIST_KEY,
     TWITTER_EPOCH_KEY,
@@ -31,7 +31,7 @@ from scoped_drive_mcp.store import (
     Allowlist,
     MemoryStore,
 )
-from scoped_drive_mcp.twitter.client import (
+from botrbac_server.twitter.client import (
     API_BASE,
     BY_HANDLE,
     BY_ID,
@@ -180,7 +180,7 @@ class FakeTwitterApi:
         self._check("search", query)
         self.world.searches.append(query)
         if self.world.search_forbidden:
-            from scoped_drive_mcp.twitter.client import TwitterForbiddenError
+            from botrbac_server.twitter.client import TwitterForbiddenError
 
             raise TwitterForbiddenError(403, "client-not-enrolled")
         # Answers as if the query were ignored: every post. Bot RBAC must filter.
@@ -402,8 +402,8 @@ def test_only_viewers_and_up_read_and_posting_is_opt_in() -> None:
     assert reads <= VIEWER_TOOLS
     for tools in (VIEWER_TOOLS, EDITOR_TOOLS, ADMIN_TOOLS):
         assert "twitter_create_post" not in tools
-    from scoped_drive_mcp.auth import Principal
-    from scoped_drive_mcp.config import Role
+    from botrbac_server.auth import Principal
+    from botrbac_server.config import Role
 
     def principal(role: Role) -> Principal:
         return Principal(token_name="t", role=role)
@@ -477,7 +477,7 @@ def test_a_token_without_reading_is_refused(c, memstore, x_oauth) -> None:
 
 
 def test_connect_form_may_redirect_to_x() -> None:
-    from scoped_drive_mcp.security_headers import STRICT_CSP
+    from botrbac_server.security_headers import STRICT_CSP
 
     sources = set(STRICT_CSP.decode().replace(";", " ").split())
     assert {"https://x.com", "https://twitter.com"} <= sources
@@ -562,7 +562,7 @@ def test_allow_everyone_you_follow_adds_each_account_by_id(c, x, memstore) -> No
 
 
 def test_allow_follows_stops_at_the_cap(c, x, memstore, monkeypatch) -> None:
-    from scoped_drive_mcp.twitter import service
+    from botrbac_server.twitter import service
 
     monkeypatch.setattr(service, "MAX_FOLLOWS_IMPORT", 1)
     connect(c)
@@ -609,8 +609,8 @@ def test_sync_keeps_what_the_person_allowed_themselves(allowed, x, memstore) -> 
 
 
 def test_allowing_followers_again_says_they_were_already_allowed(c, monkeypatch) -> None:
-    from scoped_drive_mcp.pages import twitter as pages
-    from scoped_drive_mcp.twitter import service
+    from botrbac_server.pages import twitter as pages
+    from botrbac_server.twitter import service
 
     connect(c)
     import_follows(c, "followers")
@@ -709,7 +709,7 @@ def test_sync_removes_nobody_when_x_gives_an_incomplete_list(
 
 
 def test_sync_removes_nobody_when_x_fails_or_is_cut_at_the_cap(c, x, memstore, monkeypatch) -> None:
-    from scoped_drive_mcp.twitter import service
+    from botrbac_server.twitter import service
 
     connect(c)
     import_follows(c, "following")
@@ -878,7 +878,7 @@ def test_an_expired_token_is_refreshed(allowed, x, x_oauth, memstore) -> None:
 
 
 def test_a_refused_refresh_asks_to_reconnect(allowed, x, x_oauth, monkeypatch) -> None:
-    import scoped_drive_mcp.twitter.service as twitter_module
+    import botrbac_server.twitter.service as twitter_module
 
     monkeypatch.setattr(twitter_module, "REFRESH_RACE_WAITS", (0,))
     x.tokens = set()
@@ -892,7 +892,7 @@ def test_a_refused_refresh_asks_to_reconnect(allowed, x, x_oauth, monkeypatch) -
 
 
 def test_a_refresh_that_loses_a_race_uses_the_winners_token(allowed, x, x_oauth, monkeypatch):
-    import scoped_drive_mcp.twitter.service as twitter_module
+    import botrbac_server.twitter.service as twitter_module
 
     ctx = allowed.app.state.dashboard
     x.tokens = {"x-access-won"}
@@ -1094,7 +1094,7 @@ def test_actions_form_needs_csrf_and_a_connection(c, allowed) -> None:
 
 
 def test_actions_record_is_signed_and_changes_are_on_activity(allowed, capsys) -> None:
-    from scoped_drive_mcp.store.wrappers import signs
+    from botrbac_server.store.wrappers import signs
 
     assert signs("twitter_actions") and signs("u:a@b.example:twitter_actions")
     capsys.readouterr()
@@ -1327,7 +1327,7 @@ def test_a_disconnect_during_a_refresh_is_not_undone(allowed, x, x_oauth) -> Non
 
 
 def test_a_disconnect_during_the_write_removes_what_the_refresh_wrote(memstore) -> None:
-    from scoped_drive_mcp.store import TWITTER_EPOCH_KEY, TokenVault
+    from botrbac_server.store import TWITTER_EPOCH_KEY, TokenVault
     from tests.conftest import ENCRYPTION_KEY
 
     vault = TokenVault(memstore, ENCRYPTION_KEY)
@@ -1347,7 +1347,7 @@ def test_a_disconnect_during_the_write_removes_what_the_refresh_wrote(memstore) 
 
 
 def test_a_refresh_after_a_reconnect_keeps_the_new_connection(memstore) -> None:
-    from scoped_drive_mcp.store import TWITTER_EPOCH_KEY, TokenVault
+    from botrbac_server.store import TWITTER_EPOCH_KEY, TokenVault
     from tests.conftest import ENCRYPTION_KEY
 
     vault = TokenVault(memstore, ENCRYPTION_KEY)
@@ -1383,7 +1383,7 @@ class _Interleave(MemoryStore):
 
 @pytest.mark.parametrize("change", ["disconnect", "reconnect"])
 def test_a_refresh_that_reads_between_the_steps_of_a_change_is_refused(change) -> None:
-    from scoped_drive_mcp.store import TokenVault
+    from botrbac_server.store import TokenVault
     from tests.conftest import ENCRYPTION_KEY
 
     store = _Interleave()
@@ -1554,8 +1554,8 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
 
 
 def _service(x, max_chars: int = 100_000):
-    from scoped_drive_mcp.store import AllowEntry, Allowlist
-    from scoped_drive_mcp.twitter.service import USER_MIME, TwitterActions, TwitterService, user_key
+    from botrbac_server.store import AllowEntry, Allowlist
+    from botrbac_server.twitter.service import USER_MIME, TwitterActions, TwitterService, user_key
 
     store = MemoryStore()
     allowlist = Allowlist(store, "t:x:allow")
@@ -1696,13 +1696,13 @@ def test_a_timeline_says_where_to_continue_a_cut_post(x) -> None:
 def test_an_article_with_no_known_text_field_is_logged_by_field_name_only(x, caplog) -> None:
     odd = {"title": "T", "body_v2": "SECRET BODY", "Odd Key!": 1}
     x.posts["1017"] = {"id": "1017", "author_id": BOB, "text": "hm", "article": odd}
-    with caplog.at_level("WARNING", logger="scoped_drive_mcp.twitter"):
+    with caplog.at_level("WARNING", logger="botrbac_server.twitter"):
         out = _service(x).read_post("1017")
     assert "[article] T" in out["content"]
     assert "body_v2" in caplog.text and "title" in caplog.text
     assert "SECRET BODY" not in caplog.text and "Odd Key" not in caplog.text
     caplog.clear()
-    with caplog.at_level("WARNING", logger="scoped_drive_mcp.twitter"):
+    with caplog.at_level("WARNING", logger="botrbac_server.twitter"):
         _service(x).read_post("1001")
     assert "X article" not in caplog.text
 

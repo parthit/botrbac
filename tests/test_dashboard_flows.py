@@ -6,8 +6,8 @@ import re
 
 import pytest
 
-from scoped_drive_mcp.bridge.common import LINK_REQUESTS_PER_HOUR
-from scoped_drive_mcp.pages.settings import INVITE_CODE_MAX, MAX_OPEN_INVITES
+from botrbac_server.bridge.common import LINK_REQUESTS_PER_HOUR
+from botrbac_server.pages.settings import INVITE_CODE_MAX, MAX_OPEN_INVITES
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.test_mcp_oauth import auth_params, register
@@ -365,7 +365,7 @@ def test_expired_invites_do_not_count_towards_the_cap(app, owner) -> None:
 
 
 def test_invites_an_assistant_made_do_not_count_towards_the_cap(app, owner) -> None:
-    from scoped_drive_mcp.bridge import Assistant, as_assistant
+    from botrbac_server.bridge import Assistant, as_assistant
 
     box = app.state.mailbox
     # Codes the person's assistants made, one through a named role (only their own

@@ -9,11 +9,11 @@
 
 import re
 
-from scoped_drive_mcp.access import AccessRequests
-from scoped_drive_mcp.bridge.common import Assistant, as_assistant
-from scoped_drive_mcp.rendering import _env, request_headline
-from scoped_drive_mcp.static_assets import TEMPLATES_DIR
-from scoped_drive_mcp.store import MemoryStore, PrefixedStore
+from botrbac_server.access import AccessRequests
+from botrbac_server.bridge.common import Assistant, as_assistant
+from botrbac_server.rendering import _env, request_headline
+from botrbac_server.static_assets import TEMPLATES_DIR
+from botrbac_server.store import MemoryStore, PrefixedStore
 from tests import dash
 from tests.conftest import OWNER_EMAIL, FakeOAuth, build_world
 from tests.test_multi_user import _app
@@ -132,7 +132,7 @@ def test_a_failed_live_search_shows_on_the_page() -> None:
 
 
 def test_half_a_surrogate_pair_is_refused_as_tool_input_and_shown_safely() -> None:
-    from scoped_drive_mcp.policy import _unencodable
+    from botrbac_server.policy import _unencodable
 
     assert _unencodable(((), {"description": "Q3 \ud800 budget"}))
     assert _unencodable(((), {"items": [{"name": "a\udfff"}]}))
@@ -159,7 +159,7 @@ def test_a_stored_surrogate_no_longer_breaks_the_pages_that_show_it(p2_app, worl
 def test_the_unread_cursor_goes_on_after_its_page_was_marked_read() -> None:
     import pytest
 
-    from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
+    from botrbac_server.bridge import Mailbox, MailboxError, as_assistant
     from tests.mail import READER, SENDER, self_pair
 
     box = Mailbox(MemoryStore(), base_url="https://drive-test.example.com")

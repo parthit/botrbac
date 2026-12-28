@@ -12,22 +12,22 @@ from typing import Any
 import pytest
 from mcp.types import CallToolResult
 
-from scoped_drive_mcp.access import DENIED, PENDING, AccessRequests, AccessService
-from scoped_drive_mcp.auth import Principal, current_principal
-from scoped_drive_mcp.config import Role
-from scoped_drive_mcp.drive_client import FOLDER_MIME
-from scoped_drive_mcp.notion.client import NotionApiError
-from scoped_drive_mcp.onedrive.client import OneDriveApiError
-from scoped_drive_mcp.policy import CodedToolError, PayloadToolError, require
-from scoped_drive_mcp.scope import (
+from botrbac_server.access import DENIED, PENDING, AccessRequests, AccessService
+from botrbac_server.auth import Principal, current_principal
+from botrbac_server.config import Role
+from botrbac_server.drive_client import FOLDER_MIME
+from botrbac_server.notion.client import NotionApiError
+from botrbac_server.onedrive.client import OneDriveApiError
+from botrbac_server.policy import CodedToolError, PayloadToolError, require
+from botrbac_server.scope import (
     ForbiddenError,
     InvalidInputError,
     OutOfScopeError,
     ScopeGuard,
     TrashedError,
 )
-from scoped_drive_mcp.store import MemoryStore, PrefixedStore
-from scoped_drive_mcp.twitter.client import TwitterApiError
+from botrbac_server.store import MemoryStore, PrefixedStore
+from botrbac_server.twitter.client import TwitterApiError
 from tests.conftest import BASE_URL, ROOT, FakeClock, build_tree
 from tests.fake_drive import FakeDrive
 

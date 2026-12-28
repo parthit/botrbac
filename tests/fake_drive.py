@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from scoped_drive_mcp.drive_client import (
+from botrbac_server.drive_client import (
     FOLDER_MIME,
     UPDATE_METADATA_KEYS,
     DriveNotFoundError,

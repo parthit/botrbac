@@ -7,12 +7,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from scoped_drive_mcp import drop_storage
-from scoped_drive_mcp import drops as drops_module
-from scoped_drive_mcp.drive_client import GoogleDriveClient
-from scoped_drive_mcp.drop_storage import BlobBudget, BlobParts, KvParts
-from scoped_drive_mcp.external import acting_as
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server import drop_storage
+from botrbac_server import drops as drops_module
+from botrbac_server.drive_client import GoogleDriveClient
+from botrbac_server.drop_storage import BlobBudget, BlobParts, KvParts
+from botrbac_server.external import acting_as
+from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.test_drops import PDF_BYTES, _drop_folders, _held, _send

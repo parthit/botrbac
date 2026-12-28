@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.bridge import (
+from botrbac_server.bridge import (
     MAX_BODY_BYTES,
     PAGE_BODY_BYTES,
     UNTRUSTED_START,
@@ -13,8 +13,8 @@ from scoped_drive_mcp.bridge import (
     MailboxError,
     as_assistant,
 )
-from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.tools.instructions import WATCH_MAIL
+from botrbac_server.store import MemoryStore
+from botrbac_server.tools.instructions import WATCH_MAIL
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login
 from tests.fences import plain

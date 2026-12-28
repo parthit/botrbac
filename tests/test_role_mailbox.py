@@ -6,11 +6,11 @@ from dataclasses import replace
 
 import pytest
 
-from scoped_drive_mcp.agent_roles import AgentRole, AgentRoles
-from scoped_drive_mcp.auth import Principal
-from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.config import Role
-from scoped_drive_mcp.policy import (
+from botrbac_server.agent_roles import AgentRole, AgentRoles
+from botrbac_server.auth import Principal
+from botrbac_server.bridge import Mailbox, MailboxError, as_assistant
+from botrbac_server.config import Role
+from botrbac_server.policy import (
     AGENT_ROLE_MAIL_TOOLS,
     AGENT_ROLE_TOOLS,
     ATTACHMENT_READ_TOOLS,
@@ -18,7 +18,7 @@ from scoped_drive_mcp.policy import (
     check_permission,
     may_call,
 )
-from scoped_drive_mcp.store import MemoryStore, PrefixedStore
+from botrbac_server.store import MemoryStore, PrefixedStore
 from tests.conftest import EVE, OWNER_EMAIL, offered
 from tests.dash import client, csrf, login, post
 from tests.mail import READER, SENDER, THIRD, cross_pair, legacy_peer_mail, self_pair

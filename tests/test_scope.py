@@ -3,16 +3,16 @@ audit fixes for trash and for paired people writing into an editable folder."""
 
 import pytest
 
-from scoped_drive_mcp import external
-from scoped_drive_mcp.drive_client import FOLDER_MIME, DriveNotFoundError
-from scoped_drive_mcp.scope import (
+from botrbac_server import external
+from botrbac_server.drive_client import FOLDER_MIME, DriveNotFoundError
+from botrbac_server.scope import (
     ForbiddenError,
     InvalidInputError,
     OutOfScopeError,
     ScopeGuard,
     escape_query_value,
 )
-from scoped_drive_mcp.service import DOC_MIME, RENAMER_PROPERTY, WRITER_PROPERTY, DriveService
+from botrbac_server.service import DOC_MIME, RENAMER_PROPERTY, WRITER_PROPERTY, DriveService
 from tests.conftest import EVE, OWNER_EMAIL, ROOT, build_tree, make_settings
 from tests.dash import client, login, mcp_call, post
 from tests.fake_drive import compile_query
@@ -180,7 +180,7 @@ def test_injection_attempts_stay_literal(drive, guard: ScopeGuard, payload: str)
 def test_scope_caches_are_bounded(drive, clock) -> None:
     """Audit C2: the caches keep at most `max_partitions` people, and each at most
     max_folders + max_lookups folders, so a warm instance does not grow without end."""
-    from scoped_drive_mcp.auth import current_actor
+    from botrbac_server.auth import current_actor
 
     guard = ScopeGuard(drive, ROOT, ttl=60, clock=clock, max_folders=6, max_lookups=4)
     guard.max_partitions = 3

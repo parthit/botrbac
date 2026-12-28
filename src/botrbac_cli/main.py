@@ -550,11 +550,16 @@ def cmd_shell_init(args: argparse.Namespace) -> int:
 def cmd_wrap(args: argparse.Namespace) -> int:
     from pathlib import Path
 
-    from .coverage import AgentConfig, known_configs, wrap
+    from . import genuine
+    from .agents import AGENTS
+    from .coverage import GATEWAY_NAME, AgentConfig, known_configs, wrap
 
     kind = "codex" if args.agent == "codex" else "json"
-    if args.file:
-        targets = [AgentConfig(args.agent, Path(args.file).expanduser(), kind)]
+    path = Path(args.file).expanduser() if args.file else None
+    if not (path and path.is_absolute()) and _folder_is_gone():
+        return 1
+    if path:
+        targets = [AgentConfig(args.agent, path, kind)]
     else:
         targets = [c for c in known_configs() if c.agent == args.agent and c.path.exists()]
         if args.agent == "claude-code":
@@ -563,6 +568,7 @@ def cmd_wrap(args: argparse.Namespace) -> int:
             targets = [c for c in targets if c.path.name == wanted] or (
                 [] if args.user else [AgentConfig("claude-code", Path.cwd() / ".mcp.json", "json")]
             )
+    failed = False
     if not targets:
         print(f"No {args.agent} config found. Give one with --file PATH.", file=sys.stderr)
         return 1
@@ -581,6 +587,8 @@ def cmd_wrap(args: argparse.Namespace) -> int:
             print(f"  {did[result['gateway']][not args.dry_run]} the botrbac gateway")
         elif not result["moved"] and not result.get("name_taken"):
             print("  Already set up: nothing to move")
+        if result.get("replaced"):
+            print(f"  The gateway takes the place of another server called {GATEWAY_NAME}")
         for name in result["kept"]:
             print(f"  Left {name} as it is (botrbac cannot run it): it stays unguarded")
         for name in result.get("assumed_http") or []:
@@ -595,12 +603,34 @@ def cmd_wrap(args: argparse.Namespace) -> int:
             print(f"  Now delete {table} from that file so Codex only uses botrbac")
         if result["backup"]:
             print(f"  Backup: {result['backup']}")
-    return 0
+        if args.dry_run or result.get("name_taken") or args.agent not in AGENTS:
+            continue
+        # What the hook will make of the file as it is now.
+        for what, remedy in genuine.report(only=target):
+            print(f"  Not put right: {what}. To fix it: {remedy}")
+            failed = True
+    return 1 if failed else 0
+
+
+def _folder_is_gone() -> bool:
+    """Whether the folder this command was started in was deleted, after saying so."""
+    try:
+        os.getcwd()
+        return False
+    except OSError:
+        print(
+            "botrbac: the folder you are in is not there any more. Go to another folder and "
+            "run this again.",
+            file=sys.stderr,
+        )
+        return True
 
 
 def cmd_add_gateway(args: argparse.Namespace) -> int:
     from .coverage import GATEWAY_FILES, AgentConfig, add_gateway
 
+    if args.agent == "claude-code":
+        return _add_to_claude_code(args)
     relative, kind = GATEWAY_FILES[args.agent]
     path = Path(args.file).expanduser() if args.file else Path.home() / relative
     try:
@@ -623,6 +653,58 @@ def cmd_add_gateway(args: argparse.Namespace) -> int:
     if result["backup"]:
         print(f"Backup: {result['backup']}")
     return 0
+
+
+def _claude_code_entry() -> dict[str, Any] | None:
+    """What Claude Code's own list for this user has under botrbac's name, None when there is
+    nothing (or the file cannot be read: then Claude Code says so itself)."""
+    from .coverage import GATEWAY_NAME, UnreadableConfig, known_configs, servers_in
+
+    for config in known_configs():
+        if config.agent == "claude-code" and config.path == Path.home() / ".claude.json":
+            try:
+                spec = servers_in(config).get(GATEWAY_NAME)
+            except UnreadableConfig:
+                return None
+            return spec if isinstance(spec, dict) else None
+    return None
+
+
+def _add_to_claude_code(args: argparse.Namespace) -> int:
+    """Claude Code adds the entry itself: it knows where its settings are."""
+    from .agents import gateway_fix
+    from .coverage import GATEWAY_NAME, installed_command, is_gateway
+
+    if args.file:
+        print(
+            "botrbac: for a file of Claude Code's, use: "
+            f"botrbac wrap claude-code --file {shlex.quote(args.file)}",
+            file=sys.stderr,
+        )
+        return 2
+    add = ["mcp", "add", "--scope", "user", GATEWAY_NAME, "--", *installed_command(), "gateway"]
+    if args.dry_run:
+        print("Would run: " + shlex.join(["claude", *add]))
+        return 0
+    there = _claude_code_entry()
+    if there is not None:
+        # Claude Code refuses a name it already has, whatever the entry says.
+        words = [there.get("command"), *(there.get("args") or [])]
+        if words == [*installed_command(), "gateway"]:
+            print("Claude Code already has the botrbac gateway. Nothing to change.")
+            return 0
+        what = "from another install or version" if is_gateway(there) else "not the gateway"
+        print(
+            f"botrbac: Claude Code already has a server called {GATEWAY_NAME}, {what}. "
+            f"To replace it: {gateway_fix('claude-code', update=True)}",
+            file=sys.stderr,
+        )
+        return 1
+    claude = shutil.which("claude")
+    if claude is None:
+        print("botrbac: Claude Code (claude) is not on PATH", file=sys.stderr)
+        return 1
+    return subprocess.call([claude, *add])  # noqa: S603 - fixed arguments, no shell
 
 
 def _wrap_hint(config: Any) -> str:
@@ -714,8 +796,10 @@ def _safe_bare() -> bool:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Exit code 0: nothing to fix. 1: a `fail` check, or an unguarded server."""
-    from .coverage import unguarded
+    from .coverage import GATEWAY_NAME, unguarded
 
+    if _folder_is_gone():
+        return 1
     as_json = bool(getattr(args, "json", False))
     lines: list[str] = []
 
@@ -789,8 +873,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     for line in tabguard.doctor_lines():
         say(line)
+    from . import genuine
+
+    for what, remedy in genuine.report():
+        say(f"✗ {what}")
+        say(f"    fix: {remedy}")
+        problems += 1
     found = unguarded()
     for config, name in found:
+        if name == GATEWAY_NAME:
+            continue  # said above, with why
         say(f"✗ {config.agent}: {name} in {config.path} is not behind botrbac")
         say(f"    fix: {_wrap_hint(config)}")
     state.note_seen(unguarded=sorted({name for _, name in found}))
@@ -818,9 +910,14 @@ def cmd_tab_guard(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    from .check import run
+    from . import check, deadline
 
-    return run(args.agent, args.tool, args.block_unguarded, args.format)
+    def run() -> int:
+        return check.run(args.agent, args.tool, args.block_unguarded, args.format)
+
+    if not args.own_process:
+        return run()
+    return deadline.in_child(run, lambda: check.too_slow(args.agent, args.format))
 
 
 def cmd_hooks(args: argparse.Namespace) -> int:
@@ -974,7 +1071,7 @@ def cmd_servers(args: argparse.Namespace) -> int:
 # The one door from the CLI to the server package, opened by name when `serve` runs: a
 # CLI-only install has no server packages, and nothing else here may import them
 # (tests/test_repo_guards.py).
-_SERVE_MODULE = "scoped_drive_mcp.serve"
+_SERVE_MODULE = "botrbac_server.serve"
 # Packages only the `server` extra installs (the CLI's own requirements bring some of the
 # server's others along). Checked before anything runs, so a CLI-only install is told what
 # to install, not shown a traceback from half-way through starting.
@@ -997,7 +1094,7 @@ def _server_extra_hint(missing: str) -> str:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    """Run the website and MCP server here. The work is in scoped_drive_mcp.serve."""
+    """Run the website and MCP server here. The work is in botrbac_server.serve."""
     if (args.push or args.cron) and not args.init:
         print("--push and --cron go with --init.", file=sys.stderr)
         return 2
@@ -1121,7 +1218,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser(
         "add-gateway", help="add botrbac gateway to an agent's MCP config (other servers kept)"
     )
-    p.add_argument("--agent", required=True, choices=["cursor", "codex", "gemini"])
+    p.add_argument("--agent", required=True, choices=["claude-code", "cursor", "codex", "gemini"])
     p.add_argument("--file", help="the config file (default: the agent's file in your home)")
     p.add_argument(
         "--dry-run", action="store_true", help="say what would change, and change nothing"
@@ -1271,6 +1368,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    own_process = argv is None  # started as a command, not called from Python
     argv = list(sys.argv[1:] if argv is None else argv)
     # Everything after the first `--` is a command to run, never botrbac's own options.
     tail: list[str] = []
@@ -1283,6 +1381,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     args = parser.parse_args(argv)
     args.command_line = tail
+    args.own_process = own_process
     try:
         if args.home:
             # Wins over BOTRBAC_HOME; children (an agent under `botrbac run`) get it too.

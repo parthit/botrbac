@@ -16,17 +16,17 @@ from cryptography.fernet import Fernet
 from mcp.server.fastmcp.tools import base as _tool_base
 from mcp.server.fastmcp.utilities.func_metadata import ArgModelBase, FuncMetadata
 
-from scoped_drive_mcp import auth as _auth
-from scoped_drive_mcp import ratelimit as _ratelimit
-from scoped_drive_mcp.access import AccessRequests, AccessService
-from scoped_drive_mcp.config import Settings
-from scoped_drive_mcp.drive_client import FOLDER_MIME, SHORTCUT_MIME
-from scoped_drive_mcp.scope import ScopeGuard
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.service import DOC_MIME, SHEET_MIME, DriveService
-from scoped_drive_mcp.store import MemoryStore, PrefixedStore
-from scoped_drive_mcp.tool_families import DRIVE, FAMILIES
-from scoped_drive_mcp.tool_listing import ToolListing
+from botrbac_server import auth as _auth
+from botrbac_server import ratelimit as _ratelimit
+from botrbac_server.access import AccessRequests, AccessService
+from botrbac_server.config import Settings
+from botrbac_server.drive_client import FOLDER_MIME, SHORTCUT_MIME
+from botrbac_server.scope import ScopeGuard
+from botrbac_server.server import build_app
+from botrbac_server.service import DOC_MIME, SHEET_MIME, DriveService
+from botrbac_server.store import MemoryStore, PrefixedStore
+from botrbac_server.tool_families import DRIVE, FAMILIES
+from botrbac_server.tool_listing import ToolListing
 from tests.fake_drive import FakeDrive
 
 # Tests look into a built app (`app.state.dashboard...`) from outside any request, as its
@@ -302,7 +302,7 @@ class FakeOAuth:
         return self.accounts[access_token.removeprefix("at:")][0]
 
     def exchange_code(self, code: str):
-        from scoped_drive_mcp.oauth import OAuthError, OAuthTokens
+        from botrbac_server.oauth import OAuthError, OAuthTokens
 
         if code not in self.accounts:
             raise OAuthError("Google rejected the sign-in code")
@@ -394,7 +394,7 @@ def _watched(name: str, call: Callable[..., Any]) -> Callable[..., Any]:
             asyncio.get_running_loop()
         except RuntimeError:
             return call(self, *args, **kwargs)
-        callers = [f for f in traceback.extract_stack() if "/scoped_drive_mcp/" in f.filename]
+        callers = [f for f in traceback.extract_stack() if "/botrbac_server/" in f.filename]
         by = next((f for f in reversed(callers) if "/store/" not in f.filename), None)
         self.on_loop.append(f"{name} in {by.filename}:{by.lineno}" if by else name)
         return call(self, *args, **kwargs)

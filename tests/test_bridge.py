@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from cryptography.fernet import Fernet
 
-from scoped_drive_mcp.bridge import (
+from botrbac_server.bridge import (
     UNTRUSTED_END,
     UNTRUSTED_START,
     Assistant,
@@ -16,7 +16,7 @@ from scoped_drive_mcp.bridge import (
     MailboxError,
     as_assistant,
 )
-from scoped_drive_mcp.store import MemoryStore, PrefixedStore, TokenVault
+from botrbac_server.store import MemoryStore, PrefixedStore, TokenVault
 from tests.conftest import EVE, OWNER_EMAIL, FakeClock
 from tests.dash import client, csrf, login, mcp_call
 from tests.fences import plain
@@ -868,7 +868,7 @@ def test_overview_summarises_mailbox_and_shared_with_me(p2_app) -> None:
 
 
 def test_mailbox_dates_are_local_time_elements() -> None:
-    from scoped_drive_mcp.humanize import when
+    from botrbac_server.humanize import when
 
     html = str(when("2026-11-27T01:30:00+00:00", date_only=True))
     assert html.startswith('<time datetime="2026-11-27T01:30:00Z" data-time="date"')

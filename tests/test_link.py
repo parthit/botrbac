@@ -11,12 +11,12 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from scoped_drive_mcp.auth import Principal, current_principal
-from scoped_drive_mcp.config import Role
-from scoped_drive_mcp.humanize import describe
-from scoped_drive_mcp.link import client as link_client
-from scoped_drive_mcp.link import service as link_module
-from scoped_drive_mcp.link.client import (
+from botrbac_server.auth import Principal, current_principal
+from botrbac_server.config import Role
+from botrbac_server.humanize import describe
+from botrbac_server.link import client as link_client
+from botrbac_server.link import service as link_module
+from botrbac_server.link.client import (
     HttpLinkApi,
     LinkApiError,
     LinkOAuth,
@@ -29,14 +29,14 @@ from scoped_drive_mcp.link.client import (
     link_page,
     scopes_acceptable,
 )
-from scoped_drive_mcp.link.service import (
+from botrbac_server.link.service import (
     LinkSettings,
     LinkSettingsError,
     parse_amount,
     settings_from_form,
     shop_host,
 )
-from scoped_drive_mcp.policy import (
+from botrbac_server.policy import (
     ADMIN_TOOLS,
     AGENT_ROLE_TOOLS,
     FEATURE_DEFAULTS,
@@ -45,8 +45,8 @@ from scoped_drive_mcp.policy import (
     PayloadToolError,
     has_permission,
 )
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import LINK_TOKEN_KEY, MemoryStore
+from botrbac_server.server import build_app
+from botrbac_server.store import LINK_TOKEN_KEY, MemoryStore
 from tests.conftest import BASE_URL, EVE, OWNER_EMAIL, TOKENS, make_settings
 from tests.conftest import FakeOAuth as GoogleOAuth
 from tests.dash import MCP_HEADERS, client, csrf, login
@@ -464,7 +464,7 @@ def test_another_assistant_cannot_see_take_or_cancel_a_purchase(ready, world_lin
 
 
 def test_hours_close_it(ready, world_link, monkeypatch) -> None:
-    from scoped_drive_mcp.mcp_oauth import GRANTS_KEY, _hours_key
+    from botrbac_server.mcp_oauth import GRANTS_KEY, _hours_key
 
     c, token = ready
     purchase = approved(c, token, world_link)

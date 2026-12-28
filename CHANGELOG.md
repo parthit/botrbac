@@ -13,12 +13,57 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Upgrading
 
+- If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).
+  The same goes for your own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
+
+### Added
+
+- **Link (experimental, off unless set up):** an assistant asks to buy one thing, you approve it in Stripe's Link,
+  and it gets a one-time card for that purchase, once. You set the most for one purchase and for 24 hours,
+  how many, and which shops, and can pause everything. After you change the currency, buying in the new one starts
+  24 hours after the last purchase in the old one. Test cards until `LINK_LIVE=1`. See [docs/link.md](docs/link.md).
+
+### Changed
+
+- The server's Python package is named `botrbac_server` (it was `scoped_drive_mcp`, the project's first name). Stored
+  data, settings, addresses and the `botrbac` command are unchanged.
+
+## [0.5.0] - 2026-12-27
+
+### Highlights
+
+- Terminal: the hook and the gateway load only their own code, and a project can no longer pass its own MCP server off as
+  the gateway. **Update botrbac and run `botrbac doctor` on each computer.**
+- Two of your assistants can pass each other files to read, with a tick box for each pairing.
+- Deleting an account removes that person's records and nobody else's.
+- 0.4.0 was not published on PyPI. Coming from 0.3.0, read what changed in 0.4.0 too.
+
+### Upgrading
+
+- On each computer with Terminal, update botrbac, run `botrbac doctor` and the `fix:` commands it prints (they write the
+  hook and the gateway again), then restart the agent. In Codex, also run `/hooks` to trust the new hook.
+- Terminal: a `botrbac` entry in an agent's MCP file that starts it through `uvx`, `uv run` or `pipx run`, or that a project
+  carries with settings of its own, is refused. The refusal and `botrbac doctor` name the command that puts it right.
+- Paired assistants can pass each other files from now on, also in pairings you already approved. Untick **Pass each other
+  files to read** on a pairing in **Mailbox** to turn it off.
 - `AUTH_MODE` can be deleted from your settings. It is ignored.
 - A script that reads `botrbac` output: messages about what went wrong now go to stderr, and some commands exit with
   code 1 where they exited with 0. See **Changed**.
 
 ### Security
 
+- Terminal: `PYTHONPATH` and `PYTHONHOME` no longer choose which code the hook and the gateway load, and a wrong value
+  no longer stops the hook. A project that sets `PYTHONPATH` keeps it for its own programs and MCP servers. Entries written before keep
+  working without this until you run the commands that `botrbac doctor` prints.
+- Terminal: Gemini CLI's hook protects `.gemini/.env` like the agents' other settings files. In every other `.env`, the
+  agent can no longer set a variable that decides which code botrbac or Gemini runs or which settings they read. The
+  rest of the file is the agent's to edit as before, and lines you put there stay. A change botrbac cannot work out,
+  such as a program's output sent to a `.env`, is refused with the reason.
+  [docs/terminal-reference.md](docs/terminal-reference.md#env-files)
+- **Deleting an account** (**Settings**, or **Reset** on `/admin`) matches records by the whole address. Before, deleting
+  `eve@example.com` also deleted shared records of an account whose address has a `|` or `#` before hers, like
+  `x|eve@example.com`, and an account with such an address left records behind when it was deleted. Links to download a
+  file from a message, which last a few minutes, now go too.
 - Terminal: **Protected files** reads a command the same way in every agent's shell. Before, Cursor's shell was not read as
   one, nor was any tool of the agent's own that botrbac does not know by name, so there `rm -rf ~/.cursor` and
   `echo x >> ~/.bashrc` passed under a role that allows the shell. A relative path is also read against the folder the
@@ -27,20 +72,34 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - Terminal: a tool that calls itself the gateway's is refused when an agent's MCP file cannot be read or parsed, and the
   refusal names the file. A file with a byte order mark could hide a server that takes the gateway's name. If the gateway's
   tools are refused after you upgrade, correct the file it names.
+- Terminal: a project can no longer pass its own MCP server off as the botrbac gateway. The hook now trusts the
+  gateway's tools only when every server called `botrbac` in the person's and the project's files is the real one: this
+  botrbac's program and folder, with nothing added. A refusal and `botrbac doctor` name the file and the command that
+  puts it right. An entry from an older botrbac that starts `python -m botrbac_cli` without `-P`, or names a program that
+  is no longer there, needs that command once. Another server whose name differs from `botrbac` only in case or
+  punctuation is checked as `botrbac-upstream/<tool>`.
+- Terminal: `botrbac check` refuses a call after its time limit also when one long search keeps the rest of the program
+  from running, and when the check itself crashes.
 - **Keys:** blocking an endpoint, forgetting it, or going back to read calls only now holds even when a call to it is
   still waiting for an answer. Before, that call's end could switch it back on.
 
 ### Added
 
+- `botrbac add-gateway --agent claude-code`: runs `claude mcp add` with the command the gateway needs. Run again, it says
+  that nothing has to change, or which command replaces an entry that is not right.
+- **Deny several requests at once.** With two or more waiting, tick them in **Inbox** or **Requests** and choose **Deny**.
 - `/.well-known/security.txt` says where to report a security problem: GitHub's private form, and `CONTACT_EMAIL` when
   it is set.
-- **Link (experimental, off unless set up):** an assistant asks to buy one thing, you approve it in Stripe's Link,
-  and it gets a one-time card for that purchase, once. You set the most for one purchase and for 24 hours,
-  how many, and which shops, and can pause everything. After you change the currency, buying in the new one starts
-  24 hours after the last purchase in the old one. Test cards until `LINK_LIVE=1`. See [docs/link.md](docs/link.md).
 
 ### Changed
 
+- `botrbac doctor`: the fix for an old hook keeps `--block-unguarded` when the hook has it.
+- **An assistant can pass a file to another of your assistants.** Naming a Drive file in a message's `file_ids`
+  now lets the assistant that gets it read that file, even when it is limited to a file list without it.
+  Before, it was refused. Only a file on the sender's own list is passed, to read only, for as long as the
+  message, the pairing and your Allowed list have it. It is on for every pairing, also those you already
+  approved. To turn it off, untick **Pass each other files to read** on the pairing in **Mailbox**: files
+  already passed close too. [docs/mailbox.md](docs/mailbox.md#passing-a-file)
 - The home and sign-in pages are shorter, and say what each connection opens to Bot RBAC.
 - The switches under **Connections**, **Assistants** have the names the consent page and the docs use: Plans, board and
   checkouts; Shared with me; Act on X for you; Keys; Vault; Save to Vault.
@@ -67,6 +126,12 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- An Inbox left open, such as the app on your Home Screen, shows a new request and the new count by itself. Before, it
+  kept the old list until you went to another page.
+- When deleting an account has to be repeated, the page after the last try still names the services that did not confirm
+  that access ended. Before, only the first page did. A service is also named when its step failed.
+- Someone whose address has a `|` can pair assistants and use the Mailbox, and someone whose address has a `#` can open
+  files sent between their assistants and approve a wake-up change.
 - The privacy policy lists what it left out: the folder, git repository, branch and commit on Terminal activity, the
   endpoints and notes kept about an API key, what assistants say they are doing and have checked out, and the address
   you send Terminal activity to. It says which records are not encrypted, states this server's own times for sent files
@@ -87,6 +152,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - When the database accepts a connection and never answers, a page or an assistant's call now fails within
   seconds instead of waiting until the host stops it, also when many requests wait at once. `/health/ready` then
   answers 503 after about 5 seconds on Upstash and 10 on Postgres.
+- On Postgres, a new server instance that starts while another one saves no longer makes that save, or its own start,
+  fail with a deadlock.
 - An assistant is no longer disconnected when the database fails while its sign-in is being renewed. It can try again
   with the same token. A token that was already used still ends the connection.
 - **Keys**: when an API did what it was asked and the database then fails, the assistant gets the API's answer instead
@@ -1723,7 +1790,8 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/compare/v0.4.0...main
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.5.0...main
+[0.5.0]: https://github.com/parthit/botrbac/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/parthit/botrbac/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.3.0
 [0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0

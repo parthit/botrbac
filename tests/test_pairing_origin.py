@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-from scoped_drive_mcp.audit import app_tag
-from scoped_drive_mcp.bridge import MailboxError, as_assistant
-from scoped_drive_mcp.rendering import started_text
+from botrbac_server.audit import app_tag
+from botrbac_server.bridge import MailboxError, as_assistant
+from botrbac_server.rendering import started_text
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, login, mcp_call, post
 from tests.mail import READER, SENDER

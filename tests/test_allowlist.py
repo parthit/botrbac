@@ -2,17 +2,17 @@
 
 import pytest
 
-from scoped_drive_mcp.access import AccessRequests
-from scoped_drive_mcp.drive_client import (
+from botrbac_server.access import AccessRequests
+from botrbac_server.drive_client import (
     FOLDER_MIME,
     DriveNotFoundError,
     LazyBotDriveClient,
     RoutingDriveClient,
 )
-from scoped_drive_mcp.grants import GrantError, GrantService
-from scoped_drive_mcp.scope import ForbiddenError, InvalidInputError, OutOfScopeError, ScopeGuard
-from scoped_drive_mcp.service import DriveService
-from scoped_drive_mcp.store import AllowEntry, Allowlist, MemoryStore, PrefixedStore
+from botrbac_server.grants import GrantError, GrantService
+from botrbac_server.scope import ForbiddenError, InvalidInputError, OutOfScopeError, ScopeGuard
+from botrbac_server.service import DriveService
+from botrbac_server.store import AllowEntry, Allowlist, MemoryStore, PrefixedStore
 from tests.conftest import OWNER_EMAIL, ROOT, FakeClock, make_settings
 
 

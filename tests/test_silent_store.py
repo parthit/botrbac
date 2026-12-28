@@ -12,11 +12,11 @@ import httpx
 import pytest
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp.ratelimit import allow
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore, PostgresStore, RedisStore, backends
-from scoped_drive_mcp.store import pg_connection as pg_module
-from scoped_drive_mcp.store import redis as redis_module
+from botrbac_server.ratelimit import allow
+from botrbac_server.server import build_app
+from botrbac_server.store import MemoryStore, PostgresStore, RedisStore
+from botrbac_server.store import pg_connection as pg_module
+from botrbac_server.store import redis as redis_module
 from tests.conftest import BASE_URL, OWNER_EMAIL, build_tree, make_settings
 from tests.dash import client, login, post
 from tests.terminal_helpers import bearer as terminal_bearer
@@ -121,8 +121,6 @@ def test_requests_side_by_side_do_not_wait_for_each_other_in_turn(monkeypatch) -
     if not DATABASE_URL:
         pytest.skip("TEST_DATABASE_URL is not set")
     monkeypatch.setattr(pg_module, "PG_ANSWER_SECONDS", 0.6)
-    # A lock of its own: the server holds it until its statement ends, client or no client.
-    monkeypatch.setattr(backends, "PG_SCHEMA_LOCK", 251)
     store = PostgresStore(DATABASE_URL)
     monkeypatch.setattr(store, "_create_schema", lambda conn: conn.execute("SELECT pg_sleep(8)"))
     ready = threading.Barrier(8)

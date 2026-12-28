@@ -14,7 +14,7 @@ import pytest
 from botrbac_cli import chrome, policy, state, tabguard
 from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
-from scoped_drive_mcp.terminal import present
+from botrbac_server.terminal import present
 from tests import dash
 from tests.terminal_helpers import cache_policy, terminal_app
 
@@ -573,7 +573,7 @@ def test_both_boxes_are_explained_in_one_save(world, memstore, oauth) -> None:
 
 
 def test_a_block_on_a_numeric_address_is_recorded_without_the_address() -> None:
-    from scoped_drive_mcp.terminal.present import _browser_block
+    from botrbac_server.terminal.present import _browser_block
 
     cache_policy(["site-off/chase.com", "site-read/mail.google.com"], name="Named")
     for kind, family in (("open", "site-off"), ("write", "site-read")):

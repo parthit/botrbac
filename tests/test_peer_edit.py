@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from scoped_drive_mcp import external
-from scoped_drive_mcp.store import EXTERNAL_ALLOWLIST_KEY, KEY_PREFIX
+from botrbac_server import external
+from botrbac_server.store import EXTERNAL_ALLOWLIST_KEY, KEY_PREFIX
 from tests.conftest import EVE, OWNER_EMAIL, unsealed
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.fences import plain

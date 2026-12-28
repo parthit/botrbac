@@ -6,11 +6,11 @@ from email.message import EmailMessage
 import pytest
 from pydantic import ValidationError
 
-from scoped_drive_mcp import notify
-from scoped_drive_mcp.access import SOURCE_ONEDRIVE, AccessRequest
-from scoped_drive_mcp.notify import MailSettings, RequestNotifier, plain_name, send_smtp
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server import notify
+from botrbac_server.access import SOURCE_ONEDRIVE, AccessRequest
+from botrbac_server.notify import MailSettings, RequestNotifier, plain_name, send_smtp
+from botrbac_server.server import build_app
+from botrbac_server.store import MemoryStore
 from tests.conftest import BASE_URL, OWNER_EMAIL, FakeOAuth, build_world, make_settings
 from tests.dash import client, login, mcp_call, post
 

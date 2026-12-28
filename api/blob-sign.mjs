@@ -4,7 +4,7 @@
 // assistant's sandbox uploads the file itself instead of copying it into tool calls. The Python SDK
 // has no issueSignedToken/presignUrl; @vercel/blob does.
 //
-// Not public. Only the Python app (src/scoped_drive_mcp/drop_storage.py, HttpBlobSigner)
+// Not public. Only the Python app (src/botrbac_server/drop_storage.py, HttpBlobSigner)
 // calls it, and it decides who may send or read what. Each request carries
 //   x-botrbac-timestamp: <unix seconds>
 //   x-botrbac-signature: hex HMAC-SHA256(key, "<timestamp>.<raw body>")

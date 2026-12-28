@@ -66,7 +66,8 @@ them. An assistant should get the items its person allowed, at the level they ch
   connected: for Drive, the picked files and no more ([stored secrets](security-details.md#stored-secrets)). On
   botrbac.com that is the maintainer. Run your own copy to be the operator.
 - **Prompt injection inside allowed files.** A document on the list can still tell an assistant
-  what to do with the other allowed files. Read only access limits the damage; nothing removes it
+  what to do with the other allowed files, or have it [pass one](mailbox.md#passing-a-file) to another of that
+  person's assistants, which may be on a narrower file list. Read only access limits the damage; nothing removes it
   ([prompt injection](security-details.md#prompt-injection)).
 - **Whole-account scope on OneDrive, X and Gmail.** The permissions Microsoft, X and Google (for
   Gmail) give the server reach the whole account, so there the allowlist is the only wall
@@ -110,7 +111,8 @@ allowed list, so Bot RBAC's list is the only limit there.
   the reason given; never the value). A value with an end date or a read limit is erased when it runs
   out ([vault.md](vault.md#how-a-value-is-stored)).
 - Mailbox messages with the files attached to them, and requests between paired people, their text and files
-  **encrypted**, kept up to 14 days, only if you use those features. Shared notes last at most 30 days, and plans
+  **encrypted**, kept up to 14 days, only if you use those features. The ids of files a message names are kept as long, not
+  encrypted. Shared notes last at most 30 days, and plans
   30 days after their last change.
 - If you use Keys: the API keys you save, **encrypted** the same way as Vault items, and the endpoints and notes
   your assistants save about them ([keys.md](keys.md)).
@@ -144,7 +146,9 @@ the maintainer, on your own copy it is you ([what it does not protect against](#
 Deleting an account, whether its person does it or the admin with **Reset**, runs one routine. It ends
 the sessions, assistants, terminals and service connections, then deletes every record kept for that
 address, the account's link in other people's pairings, and its tie to a Google account last. If a step
-fails the page says so, and running it again goes on where it stopped. A test fails when a new kind of
+fails the page says so, and running it again goes on where it stopped. Until it is done it remembers which
+services did not confirm that access ended, so the last page still names them. Records are matched by the
+whole address: `x|eve@example.com` and `x#eve@example.com` are not `eve@example.com`. A test fails when a new kind of
 record is added to the store and that routine does not know it. What stays: lines in other people's Activity,
 files they saved, a digest of the address on the count of Blob uploads until it expires, and backups the
 operator made. The privacy policy at `/privacy` on each server is the full statement for that server.

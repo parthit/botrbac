@@ -20,8 +20,8 @@ from starlette.responses import Response, StreamingResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp import audit
-from scoped_drive_mcp.auth import current_actor
+from botrbac_server import audit
+from botrbac_server.auth import current_actor
 from tests.conftest import OWNER_EMAIL, OffLoopStore
 from tests.dash import client, csrf, login, post
 from tests.terminal_helpers import bearer as terminal_bearer

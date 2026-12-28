@@ -1,4 +1,4 @@
-"""The metric log lines (src/scoped_drive_mcp/observability.py): a fixed schema, a small
+"""The metric log lines (src/botrbac_server/observability.py): a fixed schema, a small
 set of values per field, and never anything personal."""
 
 import json
@@ -6,9 +6,9 @@ import json
 import pytest
 from starlette.testclient import TestClient
 
-from scoped_drive_mcp import observability as obs
-from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore
+from botrbac_server import observability as obs
+from botrbac_server.server import build_app
+from botrbac_server.store import MemoryStore
 from tests.conftest import OWNER_EMAIL, ROOT, TOKENS, build_tree, make_settings
 from tests.dash import MCP_HEADERS
 
