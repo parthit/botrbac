@@ -65,7 +65,6 @@ OVERWRITES_ON_PURPOSE = {
     "store/records.py:_new_epoch": "a random mark; any change of it does its job",
     "store/records.py:_put_refreshed": "checked against the epoch right after",
     "store/records.py:<lambda>": "the same, inside _put_refreshed",
-    "store/records.py:add": "allowing an item writes the whole entry",
     "terminal/device.py:_issue": "the refresh token it replaces is claimed first",
     "terminal/device.py:touch": "what a terminal says about itself; it says it again",
     "terminal/roles.py:save": "one form that sends the whole role",
@@ -111,7 +110,9 @@ def _caller() -> str:
         name = frame.f_code.co_filename
         if SOURCE in name:
             place = name.rpartition(SOURCE)[2]
-            if not place.startswith("store/") or place == "store/records.py":
+            if place == "store/records.py" and frame.f_code.co_name == "add":
+                pass  # writes what it was given: the one who read it is further up
+            elif not place.startswith("store/") or place == "store/records.py":
                 return f"{place}:{frame.f_code.co_name}"
         frame = frame.f_back  # type: ignore[assignment]
     return ""

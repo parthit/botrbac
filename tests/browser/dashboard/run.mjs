@@ -143,7 +143,7 @@ function cutOff() {
 // Things that fit and still look broken: tabs on two lines, a button against another, a tick
 // box on a line of its own above its words, a tag shown as text.
 function outOfPlace() {
-  const [GAP, GAP_ABOVE] = [64, 52];
+  const [GAP, GAP_ABOVE, TOUCH] = [64, 52, 40];
   const found = [];
   const shown = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const words = (el) => el.textContent.trim().replace(/\s+/g, " ").slice(0, 40);
@@ -182,6 +182,24 @@ function outOfPlace() {
     if (!getComputedStyle(icon.parentElement).flexDirection.startsWith("row")) continue;
     const [i, t] = [icon.getBoundingClientRect(), text.getBoundingClientRect()];
     if (i.width > 2 && (t.top >= i.bottom || t.bottom <= i.top)) found.push(`"${words(text)}" is not beside its icon`);
+  }
+  // Small enough to miss with a thumb. A link in running text is not a button.
+  if (matchMedia("(max-width: 1100px)").matches) {
+    // The cross on a message, which these pages do not show.
+    const cross = document.querySelector("main").appendChild(document.createElement("button"));
+    cross.className = "dismiss";
+    if (cross.offsetWidth < TOUCH || cross.offsetHeight < TOUCH) found.push("the cross on a message is too small");
+    cross.remove();
+    for (const [i, b] of buttons.entries()) {
+      if (boxes[i].width > 2 && Math.min(boxes[i].width, boxes[i].height) < TOUCH) found.push(`"${words(b) || b.ariaLabel}" is ${Math.round(boxes[i].width)}x${Math.round(boxes[i].height)}`);
+    }
+  }
+  // Tick boxes one per line, or in one row of short ones: never a line that holds only some.
+  for (const list of document.querySelectorAll("main fieldset")) {
+    if (/grid|flex/.test(getComputedStyle(list).display)) continue; // columns on purpose
+    const ticks = [...list.querySelectorAll(":scope > label")].filter((l) => shown(l) && l.querySelector("input[type=checkbox]"));
+    const rows = new Set(ticks.map((l) => Math.round(l.getBoundingClientRect().top)));
+    if (rows.size > 1 && rows.size < ticks.length) found.push(`"${words(ticks[0])}" and its tick boxes are not one per line`);
   }
   // Room nobody meant: a gap between two things on a page, or above the first in a box, that
   // is far wider than any the design has.

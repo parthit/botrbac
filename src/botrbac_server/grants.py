@@ -185,11 +185,12 @@ class GrantService:
                     else (existing.audience if existing.audience is not None else self.audience),
                     expires_at if expires_at is not None else KEEP,
                 )
-            if request_id and not existing.request_id:
-                updated = replace(existing, request_id=request_id)
-                self.allowlist.add(updated)
+            if not request_id or existing.request_id:
+                return existing
+            updated = self.allowlist.change(item_id, lambda e: replace(e, request_id=request_id))
+            if updated is not None:
                 return updated
-            return existing
+            # Taken off the list just now, and approved after that: allowed anew below.
         # My Drive itself is a folder with no parent. Anything else cannot be it, so Drive
         # is only asked for My Drive's id when the item could be.
         if (

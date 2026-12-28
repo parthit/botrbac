@@ -25,9 +25,20 @@ A fix still gets its own test as well.
 | `botrbac` crashes, repeats itself or loses rows on a wrong answer from the website | `tests/test_cli_with_a_bad_server.py`, every command |
 | A page waits on dozens of calls to the database | `tests/watch.py`: one function may make 40 in a request |
 | A page, a guide or an answer names something that is not there | `tests/test_says_what_is_there.py` for links, tabs, commands, names, the marked menu item and pages that do not exist; `tests/watch.py` for tools the reader does not have |
-| A page looks broken | `tests/browser/dashboard/run.mjs`: every page at six sizes and in both colours: cut-off text, sideways scrolling, wrapped tabs, touching buttons, stray tick boxes, names below their icon, empty gaps, contrast and labels |
+| A page looks broken | `tests/browser/dashboard/run.mjs`: every page at six sizes and in both colours: cut-off text, sideways scrolling, wrapped tabs, touching buttons, stray tick boxes, names below their icon, empty gaps, buttons too small for a thumb, contrast and labels |
 | Records that pile up | `LASTING` in `tests/test_code_guards.py`: each record kept for good says what bounds it |
 | Blocking the server, times without a zone, files not read as UTF-8, half-written files, no timeout, errors swallowed in silence | Ruff's rules in `pyproject.toml` and the rules in `tests/test_code_guards.py` |
+
+## How much they catch
+
+On 28 December 2026, 39 past bugs that the checks were not written against were put back one at a time:
+
+- 10 were caught by these general checks.
+- 26 more were caught by the test written with the bug's fix, or by another older test.
+- 2 were caught by nothing, and are now. 1 could not be tried: a dependency's new major version.
+
+So these do not replace a test for each fix. They are for the faults nobody has seen yet, and most of what
+they missed was a decision only that feature knows (whose limit a file counts against, what a page says).
 
 ## When one fails
 
