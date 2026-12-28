@@ -234,6 +234,10 @@ def shared(email: str, n: str) -> Rows:
         "bridge:link:*": [(f"bridge:link:{link}", s, pair)],
         "bridge:invite:*": [(f"bridge:invite:INV{n}", s, link)],
         "bridge:peer:*": [(f"bridge:peer:{link}", s, email)],
+        "bridge:ask:*": [
+            (f"bridge:ask:ask_{n}", s, json.dumps({"from": email, "to": "z@x.example"})),
+        ],
+        "bridge:asks:*": [(f"bridge:asks:{email}", "list", f"ask_{n}")],
         "bridge:selfclaim:*": [(f"bridge:selfclaim:{link}", s, grant)],
         "bridge:appr:*": [(f"bridge:appr:{link}", "hash", "a=1")],
         "bridge:ended:*": [(f"bridge:ended:{link}", s, "2026")],

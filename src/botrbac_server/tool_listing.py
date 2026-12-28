@@ -30,6 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from .asks import ask_period
 from .auth import Principal
 from .bridge import Assistant, Mailbox, as_assistant
 from .bridge.common import _parties, _self_addr
@@ -37,6 +38,7 @@ from .drops import DropBox
 from .item_vault import ItemVault
 from .policy import (
     APP_ONLY_TOOLS,
+    ASK_TOOLS,
     ATTACHMENT_READ,
     ATTACHMENT_SEND,
     BOARD_TOOLS,
@@ -47,6 +49,7 @@ from .policy import (
     GUEST_TOOLS,
     GUEST_WRITE_TOOLS,
     KEYS_TOOLS,
+    LIST_ONLY_TOOLS,
     NOTION_TOOLS,
     NOTION_WRITE_TOOLS,
     ONEDRIVE_TOOLS,
@@ -173,6 +176,8 @@ FEATURES: tuple[Feature, ...] = (
         "people approve",
         "Shared with me",
     ),
+    # Listed only while Ask is on for both people of a pairing (asks.py).
+    Feature("ask", "Ask", ASK_TOOLS | LIST_ONLY_TOOLS, "", ""),
     # Files already sent to them stay reachable after a pairing ends.
     Feature("received", "Files sent to them", RECEIVED_TOOLS, "", ""),
 )
@@ -285,7 +290,9 @@ class ToolListing:
         drops: DropBox,
         item_vault: ItemVault | None,
         teamwork: TeamworkUse | None = None,
+        ask_offered: bool = False,
     ) -> None:
+        self.ask_offered = ask_offered
         self.vault = vault
         self.mailbox = mailbox
         self.drops = drops
@@ -323,8 +330,9 @@ class ToolListing:
             saved = self.item_vault.items()
             found |= {"keys"} if any(item.api is not None for item in saved) else set()
         teamwork = asked & set(TEAMWORK)
-        if teamwork or asked & {"mailbox", "people", "received"}:
-            own, people = self._pairings(principal)
+        if teamwork or asked & {"mailbox", "people", "received", "ask"}:
+            own, people, asking = self._pairings(principal)
+            found |= {"ask"} if asking and self.ask_offered else set()
             found |= {"mailbox"} if own else set()
             if own and teamwork:
                 if self.teamwork is None or _teamwork_listed(principal):
@@ -336,15 +344,16 @@ class ToolListing:
                 found.add("received")
         return found
 
-    def _pairings(self, principal: Principal) -> tuple[list[str], bool]:
-        """This account's active pairings between two of its own assistants, and whether
-        it has one with another person. Decided by the Mailbox's own rules."""
+    def _pairings(self, principal: Principal) -> tuple[list[str], bool, bool]:
+        """This account's active pairings between two of its own assistants, whether
+        it has one with another person, and whether Ask is on for one. Decided by the
+        Mailbox's own rules."""
         if not principal.email:
-            return [], False
+            return [], False, False
         you = principal.email.strip().lower()
         ids = self.mailbox._user_link_ids(you)
         if not ids:
-            return [], False
+            return [], False, False
         reads: list[Read] = []
         for link_id in ids:
             reads += [
@@ -366,12 +375,14 @@ class ToolListing:
             else None
         )
         own: list[str] = []
-        people = False
+        people = asking = False
         with as_assistant(caller):
             for link_id in ids:
                 link = box._link(link_id)
                 if link is None or box._status(link) != "active":
                     continue
+                # Also through a named role: it says that Ask is on, not with whom.
+                asking = asking or ask_period(link) is not None
                 # A named role sees only the pairings its own app is a side of.
                 if you not in _parties(link, box._peer(link_id)) or not box._in_scope(link):
                     continue
@@ -379,7 +390,7 @@ class ToolListing:
                     own.append(link_id)
                 else:
                     people = True
-        return own, people
+        return own, people, asking
 
 
 def hidden_tools(missing: frozenset[str]) -> frozenset[str]:

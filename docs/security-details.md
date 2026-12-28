@@ -525,6 +525,27 @@ Pairing, shared items and files people send each other.
   and a decided request cannot be decided twice. Approving shares one item from the approver's own Drive
   through the same grant checks as the Sharing page. One person can file 3 a day with each person they are
   paired with, and a request expires after 14 days.
+- <a id="ask"></a>**Ask: a question and an answer between people.** Off until both people turn it on for their pairing
+  ([sharing.md](sharing.md#ask)). An assistant only ever hands words to its own person; every step that sends
+  something is a dashboard form with the usual session, CSRF and same-origin checks.
+  - *Who can read a question.* Only a connected app bound to the file list the person chose. The list must be
+    Read only with messages off, and still be the same list (its slug and its creation time) on every call.
+    API tokens are refused, also at a list's address. A question that is not approved, belongs to someone else
+    or is over gives the same `not_found` as an id that never was.
+  - *What ends it.* The question records the pairing and an id made each time a person turns Ask on. Both are
+    read again at every step, so ending the pairing or turning Ask off stops it even if deleting the
+    words failed, and turning it on again does not revive it.
+  - *One answer.* Every change is a compare-and-swap on one signed record, so of two answers or two drafts
+    sent at once one is refused. A draft cannot change once the person can see it.
+  - *What is stored.* The record is signed and never read unsigned. The words are encrypted with a key derived
+    from `ENCRYPTION_KEY`. Activity and notifications never hold them.
+  - *What the person checks is what goes.* Invisible, direction and control characters are removed before the
+    words are shown, and long runs of blanks are shortened.
+  - *What is left.* A question can still try to steer the assistant that reads it, and an answer the assistant
+    that asked. The markers say whose words they are; a model may ignore that. The question's assistant can
+    reach only that list through Bot RBAC, but its other connectors and its memory are outside this server.
+    What it writes goes nowhere until its person sends it, so a person who sends without reading is the gap.
+    A question can also carry private details out, which is why the asker checks it first.
 - **Paired people's writes.** A paired person's assistant can write only inside items you marked
   editable for them, and only create, upload, update and rename (never trash, move or share). Inside an
   editable folder it can't rename anything on your Sharing list, on your own assistants' Allowed list or

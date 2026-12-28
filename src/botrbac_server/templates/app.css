@@ -1699,6 +1699,13 @@ blockquote.inbox-quote { margin: 12px 0; }
 .inbox-quote { border: 1px dashed var(--line2); border-radius: 12px; padding: 12px 14px; background: var(--paper); }
 .inbox-quote p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .inbox-quote p + p { margin-top: 4px; }
+.ask-words p + p { white-space: pre-wrap; }
+.ask-lists { border: 0; padding: 0; margin: 0; }
+.ask-lists legend { font-weight: 600; }
+.ask-lists label.check { display: flex; align-items: flex-start; margin-top: 12px; }
+.ask-lists + p { margin-top: 12px; }
+/* A button that names a long address wraps on a phone, not past the card. */
+[id^="link-"] button { max-width: 100%; height: auto; min-height: 44px; padding-block: 8px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
 .inbox-actions { margin-top: 20px; }
 .inbox-toggle { margin-left: auto; }
 /* One pane at a time wherever the list (340) and the item (480) do not fit side by side:

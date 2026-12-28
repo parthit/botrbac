@@ -12,6 +12,7 @@ from ..humanize import app_names, human_size
 from ..inbox import (
     InboxItem,
     ReadMarks,
+    ask_items,
     drop_items,
     gather,
     mail_items,
@@ -52,6 +53,8 @@ def inbox_pages(kit: Kit) -> InboxPages:
         groups: list[list[InboxItem]] = [request_items(ctx.requests.recent(100), apps)]
         if peer_requests is not None:
             groups.append(peer_items(*peer_requests.inbox(email)))
+        if ctx.asks is not None:
+            groups.append(ask_items(ctx.asks.views(email)))
         if ctx.mailbox is not None:
             groups.append(pairing_items(ctx.mailbox.list_links(email)["links"]))
             groups.append(

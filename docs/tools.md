@@ -116,6 +116,10 @@ listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 | `rename_file(file_id, new_name)` |  | ✓ | ✓ |
 | `send_file(to, name, mime_type, content_text \| content_base64)` |  | ✓ | ✓ |
 | `save_drop(drop_id)` |  | ✓ | ✓ |
+| `ask_person(to, question)` (writes a question for the person to check, [sharing.md](sharing.md#ask)) |  | ✓ | ✓ |
+| `read_answer(question_id?)` | ✓ | ✓ | ✓ |
+| `read_question()` (only through a file list, for a question its person approved for that list) | ✓ | ✓ | ✓ |
+| `draft_answer(question_id, answer)` (the same; the person checks and sends it) | ✓ | ✓ | ✓ |
 | `trash_file(file_id)` (recoverable from Drive's trash for 30 days) |  |  | ✓ |
 
 On top of the access level, every X tool except `twitter_list_allowed` also needs the person to have turned that
@@ -170,7 +174,8 @@ person now:
   **Plans, board and checkouts** for the app ([below](#plans-board-and-checkouts));
 - the attachment tools once the app may open attachments;
 - the shared files and `send_file` once you are paired with another person, and the files you received then too,
-  or while someone's file is waiting for you.
+  or while someone's file is waiting for you;
+- the Ask tools while Ask is on for both people of a pairing.
 
 **One tool for each job on files.** Reading a file is the same job in every place, so the list has one tool for
 it, with a `service` argument for the places this connection has:

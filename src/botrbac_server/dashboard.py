@@ -39,6 +39,7 @@ from starlette.routing import Route
 
 from botrbac_cli import __version__
 
+from .ask_pages import AskKit, ask_routes
 from .audit import audit_owner
 from .auth import current_actor
 from .dashboard_context import DashboardContext, is_drive_failure
@@ -214,15 +215,22 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         request.state.mailbox_count = 0
         request.state.own_pair_count = 0
 
-        async def pending() -> None:
+        waiting: list[int] = []
+
+        async def add(count: Callable[..., int], *args: Any) -> None:
             try:
-                request.state.pending_count = await blocking(ctx.requests.pending_count)
-                if peer_requests is not None and actor:
-                    request.state.pending_count += await blocking(
-                        peer_requests.pending_count, actor
-                    )
+                waiting.append(await blocking(count, *args))
             except Exception:
                 logger.exception("pending request count failed")
+
+        async def pending() -> None:
+            async with anyio.create_task_group() as counts:
+                counts.start_soon(add, ctx.requests.pending_count)
+                if peer_requests is not None and actor:
+                    counts.start_soon(add, peer_requests.pending_count, actor)
+                if ctx.asks is not None and actor:
+                    counts.start_soon(add, ctx.asks.waiting_count, actor)
+            request.state.pending_count = sum(waiting)
 
         async def reconsent() -> None:
             try:
@@ -809,6 +817,14 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/oauth/grants/revoke-all", csrf_protected(prefs.revoke_all), methods=["POST"]),
         Route("/oauth/wag/trust", csrf_protected(prefs.wag_trust), methods=["POST"]),
         *legal_routes(),
+        *(
+            ask_routes(
+                ctx.asks,
+                AskKit(owner_only, csrf_protected, render, flash, ctx.allowlist.entries),
+            )
+            if ctx.asks is not None
+            else []
+        ),
         *(
             peer_request_routes(
                 peer_requests,
