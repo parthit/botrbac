@@ -95,6 +95,16 @@
      tokens and ask Google to revoke them, or remove Bot RBAC at
      myaccount.google.com/connections.</p>
 
+  <h2 id="link-data">Link data we access</h2>
+  <p>Connecting Link (by Stripe) is optional, and only offered where this deployment has set it
+     up. Link then lets Bot RBAC ask for purchases and collect a one-time card for each one you
+     approve in Link. It does not give Bot RBAC your saved cards, and Bot RBAC does not ask for
+     your bank data. An assistant you turn Link on for can ask for a purchase; what it says (shop,
+     price, reason) goes to Link and is kept here for 30 days. The card of an approved purchase,
+     with its billing name and address, is passed once to the assistant that asked and is not
+     stored. The Link tokens are stored encrypted, like the Google refresh token. Disconnect Link
+     in Connections to cancel open purchases, delete the tokens and ask Link to end them.</p>
+
   <h2>How we use it</h2>
   <p>Google user data is used only to provide the features on the home page and in the
      dashboard:</p>

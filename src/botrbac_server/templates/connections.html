@@ -169,7 +169,7 @@
   </dl>
   {% endif %}
   <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %} on its file list <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View</a>{% else %} · <a href="/files?tab=allowed">View</a>{% endif %}</p>
-  {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature or vault_feature or keys_feature) %}
+  {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature or vault_feature or keys_feature or link_feature) %}
   {#- One form, one Save: the level ("Can") and the extras go together. The features
       endpoint checks the role the same way /oauth/grants/role does. -#}
   <form class="role-form" method="post" action="{{ '/oauth/grants/features' if with_features else '/oauth/grants/role' }}" id="role-{{ a.id }}">
@@ -199,6 +199,7 @@
       {% if keys_feature %}<label class="check"><input type="checkbox" name="feature_keys" value="on"{% if a.features.keys %} checked{% endif %}> <span>Keys</span></label>{% endif %}
       {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault" value="on"{% if a.features.vault %} checked{% endif %}> <span>Vault</span></label>{% endif %}
       {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault_save" value="on"{% if a.features.vault_save %} checked{% endif %}> <span>Save to Vault{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if link_feature %}<label class="check"><input type="checkbox" name="feature_link" value="on"{% if a.features.link %} checked{% endif %}> <span>Ask to buy with Link{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
     </fieldset>
     {% endif %}
     <div class="actions"><button class="soft" type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>

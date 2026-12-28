@@ -16,6 +16,13 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).
   The same goes for your own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
 
+### Added
+
+- **Link (experimental, off unless set up):** an assistant asks to buy one thing, you approve it in Stripe's Link,
+  and it gets a one-time card for that purchase, once. You set the most for one purchase and for 24 hours,
+  how many, and which shops, and can pause everything. After you change the currency, buying in the new one starts
+  24 hours after the last purchase in the old one. Test cards until `LINK_LIVE=1`. See [docs/link.md](docs/link.md).
+
 ### Changed
 
 - The server's Python package is named `botrbac_server` (it was `scoped_drive_mcp`, the project's first name). Stored

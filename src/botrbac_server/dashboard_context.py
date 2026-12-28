@@ -80,6 +80,8 @@ class DashboardContext:
     twitter_engage: bool = False
     # Gmail (gmail.GmailService), when its OAuth client is configured. None hides it.
     gmail: Any = None
+    # Link (link.LinkService), when its application is configured. None hides it.
+    link: Any = None
     # The Vault (item_vault.ItemVault), when ENCRYPTION_KEY is set. None hides it.
     item_vault: Any = None
     # Files paired people send this person (drops.DropBox). None hides sending.
@@ -271,6 +273,12 @@ class DashboardContext:
             return None
         return self.vault.gmail()
 
+    def link_record(self) -> dict[str, str] | None:
+        """This person's stored Link connection, when Link is offered here."""
+        if self.link is None or not self.vault.enabled:
+            return None
+        return self.vault.link()
+
     def gmail_offered(self) -> bool:
         """Gmail is configured here (its OAuth client is set), so everyone who signs in has it."""
         return self.gmail is not None
@@ -339,6 +347,11 @@ class DashboardContext:
                 if record and record.get("email"):
                     detail = f"Mailbox: {record['email']}"
                 needs_upgrade = False
+            elif conn.provider == "link":
+                if self.link is None:
+                    continue
+                connected = self.link_record() is not None
+                needs_upgrade = False
             elif conn.provider == "twitter":
                 if self.twitter is None:
                     continue
@@ -374,6 +387,7 @@ class DashboardContext:
             "microsoft": self.onedrive is not None,
             "gmail": self.gmail_offered(),
             "twitter": self.twitter is not None,
+            "link": self.link is not None,
         }
         return [c for c in CONNECTIONS.values() if not offered.get(c.provider, True)]
 

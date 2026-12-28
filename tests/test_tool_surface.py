@@ -70,6 +70,7 @@ MOST = (
     "keys",
     "vault",
     "vault_save",
+    "link",
     "attachments_send",
     "attachments_read",
 )
@@ -88,9 +89,10 @@ def full_app(world, memstore, oauth):
         notion_allow_create=True,
         twitter_allow_post=True,
         twitter_allow_engage=True,
+        link_publishable_key="pk_live_1",
         **{
             f"{name}_oauth_client_{part}": value
-            for name in ("notion", "onedrive", "twitter", "gmail")
+            for name in ("notion", "onedrive", "twitter", "gmail", "link")
             for part, value in (("id", client_id), ("secret", "a-real~secret-value"))
         },
     )
@@ -134,12 +136,14 @@ def connect_service(app, service: str) -> None:
             vault.set_notion("t", None, OWNER_EMAIL)
         elif service == "gmail":
             vault.set_gmail("t", "r", OWNER_EMAIL, 4e9, " ".join(GMAIL_SCOPES))
+        elif service == "link":
+            vault.set_link("t", "r", OWNER_EMAIL, 4e9, "one")
         else:
             getattr(vault, f"set_{service}")("t", "r", OWNER_EMAIL, 4e9)
 
 
 def everything_on(app, c) -> None:
-    for service in ("notion", "onedrive", "twitter", "gmail"):
+    for service in ("notion", "onedrive", "twitter", "gmail", "link"):
         connect_service(app, service)
     add_key(c)
     self_pair(app.state.mailbox)
@@ -167,7 +171,7 @@ def test_with_only_drive_set_up_the_list_is_short(c, role, most, most_bytes) -> 
 # 65, 93 and 94 tools (51, 74 and 74 KB) before the services shared one set of file tools.
 @pytest.mark.parametrize(
     ("role", "count", "most_bytes"),
-    [("viewer", 43, 31_500), ("editor", 59, 45_000), ("admin", 60, 45_400)],
+    [("viewer", 43, 31_500), ("editor", 64, 49_000), ("admin", 65, 49_400)],
 )
 def test_the_whole_list_has_a_budget(full_app, c, role, count, most_bytes) -> None:
     everything_on(full_app, c)
@@ -178,7 +182,7 @@ def test_the_whole_list_has_a_budget(full_app, c, role, count, most_bytes) -> No
 
 @pytest.mark.parametrize(
     ("role", "count", "most_bytes"),
-    [("viewer", 55, 40_300), ("editor", 76, 56_500), ("admin", 77, 57_000)],
+    [("viewer", 55, 40_300), ("editor", 81, 60_500), ("admin", 82, 61_000)],
 )
 def test_every_box_ticked_has_a_budget_too(full_app, c, role, count, most_bytes) -> None:
     """Acting on X, plans, the board, checkouts and wake-ups as well: the most there is."""
@@ -658,6 +662,7 @@ def test_list_allowed_names_what_could_be_turned_on(full_app, c) -> None:
     assert "Read and edit" in out["change_access_level"]
     assert "Connections, Assistants" in out["change_access_level"]
     more = {m["feature"]: m for m in out["more_features"]}
+    # Link needs Read and edit, so it is not something this app could have turned on.
     assert set(more) == {"OneDrive", "Notion", "X", "Gmail", "Keys", "Mailbox", "Shared with me"}
     assert all(m["status"] == "not_set_up" and "Your human can" in m["how"] for m in more.values())
     assert "request_link" in more["Mailbox"]["how"]
@@ -732,6 +737,7 @@ FAMILIES = {
     "gmail_": "Gmail",
     "keys_": "Keys",
     "vault_": "Vault",
+    "link_": "Link",
 }
 
 
@@ -766,6 +772,9 @@ def test_hints_tell_a_client_what_a_tool_can_do(tools) -> None:
         "set_webhook",
         "request_link",
         "keys_call",
+        "link_request_purchase",
+        "link_get_card",
+        "link_cancel_purchase",
     }
     for name in reaches_out:
         assert hints[name].openWorldHint is True and hints[name].readOnlyHint is False, name

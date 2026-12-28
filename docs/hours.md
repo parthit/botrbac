@@ -8,7 +8,7 @@ You set hours in **Connections → Hours**. Each rule says three things:
 | | Choices |
 | --- | --- |
 | **Who** | One connected assistant |
-| **What** | One Vault item (a stored value, or an API key it uses and never sees), one part (Files, Mailbox, Shared with me, X, Gmail, API keys, Vault), or Everything |
+| **What** | One Vault item (a stored value, or an API key it uses and never sees), one part (Files, Mailbox, Shared with me, X, Gmail, API keys, Vault, Link), or Everything |
 | **When** | From and until, on the clock of a time zone. Every day, weekdays, weekends, one weekday, or one day only |
 
 ## Example: an account for five minutes a day
@@ -37,6 +37,9 @@ the hours open.
 
 Hours and reads both have to allow it. A try outside the hours uses up no read. An assistant that has read the
 password still has it afterwards, so change it at the service when the work is done.
+
+To let an assistant buy something, use [Link](link.md) if your server offers it: it gives a one-time card for each
+purchase you approve, and hours on **Link** say when the assistant may ask.
 
 ## How the rules work
 

@@ -25,7 +25,7 @@
     (connect_remove and the *_disconnect handlers). -#}
 {% macro disconnect_form(row) -%}
 {% set conn = row.connection %}
-<form class="inline" method="post" action="/connect/{{ conn.key }}/disconnect" data-confirm="Disconnect {{ conn.name }}? Assistants lose access to it immediately. {% if conn.key == 'google_drive' %}Your Allowed list is kept and applies again if you connect Drive again. Google may ask you to pick some files again.{% else %}What you allowed from it is cleared: if you connect it again, you choose again.{% endif %}" data-confirm-action="Disconnect">
+<form class="inline" method="post" action="/connect/{{ conn.key }}/disconnect" data-confirm="Disconnect {{ conn.name }}? Assistants lose access to it immediately. {% if conn.key == 'google_drive' %}Your Allowed list is kept and applies again if you connect Drive again. Google may ask you to pick some files again.{% elif conn.key == 'link' %}Open purchases are cancelled.{% else %}What you allowed from it is cleared: if you connect it again, you choose again.{% endif %}" data-confirm-action="Disconnect">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <button class="danger" type="submit">Disconnect</button>
 </form>
@@ -50,6 +50,7 @@
     <button class="primary" type="submit">Reconnect {{ conn.name }}</button>
   </form>
   {% endif %}
+  {% if row.connected and conn.key == "link" %}<p><a class="btn" href="/link">Purchases and limits</a></p>{% endif %}
   {% if row.connected %}{{ disconnect_form(row) }}{% else %}{{ connect_form(row, next) }}{% endif %}
 </article>
 {%- endmacro %}
