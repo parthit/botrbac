@@ -30,7 +30,8 @@ entry. Nothing is uploaded by hand and no token is stored anywhere.
    was added and removed again since the last release. If the section is long, add a `### Highlights` list of a few lines.
 3. **Open a pull request** called "Release X.Y.Z" once `scripts/check` passes. The changelog check accepts a
    pull request that adds a release heading, so it needs no line under **Unreleased**.
-4. **Merge it when you want it published.** CI runs on `main`; when it passes, the merge commit is tagged and
+4. **Merge it when you want it published.** Look at the last **macOS** run on `main` first: it no longer stops a release.
+   CI runs on `main`; when it passes, the merge commit is tagged and
    the release starts. A commit merged after it is not part of the release.
 5. **Approve the run** if the `pypi` environment asks for a reviewer (Actions → Release → Review
    deployments), then watch it finish.
@@ -74,7 +75,7 @@ One wheel and one source distribution, named `botrbac`, holding both Python pack
 | **`botrbac[server]`** | Also every package the server imports; `botrbac serve` runs it. |
 | **`botrbac[vm]`** | Also `mfusepy`, for `botrbac vm fs`. |
 | **Python** | 3.12, 3.13 and 3.14 (`requires-python = ">=3.12"`). CI tests all three; the hosted site runs 3.12 (`.python-version`). |
-| **Systems** | Linux and macOS. CI installs and runs the wheel on both: on Linux with each supported Python, on macOS with the oldest and newest (3.12 and 3.14), in the one macOS job. |
+| **Systems** | Linux and macOS. CI installs and runs the wheel on Linux with each supported Python; [`macos.yml`](../../.github/workflows/macos.yml) does it on a Mac with the oldest and newest (3.12 and 3.14). |
 | **The page on PyPI** | Not README.md as it is: [`hatch_build.py`](../../hatch_build.py) makes the description from it at build time, with an Install section in front and every relative link pointed at the release's tag on GitHub. |
 
 Three places must agree about this, and tests hold them together (`tests/test_packaging_split.py`): the
@@ -95,7 +96,7 @@ In order; a failed job stops everything after it.
 | Job | What it does |
 | --- | --- |
 | **Tag matches the version** | `scripts/release.py check`: the tag equals `version` in `pyproject.toml`, `__version__`, the version in `uv.lock` and `version` in `server.json`; CHANGELOG.md has a dated section for it and its link. The tagged commit is on `main`. |
-| **Checks** | Every job of [`ci.yml`](../../.github/workflows/ci.yml) on the tagged commit: lint, format, types, the tests (on Python 3.12, 3.13 and 3.14), `requirements.txt`, the Node signer, the dependency audit, and the wheel built, installed and run on Linux with each of those Pythons and on macOS with 3.12 and 3.14. |
+| **Checks** | Every job of [`ci.yml`](../../.github/workflows/ci.yml) on the tagged commit: lint, format, types, the tests (on Python 3.12, 3.13 and 3.14), `requirements.txt`, the Node signer, the dependency audit, and the wheel built, installed and run on Linux with each of those Pythons. The Mac checks are not part of this: see below. |
 | **Build and inspect** | `uv build` (the source distribution, then the wheel from it). `twine check --strict`. `scripts/release.py wheel`: only the two packages, the templates and the license are in the wheel, no tests or secret-looking files, and `botrbac` is its entry point; a plain install requires only the command's three packages; the description for PyPI has its Install section and no link that only works in the repository. Then [`scripts/smoke-install`](../../scripts/smoke-install): the wheel installed into empty environments as `botrbac` (the command runs, no server package came along) and as `botrbac[server]` (`botrbac serve --init` and `--check`, and an import of the server). |
 | **Build provenance** | Signs a statement that these exact files were built by this workflow from this commit ([`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance)). |
 | **Publish to PyPI** | Uploads both files through [Trusted Publishing](https://docs.pypi.org/trusted-publishers/), in the `pypi` environment. PyPI also records its own attestation for each file. |
@@ -122,11 +123,10 @@ exists in the provenance, PyPI and MCP Registry jobs only, and `contents: write`
   ```
 - **A job failed for a reason outside the code** (PyPI or GitHub was down): Actions → the run → **Re-run
   failed jobs**. Jobs that passed are not run again. A later merge does not retry a release that has started.
-- **"CLI tests and install (macOS)" was cancelled without running a step.** No macOS runner was free in
-  time; the job did not fail. Re-run failed jobs, as above. It stays a required part of "Checks" on
-  purpose: a release is checked on a Mac before it is published. A pull request shows the job as
-  skipped; `main`, the weekly run and a release run it. To check a branch on a Mac before you merge it:
-  Actions → **CI** → **Run workflow**, and pick the branch.
+- **"macOS" is red on `main`.** It stops nothing: not CI, not the tag, not the release. Open it before you
+  merge a release pull request. Cancelled without running a step means that GitHub had no Mac free within 15
+  minutes: re-run it. If a step failed, `botrbac` is broken on a Mac: fix that first. It runs on `main` and
+  weekly; for a branch, Actions → **macOS** → **Run workflow**.
 - **"Publish to PyPI" passed and "GitHub release" failed.** Re-run the failed job. Do not tag again: the
   version is on PyPI already.
 - **"MCP Registry" failed.** The release itself is out. Re-run the failed job, or run the workflow by hand

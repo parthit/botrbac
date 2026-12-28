@@ -195,8 +195,8 @@ wrong side. `uv sync` installs both, through the `site` dependency group, which 
 site gets the server's packages; leave that group as it is.
 
 CI also runs, beyond `scripts/check`: the tests on Python 3.13 and 3.14, the built wheel installed and run on
-Linux and macOS (`scripts/smoke-install`), the dashboard and Tab Guard in Chromium, and the sandbox image in
-Docker. To build and try the wheel here:
+Linux (`scripts/smoke-install`), the dashboard and Tab Guard in Chromium, and the sandbox image in
+Docker. On `main` and weekly, `macos.yml` runs the CLI tests and that install on a Mac. To build and try the wheel here:
 `uv build && python3 scripts/release.py wheel dist/*.whl && scripts/smoke-install dist/*.whl`.
 
 `tests/test_store_backends.py` also runs the Postgres and Redis stores against real servers when
