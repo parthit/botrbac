@@ -38,7 +38,7 @@ refund an order: the shop does that.
 | Limit | |
 | --- | --- |
 | **Currency** | One. A purchase in another is refused. If you change it, buying in the new one starts 24 hours after the last purchase in the old one that is open, was paid or had its card given. Changing back works at once |
-| **Most for one purchase** | Up to 500 (Link's own cap is $500), or 100,000 yen |
+| **Most for one purchase** | Up to 500, or 100,000 yen. Link's own cap is 500 USD, so it may refuse a purchase near the top in a currency worth more than the dollar, such as euros or pounds |
 | **Most in 24 hours** | All assistants together. A card that was handed over counts even if you cancel later |
 | **Purchases in 24 hours** | 1 to 10, all assistants together. Asking counts, also when you say no |
 | **Only these shops** | Optional. `example.com` also allows `www.example.com` and `shop.example.com` |

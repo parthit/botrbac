@@ -47,7 +47,9 @@ from .client import (
     LinkUnauthorizedError,
     link_page,
     scopes_acceptable,
+    time_left,
     valid_request_id,
+    within,
 )
 
 logger = logging.getLogger(__name__)
@@ -63,15 +65,17 @@ REFRESH_WAITS = (0.2, 0.4, 0.8, 1.5, 2.5, 3.0)
 CURRENCIES: dict[str, int] = {
     "usd": 2, "cad": 2, "mxn": 2, "aud": 2, "jpy": 0, "sgd": 2, "eur": 2, "gbp": 2,
 }  # fmt: skip
-# The most the limits can be set to. Link has its own cap, $500 for one purchase, and refuses
-# above it whatever is set here in another currency.
+# The most the limits can be set to. Link has its own cap, 500 USD for one purchase, and
+# refuses above it. 500 EUR or GBP can be more than that (docs/link.md says so): no exchange
+# rate is kept here, and Link documents no cap in another currency.
 MOST_EACH = {code: 100_000 if places == 0 else 50_000 for code, places in CURRENCIES.items()}
 MOST_COUNT = 10
 MAX_SHOPS = 50
 SHOP_CHARS = 100
 # How often one connection may ask in an hour, answered or not: a loop costs little.
 ASKS_PER_HOUR = 30
-# Opening the page starts no further call to Link after this many seconds: Pause all is on it.
+# About how long opening the page waits for Link: Pause all is on it. Renewing the connection
+# is not cut short, because Link's refresh tokens work once.
 PAGE_SECONDS = 5.0
 WHY_CHARS = 400
 
@@ -97,7 +101,8 @@ _CVC = re.compile(r"[0-9]{3,4}")
 _ADDRESS = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,}", re.IGNORECASE)
 # What could end the quotes around an assistant's words, or pass for them.
 _QUOTES = re.compile('["“”„‟«»‹›＂″〝〞()（）]')
-# Beside the marks of single purchases: every purchase is paused.
+# Beside the marks of single purchases: every purchase is paused. Each pause adds one of its
+# own ("all:pause:<random>"), so a resume ends only the pauses it saw.
 PAUSE_MARK = "all:pause"
 
 NEXT_STEP = {
@@ -335,7 +340,10 @@ class LinkService:
     def settings(self) -> LinkSettings:
         found = LinkSettings.from_json(self.store.get(LINK_SETTINGS_KEY))
         # A pause is written twice, so limits saved at the same moment can't undo it.
-        return replace(found, paused=True) if PAUSE_MARK in self.marks() else found
+        return replace(found, paused=True) if self._pauses() else found
+
+    def _pauses(self) -> list[str]:
+        return [mark for mark in self.marks() if mark.startswith(PAUSE_MARK)]
 
     def limits_kept(self) -> bool:
         """Whether there are limits that can be read."""
@@ -349,14 +357,17 @@ class LinkService:
         """Pause every purchase, or let them go on. False: there are no limits to go on
         with, so it stays paused until the person saves some."""
         if paused:
-            self.store.hset(LINK_MARKS_KEY, PAUSE_MARK, str(int(self.clock())))
+            mark = f"{PAUSE_MARK}:{secrets.token_hex(8)}"
+            self.store.hset(LINK_MARKS_KEY, mark, str(int(self.clock())))
             if self.limits_kept():
                 self.save_settings(replace(self.settings(), paused=True))
             return True
+        seen = self._pauses()
         if not self.limits_kept():
             return False
         self.save_settings(replace(self.settings(), paused=False))
-        self.store.hdel(LINK_MARKS_KEY, PAUSE_MARK)
+        for mark in seen:
+            self.store.hdel(LINK_MARKS_KEY, mark)
         return True
 
     def save_settings(self, settings: LinkSettings) -> None:
@@ -414,6 +425,9 @@ class LinkService:
         mine = secrets.token_hex(8)
         for wait in (0.0, *REFRESH_WAITS):
             if wait:
+                left = time_left()
+                if left is not None and wait > left:
+                    raise self._unavailable()
                 self.sleep(wait)
             if self.store.set_if_absent(REFRESH_LOCK_KEY, mine, ex=REFRESH_LOCK_SECONDS):
                 break
@@ -1173,7 +1187,7 @@ class LinkService:
         """Read where the newest open purchases stand, for the page, and ask Link again to
         end those it didn't confirm. Failures are left, and the rest when Link is slow."""
         began = time.monotonic()
-        with read_anew():
+        with read_anew(), within(PAGE_SECONDS):
             marks = self.marks()
             ours = [p for p in self.purchases() if p.request and self._live(p)]
             # Of a card Link has set up there is nothing left to cancel.
