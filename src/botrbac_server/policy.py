@@ -110,6 +110,13 @@ VAULT_ALL = "vault:all"
 # (AGENT_ROLE_TOOLS).
 APP_ONLY_TOOLS: frozenset[str] = KEYS_TOOLS | VAULT_TOOLS | VAULT_SAVE_TOOLS
 
+# Ask (asks.py): one question to a paired person and one answer. Writing a question is
+# for a connection that may edit, like send_file; reading the answer to your own is not.
+ASK_TOOLS: frozenset[str] = frozenset({"ask_person", "read_answer"})
+# The side that was asked. Only an app connected through a file list ever has these: the
+# person asked chooses one list per question, and asks.py checks it is this one.
+LIST_ONLY_TOOLS: frozenset[str] = frozenset({"read_question", "draft_answer"})
+
 # Files on mailbox messages (bridge/attachments.py). Two permissions, each off for every
 # app and named role until its owner turns it on (FEATURE_DEFAULTS, AgentRole):
 # attachments:send, to attach files to send_message and reply (and overflow="attach");
@@ -174,8 +181,11 @@ VIEWER_TOOLS: frozenset[str] = (
             "list_drops",
             "read_drop",
             "download_drop",
+            # The answer to a question this app asked a paired person (asks.py).
+            "read_answer",
         }
     )
+    | LIST_ONLY_TOOLS
 )
 # Writing into an item another person shared with this person's assistant and marked
 # editable. The owner's "edit" setting is checked on the server for every call; the
@@ -228,6 +238,8 @@ EDITOR_TOOLS: frozenset[str] = (
         # connection that may write can hold one.
         "checkout",
         "checkin",
+        # Words for another person leave only after this human sends them (asks.py).
+        "ask_person",
     }
 )
 ADMIN_TOOLS: frozenset[str] = EDITOR_TOOLS | {"trash_file"}
@@ -283,7 +295,8 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     | WAKEUP_TOOLS,
     "shared": GUEST_TOOLS
     | GUEST_WRITE_TOOLS
-    | frozenset({"list_drops", "read_drop", "download_drop", "send_file", "save_drop"}),
+    | frozenset({"list_drops", "read_drop", "download_drop", "send_file", "save_drop"})
+    | ASK_TOOLS,
     # "x": the person's X at all, for this app. "x_write": posting, replying, liking and
     # reposting on X for this app (what the person also turned on on Files → X).
     "x": TWITTER_TOOLS | TWITTER_WRITE_TOOLS,
@@ -391,29 +404,32 @@ def tools_off(features: dict[str, bool] | None) -> frozenset[str]:
 # person's own Drive files, which the role cuts down to its own items. Access requests and
 # other people's shared files are not part of a role, so a role-limited agent is not
 # offered them. The mailbox is separate: see AGENT_ROLE_MAIL_TOOLS below.
-AGENT_ROLE_TOOLS: frozenset[str] = frozenset(
-    {
-        "list_allowed",
-        "search_files",
-        "list_folder",
-        "get_metadata",
-        "read_file",
-        "download_file",
-        "export_file",
-        "save_export",
-        "create_folder",
-        "create_doc",
-        "upload_file",
-        # A file sent in pieces into the role's own folders. Into another person's folder
-        # (owner) or OneDrive these stay refused: that needs a tool a role does not carry.
-        "start_upload",
-        "append_chunk",
-        "finish_upload",
-        "cancel_upload",
-        "update_file_content",
-        "rename_file",
-        "trash_file",
-    }
+AGENT_ROLE_TOOLS: frozenset[str] = (
+    frozenset(
+        {
+            "list_allowed",
+            "search_files",
+            "list_folder",
+            "get_metadata",
+            "read_file",
+            "download_file",
+            "export_file",
+            "save_export",
+            "create_folder",
+            "create_doc",
+            "upload_file",
+            # A file sent in pieces into the role's own folders. Into another person's folder
+            # (owner) or OneDrive these stay refused: that needs a tool a role does not carry.
+            "start_upload",
+            "append_chunk",
+            "finish_upload",
+            "cancel_upload",
+            "update_file_content",
+            "rename_file",
+            "trash_file",
+        }
+    )
+    | LIST_ONLY_TOOLS
 )
 
 # What a named role adds when its owner turned on "message your other assistants" for it
@@ -481,12 +497,15 @@ def _needs_permission(principal: Principal, tool: str) -> str | None:
 
 
 def _app_only(principal: Principal, tool: str) -> bool:
-    """A tool for connected apps alone (APP_ONLY_TOOLS), called with an API token."""
-    return tool in APP_ONLY_TOOLS and principal.grant_id is None
+    """A tool for connected apps alone, called with an API token."""
+    return tool in APP_ONLY_TOOLS | ASK_TOOLS | LIST_ONLY_TOOLS and principal.grant_id is None
 
 
 def outside_its_role(principal: Principal, tool: str) -> bool:
-    """A call made through a named role, for a tool that role does not carry."""
+    """A call made through a named role, for a tool that role does not carry; or a call
+    on plain /mcp, for a tool that only a role carries."""
+    if tool in LIST_ONLY_TOOLS:
+        return principal.agent_role is None
     if principal.agent_role is None or tool in AGENT_ROLE_TOOLS:
         return False
     return not (principal.role_mailbox and tool in AGENT_ROLE_MAIL_TOOLS)
@@ -528,6 +547,8 @@ SENDING_TOOLS: frozenset[str] = frozenset(
         "keys_save_note",
         # A value handed out of the Vault: every one stays on Activity.
         "vault_read",
+        # An answer for another person, handed to this human to check.
+        "draft_answer",
     }
 )
 
@@ -593,6 +614,8 @@ _AUDITED_ID_ARGS = (
     "item_id",
     # A file a paired person sent.
     "drop_id",
+    # A question between two people (asks.py). Never its words.
+    "question_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
@@ -722,6 +745,8 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
                 f"'{tool}' is not available through a named role unless your human lets the "
                 "role message their other assistants (Bot RBAC Connections, Roles)"
             )
+        if tool in LIST_ONLY_TOOLS:
+            raise PermissionDeniedError(f"'{tool}' only works through a file list's address")
         raise PermissionDeniedError(f"'{tool}' is not available through a named role")
     if _switched_off(principal, tool):
         raise PermissionDeniedError(
@@ -732,8 +757,13 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
         raise PermissionDeniedError(_level_refusal(principal, tool))
     if _app_only(principal, tool):
         raise PermissionDeniedError(
-            f"'{tool}' is only for an app connected by signing in, with its switch turned "
-            "on for it in Bot RBAC Connections; an API token cannot use it"
+            f"'{tool}' is only for an app connected by signing in"
+            + (
+                ", with its switch turned on for it in Bot RBAC Connections"
+                if tool in APP_ONLY_TOOLS
+                else ""
+            )
+            + "; an API token cannot use it"
         )
     missing = _needs_permission(principal, tool)
     if missing:

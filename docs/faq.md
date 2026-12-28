@@ -22,6 +22,7 @@ something here doesn't match what you see, [open an issue](https://github.com/pa
 | Change what an assistant may do | **Connections → Assistants**, its card, **Access level**: Read only, Read and edit, or Full |
 | Give one agent only some files | Make a file list and connect the agent to its address ([roles.md](roles.md)) |
 | See what assistants did | **Activity**: reads, changes, refusals and approvals, newest first (the last 500). Never file contents |
+| Have my assistant ask someone a question | Pair with them, both turn on **Ask**, then tell your assistant ([sharing.md](sharing.md#ask)) |
 | Share a file with a colleague | Pair with them first (the steps are in [sharing.md](sharing.md)), then choose **Share** next to the file on **Files** |
 
 <p align="center"><img src="images/request.png" width="640" alt="Inbox: Claude asks for access to a file, with its reason, and Approve and Deny buttons"></p>

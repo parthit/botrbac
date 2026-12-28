@@ -55,7 +55,7 @@ them. An assistant should get the items its person allowed, at the level they ch
 | Attacker | What stops them |
 | --- | --- |
 | An assistant that misbehaves or was steered by a document | The two checks above. No tool moves, shares or permanently deletes. A refusal becomes a request the person decides ([prompt injection](security-details.md#prompt-injection)) |
-| Another user of the same server | Each person's records sit under their own key prefix, and records that decide access are signed, so one cannot be copied to another person ([signed records](security-details.md#signed-records), [architecture](architecture.md#data-model)). Paired people see only a separate Sharing list ([requests between people](security-details.md#requests-between-people)) |
+| Another user of the same server | Each person's records sit under their own key prefix, and records that decide access are signed, so one cannot be copied to another person ([signed records](security-details.md#signed-records), [architecture](architecture.md#data-model)). Paired people see only a separate Sharing list ([requests between people](security-details.md#requests-between-people)), and a question or answer goes only when a person sends it ([Ask](security-details.md#ask)) |
 | An attacker on the network or another website | HTTPS with HSTS, a strict Content-Security-Policy, CSRF tokens on every form, exact OAuth redirect matching with PKCE ([security headers](security-details.md#security-headers), [OAuth for assistants](security-details.md#oauth-for-assistants)) |
 | Someone holding a leaked assistant token | The token carries one app's access level and that person's list and is stored only as a hash. An OAuth token expires and is ended by Disconnect ([tokens](security-details.md#tokens)). A leaked Drive token opens only picked files ([stored secrets](security-details.md#stored-secrets)) |
 | Someone who can write to the store but has no `ENCRYPTION_KEY` | A record that fails its signature reads as missing, and missing never means allowed ([signed records](security-details.md#signed-records)) |
@@ -69,6 +69,9 @@ them. An assistant should get the items its person allowed, at the level they ch
   what to do with the other allowed files, or have it [pass one](mailbox.md#passing-a-file) to another of that
   person's assistants, which may be on a narrower file list. Read only access limits the damage; nothing removes it
   ([prompt injection](security-details.md#prompt-injection)).
+- **What an assistant reaches outside Bot RBAC.** A question from a paired person ([Ask](sharing.md#ask)) is
+  limited to one file list here. The assistant's other connectors and its memory are not, so read an answer
+  before you send it.
 - **Whole-account scope on OneDrive, X and Gmail.** The permissions Microsoft, X and Google (for
   Gmail) give the server reach the whole account, so there the allowlist is the only wall
   ([OneDrive](security-details.md#onedrive), [X](security-details.md#x-twitter), [Gmail](security-details.md#gmail)). Notion is in between ([Notion](security-details.md#notion)).

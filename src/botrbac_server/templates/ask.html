@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% from "_request.html" import status_pill with context %}
+{% block title %}Ask · {{ ask.person }}{% endblock %}
+{% macro form(action, button, css="primary", confirm="") -%}
+<form method="post" action="/asks/{{ ask.id }}/{{ action }}"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {{ caller() if caller else "" }}
+  <div class="actions"><button class="{{ css }}" type="submit">{{ button }}</button></div>
+</form>
+{%- endmacro %}
+{% block content %}
+<h1>{% if ask.asked_you %}{{ ask.person }} asks{% else %}Question for {{ ask.person }}{% endif %}</h1>
+{% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+
+{% if ask.status == "held" %}
+<div class="card">
+  <p class="muted">{{ ask.app }} wrote this. It goes to {{ ask.person }} only if you send it.</p>
+  {% call form("send", "Send question") %}
+  <label for="ask-text">Question</label>
+  <textarea id="ask-text" name="text" rows="6" maxlength="{{ limits.question }}" required>
+{{ ask.question if typed is none else typed }}</textarea>
+  {% endcall %}
+  {{ form("drop", "Don’t send", "danger") }}
+</div>
+{% else %}
+<div class="card">
+  <p class="status">{{ status_pill(*{
+    "waiting": ("Waiting for them", "pending"),
+    "asked": ("Waiting for you", "pending"),
+    "approved": ("Waiting for your assistant", "pending"),
+    "drafted": ("Answer to check", "pending"),
+    "answered": ("Answered", "ok"),
+    "declined": ("Declined", "bad"),
+  }[ask.status]) }}</p>
+  <blockquote class="inbox-quote ask-words" id="ask-question">
+    <p class="small muted">{{ "In " ~ ask.person ~ "’s words" if ask.asked_you else "You asked" }}</p>
+    <p>{{ ask.question }}</p>
+  </blockquote>
+  {% if ask.answer %}
+  <blockquote class="inbox-quote ask-words" id="ask-answer">
+    <p class="small muted">{{ "You answered" if ask.asked_you else "In " ~ ask.person ~ "’s words" }}</p>
+    <p>{{ ask.answer }}</p>
+  </blockquote>
+  {% endif %}
+  <p class="muted small">{{ ask.at | when }}{% if ask.status not in ("answered", "declined") %} · ends {{ ask.expires_at | when(date_only=True) }}{% endif %}</p>
+</div>
+{% endif %}
+
+{% if deciding %}
+{% if ask.status == "drafted" %}
+<div class="card">
+  <h2>Check the answer</h2>
+  <p class="muted">{{ ask.drafted_by }} wrote this from {{ ask.list_name }}. {{ ask.person }} gets exactly what is in the box.</p>
+  {% call form("answer", "Send answer") %}
+  <label for="ask-text" class="sr-only">Answer</label>
+  <textarea id="ask-text" name="text" rows="8" maxlength="{{ limits.answer }}" required>
+{{ ask.draft if typed is none else typed }}</textarea>
+  {% endcall %}
+</div>
+{% else %}
+<div class="card">
+  <h2>Answer it yourself</h2>
+  {% call form("answer", "Send answer") %}
+  <label for="ask-text" class="sr-only">Answer</label>
+  <textarea id="ask-text" name="text" rows="4" maxlength="{{ limits.answer }}" required>
+{{ typed or "" }}</textarea>
+  {% endcall %}
+</div>
+<div class="card" id="ask-lists">
+  <h2>Or let an assistant draft it</h2>
+  {% if ask.status == "approved" %}
+  <p>Open for <b>{{ ask.list_name }}</b> until {{ ask.approved_until | when }}. Tell that assistant: “Answer the question in Bot RBAC.”</p>
+  {% endif %}
+  {% if lists %}
+  {% call form("approve", "Approve" if ask.status == "asked" else "Change file list", "primary" if ask.status == "asked" else "") %}
+  <fieldset class="ask-lists">
+    <legend>File list</legend>
+    {% for c in lists %}
+    <label class="check"><input type="radio" name="list" value="{{ c.slug }}" required>
+      <span><b>{{ c.name }}</b> <span class="muted small">{{ c.apps | join(", ") }}</span><br>
+      <span class="small">{{ c.files | length }} {{ "item" if c.files | length == 1 else "items" }}{% if c.files %}: {{ c.files[:5] | join(", ") }}{% if c.files | length > 5 %}, and {{ c.files | length - 5 }} more{% endif %}{% endif %}</span></span></label>
+    {% endfor %}
+  </fieldset>
+  <p class="muted small">You check the draft before it goes. The list limits what Bot RBAC gives the assistant, not its other connectors or memory.</p>
+  {% endcall %}
+  {% else %}
+  <p class="muted">This needs a Read only file list, with messages off and an assistant connected to it. <a href="/connections#roles">File lists</a></p>
+  {% endif %}
+</div>
+{% endif %}
+{{ form("decline", "Decline", "danger", "Decline this question? " ~ ask.person ~ " sees only that you declined.") }}
+{% endif %}
+<p><a href="/inbox">Inbox</a></p>
+{% endblock %}

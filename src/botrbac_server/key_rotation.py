@@ -41,6 +41,7 @@ PURPOSES = (
     "drops",
     "drop file keys",
     "peer request text",
+    "ask words",
     "oauth redirect",
 )
 # A Fernet token: version byte 0x80 and a timestamp, so it always starts like this.

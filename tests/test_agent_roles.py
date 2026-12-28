@@ -18,6 +18,7 @@ from botrbac_server.config import Role
 from botrbac_server.mcp_oauth import OAuthGrant
 from botrbac_server.policy import (
     AGENT_ROLE_TOOLS,
+    LIST_ONLY_TOOLS,
     PermissionDeniedError,
     check_permission,
     may_call,
@@ -199,7 +200,8 @@ def test_the_role_is_a_ceiling_and_the_connection_is_too(owner_c) -> None:
 def test_a_role_only_offers_the_file_tools(owner_c) -> None:
     save_role(owner_c, "Everything", "admin", "proj", "loose-doc", "loose-two")
     names = role_tools(owner_c, "everything")
-    assert names == set(AGENT_ROLE_TOOLS)
+    # An API token never gets the tools that answer another person (test_asks.py).
+    assert names == set(AGENT_ROLE_TOOLS) - LIST_ONLY_TOOLS
     for tool in ("list_shared_with_me", "list_links", "check_messages", "get_webhook"):
         refused = role_call(owner_c, "everything", tool)
         assert "not available through a named role" in error_text(refused), tool
