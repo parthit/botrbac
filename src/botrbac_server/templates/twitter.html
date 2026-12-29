@@ -30,6 +30,33 @@
 </form>
 <p class="muted small" id="twitter-actions-note">{% if twitter_post or twitter_engage %}Posting, replying, liking and reposting are public and in your name. Only assistants you let edit (Read and edit, or Full) can do them, and only what is ticked here. {% endif %}Bot RBAC never {% if not twitter_post %}posts, {% endif %}{% if not twitter_engage %}likes, reposts, {% endif %}follows, sends messages or deletes posts.</p>
 
+<h2>Allow an account or list</h2>
+<form method="post" action="/twitter/allow" class="actions" id="twitter-allow">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="sr-only" for="xs">X account or list</label>
+  <input id="xs" type="text" name="source" required maxlength="300" placeholder="@handle, x.com/handle or x.com/i/lists/…">
+  <button class="soft" type="submit">Allow</button>
+</form>
+
+<h2>People you follow, and followers</h2>
+{% if can_read_follows %}
+<p class="muted">Sync adds everyone you follow and removes anyone it added that you’ve unfollowed. Press it again whenever that changes.</p>
+<div class="actions" id="twitter-import">
+  <form class="inline" method="post" action="/twitter/import">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="which" value="following">
+    <button type="submit">Sync who you follow</button>
+  </form>
+  <form class="inline" method="post" action="/twitter/import" data-confirm="Allow every account that follows you? Anyone can follow you, so this can include accounts you don’t know." data-confirm-action="Allow followers">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="which" value="followers">
+    <button type="submit">Allow your followers</button>
+  </form>
+</div>
+{% else %}
+<p class="muted" id="twitter-import-reconnect">X didn’t let Bot RBAC see who you follow. To allow everyone you follow at once, choose <b>Connect X</b> again on <a href="/connections#services">Connections</a> and approve everything X’s screen lists.</p>
+{% endif %}
+
 <h2>Allowed{% if allowed %} <span class="count neutral">{{ allowed | length }}</span>{% endif %}</h2>
 {% if allowed %}
 <table class="cards" data-list>
@@ -58,34 +85,7 @@
 </form>
 {% endif %}
 {% else %}
-<p class="muted" id="twitter-none-allowed">Nothing from X is allowed yet. Add an account or list below.</p>
-{% endif %}
-
-<h2>Allow an account or list</h2>
-<form method="post" action="/twitter/allow" class="actions" id="twitter-allow">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <label class="sr-only" for="xs">X account or list</label>
-  <input id="xs" type="text" name="source" required maxlength="300" placeholder="@handle, x.com/handle or x.com/i/lists/…">
-  <button class="soft" type="submit">Allow</button>
-</form>
-
-<h2>People you follow, and followers</h2>
-{% if can_read_follows %}
-<p class="muted">Sync adds everyone you follow and removes anyone it added that you’ve unfollowed. Press it again whenever that changes.</p>
-<div class="actions" id="twitter-import">
-  <form class="inline" method="post" action="/twitter/import">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="which" value="following">
-    <button type="submit">Sync who you follow</button>
-  </form>
-  <form class="inline" method="post" action="/twitter/import" data-confirm="Allow every account that follows you? Anyone can follow you, so this can include accounts you don’t know." data-confirm-action="Allow followers">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="which" value="followers">
-    <button type="submit">Allow your followers</button>
-  </form>
-</div>
-{% else %}
-<p class="muted" id="twitter-import-reconnect">X didn’t let Bot RBAC see who you follow. To allow everyone you follow at once, choose <b>Connect X</b> again on <a href="/connections#services">Connections</a> and approve everything X’s screen lists.</p>
+<p class="muted" id="twitter-none-allowed">Nothing from X is allowed yet. Add an account or list above.</p>
 {% endif %}
 
 <h2>Your lists</h2>
