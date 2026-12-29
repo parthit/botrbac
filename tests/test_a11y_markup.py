@@ -138,6 +138,13 @@ def test_live_search_script_keeps_a_plain_fallback() -> None:
     assert "mine !== seq" in script
     # What ui.js sets up on load is set up again for rows drawn in by a search.
     assert "window.__initBatch = initBatch;" in script and "window.__pickReady = true;" in script
-    pages = ("_shared_search.html", "browse.html", "access.html", "notion.html", "onedrive.html")
+    pages = (
+        "_shared_search.html",
+        "browse.html",
+        "access.html",
+        "notion.html",
+        "onedrive.html",
+        "twitter.html",
+    )
     for name in pages:
         assert "data-live-search" in (TEMPLATES / name).read_text(), name
