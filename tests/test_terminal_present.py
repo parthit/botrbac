@@ -179,7 +179,7 @@ def test_helpers_without_a_single_handoff_stand_alone() -> None:
 def test_parallel_helpers_each_get_their_own_thread() -> None:
     """Three helpers started at once: told apart by when they finished, or by their
     kind, or else kept on their prompt as threads after its steps."""
-    E = {"agent_type": "Explore"}  # noqa: N806
+    E = {"agent_type": "Explore"}
     finished = [
         _hook_row(31, decision="result", tool="claude-code/Task", tool_use_id="T3"),
         _hook_row(30, tool="claude-code/Read", agent_id="c", **E),

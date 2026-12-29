@@ -172,7 +172,7 @@ SELECT key FROM claimed
 
 
 def _close_quietly(conn: Any) -> None:
-    with contextlib.suppress(Exception):  # already unusable; nothing to report
+    with contextlib.suppress(Exception):  # noqa: BLE001 - already unusable
         conn.close()
 
 
@@ -256,7 +256,7 @@ def _default_sslmode(url: str) -> dict[str, Any]:
         from psycopg.conninfo import conninfo_to_dict
 
         params = conninfo_to_dict(url)
-    except Exception:
+    except Exception:  # noqa: BLE001 - see below
         # psycopg reports a URL it cannot read when it connects; its text is not repeated
         # here because it can contain the password.
         return {}
@@ -556,7 +556,10 @@ class PostgresStore:
 
         self._run(write)
 
-    def swap(self, key: str, old: str, new: str) -> bool:
+    def swap(self, key: str, old: str | None, new: str) -> bool:
+        if old is None:
+            return self.set_if_absent(key, new, None)
+
         def write(conn: Any) -> bool:
             row = conn.execute(
                 """
@@ -570,7 +573,21 @@ class PostgresStore:
 
         return bool(self._run(write))
 
-    def hswap(self, key: str, field: str, old: str, new: str) -> bool:
+    def hswap(self, key: str, field: str, old: str | None, new: str) -> bool:
+        def create(conn: Any) -> bool:
+            row = conn.execute(
+                """
+                INSERT INTO sdm_hash (key, field, value) VALUES (%s, %s, %s)
+                ON CONFLICT (key, field) DO NOTHING
+                RETURNING 1
+                """,
+                (key, field, new),
+            ).fetchone()
+            return row is not None
+
+        if old is None:
+            return bool(self._run(create))
+
         def write(conn: Any) -> bool:
             row = conn.execute(
                 """
@@ -706,8 +723,9 @@ class PostgresStore:
 
         return int(self._run(bump))
 
-    def set_if_absent(self, key: str, value: str, ex: int) -> bool:
-        """Insert a row only when the key is missing. An expired row is cleared first."""
+    def set_if_absent(self, key: str, value: str, ex: int | None) -> bool:
+        """Insert a row only when the key is missing. An expired row is cleared first.
+        `ex` None: the new row does not expire."""
 
         def claim(conn: Any) -> bool:
             with conn.transaction():

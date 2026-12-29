@@ -86,7 +86,7 @@ def git(
         cmd.append(f"--work-tree={work}")
     kw.setdefault("capture_output", True)
     kw.setdefault("check", True)
-    return subprocess.run([*cmd, *args], env=git_env(), **kw)  # noqa: S603 - our own arguments
+    return subprocess.run([*cmd, *args], env=git_env(), **kw)  # noqa: S603, PLW1510 - our own arguments
 
 
 # -- copy ------------------------------------------------------------------------------------
@@ -179,8 +179,8 @@ def init_snapshots(state_dir: Path) -> Path:
     # on a large folder).
     git("config", "core.looseCompression", "0", git_dir=git_dir)
     (git_dir / "info").mkdir(exist_ok=True)
-    (git_dir / "info" / "attributes").write_text(_NEUTRAL_ATTRIBUTES)
-    (git_dir / "info" / "exclude").write_text("")
+    (git_dir / "info" / "attributes").write_text(_NEUTRAL_ATTRIBUTES, encoding="utf-8")
+    (git_dir / "info" / "exclude").write_text("", encoding="utf-8")
     return git_dir
 
 
@@ -205,8 +205,8 @@ def prepare(src: Path, work: Path, state_dir: Path, rules: FileRules) -> CopySta
     state_dir.mkdir(mode=0o700, exist_ok=True)
     git_dir = init_snapshots(state_dir)
     tree, problems = snapshot(git_dir, work)
-    (state_dir / BASE_TREE).write_text(tree + "\n")
-    (state_dir / BASE_REFS).write_text("\n".join(base_refs(work)) + "\n")
+    (state_dir / BASE_TREE).write_text(tree + "\n", encoding="utf-8")
+    (state_dir / BASE_REFS).write_text("\n".join(base_refs(work)) + "\n", encoding="utf-8")
     stats.errors += problems
     return stats
 
@@ -234,7 +234,7 @@ class Result:
 def finish(work: Path, state_dir: Path, out: Path, owner: tuple[int, int] | None = None) -> Result:
     """Snapshot the copy again and write what changed since the start to `out`."""
     git_dir = state_dir / GIT_DIR
-    base = (state_dir / BASE_TREE).read_text().strip()
+    base = (state_dir / BASE_TREE).read_text(encoding="utf-8").strip()
     tree, problems = snapshot(git_dir, work)
     diff_args = ["--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", base, tree]
     patch_bytes = git(
@@ -250,10 +250,12 @@ def finish(work: Path, state_dir: Path, out: Path, owner: tuple[int, int] | None
     patch.write_bytes(patch_bytes)
     written = [patch, out / FILES]
     (out / FILES).write_text(
-        "".join(f"{code}\t{path}\n" for code, path in files), errors="surrogateescape"
+        "".join(f"{code}\t{path}\n" for code, path in files),
+        encoding="utf-8",
+        errors="surrogateescape",
     )
     if problems:
-        (out / SKIPPED).write_text("".join(p + "\n" for p in problems))
+        (out / SKIPPED).write_text("".join(p + "\n" for p in problems), encoding="utf-8")
         written.append(out / SKIPPED)
     if owner is not None:
         for path in written:
@@ -280,7 +282,7 @@ def write_bundle(
     agent: tuple[int, int], state_dir: Path, work: Path, out: Path, owner: tuple[int, int] | None
 ) -> bool:
     refs_file = state_dir / BASE_REFS
-    refs = refs_file.read_text().split() if refs_file.exists() else []
+    refs = refs_file.read_text(encoding="utf-8").split() if refs_file.exists() else []
     if not refs or not (work / ".git").exists():
         return False
     out.mkdir(parents=True, exist_ok=True)
@@ -288,7 +290,12 @@ def write_bundle(
     with open(target, "wb") as handle:
         env = {"HOME": "/home/agent", "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
         done = subprocess.run(  # noqa: S603 - our own argument list
-            bundle_command(agent, refs), cwd=work, stdout=handle, stderr=subprocess.PIPE, env=env
+            bundle_command(agent, refs),
+            cwd=work,
+            stdout=handle,
+            stderr=subprocess.PIPE,
+            env=env,
+            check=False,
         )
     if done.returncode != 0 or target.stat().st_size == 0:
         target.unlink()  # no new commits ("refusing to create empty bundle"), or no repository

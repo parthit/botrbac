@@ -38,6 +38,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from ..jsontext import json_object
 from ..store import KeyValueStore, read_many
 from .common import (
     _TOKEN_SHAPE,
@@ -87,8 +88,8 @@ OVERFLOW_MODES = ("reject", "attach")
 # In a file's record: the day whose counters hold its bytes.
 _CHARGED = "charged"
 
-_DOWNLOAD_TOKEN = re.compile(r"^[A-Za-z0-9_-]{32}$")
-_ATT_ID = re.compile(r"^att_([A-Za-z0-9_-]{1,80})_([0-9])$")
+_DOWNLOAD_TOKEN = re.compile(r"^[A-Za-z0-9_-]{32}\Z")
+_ATT_ID = re.compile(r"^att_([A-Za-z0-9_-]{1,80})_([0-9])\Z")
 
 
 @dataclass(frozen=True)
@@ -149,7 +150,7 @@ _BINARY_MAGIC: tuple[tuple[bytes, str], ...] = (
     (b"\x1f\x8b", "application/gzip"),
 )
 _MARKUP_START = ("<!doctype html", "<html", "<svg", "<script", "<?xml")
-_HIDDEN_CHARS = re.compile("[​-‏‪-‮⁠-⁩﻿]")
+_HIDDEN_CHARS = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 _RESERVED_NAMES = frozenset(
     {"con", "prn", "aux", "nul"}
     | {f"com{n}" for n in range(1, 10)}
@@ -522,7 +523,7 @@ class AttachmentMixin:
     base_url: str
     _att_fernet: Fernet | None
     _now: Callable[[], float]
-    _stamp: Callable[[str], float]
+    _stamp: Callable[[Any], float]
     _message: Callable[[str], dict[str, Any] | None]
     _mine: Callable[[str], set[str]]
     _link: Callable[[str], dict[str, Any] | None]
@@ -955,13 +956,13 @@ class AttachmentMixin:
             raise MailboxError("not_found", "Not found.")
         raw = self.store.get(_download_key(token))
         try:
-            data = json.loads(raw) if raw else None
-            att, reader, exp = str(data["a"]), str(data["r"]), int(data["e"])  # type: ignore[index]
+            data = json_object(raw or "")
+            att, reader, exp = str(data["a"]), str(data["r"]), int(data["e"])
             given = AttachmentRights(
                 read=True,
-                groups=frozenset(str(g) for g in data["g"]),  # type: ignore[index]
-                max_bytes=int(data["m"]),  # type: ignore[index]
-                role=str(data["s"]) or None,  # type: ignore[index]
+                groups=frozenset(str(g) for g in data["g"]),
+                max_bytes=int(data["m"]),
+                role=str(data["s"]) or None,
             )
         except (ValueError, KeyError, TypeError):
             raise MailboxError("not_found", "Not found.") from None

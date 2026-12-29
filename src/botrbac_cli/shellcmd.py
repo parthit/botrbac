@@ -33,6 +33,7 @@ from .shelltypes import CommandError, Values
 from .shelltypes import Token as _Token
 
 __all__ = [
+    "OPERATOR",
     "SHELL_TOOLS",
     "CommandError",
     "command_text",
@@ -60,7 +61,7 @@ SHELL_TOOLS: dict[str, frozenset[str]] = {
 WRAPPERS = frozenset(
     {"sudo", "env", "time", "nohup", "xargs", "command", "exec", "nice", "ionice", "setsid",
      "stdbuf", "timeout", "flock", "taskset", "unbuffer", "systemd-run", "pkexec", "doas",
-     "chroot", "busybox", "chronic"}
+     "chroot", "busybox", "chronic", "builtin"}
 )  # fmt: skip
 # Wrappers that take words of their own before the program: `timeout 5 gh` (the time),
 # `flock FILE gh` (the lock file), `taskset 0x3 gh` (the CPUs), `chroot DIR gh`. After
@@ -125,6 +126,8 @@ _WRAPPER_OPTIONS: dict[str, tuple[str, str, frozenset[str], frozenset[str]]] = {
     # `busybox rm x` runs its own rm: the applet is the program.
     "busybox": ("", "", frozenset(), frozenset({"list", "list-full", "help"})),
     "chronic": ("", "ve", frozenset(), frozenset()),
+    # `builtin exec rm x` runs rm.
+    "builtin": ("", "", frozenset(), frozenset()),
 }  # fmt: skip
 
 
@@ -163,9 +166,9 @@ SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "ash"})
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # One shell operator. _tokens hands back a run of operator characters as one token
 # (`;>` in `gh;>f rm`), so the run is split into these, longest first, as bash does.
-_OPERATOR = re.compile(r"&>>|&>|>>|>&|<&|<<<|<<-|<<|<>|>\||;;&|;;|;&|&&|\|\||\|&|[;&|\n<>()]")
+OPERATOR = re.compile(r"&>>|&>|>>|>&|<&|<<<|<<-|<<|<>|>\||;;&|;;|;&|&&|\|\||\|&|[;&|\n<>()]")
 _SEPARATORS = frozenset({";;&", ";;", ";&", "&&", "||", "|&", ";", "&", "|", "\n"})
-_PROGRAM = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
+_PROGRAM = re.compile(r"^[A-Za-z0-9_.+-]{1,64}\Z")
 MAX_COMMAND = 100_000
 # Never followed: they run text that is only known when the shell runs it.
 _UNCHECKABLE = (
@@ -561,7 +564,7 @@ def _tokens(command: str) -> _Scan:
 
 
 def _operators(run: str) -> list[str]:
-    ops = _OPERATOR.findall(run)
+    ops = OPERATOR.findall(run)
     if "".join(ops) != run:
         raise CommandError("botrbac could not read this command")
     return ops
@@ -696,6 +699,9 @@ def _redirect_target(word: str, op: str) -> None:
     become one."""
     if op == "<<<":
         return  # a here-string is text, not a file
+    if op in (">&", "<&") and re.search(r"[$`\[]", word):
+        # bash reads this word twice when it is no number: `>&'$(rm f)'` runs rm.
+        raise CommandError(f"botrbac does not run a redirect to {op}{word[:40]}: name the file")
     head = word.split("$", 1)[0]
     if (
         word.startswith(_SOCKETS)

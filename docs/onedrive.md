@@ -42,7 +42,7 @@ allowed list.
 Connections made before writing existed were granted `Files.Read`. They keep working for reading, and are
 refreshed with the read scopes they were granted (a refresh can't ask for more than the person approved).
 The write tools answer `onedrive_read_only` until the person chooses **Reconnect OneDrive** (shown on
-**Files → OneDrive**) and approves editing. Reconnecting the same account keeps the allowed list. A
+**Files → OneDrive** and on its card under **Connections → Services**) and approves editing. Reconnecting the same account keeps the allowed list. A
 connection where Microsoft granted only `Files.Read` (for example an organization that approved only reading)
 is read-only the same way.
 

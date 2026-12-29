@@ -891,14 +891,14 @@ def test_a_damaged_config_is_named_and_never_written_over(
     botrbac_home, monkeypatch, tmp_path, text, argv, capsys
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    Path("mcp.json").write_text('{"mcpServers": {"a": {"command": "npx"}}}')
+    Path("mcp.json").write_text('{"mcpServers": {"a": {"command": "npx"}}}', encoding="utf-8")
     config = state.home() / "config.json"
     config.write_text(text)
     assert main(argv) == 1
     err = capsys.readouterr().err
     assert "config.json" in err and "add them again with botrbac servers add" in err
     assert config.read_text() == text
-    assert "botrbac" not in Path("mcp.json").read_text()
+    assert "botrbac" not in Path("mcp.json").read_text(encoding="utf-8")
 
 
 @pytest.mark.anyio

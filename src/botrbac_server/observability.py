@@ -57,13 +57,13 @@ SCOPE_KEY = "botrbac.request_id"
 # ---- ids --------------------------------------------------------------------
 
 # W3C Trace Context, version 00: version-traceid-parentid-flags, lowercase hex only.
-_TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$")
+_TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}\Z")
 # Vercel's id for a request: region codes and a random part, joined by "::" and "-".
-_VERCEL_ID = re.compile(r"^[A-Za-z0-9]+(?:(?:::|-)[A-Za-z0-9]+){1,7}$")
+_VERCEL_ID = re.compile(r"^[A-Za-z0-9]+(?:(?:::|-)[A-Za-z0-9]+){1,7}\Z")
 _MAX_VERCEL_ID = 120
 # What this module itself ever puts in an id. `safe_id` is the last check before an id
 # is written to a header or a page.
-_SAFE_ID = re.compile(r"^[A-Za-z0-9:_-]{8,120}$")
+_SAFE_ID = re.compile(r"^[A-Za-z0-9:_-]{8,120}\Z")
 
 
 def new_id() -> str:
@@ -182,7 +182,7 @@ _UPSTREAM_HOSTS = {
 }
 
 
-class upstream_call:  # noqa: N801 - used as `with upstream_call("drive"):`
+class upstream_call:
     """Times one outgoing call and adds it to the current request. `service` is one of
     UPSTREAMS, or a host name, which is mapped to one (anything else counts as "other":
     a host name is never written)."""
@@ -228,7 +228,7 @@ def stamp(line: dict[str, Any]) -> None:
         record.audit_error = _class_name(line.get("reason"))
 
 
-_CLASS_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,79}$")
+_CLASS_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,79}\Z")
 
 
 def _class_name(value: object) -> str | None:
@@ -256,7 +256,7 @@ def error_line(exc: BaseException, *, where: str) -> None:
 
 
 # `where` is a constant from the code ("dashboard", "sweep:expired_rows").
-_WHERE = re.compile(r"^[A-Za-z0-9_:.-]{1,80}$")
+_WHERE = re.compile(r"^[A-Za-z0-9_:.-]{1,80}\Z")
 
 
 def _cls(exc: BaseException) -> str:
@@ -386,7 +386,7 @@ def _role_level() -> str:
     return str(principal.role) if principal is not None else "none"
 
 
-class tool_call:  # noqa: N801 - used as `with tool_call(name, known=...) as seen:`
+class tool_call:
     """Observes one MCP tool call: times it, classes how it ended and writes its
     tool_metric line. It never changes what the call returns or raises.
 

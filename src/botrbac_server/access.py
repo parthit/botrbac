@@ -31,9 +31,11 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from .jsontext import json_object, record_of
 from .onedrive.client import normalize_item_id
 from .scope import ForbiddenError, InvalidInputError, TrashedError, validate_drive_id
 from .store import KeyValueStore, read_many, utc_now
+from .store.change import change_key
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +63,7 @@ PENDING = "pending"
 APPROVED = "approved"
 DENIED = "denied"
 
-_REQUEST_ID = re.compile(r"^[A-Za-z0-9_-]{22,64}$")
+_REQUEST_ID = re.compile(r"^[A-Za-z0-9_-]{22,64}\Z")
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
@@ -154,9 +156,7 @@ class AccessRequest:
 
     @classmethod
     def from_json(cls, raw: str) -> "AccessRequest":
-        data = json.loads(raw)
-        known = {f for f in cls.__dataclass_fields__}
-        return cls(**{k: v for k, v in data.items() if k in known})
+        return record_of(cls, json_object(raw))
 
 
 def _slot(file_id: str, source: str = SOURCE_DRIVE) -> str:
@@ -284,6 +284,27 @@ class AccessRequests:
     def save(self, req: AccessRequest) -> None:
         self.store.set(f"req:{req.id}", req.to_json(), ex=REQUEST_TTL)
 
+    def _describe(self, req: AccessRequest, description: str) -> AccessRequest:
+        """`req` with a description, unless it has one or was decided meanwhile."""
+        now = req
+
+        def described(raw: str | None) -> str | None:
+            nonlocal now
+            try:
+                fresh = AccessRequest.from_json(raw) if raw else None
+            except (ValueError, TypeError):
+                return None
+            if fresh is None:
+                return None
+            now = fresh
+            if fresh.status != PENDING or fresh.description:
+                return None
+            fresh.description = description
+            return fresh.to_json()
+
+        change_key(self.store, f"req:{req.id}", described)
+        return now
+
     def pending_for(
         self,
         file_id: str,
@@ -329,11 +350,7 @@ class AccessRequests:
                 # Only the app that filed the request may label it, and only while it is
                 # still waiting: re-read it so a decision made meanwhile is not saved over.
                 if description and not existing.description and existing.token_name == token_name:
-                    fresh = self.get(existing.id)
-                    if fresh is not None and fresh.status == PENDING and not fresh.description:
-                        fresh.description = description
-                        self.save(fresh)
-                        existing = fresh
+                    existing = self._describe(existing, description)
                 return existing, False
         if max_pending is not None and self.pending_from(token_name, app) >= max_pending:
             raise TooManyPending(max_pending)
@@ -577,7 +594,7 @@ class AccessService:
         if self.sharer_of is not None and may_call_now(current_principal.get(), "read_shared_file"):
             try:
                 owner = self.sharer_of(file_id)
-            except Exception:
+            except Exception:  # noqa: BLE001 - the answer only leaves the sharer out
                 owner = None
         if owner:
             return {

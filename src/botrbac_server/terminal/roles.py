@@ -13,6 +13,8 @@ from typing import Any
 
 from botrbac_cli.patterns import PatternError, is_tool_id, validate_all
 
+from ..jsontext import json_object
+
 ROLES_KEY = "term:roles:{email}"
 TOOLS_KEY = "term:tools:{email}"
 MAX_ROLES = 50
@@ -212,7 +214,7 @@ class TerminalRoles:
 
 def _load(raw: str) -> Role | None:
     try:
-        data = json.loads(raw)
+        data = json_object(raw)
         return Role(
             id=str(data["id"]),
             name=str(data["name"]),

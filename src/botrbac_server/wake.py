@@ -28,7 +28,7 @@ Poster = Callable[[dict[str, str]], int]
 # POST https://api.anthropic.com/v1/claude_code/routines/<routine_id>/fire
 # Bearer is a per-routine token (sk-ant-oat01-...) that can only start that one routine.
 CLAUDE_ROUTINE_HOST = "api.anthropic.com"
-CLAUDE_ROUTINE_PATH = re.compile(r"^/v1/claude_code/routines/[A-Za-z0-9_-]{1,128}/fire$")
+CLAUDE_ROUTINE_PATH = re.compile(r"^/v1/claude_code/routines/[A-Za-z0-9_-]{1,128}/fire\Z")
 CLAUDE_API_VERSION = "2023-06-01"
 CLAUDE_ROUTINE_BETA = "experimental-cc-routine-2026-04-01"
 DEFAULT_ALLOWLIST = ("api2.cursor.sh", CLAUDE_ROUTINE_HOST)
@@ -52,7 +52,7 @@ def decode_kek(value: str | None) -> bytes | None:
         return None
     try:
         raw = base64.b64decode(value.strip(), validate=True)
-    except Exception:
+    except Exception:  # noqa: BLE001 - not a key: the caller says so
         return None
     return raw if len(raw) == 32 else None
 

@@ -148,7 +148,7 @@ def read_all(ops: PolicyOps, path: str) -> bytes:
 
 
 def audit_rows(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text().splitlines()]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 def test_listing_hides_denied_files(ops):

@@ -26,10 +26,10 @@ from typing import Any
 
 _SERVER = r"[a-z0-9][a-z0-9_.-]{0,63}"
 _TOOL = r"[A-Za-z0-9_.:-]{1,128}"
-_PATTERN = re.compile(rf"^(\*|{_SERVER})/(\*|{_TOOL}\*?)$")
-_TOOL_ID = re.compile(rf"^{_SERVER}/{_TOOL}$")
+_PATTERN = re.compile(rf"^(\*|{_SERVER})/(\*|{_TOOL}\*?)\Z")
+_TOOL_ID = re.compile(rf"^{_SERVER}/{_TOOL}\Z")
 _UNSAFE_TOOL = re.compile(r"[^A-Za-z0-9_.:-]")
-_BARE_WORD = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
+_BARE_WORD = re.compile(r"^[A-Za-z0-9_.+-]{1,64}\Z")
 MAX_PATTERNS = 200
 # `cmd/<program>` patterns name programs a shell tool may run, not MCP tools.
 COMMAND_SERVER = "cmd"
@@ -44,7 +44,7 @@ TAB_GUARD_SERVER = "tab-guard"
 # Names an MCP server may not take, since their patterns mean something else.
 RESERVED_SERVERS = (COMMAND_SERVER, *SITE_SERVERS, TAB_GUARD_SERVER)
 _HOST_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-_HOST = re.compile(rf"^{_HOST_LABEL}(?:\.{_HOST_LABEL})*$")
+_HOST = re.compile(rf"^{_HOST_LABEL}(?:\.{_HOST_LABEL})*\Z")
 # Chrome keeps at most 100 hosts in one list and drops the rest without saying so.
 MAX_SITES = 100
 

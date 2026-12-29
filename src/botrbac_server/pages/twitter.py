@@ -90,20 +90,24 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         retry_actions = [
             {"label": "Back to Connections", "href": "/connections#services", "primary": True},
         ]
-        if params.get("error"):
-            cancelled = params.get("error") == "access_denied"
+        # Nothing below touches the stored connection until a new one is accepted, so a
+        # reconnect that is cancelled or fails leaves the old one working.
+        previous = await blocking(ctx.twitter_record)
+
+        def failed(status: int, message: str, title: str = "X isn’t connected") -> Response:
+            if previous is not None:
+                title = "X wasn’t reconnected"
+                message += " The X connection you already had is kept, with everything you allowed."
             return render(
-                request,
-                "error.html",
-                400,
-                title="You didn’t connect X" if cancelled else "X isn’t connected",
-                message=(
-                    "You cancelled on X’s screen, so nothing changed."
-                    if cancelled
-                    else "X didn’t finish connecting. Nothing changed."
-                ),
-                actions=retry_actions,
+                request, "error.html", status, title=title, message=message, actions=retry_actions
             )
+
+        if params.get("error"):
+            if params.get("error") == "access_denied":
+                return failed(
+                    400, "You cancelled on X’s screen, so nothing changed.", "You didn’t connect X"
+                )
+            return failed(400, "X didn’t finish connecting. Nothing changed.")
         try:
             data = serializer.loads(params.get("state", ""), max_age=STATE_MAX_AGE)
         except BadSignature:
@@ -118,28 +122,18 @@ def twitter_pages(kit: Kit) -> TwitterPages:
             or str(data.get("who") or "") != email
         ):
             audit_owner("twitter_connect", "deny", reason="bad_state")
-            return render(
-                request,
-                "error.html",
+            return failed(
                 400,
-                title="X connection expired",
-                message="That X connection didn’t start here, or took too long. Try again.",
-                actions=retry_actions,
+                "That X connection didn’t start here, or took too long. Try again.",
+                "X connection expired",
             )
         code = params.get("code")
         if not code:
-            return render(request, "error.html", 400, message="X did not return a code.")
+            return failed(400, "X did not return a code.")
         try:
             tokens = await blocking(ctx.twitter.oauth.exchange_code, code, str(verifier))
         except TwitterOAuthError as exc:
-            return render(
-                request,
-                "error.html",
-                502,
-                title="X isn’t connected",
-                message=f"Connecting X failed: {exc}.",
-                actions=retry_actions,
-            )
+            return failed(502, f"Connecting X failed: {exc}.")
         granted = normalize_scopes(tokens.scopes)
         if not scopes_acceptable(granted, requested_scopes()):
             # Not stored, and ended at X: it is either missing what reading needs, or
@@ -148,38 +142,30 @@ def twitter_pages(kit: Kit) -> TwitterPages:
             if tokens.refresh_token:
                 await blocking(ctx.twitter.oauth.revoke, tokens.refresh_token, "refresh_token")
             audit_owner("twitter_connect", "deny", reason="scopes")
-            return render(
-                request,
-                "error.html",
+            return failed(
                 400,
-                title="X isn’t connected",
-                message=(
-                    "X gave Bot RBAC different access than it asks for, so the connection "
-                    "was not kept. Try again, and approve everything X’s screen lists."
-                ),
-                actions=retry_actions,
+                "X gave Bot RBAC different access than it asks for, so the new connection "
+                "was not kept. Try again, and approve everything X’s screen lists.",
             )
         try:
             account = await blocking(ctx.twitter.account_for, tokens.access_token)
         except (TwitterApiError, PayloadToolError):
-            return render(
-                request,
-                "error.html",
+            return failed(
                 502,
-                title="X isn’t connected",
-                message=(
-                    "X didn’t say which account this is. Try again in a minute. If it keeps "
-                    "happening, this deployment’s X app may not have API access."
-                ),
-                actions=retry_actions,
+                "X didn’t say which account this is. Try again in a minute. If it keeps "
+                "happening, this deployment’s X app may not have API access.",
             )
-        previous = await blocking(ctx.twitter_record)
-        if previous is None or previous.get("user_id") != account.user_id:
+        # Read again: it may have been disconnected while X answered.
+        current = await blocking(ctx.twitter_record)
+        same = current is not None and current.get("user_id") == account.user_id
+        if not same:
             # The list is kept only when the same X account reconnects.
             await blocking(ctx.twitter.clear)
         # The choices of what assistants may do on X first, every one as a field, so the
         # connection can say they were written down: deleting them later turns X off.
-        await blocking(ctx.twitter.actions.write_down)
+        await blocking(
+            ctx.twitter.actions.write_down, bool(same and current and current.get("acts"))
+        )
         await blocking(
             lambda: ctx.vault.set_twitter(
                 tokens.access_token,
@@ -193,7 +179,18 @@ def twitter_pages(kit: Kit) -> TwitterPages:
             )
         )
         audit_owner("twitter_connect", connection="twitter")
-        if WRITE_SCOPE in granted:
+        if same:
+            done = (
+                "X is reconnected. What you allowed and what assistants may do are as you "
+                "left them; tick anything new below to turn it on."
+            )
+        elif current is not None:
+            done = (
+                f"X is now connected as @{account.username}, a different account, so your "
+                "allowed list was cleared and what assistants may do was set back to reading. "
+                "Allow the accounts and lists they may read."
+            )
+        elif WRITE_SCOPE in granted:
             done = (
                 "X is connected. Now allow the accounts and lists your assistants may read, "
                 "and choose what they may do on X."
@@ -244,6 +241,9 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                     "can_read_follows": ctx.twitter.can_read_follows(record),
                     "own_lists": [],
                     "twitter_error": None,
+                    "missing": ctx.twitter.missing(record) if record else [],
+                    # X refuses the stored connection, so only connecting again helps.
+                    "ended": False,
                 }
                 if record is not None:
                     try:
@@ -252,6 +252,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                         )
                     except PayloadToolError as exc:
                         out["twitter_error"] = for_owner(exc, "X refused.")
+                        out["ended"] = exc.payload.get("error") == "twitter_reconnect"
                     except TwitterApiError:
                         out["twitter_error"] = (
                             "X didn’t list your lists. Reload the page in a minute."

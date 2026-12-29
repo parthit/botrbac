@@ -11,8 +11,10 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from ..auth import current_actor
+from ..jsontext import json_object
 from ..request_memo import DRIVE_SIGN_IN, forget
 from . import page_reads
+from .change import change_field
 from .keys import (
     ACCESS_EDIT,
     ACCESS_READ,
@@ -93,7 +95,7 @@ class AllowEntry:
 
     @classmethod
     def from_json(cls, raw: str) -> "AllowEntry":
-        data = json.loads(raw)
+        data = json_object(raw)
         return cls(
             id=str(data["id"]),
             name=str(data.get("name", "")),
@@ -136,7 +138,7 @@ class KeptOutEntry:
     @classmethod
     def from_json(cls, file_id: str, raw: str) -> "KeptOutEntry":
         try:
-            data = json.loads(raw)
+            data = json_object(raw)
             return cls(
                 id=file_id,
                 name=str(data.get("name", "")),
@@ -241,6 +243,19 @@ class Allowlist:
 
     def add(self, entry: AllowEntry) -> None:
         self.store.hset(self.key, entry.id, entry.to_json())
+
+    def change(self, file_id: str, edit: Callable[[AllowEntry], AllowEntry]) -> AllowEntry | None:
+        """Change an entry as it is at this moment. None when it is not on the list, also
+        when it was taken off just now: a plain `add` would put it back."""
+        saved: AllowEntry | None = None
+
+        def edited(raw: str | None) -> str | None:
+            nonlocal saved
+            saved = edit(AllowEntry.from_json(raw)) if raw else None
+            return saved.to_json() if saved is not None else None
+
+        change_field(self.store, self.key, file_id, edited)
+        return saved
 
     def remove(self, file_id: str) -> None:
         self.store.hdel(self.key, file_id)
@@ -850,7 +865,7 @@ class ActivityLog:
         out: list[dict[str, Any]] = []
         for raw in self.store.lrange(key, 0, limit - 1):
             try:
-                out.append(json.loads(raw))
+                out.append(json_object(raw))
             except ValueError:
                 continue
         return out

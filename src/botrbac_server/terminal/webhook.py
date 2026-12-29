@@ -35,6 +35,7 @@ from urllib.parse import urlsplit
 from botrbac_cli import sealing
 
 from .. import wake
+from ..jsontext import json_object
 from .provenance import DROPPED_FIELDS
 
 logger = logging.getLogger(__name__)
@@ -146,13 +147,13 @@ class AuditWebhook:
         if not raw:
             return None
         try:
-            record = json.loads(raw)
+            record = json_object(raw)
         except ValueError:
             return None
         last = self.store.get(LAST_KEY.format(email=email))
         if last:
             with contextlib.suppress(ValueError):
-                record["last"] = json.loads(last)
+                record["last"] = json_object(last)
         return record
 
     def save(
@@ -239,7 +240,7 @@ class AuditWebhook:
             # failed to resolve or resolved to a private address; the log line does.
             if error in HOST_ERRORS:
                 error = "webhook_host_refused"
-        with contextlib.suppress(Exception):  # only shown on the page
+        with contextlib.suppress(Exception):  # noqa: BLE001 - only shown on the page
             self.store.set(
                 LAST_KEY.format(email=email),
                 json.dumps(

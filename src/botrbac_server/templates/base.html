@@ -96,7 +96,7 @@
       {%- endfor %}
       {#- Round icon buttons at the right of the bar; ordinary rows in the phone menu. -#}
       <span class="nav-end">
-        <a class="nav-icon" href="/docs" title="Guides and help">{{ icon("help", 20) }}<span class="nav-icon-label">Help</span></a>
+        <a class="nav-icon" href="/docs" title="Guides and help" {{ current((nav or "").startswith("/docs")) }}>{{ icon("help", 20) }}<span class="nav-icon-label">Help</span></a>
         <a class="nav-icon" href="/settings" title="Settings" {{ current(nav.startswith('/settings') or (is_admin and nav == '/admin')) }}>{{ icon("settings", 20) }}<span class="nav-icon-label">Settings</span></a>
         <form class="nav-signout" method="post" action="/logout">
           <input type="hidden" name="csrf" value="{{ csrf }}">

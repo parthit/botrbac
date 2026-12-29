@@ -252,8 +252,8 @@ def settings_pages(
         data["sharing_on"] = ext is not None
         data["shared_items"] = []
         data["visible_to"] = {}
+        entries = await blocking(ext.entries) if ext is not None else {}
         if ext is not None:
-            entries = await blocking(ext.entries)
             ordered = sorted(entries.values(), key=lambda e: e.granted_at, reverse=True)
             # A new person is never named on an item yet: approving shows them only what
             # is shared with everyone paired.
@@ -266,7 +266,7 @@ def settings_pages(
         # The first share, as three steps, until the person has a pairing and shares
         # something: then it steps aside.
         paired = any(link.get("status") == "active" for link in data["links"])
-        shared = bool(ext is not None and any(not e.expired() for e in entries.values()))
+        shared = any(not e.expired() for e in entries.values())
         data["first_share"] = (
             None
             if (paired and shared) or ext is None

@@ -82,6 +82,7 @@ _VALUE_SKIP = (
     "drops:blob:",
     "bridge:attpart:",
     "bridge:note:",
+    "bridge:noteclaim:",
     "bridge:plan:",
     "bridge:task:",
     "bridge:card:",

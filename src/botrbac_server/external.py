@@ -62,7 +62,7 @@ SHARED_HANDLING = (
 )
 
 # The same characters a tenant address refuses (store._TENANT_EMAIL), with a length cap.
-_EMAIL = re.compile(r"^[^@:\s\x00-\x1f\x7f*?\[\]\\]{1,100}@[^@:\s\x00-\x1f\x7f*?\[\]\\]{1,100}$")
+_EMAIL = re.compile(r"^[^@:\s\x00-\x1f\x7f*?\[\]\\]{1,100}@[^@:\s\x00-\x1f\x7f*?\[\]\\]{1,100}\Z")
 
 # DriveService notes and errors name the caller's own-Drive tools. A guest following those
 # would act on their own Drive (and could file an access request there), so guest results

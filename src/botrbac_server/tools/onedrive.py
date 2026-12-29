@@ -6,7 +6,7 @@ from typing import Annotated, Any
 from mcp.server.fastmcp import FastMCP
 
 from ..onedrive.service import MAX_SEARCH_OFFSET, OneDriveService
-from ..paging import add_next, start_offset
+from ..paging import MAX_OFFSET, add_next, start_offset
 from .common import (
     BYTE_OFFSET,
     CONTENT_BASE64,
@@ -44,7 +44,9 @@ def register(mcp: FastMCP, require: Callable[..., Any], onedrive: OneDriveServic
             truncated, pass next_page_token as page_token."""
             offset = start_offset("onedrive_list_folder", page_token, folder_id)
             result = await _run(onedrive_service.list_folder, folder_id, max_results, offset)
-            return add_next(result, "onedrive_list_folder", offset, "items", folder_id)
+            return add_next(
+                result, "onedrive_list_folder", offset, "items", folder_id, furthest=MAX_OFFSET
+            )
 
         @mcp.tool(title="OneDrive: read a file as text", annotations=READ_ONLY)
         @require("onedrive_read_file")

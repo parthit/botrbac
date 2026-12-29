@@ -30,8 +30,8 @@ from tests.dash import client, login, mcp_call, post
 from tests.office_files import minimal_xlsx
 from tests.test_agent_roles import error_text, role_call, save_role
 from tests.test_drops import _send
-from tests.test_drops import setup as setup  # noqa: F401 - the drops fixture
-from tests.test_paging import mcp as mcp  # noqa: F401 - the MCP fixture
+from tests.test_drops import setup as setup
+from tests.test_paging import mcp as mcp
 from tests.test_paging import ok, refused
 
 # ---- a trashed file gets "trashed", not an approval request ---------------------------
@@ -94,7 +94,7 @@ def test_request_access_after_a_denial_is_an_error(p2_app) -> None:
 # ---- list_drops says when there are more ------------------------------------------------
 
 
-def test_list_drops_pages_and_says_when_it_is_cut_short(setup) -> None:  # noqa: F811
+def test_list_drops_pages_and_says_when_it_is_cut_short(setup) -> None:
     _app, owner_c, eve = setup
     for n in range(3):
         assert _send(eve, name=f"cv-{n}.pdf")["isError"] is False
@@ -222,7 +222,7 @@ def test_the_read_to_the_end_note_names_a_tool_that_can_go_on() -> None:
         assert "download_file" not in note and "export_file" not in note
 
 
-def test_download_file_takes_byte_offset_over_mcp(mcp, drive) -> None:  # noqa: F811
+def test_download_file_takes_byte_offset_over_mcp(mcp, drive) -> None:
     drive.add("big-bin", "big.bin", "application/octet-stream", ["sub-a"], b"x" * 5000)
     part = ok(mcp("viewer", "download_file", file_id="big-bin", byte_offset=4096))
     assert part["byte_count"] == 904 and part["byte_offset"] == 4096

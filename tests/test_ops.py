@@ -12,7 +12,7 @@ from botrbac_server.server import build_app
 from botrbac_server.store import MemoryStore
 from tests.conftest import FakeClock, build_tree, make_settings
 
-SECRET = "cron-secret-for-tests-0123456789"  # noqa: S105 - a test value
+SECRET = "cron-secret-for-tests-0123456789"
 ROOT = Path(__file__).resolve().parents[1]
 
 

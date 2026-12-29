@@ -763,6 +763,7 @@ def test_a_refused_refresh_asks_to_reconnect(allowed, g, g_oauth) -> None:
         raise GmailOAuthError("no")
 
     g_oauth.refresh = refuse  # type: ignore[method-assign]
+    assert 'id="gmail-ended"' in allowed.get("/files?tab=gmail").text
     assert sc(allowed, "gmail_read_message", message_id="m1")["error"] == "gmail_reconnect"
 
 
@@ -1105,6 +1106,7 @@ def test_connect_gmail_never_asks_to_compose(c) -> None:
 def test_allowing_drafts_asks_for_compose_and_says_so_on_the_page(allowed, g_oauth) -> None:
     page = allowed.get("/files?tab=gmail").text
     assert 'id="gmail-drafts-off"' in page and "Let assistants write drafts" in page
+    assert 'id="gmail-more"' in allowed.get("/connections").text
     query = parse_qs(urlparse(start_connect_drafts(allowed)).query)
     assert query["scope"] == [f"{READONLY_SCOPE} {COMPOSE_SCOPE}"]
     g_oauth.grant = f"{READONLY_SCOPE} {COMPOSE_SCOPE}"

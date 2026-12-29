@@ -57,7 +57,7 @@ WORK = "/work"
 # Everything a path in a command can be glued to.
 _SPLIT = re.compile(r"""[\s"'`=;,|&<>(){}\[\]]+""")
 _GLOB = re.compile(r"[*?]")
-_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}\Z")
 _ID_FIELDS = (
     "agent_session_id",
     "prompt_id",
@@ -487,7 +487,7 @@ def send(msg: dict[str, Any], path: str | None = None) -> bool:
 def run_note(agent: str) -> int:
     """`botrbac vm note --agent NAME`, the agent's hook in the sandbox: hook JSON on stdin.
     Always exits 0 and prints nothing, so it can never block a call or add to a prompt."""
-    with contextlib.suppress(Exception):
+    with contextlib.suppress(Exception):  # noqa: BLE001 - a note never blocks a call
         payload = json.loads(sys.stdin.read() or "{}")
         msg = message(agent, payload)
         if msg is not None:

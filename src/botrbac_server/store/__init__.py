@@ -14,10 +14,10 @@ activity) and `tenancy` (each person's store and sessions). Choosing the store a
 one-off Redis-to-Postgres copy live here. Import from `store`, not from the parts.
 """
 
-import json
 import logging
 from typing import Any
 
+from ..jsontext import json_object
 from .backends import PostgresStore
 from .keys import (
     ACCESS_EDIT,
@@ -290,7 +290,7 @@ def import_admin_keys(source: KeyValueStore, dest: KeyValueStore) -> None:
                 continue
             dest.set(f"{KEY_PREFIX}req:{rid}", raw)
             try:
-                file_id = json.loads(raw).get("file_id")
+                file_id = json_object(raw).get("file_id")
             except ValueError:
                 file_id = None
             if isinstance(file_id, str) and file_id:

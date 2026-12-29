@@ -121,15 +121,19 @@ def runs_check(command: Any) -> bool:
     return runs_botrbac and "check" in parts and "--agent" in parts
 
 
+def hooks_in(entry: Any) -> list[Any]:
+    """The hooks of one entry in an agent's settings, which may hold anything."""
+    hooks = entry.get("hooks") if isinstance(entry, dict) else None
+    return hooks if isinstance(hooks, list) else []
+
+
 def _ours(agent: str, entry: Any) -> bool:
     """An entry under one event that botrbac added."""
     if not isinstance(entry, dict):
         return False
     if agent == "cursor":
         return runs_check(entry.get("command"))
-    return any(
-        isinstance(h, dict) and runs_check(h.get("command")) for h in entry.get("hooks") or []
-    )
+    return any(isinstance(h, dict) and runs_check(h.get("command")) for h in hooks_in(entry))
 
 
 def _entry(agent: str, block_unguarded: bool) -> dict[str, Any]:
@@ -274,14 +278,14 @@ def _after_install(agent: str) -> list[str]:
 
 def _read_json(path: Path) -> Any:
     try:
-        return json.loads(path.read_text() or "{}")
+        return json.loads(path.read_text(encoding="utf-8-sig") or "{}")
     except (OSError, ValueError):
         return None
 
 
 def _read_toml(path: Path) -> Any:
     try:
-        return tomllib.loads(path.read_text())
+        return tomllib.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, tomllib.TOMLDecodeError):
         return None
 

@@ -13,6 +13,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from ..jsontext import texts
 from ..store import KeyValueStore, parse_inbox_token
 from ..untrusted import MAX_NAME, safe_label
 from .attachments import (
@@ -77,7 +78,7 @@ class MailMixin:
     # The clock, from `Mailbox`.
     _now: Callable[[], float]
     _iso: Callable[..., str]
-    _stamp: Callable[[str], float]
+    _stamp: Callable[[Any], float]
     # From `PairingMixin`: which link a message belongs to, whether it is on, and which
     # side of it the caller is.
     _link: Callable[[str], dict[str, Any] | None]
@@ -1304,7 +1305,9 @@ class MailMixin:
             data = json.loads(raw)
         except json.JSONDecodeError:
             return None
-        if not isinstance(data, dict) or self._stamp(str(data.get("expires_at"))) <= self._now():
+        if not isinstance(data, dict) or self._stamp(data.get("expires_at")) <= self._now():
+            return None
+        if not texts(data, "msg_id", "link_id", "to", "created_at") or "body" not in data:
             return None
         if data.get("body_enc"):
             body = self._open_body(str(data["body"]))

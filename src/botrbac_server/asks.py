@@ -44,6 +44,7 @@ from .bridge.common import _id, counted_as
 from .bridge.mailbox import Mailbox
 from .config import Role
 from .external import acting_as
+from .jsontext import json_object
 from .store import purpose_fernet, usable_email
 from .store.protocol import read_many
 from .untrusted import register, visible_text, wrap
@@ -293,7 +294,7 @@ class Asks:
                 raise AskError("invalid_state", "Approve the pairing first.")
             person = str(box._other(link, email))
             # From the same read as the swap, so no other change to the record is lost.
-            stored = json.loads(raw)
+            stored = json_object(raw)
             sides = dict(stored["ask"]) if isinstance(stored.get("ask"), dict) else {}
             if bool(sides.get(side)) == on:
                 return person

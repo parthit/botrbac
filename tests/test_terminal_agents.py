@@ -145,7 +145,7 @@ def test_install_remove_round_trip_keeps_the_rest(home, agent) -> None:
 
     first = agents.install(agent, path)
     assert first["changed"] and first["backup"]
-    assert json.loads(Path(first["backup"]).read_text()) == OTHERS[agent]
+    assert json.loads(Path(first["backup"]).read_text(encoding="utf-8")) == OTHERS[agent]
     data = json.loads(path.read_text())
     for key, value in OTHERS[agent].items():
         if key != "hooks":

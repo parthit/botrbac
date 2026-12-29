@@ -19,6 +19,7 @@ import subprocess
 from pathlib import Path
 
 from .api import NOT_LOGGED_IN
+from .coverage import write_atomic
 from .policy import site
 
 HOOK = "prepare-commit-msg"
@@ -26,7 +27,7 @@ BACKUP = HOOK + ".botrbac-orig"
 MARKER = "# botrbac-trailer v1"
 TRAILER = "Botrbac-Session"
 # Baked into a shell script: scheme, host, optional port and a plain path only.
-_SAFE_SITE = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$")
+_SAFE_SITE = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?\Z")
 
 SCRIPT = """#!/bin/sh
 {marker}
@@ -81,7 +82,7 @@ def script(site_url: str) -> str:
 
 def ours(path: Path) -> bool:
     try:
-        return MARKER in path.read_text(errors="replace")
+        return MARKER in path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
 
@@ -102,9 +103,9 @@ def install(repo: Path, site_url: str | None = None) -> dict[str, object]:
             )
         os.replace(hook, backup)
         moved = True
-    changed = not hook.exists() or hook.read_text(errors="replace") != text
+    changed = not hook.exists() or hook.read_text(encoding="utf-8", errors="replace") != text
     if changed:
-        hook.write_text(text)
+        write_atomic(hook, text)
     hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     kept = backup if moved or backup.exists() else None
     return {"hook": hook, "backup": kept, "changed": changed}

@@ -31,7 +31,7 @@ from .hours import ANY_TIME, Hours
 
 # `/mcp/role/<slug>` (agent_roles.py): the route parameter and what a slug looks like.
 ROLE_PATH_PARAM = "agent_role"
-ROLE_SLUG = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$")
+ROLE_SLUG = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\Z")
 
 
 @dataclass(frozen=True)

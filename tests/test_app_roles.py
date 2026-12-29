@@ -256,9 +256,10 @@ def test_existing_pairings_take_the_new_name() -> None:
 
 
 def test_a_lost_race_is_retried_and_a_lost_cause_keeps_the_old_name() -> None:
-    store = _RacyStore(losses=2)
+    store = _RacyStore()
     box = _box_on(store)
     link_id = _pair(box)
+    store.losses, store.tries = 2, 0
     assert box.relabel_assistant(OWNER_EMAIL, "grant-grok", "Grok Bot") == 1
     assert store.tries == 3
     assert box._link(link_id)["label_a"] == "Grok Bot"

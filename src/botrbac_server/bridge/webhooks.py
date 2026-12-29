@@ -16,6 +16,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from ..jsontext import json_object
 from ..store import KeyValueStore
 from ..untrusted import MAX_NAME, safe_label
 from ..wake import (
@@ -71,7 +72,7 @@ class WebhookMixin:
     # The clock, from `Mailbox`.
     _now: Callable[[], float]
     _iso: Callable[..., str]
-    _stamp: Callable[[str], float]
+    _stamp: Callable[[Any], float]
     base_url: str
     # From `PairingMixin`, used only by `missing_wakeups` (which pairings are on).
     _link: Callable[[str], dict[str, Any] | None]
@@ -177,7 +178,7 @@ class WebhookMixin:
             # open (changed in the store, or another key's) is not carried.
             try:
                 key = open_record(current, self.wake.kek or b"", owner)
-            except Exception:
+            except Exception:  # noqa: BLE001 - one that does not open is not carried
                 key = ""
         if not key:
             raise MailboxError(
@@ -249,10 +250,10 @@ class WebhookMixin:
                 continue
             slot = field.removeprefix(kind)
             try:
-                row = json.loads(raw)
+                row = json_object(raw)
                 live = self._stamp(str(row["at"])) + ttl > self._now()
             except (ValueError, KeyError, TypeError):
-                live = False
+                row, live = {}, False
             if live:
                 rows[slot] = row
             else:
@@ -478,7 +479,7 @@ class WebhookMixin:
             sealed = seal_for_target(
                 key, self.wake.kek, slot, str(record.get("scheme") or "bearer"), str(record["url"])
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - the record works as it is
             return record
         bound = {**record, **sealed}
         swap = getattr(self.store, "replace", None) or self.store.swap
@@ -569,7 +570,7 @@ class WebhookMixin:
         }
         try:
             status = deliver(self.wake, record, message, owner)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - noted for the page
             logged = _wake_error(exc)
             self._note_wake(owner, record, logged, http=_wake_http(exc))
             return {"ok": False, "error": logged, "http": _wake_http(exc)}

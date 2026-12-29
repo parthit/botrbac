@@ -409,7 +409,7 @@ def cmd_log(args: argparse.Namespace) -> int:
         # Stderr, so a script reading the rows still gets an empty stdout.
         print("No tool calls recorded on this computer yet.", file=sys.stderr)
     for row in rows:
-        when = datetime.fromtimestamp(row["ts"]).strftime("%Y-%m-%d %H:%M:%S")
+        when = datetime.fromtimestamp(row["ts"]).astimezone().strftime("%Y-%m-%d %H:%M:%S")
         decision = row["decision"]
         if decision == "prompt":
             what = f"prompt {str(row.get('prompt_id') or '')[-8:]}".rstrip()
@@ -470,7 +470,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     else:
         seq, signed = checkpoint["seq"], checkpoint["row_hash"]
         local = walked["hashes"].get(seq)
-        when = datetime.fromtimestamp(float(checkpoint.get("ts") or 0)).strftime("%Y-%m-%d %H:%M")
+        made = datetime.fromtimestamp(float(checkpoint.get("ts") or 0)).astimezone()
+        when = made.strftime("%Y-%m-%d %H:%M")
         if creds.get("terminal_id") and checkpoint.get("terminal_id") != creds["terminal_id"]:
             print(f"! the checkpoint is from an earlier login ({checkpoint.get('terminal_id')})")
         compared = True
