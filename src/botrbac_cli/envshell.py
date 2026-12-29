@@ -755,6 +755,9 @@ class Command:
                 for inside in names or []:
                     if is_name(os.path.basename(inside)):
                         raise unclear(copy.dest / inside, "it comes out of an archive")
+        for text, _, _ in protect._archive_words(protect._copy(name, args, self.base, True)):
+            if is_name(os.path.basename(text)):
+                raise unclear(text, "a link in an archive leads to it")
         for text in protect._decompressed(name, args):
             if (env := self.env(_Word(text, False))) is not None:
                 raise unclear(env, "it comes out of an archive")

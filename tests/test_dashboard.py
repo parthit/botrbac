@@ -173,6 +173,7 @@ def test_login_page_is_public(c) -> None:
     assert r.headers["x-frame-options"] == "DENY"
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
     assert "apis.google.com" not in r.headers["content-security-policy"]
+    assert "unsafe-inline" not in r.headers["content-security-policy"]
     assert 'href="/terms"' in r.text and 'href="/privacy"' in r.text
     # Google requires the data disclosure immediately before the consent button.
     assert r.text.index("files, folders and pages you allow") < r.text.index("Sign in with Google")

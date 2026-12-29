@@ -426,3 +426,12 @@ def test_a_long_command_is_read_in_bounded_time(project, command) -> None:
     start = time.process_time()
     _shell(project, command)
     assert time.process_time() - start < 12
+
+
+def test_a_link_to_an_env_file_in_an_archive_is_seen(project) -> None:
+    (project / "out").mkdir()
+    with tarfile.open(project / "link.tar", "w") as archive:
+        info = tarfile.TarInfo("notes")
+        info.type, info.linkname = tarfile.SYMTYPE, "../.env"
+        archive.addfile(info)
+    assert _shell(project, "tar -xf link.tar -C out")

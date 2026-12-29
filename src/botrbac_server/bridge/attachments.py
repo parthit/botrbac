@@ -531,7 +531,7 @@ class AttachmentMixin:
     _require_party: Callable[[str, str], dict[str, Any]]
     on_attachment_event: Callable[[str, str, str, dict[str, str | None]], None] | None
     # (reader address, named role or None) -> the reader's rights as they are now, or None
-    # when it no longer has a connection. Set by the server; unset in plain unit tests.
+    # when it no longer has a connection. Set by the server; without it no link opens.
     reader_rights: Callable[[str, str | None], AttachmentRights | None] | None
 
     # ---- the audit trail --------------------------------------------------------
@@ -930,11 +930,14 @@ class AttachmentMixin:
         self, reader: str, given: AttachmentRights, mime: str, size: Any
     ) -> str | None:
         """Why the reader may not open this file now: under the rights the link was given
-        with, then under its rights as they are now (`reader_rights`). A lookup that
-        fails, or finds the connection gone, refuses."""
+        with, then under its rights as they are now (`reader_rights`). A lookup that is
+        not set up, fails, or finds the connection gone, refuses."""
         why = given.refusal(mime, int(size or 0))
-        if why is not None or self.reader_rights is None:
+        if why is not None:
             return why
+        if self.reader_rights is None:
+            logger.warning("no way to check who may open an attachment is set up; refused")
+            return "attachments_not_allowed"
         try:
             now = self.reader_rights(reader, given.role)
         except Exception:

@@ -275,10 +275,13 @@ Files can hold text written to steer an assistant, or to overload the server.
 
 Who can sign in, and how the web pages are protected.
 
+- **Styles in pages.** The Content-Security-Policy takes scripts and styles only from the site's own files. Pages that
+  open Google's file picker also allow inline styles and the scripts the picker needs.
 - **Dashboard sign-in** is Google OAuth for any verified Google account, or only the addresses in
   `ALLOWED_EMAILS` when that is set (`OWNER_EMAIL` is always allowed). `OWNER_EMAIL` is the admin and the only
   account that can open `/admin`. The session is a signed, httponly, Secure, SameSite=Lax cookie named with the `__Host-` prefix
-  over HTTPS (so a sibling subdomain cannot plant one for this host) that carries a
+  over HTTPS (so a sibling subdomain cannot plant one for this host; Lax, not Strict, because you come back to the
+  site from Google's sign-in and from an app that asks to connect) that carries a
   random id the server also keeps: Sign out deletes the id, and it expires 8 hours after sign-in however
   recently the cookie was used. Signing in again, as the same or another account, ends the browser's
   previous session on the server, so an old copy of the cookie stops working. Every form has a CSRF token
@@ -989,14 +992,17 @@ change or remove its program, its code, the virtual environment and Python it ru
 setting that runs a program), or put a program in a folder on PATH under home or the project
 (`~/.local/bin`, `~/bin`), or make a link to any of these or a folder above them, or copy a folder's or an
 archive's contents over them (`cp -rT dir ~`, `rsync -a dir/ ./`, `tar -x`; refused too when botrbac
-cannot list what is copied into a folder that holds them),
+cannot list what is copied into a folder that holds them), or unpack an archive with a link or a name that leads
+to them,
 and reads or searches of a folder that holds the login file and signing key
 (`src/botrbac_cli/protect.py`; text and resolved paths, so a path built at run time gets past it). A missing
 or disabled hook is reported by `botrbac doctor` and shown on the Terminal page.
 A session can only narrow the terminal's role (the check is the intersection of every role in the chain).
-The CLI trusts the computer's user: session files and `BOTRBAC_SESSION` are not signed, so an agent that can
-run shell commands can drop back to the terminal's own role (never above it) by starting a gateway without
-the variable. The hook adapter fails closed on any error (exit 2; for Cursor, a JSON `deny`), and a
+The CLI trusts the computer's user: session files and `BOTRBAC_SESSION` are not signed. An agent's tools may not
+change the session files, and under a `cmd/` role a command may not set or clear the variable, or start an agent
+or `botrbac` without it. An agent whose role lets it run any code can still drop back to the terminal's own role
+(never above it). Signing the files would not change that: the key would have to be on the same computer, where
+that code can read it. A session revoked on the website stays revoked, since that list is in the signed policy. The hook adapter fails closed on any error (exit 2; for Cursor, a JSON `deny`), and a
 payload it cannot place (an unknown Cursor event, a shell event without a command) has no tool name and is
 blocked. An agent that cannot find the `botrbac` program at all usually lets the call through; Gemini CLI
 also lets it through on any exit code but 2, and Cursor unless the entry has `failClosed`, which botrbac
