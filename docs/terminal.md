@@ -217,8 +217,10 @@ to wrap.
   it can only **narrow**; asking for a wider role changes nothing. `botrbac run` says so when it starts inside
   another session, and `botrbac roles` shows the roles the current run is narrowed to.
 - Subagents running inside the agent's own process share its connection and so its role.
-- This relies on the agent keeping `BOTRBAC_SESSION`. An agent that can run shell commands could start
-  `botrbac gateway` without it and get the terminal's own role (never more). If that matters, make the
+- This relies on the agent keeping `BOTRBAC_SESSION`. When the role lists programs (`cmd/`), a command that sets
+  or clears it, or starts an agent or `botrbac` without it, is refused. A program that
+  [runs anything](terminal-reference.md#programs-that-run-anything) can still drop it and get the terminal's own
+  role (never more), and so can any command under a role that allows the whole shell. If that matters, make the
   terminal's role itself narrow, or block the agent's shell tool with the hook below.
 - `--task "fix the flaky login test"` says what the session is for. It is recorded only sealed, with
   [Record commands](terminal-reference.md#record-commands) on, and shown on the session page.

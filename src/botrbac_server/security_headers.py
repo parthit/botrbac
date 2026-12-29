@@ -32,7 +32,7 @@ TWITTER_FORM_HOSTS = b"https://x.com https://twitter.com https://api.x.com"
 STRICT_CSP = (
     b"default-src 'self'; "
     b"script-src 'self'; "
-    b"style-src 'self' 'unsafe-inline'; "
+    b"style-src 'self'; "
     b"img-src 'self' data:; "
     b"connect-src 'self'; "
     b"frame-src 'none'; "
@@ -51,7 +51,7 @@ STRICT_CSP = (
 PICKER_CSP = (
     b"default-src 'self'; "
     b"script-src 'self' https://apis.google.com https://www.gstatic.com 'unsafe-eval'; "
-    b"style-src 'self' 'unsafe-inline'; "
+    b"style-src 'self' 'unsafe-inline'; "  # for the Picker's own styles, not this site's
     b"img-src 'self' data: https://*.googleusercontent.com https://*.gstatic.com; "
     b"connect-src 'self' https://www.googleapis.com https://content.googleapis.com; "
     b"frame-src https://docs.google.com https://drive.google.com https://accounts.google.com "

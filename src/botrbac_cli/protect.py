@@ -17,6 +17,7 @@ It guards against the agent, not the person who owns the computer.
 """
 
 import fnmatch
+import functools
 import glob
 import importlib.util
 import itertools
@@ -24,11 +25,13 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import sys
 import sysconfig
 import tarfile
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -1058,7 +1061,9 @@ class Copy(NamedTuple):
     and how. `contents`: what is inside each source lands in `dest` (`cp -rT`, `cp -r
     src/.`, `rsync src/`, an archive); otherwise each source lands as `dest/<its name>`.
     `archive`: the sources are archives (`""` in sources: stdin, or one botrbac cannot
-    list). `strip`: tar's --strip-components. `deletes`: rsync --delete."""
+    list). `strip`: tar's --strip-components. `deletes`: rsync --delete. `renamed`: the
+    archive when `sources` leaves it out because tar changes its names (--transform, -P).
+    `absolute`: names in it may point anywhere (tar -P)."""
 
     dest: Path
     base: Path
@@ -1068,6 +1073,8 @@ class Copy(NamedTuple):
     strip: int = 0
     deletes: bool = False
     alone: bool = True
+    renamed: str = ""
+    absolute: bool = False
 
 
 # Copy commands' options that take the next word as their value (so it is not a path).
@@ -1192,7 +1199,7 @@ def _remote(word: str) -> bool:
 def _tar(args: list[str], base: Path, alone: bool, into: Any) -> list[Copy]:
     """`tar -x`: the archive, and the folders it extracts into (-C, or the working folder)."""
     extract, archive, folders, strip = False, None, [], 0
-    renames = False
+    renames = absolute = False
     words = args[1:]
     i = 0
     # Old style: the first word is a run of letters without a dash (`tar xzf a.tgz`).
@@ -1216,6 +1223,7 @@ def _tar(args: list[str], base: Path, alone: bool, into: Any) -> list[Copy]:
                 strip = int(value) if value.isdigit() else 99
             elif option in ("transform", "xform", "absolute-names"):
                 renames = True
+                absolute = absolute or option == "absolute-names"
             continue
         if not word.startswith("-") or word == "-":
             continue
@@ -1225,6 +1233,7 @@ def _tar(args: list[str], base: Path, alone: bool, into: Any) -> list[Copy]:
                 extract = True
             elif letter == "P" or letter == "s":
                 renames = True
+                absolute = absolute or letter == "P"
             if letter in _TAR_VALUES:
                 value = letters[k + 1 :]
                 if not value:
@@ -1237,10 +1246,22 @@ def _tar(args: list[str], base: Path, alone: bool, into: Any) -> list[Copy]:
                 break
     if not extract:
         return []
-    source = "" if renames or archive in (None, "-") or _remote(archive or "") else archive
+    listed = "" if archive in (None, "-") or _remote(archive or "") else archive or ""
+    source = "" if renames else listed
+    renamed = listed if renames else ""
     dests = [into(f) for f in folders] if folders else [base]
     return [
-        Copy(d, base, [source or ""], True, archive=True, strip=strip, alone=alone)
+        Copy(
+            d,
+            base,
+            [source],
+            True,
+            archive=True,
+            strip=strip,
+            alone=alone,
+            renamed=renamed,
+            absolute=absolute,
+        )
         for d in dests
         if d is not None
     ]
@@ -1311,33 +1332,156 @@ def _raise(error: OSError) -> None:
     raise error
 
 
-def _archive_names(path: Path, strip: int) -> list[str] | None:
-    """The names an archive extracts to (after --strip-components, or flattened for
-    `unzip -j`), or None when botrbac cannot list it or a name could leave the folder."""
+class _Member(NamedTuple):
+    """One entry of an archive. `link`: what a link in it points to, as the archive says,
+    None for anything else, "" when that cannot be read. `hard`: a hard link."""
+
+    name: str
+    link: str | None = None
+    hard: bool = False
+
+
+def _archive_members(path: Path) -> list[_Member] | None:
+    """What a tar or zip file holds, or None when botrbac cannot list it."""
+    try:
+        found = path.stat()
+    except OSError:
+        return None
+    return _members_of(str(path), found.st_mtime_ns, found.st_size)
+
+
+@functools.lru_cache(maxsize=8)
+def _members_of(path: str, _changed: int, _size: int) -> list[_Member] | None:
+    out: list[_Member] = []
     try:
         if zipfile.is_zipfile(path):
             with zipfile.ZipFile(path) as archive:
-                raw = archive.namelist()[: _MAX_NAMES + 1]
+                for info in archive.infolist()[: _MAX_NAMES + 1]:
+                    out.append(_Member(info.filename, _zip_link(archive, info)))
         else:
             with tarfile.open(path) as archive:
-                raw = []
                 for member in archive:
-                    raw.append(member.name)
-                    if len(raw) > _MAX_NAMES:
+                    linked = member.issym() or member.islnk()
+                    out.append(
+                        _Member(member.name, member.linkname if linked else None, member.islnk())
+                    )
+                    if len(out) > _MAX_NAMES:
                         break
     except (OSError, tarfile.TarError, zipfile.BadZipFile, EOFError, ValueError):
         return None
-    if len(raw) > _MAX_NAMES:
+    return None if len(out) > _MAX_NAMES else out
+
+
+def _zip_link(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> str | None:
+    """What a symlink in a zip points to (a zip keeps it as the entry's content)."""
+    if not stat.S_ISLNK(info.external_attr >> 16):
         return None
+    if info.file_size > 4096:
+        return ""
+    try:
+        return os.fsdecode(archive.read(info))
+    except (OSError, zipfile.BadZipFile, zlib.error, EOFError, ValueError, RuntimeError):
+        return ""  # damaged, encrypted, or packed in a way this Python cannot read
+
+
+def _member_parts(name: str, strip: int) -> list[str] | None:
+    """Where an entry lands under the folder (after --strip-components, or flattened for
+    `unzip -j`), empty when it is left out; None when its name leads out of the folder."""
+    parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".")]
+    if name.startswith("/") or ".." in parts:
+        return None
+    return parts[-1:] if strip < 0 else parts[strip:]
+
+
+def _archive_names(path: Path, strip: int) -> list[str] | None:
+    """The names an archive extracts to, or None when botrbac cannot list it or a name
+    could leave the folder."""
     out = []
-    for name in raw:
-        parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".")]
-        if name.startswith("/") or ".." in parts:
+    members = _archive_members(path)
+    for member in members or []:
+        parts = _member_parts(member.name, strip)
+        if parts is None:
             return None
-        parts = parts[-1:] if strip < 0 else parts[strip:]
         if parts:
             out.append("/".join(parts))
-    return out
+    return None if members is None else out
+
+
+def _through(path: str, links: dict[str, str]) -> str | None:
+    """Where an absolute path leads once `links` (each link's place and target) are there
+    too, one part at a time as the system reads it. None for a loop."""
+    todo = path.split("/")[::-1]
+    at, followed = "/", 0
+    while todo:
+        part = todo.pop()
+        if part in ("", "."):
+            continue
+        if part == "..":
+            at = os.path.dirname(at)
+            continue
+        step = os.path.join(at, part)
+        target = links.get(step)
+        if target is None:
+            try:
+                target = os.readlink(step)
+            except (OSError, ValueError):
+                at = step
+                continue
+        followed += 1
+        if followed > 64:
+            return None
+        if target.startswith("/"):
+            at = "/"
+        todo += target.split("/")[::-1]
+    return at
+
+
+def _archive_words(copies: list[Copy]) -> list[Word]:
+    """What extracting reaches outside the names _copy_refusal reads: where each link in an
+    archive points (checked as `ln` would be), what is written through one, and an entry
+    whose own name leads out of the folder."""
+    out: dict[Word, None] = {}
+    for copy in copies:
+        for word in [copy.renamed] if copy.renamed else copy.sources if copy.archive else []:
+            found = _resolved(word, copy.base) if word else None
+            members = _archive_members(found) if found and found.is_file() else None
+            if members is None:
+                if copy.absolute:
+                    out[word or "this archive", copy.base, "archive"] = None
+                continue
+            dest = str(copy.dest)
+            links: dict[str, str] = {}
+            places: list[str] = []
+            for member in members:
+                parts = _member_parts(member.name, copy.strip)
+                if parts is None:
+                    place = os.path.join(dest, member.name)
+                elif parts:
+                    place = os.path.join(dest, *parts)
+                else:
+                    continue
+                if parts is None:
+                    out[_through(place, {}) or place, copy.base, "change"] = None
+                places.append(place)
+                if member.link is None:
+                    continue
+                target = member.link
+                if member.hard:
+                    # Named from the top of the archive, and stripped like the names in it.
+                    inside = _member_parts(target, copy.strip)
+                    target = os.path.join(dest, *(inside if inside is not None else [target]))
+                if not target or links.setdefault(place, target) != target:
+                    out[word, copy.base, "archive"] = None  # unreadable, or two in one place
+            for place in links:
+                if (real := _through(place, links)) is not None:
+                    out[real, copy.base, "link"] = None
+            for place in places if links else []:
+                above = os.path.dirname(place)
+                while len(above) > len(dest) and above not in links:
+                    above = os.path.dirname(above)
+                if above in links and (real := _through(place, links)) is not None:
+                    out[real, copy.base, "change"] = None
+    return list(out)
 
 
 def _git_lands(path: Path, dest: Path) -> bool:
@@ -1955,7 +2099,8 @@ def refusal(
     globs = 0
     named: dict[tuple[str, Path], tuple[list[Path], list[str] | None]] = {}
     lines = _command_lines(tool, arguments, raw)
-    for word, base, kind in _words(tool, raw, arguments, base_dir, copies):
+    words = _words(tool, raw, arguments, base_dir, copies)
+    for word, base, kind in [*words, *_archive_words(copies)]:
         if kind == "names":
             return (
                 "it uses a brace expansion ({a,b} or {1..9}) that makes more names than "
@@ -1964,6 +2109,12 @@ def refusal(
             )
         if kind == "long":
             return _TOO_LONG
+        if kind == "archive":
+            return (
+                f"botrbac cannot tell where {word[:80]} would write: it may hold links or names "
+                "that lead outside the folder it is unpacked into. Unpack an archive that is "
+                "already there, without -P, or ask the person"
+            )
         if kind == "unplaced":
             return (
                 f"it writes to {word[:80]}, a name only known when the command runs, so "

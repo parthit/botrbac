@@ -28,6 +28,15 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - The server's Python package is named `botrbac_server` (it was `scoped_drive_mcp`, the project's first name). Stored
   data, settings, addresses and the `botrbac` command are unchanged.
 
+### Security
+
+- Terminal: Protected files also covers links inside a tar or zip archive, and names in it that lead out of the folder
+  it is unpacked into.
+- Terminal: with a `cmd/` role, a command can no longer set or clear `BOTRBAC_SESSION`, or start an agent without it,
+  so what it starts keeps the role of `botrbac run --role`. **Update botrbac on each computer.**
+- Dashboard pages no longer allow inline styles, except the ones that open Google's file picker.
+- A file's download link is refused when the server has no way to check what its reader may open now.
+
 ## [0.5.0] - 2026-12-27
 
 ### Highlights

@@ -576,7 +576,11 @@ cover that, from strongest to weakest:
   on PATH). It is also refused when botrbac cannot list it (an archive read from a pipe, a format it
   cannot read, more than 20,000 names), with `rsync --delete`, and when another command in the same line
   could change the folder first. `cp -r dir .` (which makes `./dir`), `cp file .` and an archive that
-  touches none of these still pass. `gunzip ~/.bashrc.gz` counts as writing `~/.bashrc`. The folder is
+  touches none of these still pass. `gunzip ~/.bashrc.gz` counts as writing `~/.bashrc`.
+  Whatever folder an archive is unpacked into, botrbac also reads the links in it, as if the command made them
+  with `ln`, and names in it that lead out of the folder. Unpacking is refused when one leads to a protected file or a folder above
+  one, and `tar -P` is refused for an archive botrbac cannot list. An archive that is not there yet when the hook
+  runs, that comes from a pipe, or in a format other than tar and zip is checked only by the folder it goes to. The folder is
   read when the hook runs, so a program still running from an earlier call could change it afterwards.
   A link is followed when the hook reads the call, so making one in the same command as a write through
   it would not be: `ln -s ~/.claude x && cp evil x/settings.json`. Making a link (`ln`, `ln -s`, `link`,
