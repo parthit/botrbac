@@ -212,6 +212,9 @@ _SIGNED_PREFIXES = (
     "term:webhook:",
     # A request from a paired person (peer_requests.py): it names who would get access.
     "peerreq:",
+    # A question between two people (asks.py): who it is from and for, how far it got, and
+    # the file list that may read it. Never read unsigned.
+    "bridge:ask:",
     # Files on messages (bridge/attachments.py): the record of each file, its encrypted
     # pieces and its download links. Signed with the key name, so a piece or a record
     # copied over another attachment's, or a link written by hand, reads as missing.
@@ -262,6 +265,7 @@ _NEVER_UNSIGNED_PREFIXES = (
     "bridge:attpart:",
     "bridge:attdl:",
     "bridge:passed:",
+    "bridge:ask:",
     "items:",
 )
 

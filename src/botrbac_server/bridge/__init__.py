@@ -6,10 +6,11 @@ Experimental. Docs: docs/sharing.md.
 Each person is their Google account. The record lives on the root key-value store
 (global `bridge:` keys), not in one person's actor prefix.
 
-A pairing between two people carries no messages at all. Once both humans approve it,
-each person's assistants may read what the other put on their Sharing list, and nothing
-else: another person's assistant can never send text to yours, so it has no way to
-prompt yours. Messages only go between one person's own assistants.
+A pairing between two people carries no messages. Once both humans approve it, each
+person's assistants may read what the other put on their Sharing list. Messages only go
+between one person's own assistants. With Ask (asks.py), off until both people turn it on,
+one question and one answer cross too, each sent by a person: nothing their assistant
+writes reaches yours unless they send it.
 
 A same-account link pairs two assistants of one person (say Grok and Claude, both
 signed in with the same Google account). Its sides are OAuth grants, not emails: mail

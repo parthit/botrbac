@@ -72,6 +72,11 @@ MAILBOX_TOOLS = {
 # Files paired people sent this human (read) and sending one (write, editor and up).
 DROP_READ_TOOLS = {"list_drops", "read_drop", "download_drop"}
 DROP_SEND_TOOLS = {"send_file", "save_drop"}
+# Ask (asks.py): the asker's side, and the side only an app on a file list ever has. None
+# is for a token (test_asks.py).
+ASK_READ_TOOLS = {"read_answer"}
+LIST_TOOLS = {"read_question", "draft_answer"}
+ASK_TOOLS = ASK_READ_TOOLS | LIST_TOOLS | {"ask_person"}
 SHARED_TOOLS = {
     "list_shared_with_me",
     "search_shared_files",
@@ -168,11 +173,14 @@ VIEWER_EXPECTED = (
     | KEYS_TOOLS
     | VAULT_TOOLS
     | DROP_READ_TOOLS
+    | ASK_READ_TOOLS
+    | LIST_TOOLS
 )
 EXPECTED = {
     Role.VIEWER: VIEWER_EXPECTED,
     Role.EDITOR: VIEWER_EXPECTED
     | {
+        "ask_person",
         "create_folder",
         "create_doc",
         "upload_file",
@@ -198,6 +206,7 @@ EXPECTED = {
     | GMAIL_READ_TOOLS
     | VAULT_TOOLS
     | DROP_READ_TOOLS
+    | ASK_TOOLS
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
@@ -278,7 +287,7 @@ async def test_list_tools_filtered_by_role(service) -> None:
             names = offered([t.model_dump() for t in await mcp.list_tools()])
         finally:
             current_principal.reset(token)
-        assert names == EXPECTED[role] - OPTIONAL_TOOLS - ATTACHMENT_TOOLS
+        assert names == EXPECTED[role] - OPTIONAL_TOOLS - ATTACHMENT_TOOLS - ASK_TOOLS
     assert await mcp.list_tools() == []
 
 

@@ -33,8 +33,9 @@ app. Mail never goes to, or comes from, another person's assistant.
 Each mailbox call's row on **Activity** names the `msg_id`, `thread_id` and `link_id` it was given, never
 the text. Calls the woken assistant makes afterwards (Drive, Notion, X) are not linked to the message.
 
-The same `request_link` invite also pairs you with another person, but that pairing is for sharing documents
-only: both of you approve after checking the other Google account, and it never carries mail.
+The same `request_link` invite also pairs you with another person, but that pairing never
+carries mail: both of you approve after checking the other Google account, and it is for sharing files and
+[Ask](sharing.md#ask).
 
 Invites and pairing states:
 

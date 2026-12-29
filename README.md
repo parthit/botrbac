@@ -211,7 +211,7 @@ Extras, all built on the same check.
 | --- | --- | --- |
 | [Notion](docs/notion.md), [OneDrive](docs/onedrive.md) | The same list, for pages and items there | Beta |
 | [File lists](docs/roles.md) | One assistant sees only part of your Allowed list | Beta |
-| [Sharing](docs/sharing.md) | Pair with a person; share items or send files | Beta |
+| [Sharing](docs/sharing.md) | Pair with a person; share items, send files or ask a question | Beta |
 | [Gmail](docs/gmail.md), [X](docs/twitter.md) | Read the labels, accounts and lists you allow | Experimental |
 | [Vault](docs/vault.md), [Keys](docs/keys.md) | Stored values an assistant reads by asking; API keys it uses and never sees | Experimental |
 | [Mailbox and plans](docs/mailbox.md#mailbox) | Your own assistants message each other | Experimental |

@@ -210,6 +210,59 @@ def peer_items(pending: Iterable[Any], decided: Iterable[Any]) -> list[InboxItem
     return out
 
 
+# Per state of a question (asks.Asks.views): the pill, and whether it is the person's turn.
+_ASK_STATUS = {
+    "held": ("To check", "pending"),
+    "waiting": ("Waiting for them", "pending"),
+    "asked": ("Waiting for you", "pending"),
+    "approved": ("Waiting for your assistant", "pending"),
+    "drafted": ("To check", "pending"),
+    "answered": ("Answered", "ok"),
+    "declined": ("Declined", "bad"),
+}
+
+
+def ask_items(asks: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
+    """Questions between this person and people they are paired with (asks.py)."""
+    out: list[InboxItem] = []
+    for ask in asks:
+        who, state = ask["person"], ask["status"]
+        status, css = _ASK_STATUS[state]
+        theirs = ask["asked_you"]
+        if state == "held":
+            title = f"{ask['app']} wrote a question for {who}"
+        elif state == "drafted":
+            title = f"{ask['drafted_by']} wrote an answer for {who}"
+        elif theirs:
+            title = f"{who} asked you a question"
+        elif state in ("answered", "declined"):
+            title = f"{who} {state} your question"
+        else:
+            title = f"You asked {who} a question"
+        # Words another person sent: the question to the one asked, the answer to the asker.
+        answered = not theirs and bool(ask["answer"])
+        out.append(
+            InboxItem(
+                # The keys the notifications name (asks.py `_tell`).
+                key=("askme:" if state in ("held", "drafted") else "ask:") + ask["id"],
+                kind="ask",
+                title=title,
+                kind_label="Ask",
+                at=ask["at"],
+                href=f"/asks/{ask['id']}",
+                href_label="Review" if ask["waits"] else "Open",
+                waiting=ask["waits"],
+                fresh=not theirs and state in ("answered", "declined"),
+                version=state,
+                status=status,
+                status_class=css,
+                quote=_clip(ask["answer"] if answered else ask["question"], QUOTE_CHARS),
+                quote_label=f"In {who}’s words" if theirs or answered else "Question",
+            )
+        )
+    return out
+
+
 # What an assistant did to its own wake-up (bridge/webhooks.py), as title and status.
 _WAKE_DID = {
     "set": ("set a wake-up", "Set"),
