@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from make_screenshots import seed, serve  # noqa: E402
+from make_screenshots import seed, serve
 
 
 def main() -> None:
@@ -42,7 +42,7 @@ def main() -> None:
     base = f"http://127.0.0.1:{args.port}"
     real_stdout = sys.stdout
     # The app writes one audit line per call to stdout; they would bury the address.
-    sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - for the life of the process
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 - for the life of the process
     # A new account sees every service offered and none connected.
     server = serve(
         base,

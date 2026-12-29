@@ -160,6 +160,20 @@ disallow_incomplete_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 warn_unreachable = true
+strict_equality = true
+extra_checks = true
+# Each of these is a mistake that shipped here at least once, or its near neighbour:
+# docs/maintainers/guardrails.md.
+enable_error_code = [
+    "exhaustive-match",
+    "ignore-without-code",
+    "possibly-undefined",
+    "truthy-bool",
+    "truthy-iterable",
+    "unused-awaitable",
+]
+# Parsed JSON is not Any: it has to be checked before it is used.
+plugins = ["scripts/mypy_json.py"]
 
 # Libraries that ship neither inline types nor a py.typed marker: what they return is Any.
 [[tool.mypy.overrides]]
@@ -171,15 +185,38 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "S", "SIM", "D100"]
+select = [
+    "E", "F", "I", "B", "UP", "S", "SIM", "D100",
+    # Each family below answers a kind of fault that shipped here: docs/maintainers/guardrails.md.
+    "ASYNC", # blocking calls in async code
+    "DTZ", # times without a zone
+    "G", # log calls that build their text first
+    "LOG",
+    "PGH", # `type: ignore` and `noqa` name what they silence
+    "PLE", # errors, and invisible or text-reversing characters in the source
+    "PLW1509", "PLW1510", # subprocess: what a failure does is written down
+    "PLW1514", # files are read and written as UTF-8, whatever the computer's own setting
+    "RUF006", # a background task nobody holds can vanish half way
+    "RUF100", # a `noqa` that silences nothing
+    "TID251", # the calls listed under banned-api
+]
 ignore = ["S101", "SIM300"]
+# PLW1514 is still a preview rule in Ruff; nothing else in preview is switched on.
+preview = true
+explicit-preview-rules = true
+# Checked by tests/test_code_guards.py, which also knows this code's own ways to report.
+external = ["BLE001"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"tempfile.mktemp".msg = "Another process can take the name first. Use mkstemp or NamedTemporaryFile."
+"datetime.datetime.utcnow".msg = "It has no zone. Use datetime.now(UTC)."
 
 [tool.ruff.lint.isort]
 # The server package's name up to 0.5.0. The cases in evals/replays run on commits from then.
 known-first-party = ["scoped_drive_mcp"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S105", "S106", "D100"]
+"tests/**" = ["S105", "S106", "D100", "PLW1510"]
 # Every module under src/ and api/ says what it is for in its docstring (D100): that, not a
 # hand-kept file list, is the map of the code.
 "scripts/**" = ["D100"]
@@ -187,4 +224,4 @@ known-first-party = ["scoped_drive_mcp"]
 "hatch_build.py" = ["E501"]
 "vm/**" = ["D100"]
 # The agent-text eval drives subprocesses (claude, uv, git) and prints wide tables.
-"evals/**" = ["S", "E501"]
+"evals/**" = ["S", "E501", "ASYNC110", "PLW1510"]

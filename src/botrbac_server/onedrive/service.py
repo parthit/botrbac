@@ -34,7 +34,7 @@ from typing import Any
 
 from ..extract import Extracted, ExtractError, document_kind, extract
 from ..extract_worker import ExtractBusy, extract_isolated, in_process_slot
-from ..paging import READ_TO_THE_END_ONEDRIVE, read_reach, read_window, window
+from ..paging import MAX_OFFSET, READ_TO_THE_END_ONEDRIVE, read_reach, read_window, window
 from ..policy import PayloadToolError, invalid_input
 from ..scope import InvalidInputError
 from ..service import (
@@ -208,6 +208,9 @@ class OneDriveService:
     def _settings_url(self) -> str:
         return f"{self.base_url}/connections#services" if self.base_url else "Connections"
 
+    def _files_url(self) -> str:
+        return f"{self.base_url}/files?tab=onedrive" if self.base_url else "Files, OneDrive"
+
     def _not_connected(self) -> PayloadToolError:
         return PayloadToolError(
             {
@@ -225,7 +228,7 @@ class OneDriveService:
                 "error": "onedrive_reconnect",
                 "message": (
                     "Microsoft no longer accepts this OneDrive connection. Ask your human to "
-                    f"choose Connect OneDrive again at {self._settings_url()}."
+                    f"choose Reconnect OneDrive at {self._files_url()}."
                 ),
             }
         )
@@ -395,7 +398,7 @@ class OneDriveService:
         folder is checked and listed from its start on every call, and no Microsoft
         page link ever comes from a caller."""
         limit = max(1, min(int(max_results or LIST_LIMIT), LIST_LIMIT))
-        if not isinstance(offset, int) or isinstance(offset, bool) or not 0 <= offset <= 5000:
+        if not isinstance(offset, int) or isinstance(offset, bool) or not 0 <= offset <= MAX_OFFSET:
             raise invalid_input("page_token is past what can be listed.")
         if not folder_id:
             if not self._vault().onedrive():
@@ -687,7 +690,7 @@ class OneDriveService:
                 "error": "onedrive_read_only",
                 "message": (
                     "OneDrive is connected for reading only. Ask your human to choose "
-                    f"Connect OneDrive again at {self._settings_url()} and approve editing. "
+                    f"Reconnect OneDrive at {self._files_url()} and approve editing. "
                     "Their allowed list is kept."
                 ),
             }

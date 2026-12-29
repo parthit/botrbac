@@ -21,6 +21,7 @@ from urllib.parse import urlencode
 import httpx
 
 from .drive_client import DRIVE_FILE_SCOPE, TOKEN_URI, scopes_acceptable
+from .jsontext import json_object
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
@@ -144,7 +145,7 @@ class GoogleOAuthClient:
         if resp.status_code != 200:
             raise OAuthError("Google rejected the sign-in code")
         try:
-            data = resp.json()
+            data = json_object(resp.content)
             return OAuthTokens(
                 access_token=str(data["access_token"]),
                 refresh_token=data.get("refresh_token"),
@@ -188,7 +189,7 @@ class GoogleOAuthClient:
         if resp.status_code != 200:
             return None
         try:
-            user = resp.json().get("user")
+            user = json_object(resp.content).get("user")
         except (ValueError, AttributeError):
             return None
         email = user.get("emailAddress") if isinstance(user, dict) else None
@@ -206,7 +207,7 @@ class GoogleOAuthClient:
             return True
         if resp.status_code == 400:
             with contextlib.suppress(ValueError):
-                return resp.json().get("error") == "invalid_token"
+                return json_object(resp.content).get("error") == "invalid_token"
         return False
 
 

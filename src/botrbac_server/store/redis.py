@@ -212,10 +212,15 @@ class RedisStore:
         removed = self._redis.lrem(key, 0, value)
         return int(removed or 0)
 
-    def swap(self, key: str, old: str, new: str) -> bool:
+    def swap(self, key: str, old: str | None, new: str) -> bool:
+        if old is None:
+            made: object = self._redis.set(key, new, nx=True)  # as in set_if_absent
+            return made is True or made == "OK"
         return bool(self._redis.eval(_SWAP_SCRIPT, keys=[key], args=[old, new]))
 
-    def hswap(self, key: str, field: str, old: str, new: str) -> bool:
+    def hswap(self, key: str, field: str, old: str | None, new: str) -> bool:
+        if old is None:
+            return bool(self._redis.hsetnx(key, field, new))
         return bool(self._redis.eval(_HSWAP_SCRIPT, keys=[key], args=[field, old, new]))
 
     def lreplace(self, key: str, old: str, new: str) -> int:
@@ -234,7 +239,8 @@ class RedisStore:
 
     def set_if_absent(self, key: str, value: str, ex: int) -> bool:
         """SET NX with a TTL. True only when this caller created the key."""
-        result = self._redis.set(key, value, nx=True, ex=ex)
+        # redis-py says True here, Upstash's client "OK"; the stub knows only the first.
+        result: object = self._redis.set(key, value, nx=True, ex=ex)
         return result is True or result == "OK"
 
     def replace_list(self, key: str, items: list[str]) -> None:

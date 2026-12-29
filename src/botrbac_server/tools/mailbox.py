@@ -403,7 +403,7 @@ def register(
             with as_assistant(assistant, tool=True):
                 email = caller()
                 # Presence for list_assistants. Never a reason to fail the call.
-                with contextlib.suppress(Exception):
+                with contextlib.suppress(Exception):  # noqa: BLE001 - last seen: never costs the call
                     box.touch(email)
                 return fn(email, *args, **kwargs)
         except MailboxError as exc:

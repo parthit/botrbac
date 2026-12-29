@@ -613,7 +613,7 @@ def test_the_http_signer_does_not_follow_a_redirect() -> None:
             self.send_header("content-length", "0")
             self.end_headers()
 
-        do_GET = do_POST = _answer  # noqa: N815 - http.server's names
+        do_GET = do_POST = _answer
 
         def log_message(self, *_args) -> None:
             pass

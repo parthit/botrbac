@@ -33,8 +33,8 @@ ID_KEYS: dict[str, tuple[str, ...]] = {
     "agent_type": ("agent_type", "agentType"),
     "parent_agent_id": ("parent_agent_id", "parentAgentId"),
 }
-_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
-_MODE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}\Z")
+_MODE = re.compile(r"^[A-Za-z0-9_-]{1,32}\Z")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 MAX_CWD = 512
 
@@ -173,9 +173,9 @@ GIT_TIMEOUT = 1.0
 GIT_CACHE = "git-cache.json"
 GIT_CACHE_TTL = 5.0
 _GIT_CACHE_MAX = 20
-_HEX = re.compile(r"^[0-9a-f]{7,64}$")
+_HEX = re.compile(r"^[0-9a-f]{7,64}\Z")
 _BRANCH = re.compile(r"[^A-Za-z0-9._/+@-]+")
-_REPO_PART = re.compile(r"^[A-Za-z0-9._~-]+$")
+_REPO_PART = re.compile(r"^[A-Za-z0-9._~-]+\Z")
 # Repository config cannot make these commands run a program: rev-parse and config
 # read refs and config only. fsmonitor is switched off anyway, and git never prompts.
 _GIT = ("git", "--no-optional-locks", "-c", "core.fsmonitor=false")
@@ -202,7 +202,7 @@ def sanitize_remote(url: Any) -> str:
     if path.endswith(".git"):
         path = path[:-4]
     parts = [p for p in path.split("/") if p]
-    if not host or not re.match(r"^[a-z0-9.-]+$", host) or not parts:
+    if not host or not re.match(r"^[a-z0-9.-]+\Z", host) or not parts:
         return ""
     if not all(_REPO_PART.match(p) and p not in (".", "..") for p in parts):
         return ""

@@ -18,12 +18,22 @@
   <p class="muted small">Reading only asks Microsoft just to read your files, and no assistant can add or change anything. Use it if you only want assistants to read, or if your school or work account doesn’t let you approve editing.</p>
 </div>
 {% else %}
+{% if ended %}
+<div class="card" id="onedrive-ended">
+  <p>Microsoft ended this connection, so your assistants can’t reach OneDrive until you reconnect. The same Microsoft account keeps your allowed list; <b>a different one clears it</b>.</p>
+  <form class="actions" method="post" action="/connect/onedrive">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="/files?tab=onedrive">
+    <button class="primary" type="submit"{% if not onedrive_can_write %} name="access" value="read"{% endif %}>Reconnect OneDrive{% if not onedrive_can_write %} for reading only{% endif %}</button>
+  </form>
+</div>
+{% endif %}
 {% if onedrive_can_write %}
 <p class="muted lead">Your assistants can read the OneDrive files and folders you <b>Allow</b> here, and everything inside an allowed folder. Assistants that may edit can also add files and folders there, and change or rename what is inside. They can’t delete, move or share anything.{% if account %} Account: <b>{{ account }}</b>.{% endif %} Everything you’ve allowed is listed on the <a href="/files?tab=allowed">Allowed</a> tab.</p>
 {% else %}
 <p class="muted lead">Your assistants can read the OneDrive files and folders you <b>Allow</b> here, and everything inside an allowed folder.{% if account %} Account: <b>{{ account }}</b>.{% endif %} Everything you’ve allowed is listed on the <a href="/files?tab=allowed">Allowed</a> tab.</p>
 <div class="card" id="onedrive-read-only">
-  <p>OneDrive is connected for reading only, so no assistant can add or change files. To let assistants that may edit do that inside what you allow, connect OneDrive again and approve editing. Your allowed list is kept. If you chose reading only on purpose, leave it as it is.</p>
+  <p>OneDrive is connected for reading only, so no assistant can add or change files. To let assistants that may edit do that inside what you allow, reconnect OneDrive and approve editing. The same Microsoft account keeps your allowed list; <b>a different one clears it</b>. If you chose reading only on purpose, leave it as it is.</p>
   <form method="post" action="/connect/onedrive">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="next" value="/files?tab=onedrive">

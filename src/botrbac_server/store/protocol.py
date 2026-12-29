@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 # Inbox rows are msg_id|link_id|created_epoch|expires_epoch|unread. Anything else is dropped.
-_INBOX_TOKEN = re.compile(r"^([^|]+)\|([^|]+)\|([0-9]+)\|([0-9]+)\|([01])$")
+_INBOX_TOKEN = re.compile(r"^([^|]+)\|([^|]+)\|([0-9]+)\|([0-9]+)\|([01])\Z")
 
 # (key, hash field) for `read_many`; the field is None for a plain string.
 Read = tuple[str, str | None]
@@ -61,8 +61,9 @@ class KeyValueStore(Protocol):
         """Read a string and delete it in one step, so only one caller gets it."""
         ...
 
-    def swap(self, key: str, old: str, new: str) -> bool:
-        """Replace a string with `new` only if it still says `old`. Keeps its expiry."""
+    def swap(self, key: str, old: str | None, new: str) -> bool:
+        """Replace a string with `new` only if it still says `old`. Keeps its expiry.
+        `old` None: only if there is none, and the new one does not expire."""
         ...
 
     def replace_list(self, key: str, items: list[str]) -> None:

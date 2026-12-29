@@ -64,6 +64,9 @@ jobs:
         env:
           TEST_DATABASE_URL: ${{ matrix.shard == 1 && 'postgresql://postgres@127.0.0.1:5432/postgres' || '' }}
           TEST_REDIS_URL: ${{ matrix.shard == 1 && 'redis://127.0.0.1:6379' || '' }}
+          # Every push tries the same made-up shell commands; the weekly run tries new ones.
+          SHELL_FUZZ_SEED: ${{ github.event_name == 'schedule' && github.run_id || '' }}
+          SHELL_FUZZ_COUNT: ${{ github.event_name == 'schedule' && '20000' || '' }}
 
   # What needs one machine and little time, apart from the long parallel test runs so that
   # neither waits for the other.

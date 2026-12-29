@@ -198,10 +198,11 @@ class TwitterActions:
                 out[action.key] = False if saved else action.default
         return out
 
-    def write_down(self) -> None:
+    def write_down(self, saved: bool = False) -> None:
         """Every action's current choice as a field, before a connection is saved that
-        says they were written down."""
-        self.set(self.chosen())
+        says they were written down. `saved` is as for `chosen`: reconnecting the same
+        account must not turn on an action whose field has gone missing."""
+        self.set(self.chosen(saved))
 
     def set(self, choices: dict[str, bool]) -> None:
         for key, on in choices.items():
@@ -342,6 +343,18 @@ class TwitterService:
             )
         return out
 
+    def missing(self, record: dict[str, str]) -> list[str]:
+        """What this deployment offers that the person's X connection was not granted, in
+        words. Reconnecting X asks for all of it; empty when there is nothing to ask for."""
+        out = [
+            action.label.lower()
+            for action in ACTIONS
+            if self.offered(action) and not self.granted(action, record)
+        ]
+        if not self.can_read_follows(record):
+            out.append("see who you follow")
+        return out
+
     def set_actions(self, requested: dict[str, bool]) -> dict[str, bool]:
         """Save the person's choices for the actions this deployment offers. Returns
         what changed."""
@@ -391,8 +404,8 @@ class TwitterService:
             {
                 "error": "twitter_reconnect",
                 "message": (
-                    "X no longer accepts this connection. Ask your human to choose Connect "
-                    f"X again at {self._settings_url()}."
+                    "X no longer accepts this connection. Ask your human to choose "
+                    f"Reconnect X at {self._files_url()}."
                 ),
             }
         )
@@ -623,8 +636,9 @@ class TwitterService:
         page: dict[str, Any],
         keep: Callable[[dict[str, Any]], bool] = lambda p: True,
         limit: int | None = None,
-    ) -> tuple[list[dict[str, Any]], str, bool]:
-        """(metadata per post, their text as one wrapped block, truncated). At most
+    ) -> tuple[list[dict[str, Any]], str, bool, bool]:
+        """(metadata per post, their text as one wrapped block, whether the text was cut,
+        whether there are more posts than these). At most
         `limit` posts: X returns at least 5 (timelines) or 10 (search) whatever is asked.
 
         The text is at most `max_chars` characters (the markers around it are not
@@ -637,6 +651,7 @@ class TwitterService:
         lines: list[str] = []
         size = 0
         truncated = False
+        more = _has_more(page)
         data = page.get("data")
         for post in data if isinstance(data, list) else []:
             if not isinstance(post, dict) or not isinstance(post.get("id"), str):
@@ -644,6 +659,7 @@ class TwitterService:
             if not keep(post):
                 continue
             if limit is not None and len(posts) >= limit:
+                more = True
                 break
             meta, block = self._entry(post, users)
             # Blocks are joined by one newline: none before the first.
@@ -663,7 +679,7 @@ class TwitterService:
             posts.append(meta)
             if truncated:
                 break
-        return posts, wrap("\n".join(lines), UNTRUSTED_START, UNTRUSTED_END), truncated
+        return posts, wrap("\n".join(lines), UNTRUSTED_START, UNTRUSTED_END), truncated, more
 
     @staticmethod
     def _cut_note(posts: list[dict[str, Any]]) -> str:
@@ -738,13 +754,13 @@ class TwitterService:
             except (TwitterNotFoundError, TwitterForbiddenError):
                 # Gone, suspended, protected or private now: the same as not allowed.
                 raise self._not_allowed(str(source)) from None
-            posts, content, cut = self._posts(page, limit=limit)
+            posts, content, cut, more = self._posts(page, limit=limit)
             out = {
                 "source": entry.id,
                 "name": entry.name,
                 "type": kind,
                 "posts": posts,
-                "truncated": cut or _has_more(page),
+                "truncated": cut or more,
                 "content": content,
             }
             if cut:
@@ -856,10 +872,10 @@ class TwitterService:
                     raise invalid_input("X could not read that query. Try a simpler one.") from None
                 raise
             # Checked again: only posts whose author is one of the allowed accounts.
-            posts, content, cut = self._posts(
+            posts, content, cut, more = self._posts(
                 page, keep=lambda p: str(p.get("author_id") or "") in permitted, limit=limit
             )
-            truncated = cut or _has_more(page)
+            truncated = cut or more
             out: dict[str, Any] = {
                 "posts": posts,
                 "truncated": truncated,
@@ -982,8 +998,8 @@ class TwitterService:
                     "error": "twitter_cannot_engage",
                     "message": (
                         f"Bot RBAC's X connection may not {action.verb}. Nothing was done. "
-                        "Tell your human: they choose Connect X again at "
-                        f"{self._settings_url()} and approve everything X's screen lists."
+                        "Tell your human: they choose Reconnect X at "
+                        f"{self._files_url()} and approve everything X's screen lists."
                     ),
                 }
             )
@@ -1043,8 +1059,8 @@ class TwitterService:
                 "error": "twitter_cannot_post",
                 "message": (
                     "Bot RBAC's X connection can read but not post. Nothing was posted. "
-                    "Tell your human: they choose Connect X again at "
-                    f"{self._settings_url()} and approve posting on X's screen."
+                    "Tell your human: they choose Reconnect X at "
+                    f"{self._files_url()} and approve posting on X's screen."
                 ),
             }
         )
@@ -1150,8 +1166,7 @@ class TwitterService:
                     "error": "twitter_cannot_read_follows",
                     "message": (
                         "X didn’t let Bot RBAC see who you follow and who follows you. "
-                        "Choose Connect X again on Connections and approve everything X’s "
-                        "screen lists."
+                        "Choose Reconnect X and approve everything X’s screen lists."
                     ),
                 }
             )
@@ -1201,7 +1216,7 @@ class TwitterService:
                 added += 1
             elif which == FOLLOWERS and self._still_synced(old):
                 # Now also chosen as a follower, so a later sync keeps it.
-                self.allowlist.add(replace(old, source=None))
+                self.allowlist.change(old.id, lambda now: replace(now, source=None))
                 kept += 1
         removed = 0
         if which == FOLLOWING and whole:

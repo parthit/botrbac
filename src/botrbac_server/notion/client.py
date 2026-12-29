@@ -25,6 +25,7 @@ from urllib.parse import unquote, urlencode
 import httpx
 
 from ..httppool import SharedTransport
+from ..jsontext import json_object
 
 API_BASE = "https://api.notion.com/v1"
 AUTHORIZE_URL = f"{API_BASE}/oauth/authorize"
@@ -43,9 +44,9 @@ _HEX = "[0-9a-fA-F]"
 # An id ending the segment, not glued to a hex character before it (a slug's own dash
 # before the id is fine: the groups have fixed widths, so slug letters cannot join in).
 _DASHED_ID_AT_END = re.compile(
-    rf"(?<![0-9a-fA-F])({_HEX}{{8}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{12}})$"
+    rf"(?<![0-9a-fA-F])({_HEX}{{8}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{12}})\Z"
 )
-_HEX32_AT_END = re.compile(rf"(?<![0-9a-fA-F])({_HEX}{{32}})$")
+_HEX32_AT_END = re.compile(rf"(?<![0-9a-fA-F])({_HEX}{{32}})\Z")
 
 
 class NotionOAuthError(Exception):
@@ -147,7 +148,7 @@ class NotionOAuth:
         if resp.status_code != 200:
             raise NotionOAuthError("Notion rejected the connection code")
         try:
-            data = resp.json()
+            data = json_object(resp.content)
             token = data["access_token"]
             if not isinstance(token, str) or not token:
                 raise ValueError
@@ -196,7 +197,7 @@ class NotionOAuth:
         # 401 is invalid_client (wrong client id or secret): nothing was revoked.
         if resp.status_code == 400:
             with contextlib.suppress(ValueError, AttributeError):
-                return resp.json().get("code") == "invalid_grant"
+                return json_object(resp.content).get("code") == "invalid_grant"
         return False
 
 
@@ -258,7 +259,7 @@ class HttpNotionApi:
             return data
         code = ""
         with contextlib.suppress(ValueError, AttributeError):
-            code = str(resp.json().get("code") or "")
+            code = str(json_object(resp.content).get("code") or "")
         if resp.status_code == 404:
             raise NotionNotFoundError(404, code)
         if resp.status_code == 401:

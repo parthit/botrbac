@@ -16,10 +16,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..jsontext import json_object
 from ..words import count
 
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 7 * 86400}
-_AGO = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([smhdw])\s*$")
+_AGO = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([smhdw])\s*\Z")
 
 
 def parse_since(text: str, now: float | None = None) -> float:
@@ -50,12 +51,9 @@ def read_rows(folder: Path) -> tuple[list[dict[str, Any]], int]:
                 if not line.strip():
                     continue
                 try:
-                    row = json.loads(line)
+                    row = json_object(line)
                     float(row["ts"])
                 except (ValueError, TypeError, KeyError):
-                    skipped += 1
-                    continue
-                if not isinstance(row, dict):
                     skipped += 1
                     continue
                 row.setdefault("file", path.name)
@@ -97,7 +95,8 @@ def format_rows(rows: list[dict[str, Any]]) -> list[str]:
     path_width = min(40, max(len(_clean(r.get("path", ""))) for r in rows))
     out = []
     for row in rows:
-        when = datetime.fromtimestamp(float(row["ts"])).strftime("%Y-%m-%d %H:%M:%S")
+        made = datetime.fromtimestamp(float(row["ts"])).astimezone()
+        when = made.strftime("%Y-%m-%d %H:%M:%S")
         op = _clean(row.get("op", "")).ljust(op_width)
         decision = _clean(row.get("decision", "")).ljust(5)
         if row.get("op") == "suppressed":

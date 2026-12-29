@@ -12,7 +12,9 @@ from collections.abc import Callable
 from typing import Any
 
 from ..audit import app_tag
+from ..jsontext import json_object, texts
 from ..store import KeyValueStore
+from ..store.change import change_key
 from ..untrusted import MAX_NAME, safe_label
 from .common import (
     _INVITE_ALPHABET,
@@ -45,7 +47,7 @@ class PairingMixin:
     # The clock, from `Mailbox`.
     _now: Callable[[], float]
     _iso: Callable[..., str]
-    _stamp: Callable[[str], float]
+    _stamp: Callable[[Any], float]
     # From `MailMixin`: the unread count in `summary`, deleting mail on `revoke`, and the
     # hourly limit on starting or joining a pairing.
     _attempts_left: Callable[[str], None]
@@ -369,7 +371,7 @@ class PairingMixin:
             raise MailboxError(
                 "link_revoked", "That invite was revoked.", link_id=link_id, status="revoked"
             )
-        if self._stamp(link["invite_expires_at"]) <= self._now():
+        if self._stamp(link.get("invite_expires_at")) <= self._now():
             self._charge_attempt(you)
             raise MailboxError("invite_not_found", "That invite code does not exist.")
         existing = self._live_link_between(you, str(link["email_a"]))
@@ -511,14 +513,20 @@ class PairingMixin:
         if not joined and self.store.get(peer_key) != you:
             self._charge_attempt(you)
             raise taken
-        link = {
-            **link,
-            "same_account": True,
-            "grant_b": assistant.grant_id,
-            "label_b": assistant.label,
-            "joined_by": {**self._acting(), "email": you},
-        }
-        self.store.set(f"bridge:link:{link_id}", json.dumps(link))
+        joined_by = {**self._acting(), "email": you}
+
+        def edit(raw: str | None) -> str:
+            nonlocal link
+            link = {
+                **json_object(raw or json.dumps(link)),
+                "same_account": True,
+                "grant_b": assistant.grant_id,
+                "label_b": assistant.label,
+                "joined_by": joined_by,
+            }
+            return json.dumps(link)
+
+        change_key(self.store, f"bridge:link:{link_id}", edit)
         return self._public_link(link, you)
 
     def end_assistant_links(self, email: str, grant_id: str) -> int:
@@ -635,7 +643,7 @@ class PairingMixin:
             "started_by": self._started_by(link, "a" if you == link["email_a"] else "b"),
             **({"invite_code": link["invite_code"]} if show_code else {}),
             **(
-                {"invite_expires_at": link["invite_expires_at"]}
+                {"invite_expires_at": link.get("invite_expires_at")}
                 if status == "awaiting_peer"
                 else {}
             ),
@@ -726,7 +734,7 @@ class PairingMixin:
         return f"{self.base_url}{path}" if self.base_url else path
 
     def _invite_live(self, link: dict[str, Any]) -> bool:
-        return self._stamp(link["invite_expires_at"]) > self._now()
+        return self._stamp(link.get("invite_expires_at")) > self._now()
 
     def _open_invite(self, you: str) -> dict[str, Any] | None:
         """Newest invite this person created that nobody joined, still live."""
@@ -1065,7 +1073,9 @@ class PairingMixin:
             data = json.loads(raw)
         except json.JSONDecodeError:
             return None
-        return data if isinstance(data, dict) and data.get("link_id") else None
+        if not isinstance(data, dict) or not texts(data, "link_id", "email_a", "created_at"):
+            return None
+        return data
 
     def _user_link_ids(self, email: str) -> list[str]:
         fields = self.store.hgetall(f"bridge:user:{email}")

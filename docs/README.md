@@ -68,6 +68,7 @@ Open the page for your task; each can be followed on its own.
 
 ## For the maintainer
 
-[releasing.md](maintainers/releasing.md) (cutting a release), [google-verification.md](maintainers/google-verification.md)
+[releasing.md](maintainers/releasing.md) (cutting a release), [guardrails.md](maintainers/guardrails.md) (what CI
+checks, and why), [google-verification.md](maintainers/google-verification.md)
 (Google's app verification), [launch.md](maintainers/launch.md), [listings.md](maintainers/listings.md) and `posts/` (getting
 the project found). You do not need these to use, run or change Bot RBAC.

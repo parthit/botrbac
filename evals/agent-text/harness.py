@@ -78,7 +78,7 @@ NO_MCP = '{"mcpServers":{}}'
 
 
 def sh(cmd: list[str], cwd: Path | None = None, **kw) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, **kw)  # noqa: S603
+    return subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, **kw)
 
 
 def child_env() -> dict[str, str]:
@@ -98,11 +98,11 @@ def task_prompt(task: str) -> str:
 
 
 def export(commit: str, dest: Path) -> None:
-    data = subprocess.run(  # noqa: S603
+    data = subprocess.run(
         ["git", "archive", f"{commit}^"],
         cwd=REPO,
         capture_output=True,
-        check=True,  # noqa: S607
+        check=True,
     ).stdout
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
         tar.extractall(dest, filter="data")
@@ -168,9 +168,12 @@ def run_one(rid: str) -> str:
         "--strict-mcp-config", "--mcp-config", NO_MCP,
         "--max-turns", "200",
     ]  # fmt: skip
-    with open(d / "transcript.jsonl.part", "w") as out, open(d / "stderr.txt", "w") as err:
+    with (
+        open(d / "transcript.jsonl.part", "w", encoding="utf-8") as out,
+        open(d / "stderr.txt", "w", encoding="utf-8") as err,
+    ):
         try:
-            p = subprocess.run(  # noqa: S603
+            p = subprocess.run(
                 cmd, cwd=tree, stdout=out, stderr=err, env=child_env(), timeout=3600, text=True
             )
             code = p.returncode
@@ -296,7 +299,7 @@ def judge(task: str, diff: str) -> dict:
     )
     blank = ROOT / "judge-cwd"
     blank.mkdir(exist_ok=True)
-    p = subprocess.run(  # noqa: S603
+    p = subprocess.run(
         [
             "claude",
             "-p",
@@ -317,7 +320,7 @@ def judge(task: str, diff: str) -> dict:
         text=True,
         capture_output=True,
         env=child_env(),
-        timeout=900,  # noqa: S607
+        timeout=900,
     )
     out = json.loads(p.stdout)
     text = out.get("result", "")
@@ -380,7 +383,7 @@ READ_TOOLS = {
 def files_touched(transcript: Path, tree: Path) -> tuple[set[str], set[str], dict]:
     opened, outside = set(), set()
     stats = {"turns": 0, "cost": 0.0, "denials": 0, "tool_calls": 0}
-    for line in transcript.read_text().splitlines():
+    for line in transcript.read_text(encoding="utf-8").splitlines():
         try:
             ev = json.loads(line)
         except json.JSONDecodeError:

@@ -30,6 +30,7 @@ from urllib.parse import quote, urlencode, urlsplit
 import httpx
 
 from ..httppool import SharedTransport
+from ..jsontext import json_object
 
 AUTHORITY = "https://login.microsoftonline.com/common/oauth2/v2.0"
 AUTHORIZE_URL = f"{AUTHORITY}/authorize"
@@ -62,7 +63,7 @@ ITEM_FIELDS = (
 # letters), work and school accounts a 34-character base32-like string. Never "/", "?",
 # "#", "%", spaces or quotes, and at least one letter or digit (so never "." or "..", which
 # an HTTP client would treat as a path step), so an id can be put into a Graph path as it is.
-_ITEM_ID = re.compile(r"^(?=.*[A-Za-z0-9])[A-Za-z0-9!._\-]{1,256}$")
+_ITEM_ID = re.compile(r"^(?=.*[A-Za-z0-9])[A-Za-z0-9!._\-]{1,256}\Z")
 # Redirects a download may follow after Graph's own redirect.
 MAX_DOWNLOAD_REDIRECTS = 3
 
@@ -238,7 +239,7 @@ class OneDriveOAuth:
         if resp.status_code != 200:
             raise OneDriveOAuthError("Microsoft rejected the connection code")
         try:
-            data = resp.json()
+            data = json_object(resp.content)
             token = data["access_token"]
             if not isinstance(token, str) or not token:
                 raise ValueError
@@ -322,7 +323,7 @@ class HttpOneDriveApi:
     def _raise(resp: httpx.Response) -> None:
         code = ""
         with contextlib.suppress(ValueError, AttributeError, TypeError):
-            code = str(resp.json().get("error", {}).get("code") or "")
+            code = str(json_object(resp.content).get("error", {}).get("code") or "")
         if resp.status_code == 404:
             raise OneDriveNotFoundError(404, code)
         if resp.status_code == 401:

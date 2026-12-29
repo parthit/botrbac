@@ -130,7 +130,7 @@ def test_the_real_post_goes_to_the_checked_address_with_the_hosts_name(monkeypat
     seen: list[tuple[str, str, dict]] = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
-        def do_POST(self) -> None:  # noqa: N802 - http.server's name
+        def do_POST(self) -> None:
             length = int(self.headers["content-length"])
             headers = {k.lower(): v for k, v in self.headers.items()}
             seen.append((self.path, self.rfile.read(length).decode(), headers))

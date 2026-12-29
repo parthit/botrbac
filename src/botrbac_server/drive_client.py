@@ -9,7 +9,6 @@ which the dashboard uses with the owner's own credentials.
 """
 
 import io
-import json
 import logging
 import random
 import re
@@ -21,6 +20,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, Protocol
 
 from .config import Settings
+from .jsontext import json_object
 from .observability import upstream_call
 from .request_memo import DRIVE_SIGN_IN, forget, recall
 
@@ -36,7 +36,7 @@ class _RedactGoogleUrls(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         try:
             message = record.getMessage()
-        except Exception:
+        except Exception:  # noqa: BLE001 - logging reports a bad line itself
             return True
         redacted = _GOOGLE_URL.sub(r"https://\1/…", message)
         if redacted != message:
@@ -161,7 +161,7 @@ def _rate_limited(exc: BaseException) -> bool:
     if status != 403:
         return False
     try:
-        data = json.loads(getattr(exc, "content", b"") or b"{}")
+        data = json_object(getattr(exc, "content", b"") or b"{}")
         error = data.get("error") or {}
         reasons = {str(e.get("reason")) for e in error.get("errors") or [] if isinstance(e, dict)}
         for detail in error.get("details") or []:

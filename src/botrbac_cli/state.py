@@ -21,6 +21,8 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+from .jsontext import json_object
+
 _HOME_OVERRIDE: Path | None = None
 _INHERITED: str | None = None  # BOTRBAC_HOME as this process was given it, before --home
 
@@ -64,7 +66,7 @@ def home_path() -> Path:
 def file_lock(name: str) -> Iterator[None]:
     """An exclusive lock across processes on `name` in the folder (POSIX flock); where
     fcntl is missing (Windows), no lock."""
-    with open(home() / name, "a") as handle:
+    with open(home() / name, "a", encoding="utf-8") as handle:
         try:
             import fcntl
         except ImportError:  # Windows
@@ -79,7 +81,7 @@ def file_lock(name: str) -> Iterator[None]:
 
 def read_json(name: str, default: Any = None) -> Any:
     try:
-        return json.loads((home() / name).read_text())
+        return json.loads((home() / name).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
 
@@ -140,6 +142,8 @@ def _shape(name: str, data: dict[str, Any]) -> str:
         role = pol.get("role") or {}
         if role.get("patterns") is not None and not isinstance(role["patterns"], list):
             return "its role's patterns are not a list"
+        if not all(isinstance(pattern, str) for pattern in role.get("patterns") or []):
+            return "its role's patterns are not all text"
         if not _is_number(role.get("offline_days")) or not _is_number(pol.get("issued_at")):
             return "its role's dates are not numbers"
     elif name == "state.json":
@@ -168,11 +172,13 @@ def server_problem(server: str, spec: Any) -> str:
 def problem(name: str) -> str:
     """Why the file `name` cannot be used, or "" when it is fine or not there at all."""
     try:
-        text = (home() / name).read_text()
+        text = (home() / name).read_text(encoding="utf-8")
     except FileNotFoundError:
         return ""
     except OSError as exc:
         return f"it cannot be read ({exc.strerror or type(exc).__name__})"
+    except UnicodeDecodeError:
+        return "it is not text"
     try:
         data = json.loads(text)
     except ValueError:
@@ -270,14 +276,14 @@ def _route_owners() -> dict[str, list[str]] | None:
     """gateway pid -> the tool names it offers, or None when the file is not there. A
     file that is there but cannot be read counts as offering nothing."""
     try:
-        text = (home() / ROUTES_FILE).read_text()
+        text = (home() / ROUTES_FILE).read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
     except OSError:
         return {}
     try:
-        owners = json.loads(text).get("gateways")
-    except (ValueError, AttributeError):
+        owners = json_object(text).get("gateways")
+    except ValueError:
         return {}
     if not isinstance(owners, dict):
         return {}

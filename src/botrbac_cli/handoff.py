@@ -94,7 +94,7 @@ def take(
     agent's. The entry is deleted, so one hook's ids go on one row. Never raises."""
     try:
         db = _open(path)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - a row with no ids is better than no call
         return {}
     try:
         now = time.time()
@@ -123,7 +123,7 @@ def take(
         except BaseException:
             db.execute("ROLLBACK")
             raise
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - a row with no ids is better than no call
         return {}
     finally:
         db.close()

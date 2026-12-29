@@ -54,8 +54,8 @@ NONCE = "x-botrbac-nonce"
 SIGNATURE_ERRORS = frozenset(
     {"signature_required", "invalid_signature", "signature_expired", "replayed_signature"}
 )
-_NONCE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
-_VERSION = re.compile(r"^[A-Za-z0-9]{1,32}$")
+_NONCE = re.compile(r"^[A-Za-z0-9_-]{16,64}\Z")
+_VERSION = re.compile(r"^[A-Za-z0-9]{1,32}\Z")
 
 
 class SignatureError(Exception):

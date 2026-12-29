@@ -3,13 +3,13 @@
 import base64
 import hashlib
 import hmac
-import json
 import logging
 import re
 import time
 from typing import Any
 
 from ..auth import current_actor, require_actor
+from ..jsontext import json_object
 from ..observability import note_store_op
 from . import page_reads
 from .keys import (
@@ -231,7 +231,7 @@ _TENANT_PREFIX = re.compile(r"^u:[^:]+:")
 # A tenant email becomes part of `u:{email}:`, so it may not hold the ':' delimiter (the
 # prefix would end early and `signs()` would read the rest as the record name), nor
 # whitespace, control characters or Redis glob characters.
-_TENANT_EMAIL = re.compile(r"^[^@:\s\x00-\x1f\x7f*?\[\]\\]+@[^@:\s\x00-\x1f\x7f*?\[\]\\]+$")
+_TENANT_EMAIL = re.compile(r"^[^@:\s\x00-\x1f\x7f*?\[\]\\]+@[^@:\s\x00-\x1f\x7f*?\[\]\\]+\Z")
 
 
 def usable_email(email: object) -> bool:
@@ -554,28 +554,30 @@ class SignedStore:
         earlier key, which `replace` cannot match. False when it changed meanwhile."""
         return self.inner.swap(key, raw, self._seal(key, None, new) if signs(key) else new)
 
-    def replace(self, key: str, old: str, new: str) -> bool:
+    def replace(self, key: str, old: str | None, new: str) -> bool:
         """Change a string from `old` to `new` only if it still says `old`. Keeps its expiry.
-        False when it changed meanwhile; a caller that retries ends with a plain write."""
-        raw = self.inner.get(key)
-        if raw is None:
-            return False
+        False when it changed meanwhile. `old` None: only if `get` still finds none, which
+        is also so for a record that is refused, and that one is replaced."""
         if not signs(key):
             # Read as `get` reads it: a record of a kind that is never signed is not
             # refused for having no signature.
             return self.inner.swap(key, old, new)
-        if self._open(key, None, raw) != old:
+        raw = self.inner.get(key)
+        if (None if raw is None else self._open(key, None, raw)) != old:
             return False
         return self.inner.swap(key, raw, self._seal(key, None, new))
 
-    def hreplace(self, key: str, field: str, old: str, new: str) -> bool:
-        """Change one hash field from `old` to `new` only if it still says `old`."""
-        raw = self.inner.hget(key, field)
+    def hreplace(self, key: str, field: str, old: str | None, new: str) -> bool:
+        """`replace` for one field of a hash."""
         swap = getattr(self.inner, "hswap", None)
-        if raw is None or swap is None or self._open(key, field, raw) != old:
+        if swap is None:
             return False
-        stored = self._seal(key, field, new) if signs(key) else new
-        return bool(swap(key, field, raw, stored))
+        if not signs(key):
+            return bool(swap(key, field, old, new))  # as `replace`: never refused as unsigned
+        raw = self.inner.hget(key, field)
+        if (None if raw is None else self._open(key, field, raw)) != old:
+            return False
+        return bool(swap(key, field, raw, self._seal(key, field, new)))
 
     def sign_in_place(self, key: str, field: str | None = None) -> str:
         """Sign one record from before signing. "signed", "already", "missing", or
@@ -636,7 +638,7 @@ def sign_existing_records(
             sign(f"bridge:peer:{link_id}")
             sign(f"bridge:selfclaim:{link_id}")
             try:
-                code = json.loads(store.get(f"bridge:link:{link_id}") or "{}").get("invite_code")
+                code = json_object(store.get(f"bridge:link:{link_id}") or "{}").get("invite_code")
             except (ValueError, AttributeError):
                 code = None
             if isinstance(code, str) and code:
@@ -646,7 +648,7 @@ def sign_existing_records(
         for name in ("role", "rolechosen", "seen", "revoked"):
             sign(f"oauth:{name}:{grant_id}")
         try:
-            grant = json.loads(store.hget("oauth:grants", grant_id) or "{}")
+            grant = json_object(store.hget("oauth:grants", grant_id) or "{}")
         except ValueError:
             continue
         for digest in grant.get("access_hashes") or []:
@@ -679,7 +681,7 @@ class ActorStore:
             return key
         return tenant_prefix(actor) + key
 
-    def hreplace(self, key: str, field: str, old: str, new: str) -> bool:
+    def hreplace(self, key: str, field: str, old: str | None, new: str) -> bool:
         """Change one hash field from `old` to `new` only if it still says `old`. False
         when it changed meanwhile, or the store below cannot do that in one step."""
         # `hreplace` first: on a signing store it checks and signs, `hswap` would not.
@@ -695,7 +697,7 @@ class ActorStore:
     def getdel(self, key: str) -> str | None:
         return self.inner.getdel(self._key(key))
 
-    def swap(self, key: str, old: str, new: str) -> bool:
+    def swap(self, key: str, old: str | None, new: str) -> bool:
         """Change a string from `old` to `new` only if it still says `old`."""
         # `replace` first: on a signing store it checks and signs, `swap` would not.
         replace = getattr(self.inner, "replace", None) or self.inner.swap

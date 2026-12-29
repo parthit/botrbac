@@ -38,6 +38,7 @@ from typing import Any
 
 from .drop_storage import PIECE_BYTES, UPLOAD_BLOB_PREFIX, BlobApi, BlobBudget, BlobSigner
 from .errors import report_exception
+from .jsontext import json_object
 from .store import KeyValueStore
 
 logger = logging.getLogger(__name__)
@@ -64,8 +65,8 @@ MISSING_SHOWN = 50
 TARGETS = frozenset({"drive", "onedrive", "attachment"})
 
 KEY = "upload:"
-_ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
-_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+_ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}\Z")
+_SHA_RE = re.compile(r"^[0-9a-f]{64}\Z")
 
 
 class UploadError(Exception):
@@ -519,7 +520,10 @@ class UploadSessions:
     def discard(self, upload_id: str, meta: dict[str, Any] | None = None) -> None:
         if meta is None:
             raw = self.store.get(self._meta_key(upload_id))
-            meta = json.loads(raw) if raw else {}
+            try:
+                meta = json_object(raw or "{}")
+            except ValueError:
+                meta = {}
         # Delete the session first, so nothing can use the pieces while they go.
         self.store.delete(self._meta_key(upload_id))
         path = meta.get("blob_path")

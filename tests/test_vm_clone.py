@@ -16,7 +16,7 @@ import pytest
 from botrbac_cli.main import main
 from botrbac_cli.sandbox import vmclone
 from botrbac_cli.sandbox.fsrules import FileRules
-from botrbac_cli.sandbox.vm import docker_args
+from botrbac_cli.sandbox.vm import AUDIT_IN_SANDBOX, PIDS_LIMIT, RULES_IN_SANDBOX, docker_args
 
 pytestmark = [
     pytest.mark.skipif(shutil.which("git") is None, reason="needs git"),
@@ -104,6 +104,34 @@ def test_docker_args_for_clone(tmp_path):
     )  # fmt: skip
     assert f"type=bind,src={folder},dst=/srv/raw" in plain
     assert "BOTRBAC_CLONE=1" not in plain
+
+
+def test_what_the_container_may_do(tmp_path):
+    """Every right the sandbox's container has, written out. A line that goes missing, or one
+    right more, is a wider sandbox: change this list only on purpose."""
+    line = docker_args(
+        engine="docker", image="img", folder=tmp_path, rules=tmp_path / "r" / "r.txt",
+        audit_dir=tmp_path / "a", command=["bash"], network=False, tty=False, env=[],
+    )  # fmt: skip
+    given: dict[str, list[str]] = {}
+    for flag, value in zip(line, line[1:], strict=False):
+        if flag.startswith("--"):
+            given.setdefault(flag, []).append(value)
+    assert given.pop("--rm") == ["-i"]
+    shared = given.pop("--mount")
+    assert [("readonly" in m, m.partition("dst=")[2].split(",")[0]) for m in shared] == [
+        (False, "/srv/raw"), (True, RULES_IN_SANDBOX), (False, AUDIT_IN_SANDBOX),
+    ]  # fmt: skip
+    assert given == {
+        "--device": ["/dev/fuse"],
+        "--cap-drop": ["ALL"],
+        "--cap-add": [
+            "SYS_ADMIN", "CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETPCAP", "SETUID",
+        ],
+        "--security-opt": ["no-new-privileges", "apparmor=unconfined"],
+        "--pids-limit": [str(PIDS_LIMIT)],
+        "--network": ["none"],
+    }  # fmt: skip
 
 
 def test_vm_run_clone_dry_run(tmp_path, capsys, monkeypatch):

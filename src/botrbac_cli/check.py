@@ -249,7 +249,7 @@ def _stuck(tool_id: str, row: dict[str, Any]) -> str:
         if not limit:
             return ""
         failed = repeats.failures(repeats.key(row), repeats.digest(tool_id, row.get("command")))
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - a count that cannot be read stops nothing
         return ""
     return f"this same call has failed {failed} times in a row" if failed >= limit else ""
 
@@ -347,7 +347,7 @@ def _record(**row: Any) -> None:
     does not change the decision already made."""
     try:
         AuditQueue().add(**row)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - said below, and the call goes on
         print(f"botrbac: could not record this call: {exc}", file=sys.stderr)
 
 
@@ -365,7 +365,7 @@ def _observe_quietly(agent: str, payload: Any, event: str) -> int:
     UserPromptSubmit would add text to the conversation."""
     try:
         observe(agent, payload, event)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - said below, and the call goes on
         print(f"botrbac: could not record this {event}: {type(exc).__name__}", file=sys.stderr)
     return 0
 

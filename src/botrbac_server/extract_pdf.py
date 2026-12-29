@@ -232,7 +232,7 @@ class _PdfPages:
             return text or ""
         except _PdfStop:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - the other pages can still be read
             # A page over one of pypdf's limits, or broken: the rest can still be read.
             from pypdf.errors import LimitReachedError
 
@@ -329,7 +329,7 @@ class _PdfPages:
                     if isinstance(descendant, dict):
                         items += _pdf_items(descendant.get("/W"))
             cost += items // _PDF_ARRAY_ITEMS_PER_OPERATION
-        except Exception:
+        except Exception:  # noqa: BLE001 - pypdf raises anything
             cost = _PDF_FONT_COST  # pypdf will fail on it too, then skip the font or the page
         self.costs[id(font)] = (font, cost)
         return cost
@@ -354,7 +354,7 @@ class _PdfPages:
                 (len(v) for v in built.character_map.values() if isinstance(v, str)), default=1
             )
             expansion = max(by_byte, 1) * max(by_char, 1)
-        except Exception:
+        except Exception:  # noqa: BLE001 - pypdf raises anything
             expansion = 1  # pypdf skips a font it cannot build, or fails the page
         self.expansions[id(font)] = expansion
         self.costs.setdefault(id(font), (font, _PDF_FONT_COST))
@@ -373,7 +373,7 @@ class _PdfPages:
 def _pdf_object(value: Any) -> Any:
     try:
         return value.get_object() if value is not None else None
-    except Exception:
+    except Exception:  # noqa: BLE001 - pypdf raises anything
         return None
 
 
@@ -381,7 +381,7 @@ def _pdf_resources(obj: Any) -> Any:
     """The /Resources pypdf reads text with, inherited from the page tree as it does."""
     try:
         return obj.get_inherited("/Resources", None)
-    except Exception:
+    except Exception:  # noqa: BLE001 - pypdf raises anything
         return None
 
 
@@ -425,7 +425,7 @@ def _pdf_stream_size(stream: Any) -> int:
             return min(len(raw), _PDF_STREAM_BYTES)
     try:
         return min(len(stream.get_data()), _PDF_STREAM_BYTES)
-    except Exception:
+    except Exception:  # noqa: BLE001 - pypdf raises anything
         return 0
 
 

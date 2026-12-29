@@ -50,7 +50,7 @@ _LOOKS_LIKE_RULE = re.compile(r"(?i)^fs\s*[/:\\]")
 # A name a Windows disk can resolve to another file: a trailing dot or space (`.env.`), an
 # 8.3 short name (`ENV~1`), or a `:` stream (`.env:$DATA`). The folder may live on such a disk,
 # so these names are always hidden: otherwise they could open a file an fs/deny rule hides.
-_WINDOWS_ALIAS = re.compile(r"(?i)(?:[. ]$|:|^[^.~]{0,6}~\d{1,6}(?:\.[^.]{0,3})?$)")
+_WINDOWS_ALIAS = re.compile(r"(?i)(?:[. ]\Z|:|^[^.~]{0,6}~\d{1,6}(?:\.[^.]{0,3})?\Z)")
 
 
 class RuleError(ValueError):

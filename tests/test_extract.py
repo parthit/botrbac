@@ -183,7 +183,7 @@ def test_workbook_tabs_and_dates() -> None:
         ("Costs", "# Costs\nGPU\t3"),
     ]
     # Named styles are stripped before openpyxl reads the workbook; dates must survive.
-    dated = minimal_xlsx([["when", datetime.datetime(2024, 5, 6, 7, 8)]])
+    dated = minimal_xlsx([["when", datetime.datetime(2024, 5, 6, 7, 8)]])  # noqa: DTZ001 - as Excel stores it
     assert xlsx_tabs(dated, 1000) == [("Resume", "when\t2024-05-06 07:08:00")]
 
 

@@ -31,6 +31,7 @@ from urllib.parse import urlencode
 import httpx
 
 from ..httppool import SharedTransport
+from ..jsontext import json_object
 
 API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -195,7 +196,7 @@ class GmailOAuth:
         if resp.status_code != 200:
             raise GmailOAuthError("Google rejected the connection code")
         try:
-            data = resp.json()
+            data = json_object(resp.content)
             token = data["access_token"]
             if not isinstance(token, str) or not token:
                 raise ValueError
