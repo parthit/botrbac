@@ -171,8 +171,9 @@ def test_the_pythons_the_package_claims_are_the_ones_ci_runs() -> None:
     assert "runs-on: ubuntu-latest" in install and "needs: package" in install
     for word in claimed:
         assert f"run: scripts/smoke-install dist/*.whl {word}\n" in install
-    # macOS: the one macOS job installs the same wheel with the oldest and newest Python.
+    # macOS: macos.yml installs its own build of the wheel with the oldest and newest Python.
     assert "runs-on: macos-latest" in MACOS and "run: uv build" in MACOS
+    assert "run: python3 scripts/release.py wheel dist/*.whl\n" in MACOS
     for word in (claimed[0], claimed[-1]):
         assert f"run: scripts/smoke-install dist/*.whl {word}\n" in MACOS
     for word in claimed:
@@ -187,8 +188,8 @@ def test_the_pythons_the_package_claims_are_the_ones_ci_runs() -> None:
 def test_the_mac_checks_run_apart_from_ci() -> None:
     """No Mac free in time cancels the job. Inside CI that turned main red, and tag-release.yml
     tags nothing until CI passes."""
-    for workflow in ("ci.yml", "release.yml"):
-        assert "runs-on: macos" not in (WORKFLOWS / workflow).read_text(), workflow
+    for workflow in WORKFLOWS.glob("*.y*ml"):
+        assert workflow.name == "macos.yml" or "macos-" not in workflow.read_text(), workflow
     on = MACOS.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
     assert re.findall(r"^  (\w+):", on, re.M) == ["push", "schedule", "workflow_dispatch"]
     assert 'uv run pytest -q -n auto -m "not wall_clock" tests/test_terminal_*.py' in MACOS

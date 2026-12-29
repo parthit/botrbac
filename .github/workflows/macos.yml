@@ -17,9 +17,10 @@ on:
 permissions:
   contents: read
 
+# A run that started is finished: the last one on main has to say something before a release.
 concurrency:
   group: macos-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   cli:
@@ -43,6 +44,9 @@ jobs:
 
       - name: Build the wheel
         run: uv build
+
+      - name: Check what is in the wheel
+        run: python3 scripts/release.py wheel dist/*.whl
 
       - name: Install and run the wheel (Python 3.12)
         run: scripts/smoke-install dist/*.whl 3.12

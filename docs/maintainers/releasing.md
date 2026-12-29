@@ -30,12 +30,13 @@ entry. Nothing is uploaded by hand and no token is stored anywhere.
    was added and removed again since the last release. If the section is long, add a `### Highlights` list of a few lines.
 3. **Open a pull request** called "Release X.Y.Z" once `scripts/check` passes. The changelog check accepts a
    pull request that adds a release heading, so it needs no line under **Unreleased**.
-4. **Merge it when you want it published.** Look at the last **macOS** run on `main` first: it no longer stops a release.
-   CI runs on `main`; when it passes, the merge commit is tagged and
+4. **Look at the last [macOS](https://github.com/parthit/botrbac/actions/workflows/macos.yml) run on `main`.** It does
+   not stop a release. [When something goes wrong](#when-something-goes-wrong) says what to do about a red one.
+5. **Merge it when you want it published.** CI runs on `main`; when it passes, the merge commit is tagged and
    the release starts. A commit merged after it is not part of the release.
-5. **Approve the run** if the `pypi` environment asks for a reviewer (Actions → Release → Review
+6. **Approve the run** if the `pypi` environment asks for a reviewer (Actions → Release → Review
    deployments), then watch it finish.
-6. **Check the result:**
+7. **Check the result:**
 
    ```bash
    uvx --from botrbac==X.Y.Z botrbac --version      # prints: botrbac X.Y.Z
