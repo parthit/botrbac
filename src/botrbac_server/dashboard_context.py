@@ -84,6 +84,8 @@ class DashboardContext:
     item_vault: Any = None
     # Files paired people send this person (drops.DropBox). None hides sending.
     drops: Any = None
+    # One question and one answer between paired people (asks.Asks). None hides Ask.
+    asks: Any = None
     # Bot RBAC Terminal (terminal.TerminalFeature): roles for agents on people's own
     # computers. None leaves its pages out (tests that build a bare context).
     terminal: Any = None

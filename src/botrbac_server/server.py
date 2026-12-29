@@ -45,6 +45,7 @@ from .agent_roles import ROLE_PATH_PARAM, AgentRoleMiddleware, AgentRoles, curre
 from .apikeys.http import Lookup as KeyLookup
 from .apikeys.http import Sender as KeySender
 from .apikeys.service import KeysService
+from .asks import Asks
 from .attachment_route import attachment_download_route
 from .audit import audit_owner
 from .auth import (
@@ -154,6 +155,7 @@ from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
 from .tool_families import FAMILIES, FOLDED, as_called, asked_as, left_out, merged, route
 from .tool_listing import TeamworkUse, ToolListing, hidden_tools, not_set_up
 from .tools import access as access_tools
+from .tools import ask as ask_tools
 from .tools import checkouts as checkout_tools
 from .tools import discovery as discovery_tools
 from .tools import drive as drive_tools
@@ -669,6 +671,8 @@ def create_mcp(
     keys: KeysService | None = None,
     item_vault: ItemVault | None = None,
     listing: ToolListing | None = None,
+    asks: Asks | None = None,
+    base_url: str = "",
 ) -> ScopedFastMCP:
     # Each optional part of the instructions, with the tools it is about: a connection is
     # told about a part only when it may call one of them (ScopedFastMCP.instructions_for).
@@ -729,6 +733,7 @@ def create_mcp(
     shared_tools.register(mcp, run_shared)
     upload_tools.register(mcp, guarded, service, sessions, run_shared, onedrive)
     drop_tools.register(mcp, drops)
+    ask_tools.register(mcp, asks, base_url)
     notion_tools.register(mcp, notion, notion_create)
     onedrive_tools.register(mcp, guarded, onedrive)
     twitter_tools.register(mcp, twitter, twitter_post, twitter_engage)
@@ -1659,6 +1664,29 @@ def build_app(
     page_secret = settings.session_secret or settings.encryption_key
     paging.configure(page_secret.get_secret_value() if page_secret else None)
     teamwork = TeamworkUse(actor_kv, mailbox)
+
+    def apps_by_list(email: str) -> dict[str, list[str]]:
+        """The names of this person's apps connected through each of their file lists."""
+        found: dict[str, list[str]] = {}
+        for grant in mcp_oauth.list_grants(email) if mcp_oauth is not None else []:
+            if grant.agent_role:
+                found.setdefault(grant.agent_role, []).append(grant.client_name)
+        return found
+
+    # Questions between paired people (asks.py). Their words are only kept encrypted.
+    asks = (
+        Asks(
+            mailbox,
+            enc_key,
+            roles=agent_roles,
+            apps_by_list=apps_by_list,
+            notify=pusher.notify if pusher is not None else None,
+        )
+        if enc_key
+        else None
+    )
+    if asks is not None:
+        mailbox.on_link_ended = asks.forget
     mcp = create_mcp(
         service,
         access,
@@ -1675,7 +1703,11 @@ def build_app(
         gmail=gmail,
         keys=keys,
         item_vault=item_vault,
-        listing=ToolListing(vault, mailbox, drop_box, item_vault, teamwork),
+        listing=ToolListing(
+            vault, mailbox, drop_box, item_vault, teamwork, ask_offered=asks is not None
+        ),
+        asks=asks,
+        base_url=settings.app_base_url or "",
     )
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
@@ -1780,6 +1812,7 @@ def build_app(
         keys=keys,
         item_vault=item_vault,
         drops=drop_box,
+        asks=asks,
         terminal=terminal,
         notifier=notifier,
         pusher=pusher,
@@ -1870,6 +1903,7 @@ def build_app(
     app.state.shares = shares
     app.state.shared_with_me = shared_with_me
     app.state.drops = drop_box
+    app.state.asks = asks
     app.state.pusher = pusher
     app.state.terminal = terminal
     return app

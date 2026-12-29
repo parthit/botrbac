@@ -42,6 +42,7 @@ class PairingMixin:
     strict: bool
     base_url: str
     on_unpaired: Callable[[str, str], None] | None
+    on_link_ended: Callable[[str, tuple[str, str]], None] | None
     _lock: threading.Lock
     # The clock, from `Mailbox`.
     _now: Callable[[], float]
@@ -633,7 +634,7 @@ class PairingMixin:
             "you_approved": you_approved,
             "peer_approved": peer_approved,
             "peer_email": peer,
-            # A pairing with another person shares documents only. It never carries mail.
+            # A pairing with another person never carries mail (its questions: asks.py).
             "mailbox": False,
             "created_by_you": link["email_a"] == you,
             # False for an invite made through a named role: only this person's own
@@ -813,6 +814,12 @@ class PairingMixin:
             # The pairing is off either way; the notes then end at their own expiry.
             logger.warning("could not delete the board of an ended pairing", exc_info=True)
         peer = self._peer(link["link_id"])
+        if self.on_link_ended is not None and peer and not link.get("same_account"):
+            try:
+                self.on_link_ended(str(link["link_id"]), (str(link["email_a"]), peer))
+            except Exception:
+                # They are over either way: every step reads the pairing first.
+                logger.warning("could not delete an ended pairing's questions", exc_info=True)
         if self.on_unpaired is None or link.get("same_account") or not peer:
             return
         a = str(link["email_a"])

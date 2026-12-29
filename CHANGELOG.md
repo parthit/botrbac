@@ -11,6 +11,13 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Added
+
+- **Ask.** Your assistant can put one question to a person you are paired with, and read their one answer. You check
+  the question before it goes. They write the answer themselves, or pick one Read only file list and check what their
+  assistant drafts from it. Off until both of you turn it on, under Sharing, Pairings
+  ([docs/sharing.md](docs/sharing.md#ask)).
+
 ### Upgrading
 
 - If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).

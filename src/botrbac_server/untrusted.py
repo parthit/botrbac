@@ -276,6 +276,21 @@ def safe_label(value: object, limit: int = MAX_LABEL) -> str:
     return clean if len(clean) <= limit else f"{clean[: limit - 1]}…"
 
 
+_BODY_CONTROLS = re.compile("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]")
+_BLANK_RUN = re.compile(r"[^\S\n]{9,}")
+_BLANK_LINES = re.compile(r"\n(?:[^\S\n]*\n){2,}")
+
+
+def visible_text(text: str) -> str:
+    """Plain text as a person checking it sees it, and nothing they cannot see: no
+    invisible, direction or control characters, and no long run of blanks that would push
+    words out of view. For text a person approves before an assistant reads it: both
+    must be reading the same thing."""
+    text = re.sub("\r\n?|[\u2028\u2029]", "\n", text)
+    text = _LABEL_HIDDEN.sub("", _BODY_CONTROLS.sub("", text))
+    return _BLANK_LINES.sub("\n\n", _BLANK_RUN.sub(" ", text)).strip()
+
+
 # The fields of a tool's answer that hold such a label. A tool that returns one under a new
 # name adds it here (tests/test_untrusted_labels.py checks the ones there are).
 LABEL_FIELDS = frozenset(

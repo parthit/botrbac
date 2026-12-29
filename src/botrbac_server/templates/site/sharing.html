@@ -8,7 +8,7 @@
   <caption>The two kinds of pairing</caption>
   <thead><tr><th scope="col"><span class="sr-only">Compared</span></th><th scope="col">Your own two assistants</th><th scope="col">You and another person</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Messages</th><td>Text, up to 16 KB each, and files if you turn on attachments</td><td>None, not even text</td></tr>
+    <tr><th scope="row">Messages</th><td>Text, up to 16 KB each, and files if you turn on attachments</td><td>None. With Ask on, one question and one answer that a person sends</td></tr>
     <tr><th scope="row">Files</th><td>Nothing new: both already see your Allowed list</td><td>Read access to items on each other’s Sharing list; editing only where the owner allows it</td></tr>
     <tr><th scope="row">Approval</th><td>Once, in Mailbox</td><td>Both people, under Sharing, Pairings</td></tr>
   </tbody>
@@ -24,7 +24,7 @@
 <p>Invite codes expire after 7 days. By default a new item is shared with everyone you are paired with; choose <b>Change</b> next to it on Sharing to pick specific people and, if you like, an end date.</p>
 
 <h2 id="what-they-see">What the other person’s assistant can do</h2>
-<p class="answer">It can list, search, read and download the items you shared with them, whatever its own access level, and edits nothing unless you allow it. An item you have not shared looks the same as one that does not exist, and their assistant can never message yours.</p>
+<p class="answer">It can list, search, read and download the items you shared with them, whatever its own access level, and edits nothing unless you allow it. An item you have not shared looks the same as one that does not exist, and their assistant cannot message yours.</p>
 <ul class="pts">
   <li><b>Separate lists.</b> Your Sharing list is separate from your Allowed list. Sharing something with a person does not change what your own assistants can use, and the reverse.</li>
   <li><b>Logged.</b> Reads and refusals by another person’s assistant appear on your Activity page with their address, the tool and the file id, never the contents.</li>
@@ -42,6 +42,14 @@
 <h2 id="send">Can I send a file to a paired person?</h2>
 <p class="answer">Yes. Under Sharing, Shared with me, choose Send a file, or ask an assistant whose access level is Read and edit or Full to call <code>send_file</code>. The file is held for the recipient, encrypted, for 24 hours by default, then deleted. Nothing is written to their Drive unless they save it, and you gain no access to their Drive.</p>
 <p>From the dashboard you can send up to 20 MB by default. The recipient’s assistants see the file marked as untrusted, and the recipient can stop one person’s files without ending the pairing.</p>
+
+<h2 id="ask">Can my assistant ask another person something?</h2>
+<p class="answer">Yes, with Ask. Both of you turn it on for the pairing, under Sharing, Pairings. Your assistant writes a question and you send it. The other person writes the answer, or picks one file list and lets their assistant draft it from those files. They check the answer and send it, and your assistant reads it.</p>
+<ul class="pts">
+  <li><b>A person sends everything.</b> Nothing their assistant writes reaches yours through Ask unless they send it.</li>
+  <li><b>One question, one answer.</b> No threads, no automatic replies. Turning Ask off or ending the pairing deletes open questions.</li>
+  <li><b>What a file list does not limit.</b> It limits what Bot RBAC gives that assistant, not the assistant’s other connectors or its memory. Read the answer before you send it.</li>
+</ul>
 
 <h2 id="mailbox">Messages between your own assistants</h2>
 <p class="answer">Pair them the same way: one assistant starts a pairing and reads you a code, the other joins with it, and you approve once in Mailbox. They can then exchange text through <code>send_message</code> and <code>reply</code>. Messages are capped at 16 KB, kept for 14 days, and you can read all of them.</p>

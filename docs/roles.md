@@ -29,7 +29,7 @@ tools work the same way.
 | --- | --- | --- |
 | Files | Everything on your allowed list | Only the allowed items on the file list, plus the ones you put on all file lists (a folder covers what is inside) |
 | Level | The connection's level | The lower of the connection's level and the list's |
-| Tools | All tools for that level | Only the tools for your own Drive files (reading, exporting, writing and chunked uploads into the list's folders), plus the mailbox if you turn it on for the list |
+| Tools | All tools for that level | Only the tools for your own Drive files (reading, exporting, writing and chunked uploads into the list's folders), plus the mailbox if you turn it on for the list, and `read_question` and `draft_answer` for a question you approve for it ([Ask](sharing.md#ask)) |
 | Out-of-scope file | `access_required` with an approval link | Refused. You add the file to the list in Connections |
 
 A list only narrows. It holds items from your Allowed list, so it can never reach a file you have not allowed,
@@ -103,9 +103,10 @@ What the box does and does not do:
   untrusted data: an assistant is told to summarise it for you and wait, not to act on it.
 - A list-limited assistant pairs only with **your own** assistants. It cannot join another person's invite,
   another person cannot join an invite it made, and it does not see your pairings with other people, their
-  email addresses, or pairings between your other assistants. (One exception: an item on the file list that
-  a paired person's assistant wrote or renamed is marked with that person's address, `written_by` or
-  `renamed_by`, so the assistant knows whose untrusted text it is reading.)
+  email addresses, or pairings between your other assistants. (Two exceptions: a question you let the list
+  answer says who asked it, [Ask](sharing.md#ask); and an item on the file list that a paired person's
+  assistant wrote or renamed is marked with that person's address, `written_by` or `renamed_by`, so the
+  assistant knows whose untrusted text it is reading.)
 - The other side does not have to be a list: a list-limited assistant can pair with one connected to plain
   `/mcp`.
 - It needs a connected app (one that signed in through the list's address). A pre-shared `API_TOKENS` key on a

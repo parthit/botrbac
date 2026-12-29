@@ -241,6 +241,10 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "update_shared_file": ("edited {item}", "edit {item}"),
     "rename_shared_file": ("renamed {item}", "rename {item}"),
     "send_file": ("sent {item}", "send {item}"),
+    "ask_person": ("wrote a question for you to check", "write a question for someone"),
+    "read_answer": ("checked for an answer to a question", "check for an answer"),
+    "read_question": ("looked for questions to answer", "look for questions to answer"),
+    "draft_answer": ("drafted an answer for you to check", "draft an answer"),
     "list_drops": ("listed files people sent you", "list files people sent you"),
     "read_drop": ("read a file someone sent you", "read a file someone sent you"),
     "download_drop": ("downloaded a file someone sent you", "download a file someone sent you"),
@@ -719,6 +723,27 @@ def _owner_row(
         ),
         "deny_peer_request": (
             f"You declined a request from {person}.",
+            Badge("bad", "Declined", "✕"),
+        ),
+        "ask_switch": (
+            f"You turned {record.get('mode') or 'off'} Ask for {person}.",
+            _DONE,
+        ),
+        "ask_sent": (f"You sent {person} a question.", _SENT),
+        "ask_dropped": (f"You did not send a question to {person}.", _DONE),
+        "ask_received": (f"{person} asked you a question.", Badge("pending", "Asked", "●")),
+        "ask_approved": (
+            f"You let the file list {record.get('name') or ''} read a question from {person}.",
+            _ALLOWED,
+        ),
+        "ask_answered": (f"You answered a question from {person}.", _SENT),
+        "ask_declined": (
+            f"You declined a question from {person}.",
+            Badge("bad", "Declined", "✕"),
+        ),
+        "ask_answered_you": (f"{person} answered your question.", _DONE),
+        "ask_declined_you": (
+            f"{person} declined your question.",
             Badge("bad", "Declined", "✕"),
         ),
         "oauth_approve": (f"You connected {client}.", Badge("ok", "Connected", "✓")),

@@ -14,6 +14,7 @@ from botrbac_server.policy import (
     AGENT_ROLE_MAIL_TOOLS,
     AGENT_ROLE_TOOLS,
     ATTACHMENT_READ_TOOLS,
+    LIST_ONLY_TOOLS,
     PermissionDeniedError,
     check_permission,
     may_call,
@@ -233,7 +234,7 @@ def test_the_mailbox_stays_off_for_a_role_until_its_owner_turns_it_on(owner_c) -
     assert 'id="audience-mail-note"' not in owner_c.get("/files?tab=allowed").text
     _c, tokens = role_connect(owner_c, "quiet")
     token = tokens["access_token"]
-    assert tools_at(owner_c, "quiet", token) == set(AGENT_ROLE_TOOLS) - {
+    assert tools_at(owner_c, "quiet", token) == set(AGENT_ROLE_TOOLS) - LIST_ONLY_TOOLS - {
         "save_export",
         "start_upload",
         "append_chunk",
@@ -280,7 +281,7 @@ def test_the_mailbox_stays_off_for_a_role_until_its_owner_turns_it_on(owner_c) -
 def test_an_api_token_on_a_mailbox_role_gets_no_mailbox(owner_c) -> None:
     # A mailbox address is a connected app; a pre-shared token is not one.
     save_role(owner_c, "Folder A", "loose-doc", level="admin")
-    assert role_tools(owner_c, "folder-a") == set(AGENT_ROLE_TOOLS)
+    assert role_tools(owner_c, "folder-a") == set(AGENT_ROLE_TOOLS) - LIST_ONLY_TOOLS
     refused = role_call(owner_c, "folder-a", "check_messages")
     assert "not available through a named role" in error_text(refused)
 

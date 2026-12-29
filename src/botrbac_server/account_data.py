@@ -170,6 +170,14 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
                 "read_at",
             ),
         )
+    if ctx.asks is not None:
+        part(
+            "questions_with_people",
+            lambda: _picked(
+                ctx.asks.views(email),
+                *("id", "person", "asked_you", "status", "at", "question", "answer"),
+            ),
+        )
     if ctx.item_vault is not None:
         part(
             "vault_items",

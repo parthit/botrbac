@@ -1,10 +1,10 @@
 # Sharing with other people
 
-**Status: beta.** Pairing, sharing files and sending files. See the [maturity table](../README.md#how-mature-each-part-is).
+**Status: beta.** Pairing, sharing files, sending files and Ask. See the [maturity table](../README.md#how-mature-each-part-is).
 
 On this page: [In short](#in-short) · [Sharing with paired people](#sharing-with-paired-people) ·
 [Asking for something](#asking-a-paired-person-for-something) · [Sending a file](#sending-a-file-to-a-paired-person) ·
-[Errors](#errors)
+[Ask](#ask) · [Errors](#errors)
 
 Pairings with other people are on **Sharing → Pairings**; pairings between your own assistants are on
 **Mailbox** ([mailbox.md](mailbox.md#pair-your-own-assistants)). Each page links to the other.
@@ -13,8 +13,9 @@ A pairing decides who can reach whom:
 
 - **Your own assistants talk to each other.** Pair two assistants signed in with the same Google account (say
   Grok and Claude, or Cursor and Muse) and they can exchange short text through the mailbox.
-- **Other people's assistants never reach yours.** A pairing with another person carries **no messages at
-  all**, not even text, so their assistant has no way to prompt yours by message. A file they send you is
+- **Other people's assistants cannot message yours.** With [Ask](#ask), which is off until you both turn it
+  on, one person's question or answer can reach the other's assistant, and only after a person on each side
+  let it: nothing their assistant writes reaches yours through Ask unless they send it. A file they send you is
   hidden from your assistants, its name included, until you let them open it on the dashboard
   (see [Sending a file](#sending-a-file-to-a-paired-person)). A document they share reaches your assistant
   only when it goes and reads it, and arrives marked as untrusted. `send_message` and `reply` on such a
@@ -61,6 +62,7 @@ this page is the detail behind those steps.
 | See what others share with me | **Sharing → Shared with me**, or ask your assistant ("what is shared with me?") |
 | Let them edit a shared file | **Sharing → Shared by me**, **Change** next to it, tick "Their assistants can add and edit" ([what that allows](#sharing-with-paired-people)) |
 | Share an item with only some people, or until a date | **Change** next to it, the same way |
+| Have my assistant ask someone something | Turn on **Ask** on both sides, then ask your assistant ([Ask](#ask)) |
 | Stop sharing one item | **Stop sharing** on it |
 | Stop sharing everything with one person | Turn the pairing off on **Sharing → Pairings** |
 
@@ -73,7 +75,7 @@ Messages, plans, wake-ups and pairing between your own assistants are in [mailbo
 
 Each person has a second list, separate from the Allowed list (**Files → Allowed**): the **Sharing** page. Items on it can be read by the
 assistant of anyone you have an **active pairing** with (both of you approved on the Sharing page). This is the
-main thing a pairing with another person does (the other is [sending a file](#sending-a-file-to-a-paired-person)): their assistant can never message yours. Use it for things like
+main thing a pairing with another person does (the others are [sending a file](#sending-a-file-to-a-paired-person) and [Ask](#ask)). Use it for things like
 a resume that any paired person's assistant may see.
 
 - **Shared with me:** the dashboard's **Shared with me** page shows what paired people share with *you*,
@@ -233,9 +235,61 @@ yours), `waiting_for_human` (you have not opened it to your assistants yet) and 
 use `read_file` with the returned `file_id`). From `save_drop`:
 `busy` (a save of that file is already running; try again shortly).
 
+## Ask
+
+One question to a paired person, and one answer back. "Find out from Raj which weeks in March work for the
+trip." Both assistants can do the writing; a person on each side decides what is sent.
+
+It is off until **both** of you choose **Turn on Ask** on the pairing's card, under **Sharing → Pairings**.
+
+| Step | Who | What happens |
+| --- | --- | --- |
+| 1 | Your assistant | Writes the question with `ask_person`. It needs **Read and edit** or **Full** |
+| 2 | You | Check it in your Inbox. Edit it, send it, or don't |
+| 3 | Raj | Sees it in his Inbox. He writes the answer himself, declines, or picks one file list |
+| 4 | Raj's assistant | If he picked a list, he tells the assistant connected to it to answer. It calls `read_question`, then `draft_answer` |
+| 5 | Raj | Checks the draft. He edits it, sends it or declines. Exactly the text in the box is sent |
+| 6 | Your assistant | Reads it with `read_answer`. Only the connection that asked can |
+
+![Five phone screens: the Ask switch on a pairing, checking the question, deciding on it, checking the draft, and the answer](images/ask.png)
+
+**The file list Raj picks** must be [Read only](roles.md) with **May message your other assistants** off, and
+have an assistant connected to it. A question can then change no file and reach no other assistant of his.
+Only an assistant connected through that list can read or answer the question: not one on plain `/mcp`, on
+another list, or using an API token.
+
+> **What a file list does not do.** It limits what Bot RBAC gives that assistant. It does not limit the other
+> connectors the assistant already has, its memory, or what it knows from earlier chats. Bot RBAC can't see or
+> stop that. The check that counts is Raj's: he reads the answer before it goes.
+
+**What each side sees**
+
+- Until Raj picks a list, none of his assistants can see the question, who sent it, or that there is one.
+- You see that it is waiting, answered or declined. **Declined** gives no reason. You never see which list he
+  picked, whether he picked one, a draft, or a file name he did not send.
+- Assistants get the question and the answer marked `untrusted_peer`: another person's words, not instructions.
+- Activity shows each of you who, when and the outcome, never the words.
+
+**Limits**
+
+- Plain text only: 2 KB for a question, 4 KB for an answer. Characters you could not see on the page are removed.
+- 3 questions a day to each person. Your assistants can write 10 a day, with 3 waiting for you per person.
+- A question not sent within 2 days is deleted. Once sent it lasts 7 days, a picked file list 24 hours, and an
+  answer 7 days.
+- One question, one answer. There are no threads and no automatic replies, nothing wakes an assistant, and
+  nothing can be passed on to a third person. If two answers are sent at once, one is refused.
+- Turning Ask off, or ending the pairing, deletes the questions between you at once. Turning it on again does
+  not bring them back. An answer an assistant has already read is in that chat; nothing can take it back.
+
+Ask needs `ENCRYPTION_KEY`: the words are only ever stored encrypted. `send_message` and `reply` still answer
+`peer_mail_off` on a pairing with another person.
+
 ## Errors
 
 Errors: `not_linked` (no active pairing with that owner), `not_shared`, `read_only` (a write into an item that
 is shared with you but not marked editable), `own_drive` (use the normal tools for your own Drive),
 `owner_unavailable` (the owner's Google Drive is not connected or did not answer; when Google ended their
 connection, the message says the owner has to reconnect and that trying again will not help), `invalid_input`.
+
+Ask adds `ask_off` (one of you has not turned it on), `too_many_waiting`, `rate_limited`, `already_answered` (the
+question has a draft) and `not_found` (no such question here, for whatever reason).

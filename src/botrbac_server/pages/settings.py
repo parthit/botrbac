@@ -282,6 +282,7 @@ def settings_pages(
             if ctx.drops is not None and any(x.get("status") == "active" for x in data["links"])
             else set()
         )
+        data["ask"] = await blocking(ctx.asks.switches, email) if ctx.asks is not None else {}
         return render(request, "bridge.html", tab="people", invite_code_max=INVITE_CODE_MAX, **data)
 
     async def settings_page(request: Request) -> Response:

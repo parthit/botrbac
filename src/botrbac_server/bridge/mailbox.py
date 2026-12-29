@@ -82,6 +82,9 @@ class Mailbox(
         # Called with (a, b) when two people stop being paired, so each person's Sharing
         # list stops naming the other: re-pairing later must not bring that access back.
         self.on_unpaired: Callable[[str, str], None] | None = None
+        # Called with (link_id, the two people) whenever a pairing of two people ends: its
+        # questions (asks.py) go with it.
+        self.on_link_ended: Callable[[str, tuple[str, str]], None] | None = None
 
     def _now(self) -> float:
         return float(self.clock())
