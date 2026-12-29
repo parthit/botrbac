@@ -491,6 +491,12 @@ cover that, from strongest to weakest:
   self-hosted server that has never sent a key. (Needs `ENCRYPTION_KEY` on the server; computers logged in
   before this pick up the key at their next token refresh. To move a computer to a server without a key
   afterwards, delete `policy_key` from `state.json` and `terminal_key.json` by hand.)
+- **Signed approvals.** "Just this time" ([asking you](terminal.md#asking-you-when-something-is-blocked)) is a
+  note the site signs for one exact call on one computer. The hook checks it like the role and uses it once, so
+  one written into botrbac's folder by hand does nothing. The answer itself is only as good as the terminal it
+  was given in: an agent that can run any program (`python3`, `npm`) could start the gateway and answer for you,
+  and so can a Claude Code `Elicitation` hook. That gets it one call at a time, each listed in the site's
+  Activity. It cannot change a role that way: that takes the signed-in click on the website.
 - **Pinned folder.** The hooks and the gateway are installed as `botrbac --home <absolute folder> …`, and
   `--home` wins over `BOTRBAC_HOME`, so an agent that starts a child with `BOTRBAC_HOME` pointing at a
   folder holding a policy it wrote does not change what the installed hook checks. Run `botrbac hooks
@@ -885,11 +891,13 @@ for you; anyone who reads the commit sees the site's address and the session id.
 | `POST /api/terminal/audit` | terminal access token, plus a signature once the terminal has a key | Up to 500 rows; tools seen; unguarded servers. Answers with the terminal's signed `checkpoint` |
 | `GET /api/terminal/checkpoint` | terminal access token | The terminal's latest signed checkpoint, or `null` |
 | `POST /api/terminal/vault/list`, `POST /api/terminal/vault/read` | terminal access token **and** a signature from the terminal's key | The [Vault](vault.md#from-a-computer-bot-rbac-terminal) for an agent behind the gateway: only items whose owner chose this computer |
+| `POST /api/terminal/requests`, `POST /api/terminal/requests/answer` | terminal access token **and** a signature from the terminal's key | A blocked call the person is asked about, and what they chose in the terminal (`once`, `no`, or `role`, which only marks it for the page to confirm). Answers with the state, and a signed approval once there is one |
+| `GET /terminal/requests/{id}`, `POST /terminal/requests/{id}/{once\|role\|no}` | signed-in owner, CSRF | The request's page and its three answers. The only place a request changes a role |
 | `GET /terminal/activity/checkpoints` | signed-in owner | Every terminal's checkpoint and chain state, as JSON |
 | `GET /terminal/activity/export?format=csv\|jsonl\|otlp` | signed-in owner | Activity as CSV, JSON lines or OTLP/JSON logs |
 | `POST /terminal/activity/webhook` | signed-in owner, CSRF | Set or remove the audit webhook (`url`, `include_commands`, `rotate`, `action=remove`) |
 
 Terminal tokens work only on `/api/terminal/*`, and `/mcp` refuses them. Every key this feature writes
-starts with `term:`; roles, terminals, tokens and revocations are signed like OAuth records. Each person's
+starts with `term:`; roles, terminals, tokens, revocations and requests are signed like OAuth records. Each person's
 terminal activity is kept for `TERMINAL_ACTIVITY_DAYS` (180), at most `TERMINAL_ACTIVITY_MAX_ROWS` (20,000)
 rows.

@@ -13,6 +13,7 @@ from ..inbox import (
     InboxItem,
     ReadMarks,
     ask_items,
+    command_items,
     drop_items,
     gather,
     mail_items,
@@ -55,6 +56,11 @@ def inbox_pages(kit: Kit) -> InboxPages:
             groups.append(peer_items(*peer_requests.inbox(email)))
         if ctx.asks is not None:
             groups.append(ask_items(ctx.asks.views(email)))
+        if ctx.terminal is not None:
+            blocked = ctx.terminal.requests
+            groups.append(
+                command_items(blocked.waiting(email), [r for r in blocked.all(email) if r.answer])
+            )
         if ctx.mailbox is not None:
             groups.append(pairing_items(ctx.mailbox.list_links(email)["links"]))
             groups.append(

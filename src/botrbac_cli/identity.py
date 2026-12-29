@@ -45,6 +45,9 @@ AUDIT_PATH = "/api/terminal/audit"
 # The Vault, for an agent on this computer (gateway.py). Signed like an audit upload.
 VAULT_LIST_PATH = "/api/terminal/vault/list"
 VAULT_READ_PATH = "/api/terminal/vault/read"
+# Asking the person about a blocked call, and passing on what they answered (approvals.py).
+REQUEST_PATH = "/api/terminal/requests"
+ANSWER_PATH = "/api/terminal/requests/answer"
 WINDOW = 300  # seconds a signature is good for, either side of the server's clock
 SIGNATURE = "x-botrbac-signature"
 KEY_ID = "x-botrbac-key-id"

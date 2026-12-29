@@ -212,6 +212,14 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
             "tool_roles",
             lambda: _picked(ctx.terminal.roles.all(email), "id", "name", "description"),
         )
+        part(
+            "blocked_calls_asked_about",
+            lambda: _picked(
+                ctx.terminal.requests.all(email),
+                *("id", "terminal", "agent", "tool", "programs", "created_at"),
+                *("answer", "answered_at", "answered_in", "role_name", "added"),
+            ),
+        )
     part(
         "access_requests",
         lambda: _picked(

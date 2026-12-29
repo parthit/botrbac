@@ -10,9 +10,10 @@ var MESSAGES = {
   peer: "Someone you are paired with is asking you for something",
   drop: "Someone you are paired with sent you a file",
   ask: "Someone you are paired with asked you something, or answered",
-  askme: "An assistant wrote something for you to check"
+  askme: "An assistant wrote something for you to check",
+  command: "An agent on your computer asks to do something its role blocks"
 };
-var ITEM = /^(request|peer|drop|ask|askme):[A-Za-z0-9_-]{1,64}$/;
+var ITEM = /^(request|peer|drop|ask|askme|command):[A-Za-z0-9_-]{1,64}$/;
 
 // One more waits: add it to the number the last page left (ui.js), which the next page
 // opened sets right. The number is all the "badge" cache holds.

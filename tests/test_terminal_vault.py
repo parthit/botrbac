@@ -65,7 +65,7 @@ async def test_an_agent_on_a_computer_reads_what_the_computer_was_chosen_for(
     gateway = Gateway(policy.Enforcer(), queue, agent="claude-code", api=api)
 
     # Look only, the role a new computer has, carries neither tool.
-    assert gateway.visible_tools() == []
+    assert [t.name for t in gateway.visible_tools()] == ["botrbac__ask_permission"]
     blocked = await gateway.call("botrbac__vault_read", {"item_id": item_id, "reason": "ci"})
     assert blocked.isError and "Blocked by Bot RBAC" in blocked.content[0].text
 
@@ -74,6 +74,7 @@ async def test_an_agent_on_a_computer_reads_what_the_computer_was_chosen_for(
     assert [t.name for t in gateway.visible_tools()] == [
         "botrbac__vault_list",
         "botrbac__vault_read",
+        "botrbac__ask_permission",
     ]
     # The role allows the tools; the item still does not name this computer.
     listed = await gateway.call("botrbac__vault_list", {})

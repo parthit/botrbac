@@ -300,11 +300,15 @@ def shared(email: str, n: str) -> Rows:
         "term:chain:*": [(f"term:chain:{email}", "hash", f"{term}={{}}")],
         "term:chainlink:*": [(f"term:chainlink:{email}:{term}:1", s, "abc")],
         "term:seen:*": [(f"term:seen:{email}:ev1", s, "1")],
+        "term:answered:*": [
+            (f"term:answered:{email}:p_1", s, "{}"),
+            (f"term:answered:{email}:p_1:collected", s, "1"),
+        ],
         "term:activity:*": [(f"term:activity:{email}", "list", '{"command": "ls ~/theirs"}')],
         "term:denies:*": [(f"term:denies:{email}", "list", "{}")],
         **{
             f"term:{kind}:*": [(f"term:{kind}:{email}", "hash", "a=1")]
-            for kind in ("revoked", "roles", "settings", "tools")
+            for kind in ("requests", "revoked", "roles", "settings", "tools")
         },
         **{
             f"term:{kind}:*": [(f"term:{kind}:{email}", s, "1")]

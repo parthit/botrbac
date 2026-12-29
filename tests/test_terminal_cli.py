@@ -452,7 +452,7 @@ async def test_gateway_over_stdio(botrbac_home) -> None:
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
         tools = await session.list_tools()
-        assert [t.name for t in tools.tools] == ["github__get_issue"]
+        assert [t.name for t in tools.tools] == ["botrbac__ask_permission", "github__get_issue"]
         result = await session.call_tool("github__get_issue", {"number": 3})
         assert "issue 3" in result.content[0].text
         denied = await session.call_tool("github__delete_repo", {"name": "x"})
@@ -479,7 +479,7 @@ async def test_gateway_starts_and_says_why_when_its_list_is_damaged(botrbac_home
         ):
             await session.initialize()
             tools = await session.list_tools()
-    assert [t.name for t in tools.tools] == ["botrbac__vault_list"]
+    assert [t.name for t in tools.tools] == ["botrbac__vault_list", "botrbac__ask_permission"]
     assert "config.json" in log.read_text() and "Traceback" not in log.read_text()
 
 
@@ -502,7 +502,7 @@ async def test_one_bad_entry_does_not_stop_the_other_servers(botrbac_home, tmp_p
         ):
             await session.initialize()
             tools = await session.list_tools()
-    assert [t.name for t in tools.tools] == ["github__get_issue"]
+    assert [t.name for t in tools.tools] == ["botrbac__ask_permission", "github__get_issue"]
     said = log.read_text()
     assert "its server 'empty' is not an object" in said
     assert "the args of its server 'args' are not a list" in said

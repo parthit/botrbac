@@ -219,6 +219,18 @@ class Api:
         content = json.dumps(body, separators=(",", ":")).encode()
         return self._call("POST", identity.VAULT_READ_PATH, sign=content)
 
+    def request_permission(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Tell the website about a blocked call the person is asked about, or look up how
+        far it got: sent again with the same id it is the same request."""
+        content = json.dumps(body, separators=(",", ":")).encode()
+        return self._call("POST", identity.REQUEST_PATH, sign=content)
+
+    def answer_permission(self, request_id: str, answer: str) -> dict[str, Any]:
+        """What the person chose in the terminal: `once`, `role` or `no`."""
+        body = {"id": request_id, "answer": answer}
+        content = json.dumps(body, separators=(",", ":")).encode()
+        return self._call("POST", identity.ANSWER_PATH, sign=content)
+
     def checkpoint(self) -> dict[str, Any]:
         """The website's signed checkpoint of this terminal's chain (chain.py)."""
         return self._call("GET", "/api/terminal/checkpoint")

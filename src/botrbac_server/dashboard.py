@@ -230,6 +230,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                     counts.start_soon(add, peer_requests.pending_count, actor)
                 if ctx.asks is not None and actor:
                     counts.start_soon(add, ctx.asks.waiting_count, actor)
+                if ctx.terminal is not None and actor:
+                    counts.start_soon(add, ctx.terminal.requests.waiting_count, actor)
             request.state.pending_count = sum(waiting)
 
         async def reconsent() -> None:

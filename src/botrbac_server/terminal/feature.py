@@ -26,7 +26,7 @@ from starlette.routing import Route
 
 from botrbac_cli import __version__, chain, sealing, signing, versions
 from botrbac_cli.api import DEFAULT_SERVER
-from botrbac_cli.identity import VAULT_LIST_PATH, VAULT_READ_PATH
+from botrbac_cli.identity import ANSWER_PATH, REQUEST_PATH, VAULT_LIST_PATH, VAULT_READ_PATH
 from botrbac_cli.patterns import allows
 from botrbac_cli.patterns import validate as validate_pattern
 from botrbac_cli.patterns import validate_all as validate_patterns
@@ -39,6 +39,8 @@ from ..ratelimit import allow, ip_identity
 from ..untrusted import safe_labels
 from . import backtest, identity, present
 from . import export as otlp_export
+from .approval_pages import approval_routes
+from .approvals import ANSWERS, CommandRequest, CommandRequests, RequestError
 from .coverage import clean_coverage, unhooked
 from .device import DeviceError, Terminal, Terminals, normalize_user_code
 from .ingest import (
@@ -123,6 +125,8 @@ REFRESH_LIMIT = 30
 MAX_BODY = 2 * 1024 * 1024
 # A Vault request is an id, a reason and an agent's name.
 VAULT_BODY = 4096
+# A blocked call: ids, program names, and the command when it is recorded, sealed.
+REQUEST_BODY = 64 * 1024
 _AGENT_NAME = re.compile(r"[^A-Za-z0-9 _.-]")
 MAX_UNGUARDED = 50
 # Activity links that narrow the page to one thing by its id: one prompt, one agent
@@ -338,8 +342,11 @@ class TerminalFeature:
     # The Vault (item_vault.ItemVault), where the deployment has one. A computer reads
     # only the items its owner chose it for (docs/vault.md).
     item_vault: Any = None
+    # Tells a person's browsers about an Inbox item (webpush.py): (address, item key).
+    notify: Callable[[str, str], Any] | None = None
     roles: TerminalRoles = field(init=False)
     terminals: Terminals = field(init=False)
+    requests: CommandRequests = field(init=False)
     activity: TerminalActivity = field(init=False)
     webhook: AuditWebhook = field(init=False)
 
@@ -352,6 +359,7 @@ class TerminalFeature:
         )
         self.roles = TerminalRoles(self.store)
         self.terminals = Terminals(self.store, self.roles, self.signed_in)
+        self.requests = CommandRequests(self.store, self.roles, self.terminals)
         self.activity = TerminalActivity(
             self.store,
             retention_days=self.activity_days,
@@ -400,6 +408,68 @@ class TerminalFeature:
             # policy cache on the computer blocks every tool instead of widening a role.
             body["signature"] = signing.sign(self._signing_key, body)
         return body
+
+    # ---- blocked calls the person is asked about (approvals.py) -----------------
+
+    def request_body(self, terminal: Terminal, asked: CommandRequest) -> dict[str, Any]:
+        """What the computer is told about its request: the question's facts while it is
+        open, then the answer. An approval for one call is signed like a policy."""
+        base = (self.base_url or "").rstrip("/")
+        body: dict[str, Any] = {
+            "status": "pending",
+            "url": f"{base}/terminal/requests/{asked.id}",
+            "wants_role": asked.wants_role,
+        }
+        if asked.answer == "no":
+            body["status"] = "denied"
+        elif asked.answer == "role":
+            body.update(status="role", role_name=asked.role_name)
+        elif asked.answer == "once":
+            until = self.requests.collect(terminal.email, asked)
+            if until is None:
+                body["status"] = "expired"
+                return body
+            grant: dict[str, Any] = {
+                "kind": "once",
+                "request": asked.id,
+                "terminal": terminal.id,
+                "digest": asked.digest,
+                "expires_at": until,
+            }
+            if self._signing_key is not None:
+                grant["signature"] = signing.sign(self._signing_key, grant)
+            left = max(1, round((until - time.time()) / 60))
+            body.update(status="once", grant=grant, minutes=left)
+        elif self.requests.expired(asked):
+            body["status"] = "expired"
+        else:
+            plan = self.requests.plan(terminal.email, asked)
+            if plan is not None:
+                body.update(
+                    role_name=plan.role.name, add=plan.add, copies=plan.copies, others=plan.others
+                )
+        return body
+
+    def terminal_answer(self, terminal: Terminal, data: dict[str, Any]) -> dict[str, Any]:
+        """What the person chose in the terminal. It never changes a role."""
+        request_id, answer = str(data.get("id") or ""), str(data.get("answer") or "")
+        asked = self.requests.get(terminal.email, request_id)
+        if asked is None or asked.terminal_id != terminal.id or answer not in ANSWERS:
+            raise RequestError("invalid_request")
+        if answer == "role":
+            return self.request_body(terminal, self.requests.wish(terminal.email, request_id))
+        done = self.requests.answer(terminal.email, request_id, answer, "terminal")
+        audit_owner(f"command_{answer}", computer=terminal.name, tool=done.tool, via="terminal")
+        return self.request_body(terminal, done)
+
+    def request_command(self, asked: CommandRequest) -> str | None:
+        """The blocked call's text for its owner, or None when it was not recorded."""
+        if not asked.command or self._command_key is None:
+            return None
+        try:
+            return sealing.open_sealed(self._command_key, asked.id, asked.command)
+        except sealing.SealError:
+            return None
 
     def command_key_for(self, email: str) -> Any:
         """The key that opens this person's sealed commands, while recording is on."""
@@ -683,16 +753,11 @@ class TerminalFeature:
             body = await _run(self.checkpoint_for, terminal.email, terminal.id)
             return JSONResponse({"checkpoint": body}, headers={"cache-control": "no-store"})
 
-        async def vault(request: Request) -> Response:
-            """vault_list and vault_read for an agent on this computer (the CLI's
-            gateway calls this). Signed with the computer's own key, so a copied access
-            token alone reads nothing."""
-            terminal = await caller(request)
-            if isinstance(terminal, Response):
-                return terminal
-            if self.item_vault is None:
-                return JSONResponse({"error": "vault_unavailable"}, status_code=404)
-            raw = await _read_capped(request, VAULT_BODY)
+        async def signed_json(
+            request: Request, terminal: Terminal, limit: int
+        ) -> dict[str, Any] | Response:
+            """The JSON object a computer signed with its own key, or the refusal."""
+            raw = await _read_capped(request, limit)
             if raw is None:
                 return JSONResponse({"error": "too_large"}, status_code=413)
             public_key = await _run(self.terminals.public_key, terminal.id)
@@ -718,6 +783,51 @@ class TerminalFeature:
                 data = None
             if not isinstance(data, dict):
                 return JSONResponse({"error": "invalid_request"}, status_code=400)
+            return data
+
+        async def permission(request: Request) -> Response:
+            """A blocked call the person is asked about, and what they chose in the
+            terminal (terminal/approvals.py). Signed with the computer's own key."""
+            terminal = await caller(request)
+            if isinstance(terminal, Response):
+                return terminal
+            data = await signed_json(request, terminal, REQUEST_BODY)
+            if isinstance(data, Response):
+                return data
+            answering = request.url.path == ANSWER_PATH
+
+            def work() -> dict[str, Any]:
+                actor = current_actor.set(terminal.email)
+                try:
+                    if answering:
+                        return self.terminal_answer(terminal, data)
+                    asked, new = self.requests.ask(terminal, data)
+                    if new and data.get("terminal") is not True and self.notify is not None:
+                        # The agent's program cannot ask in the terminal.
+                        self.notify(terminal.email, f"command:{asked.id}")
+                    return self.request_body(terminal, asked)
+                finally:
+                    current_actor.reset(actor)
+
+            try:
+                body = await _run(work)
+            except RequestError as exc:
+                status = 400 if exc.code == "invalid_request" else 409
+                return JSONResponse({"error": exc.code}, status_code=status)
+            return JSONResponse(body, headers={"cache-control": "no-store"})
+
+        async def vault(request: Request) -> Response:
+            """vault_list and vault_read for an agent on this computer (the CLI's
+            gateway calls this). Signed with the computer's own key, so a copied access
+            token alone reads nothing."""
+            terminal = await caller(request)
+            if isinstance(terminal, Response):
+                return terminal
+            if self.item_vault is None:
+                return JSONResponse({"error": "vault_unavailable"}, status_code=404)
+            data = await signed_json(request, terminal, VAULT_BODY)
+            if isinstance(data, Response):
+                return data
             reading = request.url.path == VAULT_READ_PATH
 
             def caller_now() -> Caller | None:
@@ -811,6 +921,8 @@ class TerminalFeature:
             Route("/api/terminal/checkpoint", checkpoint, methods=["GET"]),
             Route(VAULT_LIST_PATH, vault, methods=["POST"]),
             Route(VAULT_READ_PATH, vault, methods=["POST"]),
+            Route(REQUEST_PATH, permission, methods=["POST"]),
+            Route(ANSWER_PATH, permission, methods=["POST"]),
         ]
 
     def page_routes(self, kit: Kit) -> list[Route]:
@@ -1452,6 +1564,7 @@ class TerminalFeature:
         own = kit.owner_only
         csrf = kit.csrf_protected
         return [
+            *approval_routes(self, kit),
             Route("/terminal", own(overview), methods=["GET"]),
             Route("/device", own(device_page), methods=["GET"]),
             Route("/device/{action:str}", csrf(device_decide), methods=["POST"]),

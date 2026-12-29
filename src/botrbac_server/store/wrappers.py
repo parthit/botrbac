@@ -206,6 +206,9 @@ _SIGNED_PREFIXES = (
     "term:at:",
     "term:rt:",
     "term:revoked:",
+    # A blocked call the person is asked about, and their answer (terminal/approvals.py).
+    "term:requests:",
+    "term:answered:",
     # Whether commands are recorded: a store writer must not be able to switch it on.
     "term:settings:",
     # Where audit rows are posted, and whether commands go with them.
@@ -266,6 +269,8 @@ _NEVER_UNSIGNED_PREFIXES = (
     "bridge:attdl:",
     "bridge:passed:",
     "bridge:ask:",
+    "term:requests:",
+    "term:answered:",
     "items:",
 )
 

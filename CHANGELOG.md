@@ -17,6 +17,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
   the question before it goes. They write the answer themselves, or pick one Read only file list and check what their
   assistant drafts from it. Off until both of you turn it on, under Sharing, Pairings
   ([docs/sharing.md](docs/sharing.md#ask)).
+- **Terminal: answer when something is blocked.** The agent can ask you in the terminal about a call its role blocks:
+  allow it just this time, add it to the role, or say no. "Add to role" takes one click on the website; for a built-in
+  role it makes your own copy for that computer. An agent that cannot ask there gives you a link, and the request
+  waits in your Inbox. Update botrbac on the computer to get it
+  ([docs/terminal.md](docs/terminal.md#asking-you-when-something-is-blocked)).
 
 ### Upgrading
 

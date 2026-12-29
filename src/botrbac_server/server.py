@@ -1772,6 +1772,7 @@ def build_app(
         install_ref=settings.install_ref,
         install_from_pypi=settings.terminal_install_from_pypi,
         item_vault=item_vault,
+        notify=pusher.notify if pusher is not None else None,
     )
     # Only while ENCRYPTION_KEY_PREVIOUS names an old key.
     rotation = (

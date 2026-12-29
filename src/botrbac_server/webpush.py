@@ -88,7 +88,7 @@ MAX_ENDPOINT = 2048
 RECORD_SIZE = 4096
 
 # The kinds of item. What each says on the lock screen is fixed in templates/sw.js.
-_ITEM = re.compile(r"(request|peer|drop|ask|askme):[A-Za-z0-9_-]{1,64}")
+_ITEM = re.compile(r"(request|peer|drop|ask|askme|command):[A-Za-z0-9_-]{1,64}")
 _B64URL = re.compile(r"[A-Za-z0-9_-]+")
 
 
