@@ -18,6 +18,18 @@
 {% else %}
 <p class="muted lead">Your assistants can read only mail under the labels you <b>Allow</b> here, and only if you turn <b>Gmail</b> on for them under <a href="/connections#assistants">Connections</a>. Mail in spam or trash stays closed. Bot RBAC never sends, labels or deletes mail.{% if mailbox %} Account: <b>{{ mailbox }}</b>.{% endif %}</p>
 
+{% if ended %}
+<div class="card" id="gmail-ended">
+  <p>Google ended this connection, so your assistants can’t reach Gmail until you reconnect. The labels you allowed are kept.</p>
+  <form method="post" action="/connect/gmail">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="/files?tab=gmail">
+    {% if gmail_drafts %}<input type="hidden" name="drafts" value="on">{% endif %}
+    <button class="primary" type="submit">Reconnect Gmail</button>
+  </form>
+</div>
+{% endif %}
+
 <h2>Allowed{% if allowed %} <span class="count neutral">{{ allowed | length }}</span>{% endif %}</h2>
 {% if allowed %}
 <table class="cards" data-list>

@@ -432,7 +432,7 @@ class NotionService:
                 "error": "notion_reconnect",
                 "message": (
                     "Notion no longer accepts this connection. Ask your human to choose "
-                    f"Connect Notion again at {self._settings_url()}."
+                    f"Pick pages in Notion at {self._settings_url()}."
                 ),
             }
         )
@@ -715,8 +715,8 @@ class NotionService:
                     "Notion refused to create a page. Nothing was changed. Tell your human: "
                     "Bot RBAC's Notion connection can read but not add pages. Whoever set up "
                     "the connection in Notion (Developer connections, Capabilities) has to "
-                    "turn on 'Insert content', and then your human chooses Connect Notion "
-                    f"again at {self._settings_url()}. It also happens when your human's own "
+                    "turn on 'Insert content', and then your human chooses Pick pages in "
+                    f"Notion at {self._settings_url()}. It also happens when your human's own "
                     "Notion account can view that page but not edit it."
                 ),
             }

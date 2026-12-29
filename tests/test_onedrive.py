@@ -815,6 +815,8 @@ def test_a_revoked_connection_asks_to_reconnect(allowed, drive, ms_oauth) -> Non
     ms_oauth.refresh = no_refresh
     out = result(allowed, "onedrive_read_file", file_id=ESSAY)
     assert out["structuredContent"]["error"] == "onedrive_reconnect"
+    page = allowed.get("/files?tab=onedrive").text
+    assert 'id="onedrive-ended"' in page and ">Reconnect OneDrive</button>" in page
 
 
 def test_another_persons_onedrive_is_separate(app, allowed) -> None:
@@ -1301,10 +1303,12 @@ def test_a_read_only_connection_reads_but_never_writes(c, drive, ms_oauth) -> No
     assert drive.writes() == []
     page = c.get("/files?tab=onedrive").text
     assert 'id="onedrive-read-only"' in page
+    assert 'id="onedrive-reconnect"' in c.get("/connections").text
     # Reconnecting with editing approved keeps the list and allows writing.
     ms_oauth.scopes = ("Files.ReadWrite", "User.Read", "offline_access")
     connect(c)
     assert 'id="onedrive-read-only"' not in c.get("/files?tab=onedrive").text
+    assert 'id="onedrive-reconnect"' not in c.get("/connections").text
     out = write(c, "onedrive_update_file", file_id=ESSAY, content_text="x")
     assert not out["isError"]
 

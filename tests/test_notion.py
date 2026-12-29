@@ -857,6 +857,13 @@ def test_reconnecting_keeps_the_list_only_for_the_same_workspace(
     assert memstore.hgetall(f"{KEY_PREFIX}{NOTION_ALLOWLIST_KEY}") == {}
 
 
+def test_the_card_offers_notions_screen_again_while_connected(allowed) -> None:
+    page = allowed.get("/connections").text
+    card = page.split('id="connection-notion"')[1].split("</article>")[0]
+    assert "Pick pages in Notion" in card and 'action="/connect/notion"' in card
+    assert card.index("different workspace clears") < card.index(">Pick pages in Notion<")
+
+
 def test_tool_closes_its_notion_client(allowed, monkeypatch) -> None:
     closed = []
     monkeypatch.setattr(FakeNotionApi, "close", lambda self: closed.append(1), raising=False)
@@ -1851,7 +1858,10 @@ def test_a_connection_without_insert_content_says_what_to_change(allowed, notion
     payload = out["structuredContent"]
     assert payload["error"] == "notion_cannot_create"
     assert "Insert content" in payload["message"]
-    assert "Connect Notion" in payload["message"] and "/connections#services" in payload["message"]
+    assert (
+        "Pick pages in Notion" in payload["message"]
+        and "/connections#services" in payload["message"]
+    )
     assert notion.created == []
     # Asked once, not retried, and no reconnect or refresh was started on its own.
     assert [call for call in notion.calls if call[0] == "create"] == [("create", TOP)]

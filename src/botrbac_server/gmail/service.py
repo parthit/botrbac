@@ -215,7 +215,7 @@ class GmailService:
                 "error": "gmail_reconnect",
                 "message": (
                     "Google no longer accepts this Gmail connection. Ask your human to "
-                    f"choose Connect Gmail again at {self._settings_url()}."
+                    f"choose Reconnect Gmail at {self._files_url()}."
                 ),
             }
         )

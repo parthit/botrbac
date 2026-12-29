@@ -18,6 +18,14 @@ lists everything you have to do yourself. How to move a copy to a release is in
   assistant drafts from it. Off until both of you turn it on, under Sharing, Pairings
   ([docs/sharing.md](docs/sharing.md#ask)).
 
+### Fixed
+
+- X can be reconnected without disconnecting it first. When the connection lacks a permission this server offers,
+  **Reconnect X** shows on its Connections card and on Files, X. The same account keeps its allowed list and action
+  settings; the page warns that a different account clears them ([docs/twitter.md](docs/twitter.md#reconnecting-x)).
+- The Connections cards for Notion and OneDrive offer the same (**Pick pages in Notion**, **Reconnect OneDrive**), and
+  Files offers a reconnect button when X, Microsoft or Google has ended the X, OneDrive or Gmail connection.
+
 ### Upgrading
 
 - If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).

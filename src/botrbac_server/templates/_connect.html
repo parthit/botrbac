@@ -31,6 +31,48 @@
 </form>
 {%- endmacro %}
 
+{#- What reconnecting X keeps, and what another account clears: said before the button is
+    pressed, on Connections and on Files. The callback is pages/twitter.py. -#}
+{% macro x_reconnect(missing, account, next, ended=False) -%}
+{% if ended %}<p>X ended this connection, so your assistants can’t reach X until you reconnect.</p>
+{% else %}<p>X hasn’t let Bot RBAC {{ missing[:-1] | join(", ") }}{% if missing | length > 1 %} or {% endif %}{{ missing[-1] }} yet. Reconnect to approve it on X’s screen. You don’t need to disconnect first.</p>{% endif %}
+<p class="small">Reconnecting {% if account %}<b>@{{ account }}</b>{% else %}the same X account{% endif %} keeps what you allowed and what assistants may do; anything new stays off until you tick it on Files, X. <b>Connecting a different X account clears your allowed list</b> and sets assistants back to reading only, so check which account X’s screen shows.</p>
+<form class="actions" method="post" action="/connect/twitter" id="twitter-reconnect-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <button class="primary" type="submit">Reconnect X</button>
+</form>
+{%- endmacro %}
+
+{#- Asking a connected service for more, without disconnecting it first. -#}
+{% macro more_access(row, next) -%}
+{% set key = row.connection.key %}
+{% if key == "twitter" and row.missing %}
+<div class="reconnect" id="twitter-reconnect">{{ x_reconnect(row.missing, row.account, next) }}</div>
+{% elif key == "notion" %}
+{#- Notion has no list of what it granted, so its button is always here. -#}
+<div class="reconnect" id="notion-reconnect">
+<p class="small">To share other pages, or approve a new permission, open Notion’s screen again. The same workspace keeps your allowed pages; <b>a different workspace clears them</b>.</p>
+<form class="actions" method="post" action="/connect/notion">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <button type="submit">Pick pages in Notion</button>
+</form>
+</div>
+{% elif key == "onedrive" and row.missing %}
+<div class="reconnect" id="onedrive-reconnect">
+<p class="small">Connected for reading only. To let assistants that may edit add and change files, reconnect and approve editing. The same Microsoft account keeps your allowed list; <b>a different one clears it</b>.</p>
+<form class="actions" method="post" action="/connect/onedrive">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <button type="submit">Reconnect OneDrive</button>
+</form>
+</div>
+{% elif key == "gmail" and row.missing %}
+<p class="small" id="gmail-more">Assistants can’t write drafts. <a href="/files?tab=gmail#gmail-drafts">Let them on Files, Gmail</a></p>
+{% endif %}
+{%- endmacro %}
+
 {% macro service_card(row, next) -%}
 {% set conn = row.connection %}
 <article class="card" id="connection-{{ conn.key }}">
@@ -50,6 +92,6 @@
     <button class="primary" type="submit">Reconnect {{ conn.name }}</button>
   </form>
   {% endif %}
-  {% if row.connected %}{{ disconnect_form(row) }}{% else %}{{ connect_form(row, next) }}{% endif %}
+  {% if row.connected %}{{ more_access(row, next) }}{{ disconnect_form(row) }}{% else %}{{ connect_form(row, next) }}{% endif %}
 </article>
 {%- endmacro %}
