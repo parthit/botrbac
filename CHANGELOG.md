@@ -11,25 +11,17 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Upgrading
+
+- If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).
+  The same goes for your own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
+
 ### Added
 
 - **Ask.** Your assistant can put one question to a person you are paired with, and read their one answer. You check
   the question before it goes. They write the answer themselves, or pick one Read only file list and check what their
   assistant drafts from it. Off until both of you turn it on, under Sharing, Pairings
   ([docs/sharing.md](docs/sharing.md#ask)).
-
-### Fixed
-
-- X can be reconnected without disconnecting it first. When the connection lacks a permission this server offers,
-  **Reconnect X** shows on its Connections card and on Files, X. The same account keeps its allowed list and action
-  settings; the page warns that a different account clears them ([docs/twitter.md](docs/twitter.md#reconnecting-x)).
-- The Connections cards for Notion and OneDrive offer the same (**Pick pages in Notion**, **Reconnect OneDrive**), and
-  Files offers a reconnect button when X, Microsoft or Google has ended the X, OneDrive or Gmail connection.
-
-### Upgrading
-
-- If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).
-  The same goes for your own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
 
 ### Changed
 
@@ -45,9 +37,21 @@ lists everything you have to do yourself. How to move a copy to a release is in
   writes, and a command hidden after a comment or a heredoc with a quote in it. A `cmd/` role reads `builtin` and these
   redirects the same way.
 - A mailbox subject from another assistant is cleaned of invisible and text-reversing characters, as names already were.
+- Terminal: Protected files also covers links inside a tar or zip archive, and names in it that lead out of the folder
+  it is unpacked into.
+- Terminal: with a `cmd/` role, a command can no longer set or clear `BOTRBAC_SESSION`, or start an agent without it,
+  so what it starts keeps the role of `botrbac run --role`. `unset` takes plain names only, written out one by one.
+  **Update botrbac on each computer.**
+- Dashboard pages no longer allow inline styles, except the ones that open Google's file picker.
+- A file's download link is refused when the server has no way to check what its reader may open now.
 
 ### Fixed
 
+- X can be reconnected without disconnecting it first. When the connection lacks a permission this server offers,
+  **Reconnect X** shows on its Connections card and on Files, X. The same account keeps its allowed list and action
+  settings; the page warns that a different account clears them ([docs/twitter.md](docs/twitter.md#reconnecting-x)).
+- The Connections cards for Notion and OneDrive offer the same (**Pick pages in Notion**, **Reconnect OneDrive**), and
+  Files offers a reconnect button when X, Microsoft or Google has ended the X, OneDrive or Gmail connection.
 - Two changes made at the same moment no longer undo each other: API keys, an assistant's hours and its settings in a
   pairing, a file list's audience, X follows, a request's description, shared notes and a computer's login. This also
   holds for the first hours or note, when nothing was saved yet.
@@ -59,15 +63,6 @@ lists everything you have to do yourself. How to move a copy to a release is in
   that it was made, not that it failed.
 - X: a list of posts cut to `max_results` says so (`truncated`).
 - Gmail: `gmail_list_allowed` names only tools the assistant has.
-
-### Security
-
-- Terminal: Protected files also covers links inside a tar or zip archive, and names in it that lead out of the folder
-  it is unpacked into.
-- Terminal: with a `cmd/` role, a command can no longer set or clear `BOTRBAC_SESSION`, or start an agent without it,
-  so what it starts keeps the role of `botrbac run --role`. **Update botrbac on each computer.**
-- Dashboard pages no longer allow inline styles, except the ones that open Google's file picker.
-- A file's download link is refused when the server has no way to check what its reader may open now.
 
 ## [0.5.0] - 2026-12-27
 
