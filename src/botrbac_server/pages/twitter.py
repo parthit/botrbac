@@ -12,6 +12,7 @@ import secrets
 from concurrent.futures import wait
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlencode
 
 from itsdangerous import BadSignature
 from starlette.requests import Request
@@ -225,7 +226,9 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         return RedirectResponse("/connections#services", status_code=303)
 
     async def twitter_files(request: Request) -> Response:
-        """Files, X: what assistants may read, and the account's own lists."""
+        """Files, X: what assistants may read, and the account's own lists. `q`
+        narrows what is allowed, from the stored list alone: a search never calls X."""
+        query = (request.query_params.get("q") or "").strip()[:200]
 
         def gather() -> dict[str, Any]:
             # The allowlist is read while the connection is read and X answers; the
@@ -245,7 +248,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                     # X refuses the stored connection, so only connecting again helps.
                     "ended": False,
                 }
-                if record is not None:
+                if record is not None and not query:
                     try:
                         out["own_lists"] = ctx.twitter.owned_lists(
                             record=record, allowed_ids=lambda: set(listed.result())
@@ -260,10 +263,11 @@ def twitter_pages(kit: Kit) -> TwitterPages:
             finally:
                 wait([listed])
             out["allowed"] = sorted(listed.result().values(), key=lambda e: e.name.lower())
+            out["shown"] = [e for e in out["allowed"] if query.casefold() in e.name.casefold()]
             return out
 
         data = await blocking(gather)
-        return render(request, "twitter.html", next=BACK, **data)
+        return render(request, "twitter.html", next=BACK, query=query, **data)
 
     async def twitter_allow(request: Request, form: dict[str, str]) -> Response:
         if ctx.twitter is None:
@@ -291,11 +295,14 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         if ctx.twitter is None:
             return refused(request, 404, "X is not set up on this server.")
         entry = await blocking(ctx.twitter.remove, form.get("source", ""))
+        # Removing from search results goes back to the same search.
+        query = (form.get("q") or "").strip()[:200]
+        back = f"{BACK}&{urlencode({'q': query})}" if query else BACK
         if entry is None:
-            return action_done(request, "ok", "That was not allowed.", BACK, changed=False)
+            return action_done(request, "ok", "That was not allowed.", back, changed=False)
         audit_owner("twitter_remove", source=entry.id, name=entry.name)
         return action_done(
-            request, "ok", f"Removed “{entry.name}”. Assistants can no longer read it.", BACK
+            request, "ok", f"Removed “{entry.name}”. Assistants can no longer read it.", back
         )
 
     async def twitter_actions(request: Request, form: dict[str, str]) -> Response:
