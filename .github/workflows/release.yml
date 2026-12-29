@@ -95,7 +95,7 @@ jobs:
       # In a clean environment outside the checkout, so the installed package is what runs:
       # `botrbac --version` and the rest of the command alone, then `botrbac[server]` and
       # `botrbac serve`. The "Install" jobs of ci.yml (under Checks) run the same script on
-      # every supported Python, on Linux and macOS.
+      # every supported Python, on Linux; macos.yml runs it on a Mac.
       - name: Install the wheel in a clean environment and run it
         run: scripts/smoke-install "dist/botrbac-$VERSION-py3-none-any.whl" 3.12
 
