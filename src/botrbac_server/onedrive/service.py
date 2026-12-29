@@ -208,6 +208,9 @@ class OneDriveService:
     def _settings_url(self) -> str:
         return f"{self.base_url}/connections#services" if self.base_url else "Connections"
 
+    def _files_url(self) -> str:
+        return f"{self.base_url}/files?tab=onedrive" if self.base_url else "Files, OneDrive"
+
     def _not_connected(self) -> PayloadToolError:
         return PayloadToolError(
             {
@@ -225,7 +228,7 @@ class OneDriveService:
                 "error": "onedrive_reconnect",
                 "message": (
                     "Microsoft no longer accepts this OneDrive connection. Ask your human to "
-                    f"choose Connect OneDrive again at {self._settings_url()}."
+                    f"choose Reconnect OneDrive at {self._files_url()}."
                 ),
             }
         )
@@ -687,7 +690,7 @@ class OneDriveService:
                 "error": "onedrive_read_only",
                 "message": (
                     "OneDrive is connected for reading only. Ask your human to choose "
-                    f"Connect OneDrive again at {self._settings_url()} and approve editing. "
+                    f"Reconnect OneDrive at {self._files_url()} and approve editing. "
                     "Their allowed list is kept."
                 ),
             }

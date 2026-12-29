@@ -622,6 +622,7 @@ def connection_pages(
                 "allowed": allowed,
                 "listing": {"folder": None, "up": None, "items": []},
                 "onedrive_error": None,
+                "ended": False,
                 "picking": picking,
             }
             if record is None:
@@ -632,6 +633,7 @@ def connection_pages(
                 )
             except PayloadToolError as exc:
                 out["onedrive_error"] = for_owner(exc, "Microsoft refused.")
+                out["ended"] = exc.payload.get("error") == "onedrive_reconnect"
             except OneDriveApiError:
                 out["onedrive_error"] = "OneDrive didn’t answer. Reload the page in a minute."
             return out

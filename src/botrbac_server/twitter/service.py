@@ -198,10 +198,11 @@ class TwitterActions:
                 out[action.key] = False if saved else action.default
         return out
 
-    def write_down(self) -> None:
+    def write_down(self, saved: bool = False) -> None:
         """Every action's current choice as a field, before a connection is saved that
-        says they were written down."""
-        self.set(self.chosen())
+        says they were written down. `saved` is as for `chosen`: reconnecting the same
+        account must not turn on an action whose field has gone missing."""
+        self.set(self.chosen(saved))
 
     def set(self, choices: dict[str, bool]) -> None:
         for key, on in choices.items():
@@ -342,6 +343,18 @@ class TwitterService:
             )
         return out
 
+    def missing(self, record: dict[str, str]) -> list[str]:
+        """What this deployment offers that the person's X connection was not granted, in
+        words. Reconnecting X asks for all of it; empty when there is nothing to ask for."""
+        out = [
+            action.label.lower()
+            for action in ACTIONS
+            if self.offered(action) and not self.granted(action, record)
+        ]
+        if not self.can_read_follows(record):
+            out.append("see who you follow")
+        return out
+
     def set_actions(self, requested: dict[str, bool]) -> dict[str, bool]:
         """Save the person's choices for the actions this deployment offers. Returns
         what changed."""
@@ -391,8 +404,8 @@ class TwitterService:
             {
                 "error": "twitter_reconnect",
                 "message": (
-                    "X no longer accepts this connection. Ask your human to choose Connect "
-                    f"X again at {self._settings_url()}."
+                    "X no longer accepts this connection. Ask your human to choose "
+                    f"Reconnect X at {self._files_url()}."
                 ),
             }
         )
@@ -985,8 +998,8 @@ class TwitterService:
                     "error": "twitter_cannot_engage",
                     "message": (
                         f"Bot RBAC's X connection may not {action.verb}. Nothing was done. "
-                        "Tell your human: they choose Connect X again at "
-                        f"{self._settings_url()} and approve everything X's screen lists."
+                        "Tell your human: they choose Reconnect X at "
+                        f"{self._files_url()} and approve everything X's screen lists."
                     ),
                 }
             )
@@ -1046,8 +1059,8 @@ class TwitterService:
                 "error": "twitter_cannot_post",
                 "message": (
                     "Bot RBAC's X connection can read but not post. Nothing was posted. "
-                    "Tell your human: they choose Connect X again at "
-                    f"{self._settings_url()} and approve posting on X's screen."
+                    "Tell your human: they choose Reconnect X at "
+                    f"{self._files_url()} and approve posting on X's screen."
                 ),
             }
         )
@@ -1153,8 +1166,7 @@ class TwitterService:
                     "error": "twitter_cannot_read_follows",
                     "message": (
                         "X didn’t let Bot RBAC see who you follow and who follows you. "
-                        "Choose Connect X again on Connections and approve everything X’s "
-                        "screen lists."
+                        "Choose Reconnect X and approve everything X’s screen lists."
                     ),
                 }
             )
