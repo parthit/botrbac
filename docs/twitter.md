@@ -97,6 +97,8 @@ On **Files → X**, the person allows:
   follow an account, so the button asks first.
 - Both need X's `follows.read` scope: a connection made before it was asked for shows a note and
   **Reconnect X**.
+- **Search** above the allowed list finds an account or list by handle or name. It shows once more than eight are
+  allowed, and reads only the stored list, so searching never calls X.
 - **Remove all accounts** takes every allowed account off the list at once; allowed lists stay.
 
 What each tool may read:

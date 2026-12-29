@@ -666,6 +666,46 @@ def test_the_buttons_that_add_accounts_come_before_the_list(allowed) -> None:
     assert page.index('id="twitter-allow"') < page.index('id="twitter-import"') < first_row
 
 
+@pytest.fixture
+def many(app, c, x):
+    """Connected, with 115 accounts allowed."""
+    connect(c)
+    with as_actor(OWNER_EMAIL):
+        for i in range(115):
+            entry = AllowEntry(f"user:{9000 + i}", f"@person{i} (Ann {i})", "twitter/user", None)
+            app.state.dashboard.twitter.allowlist.add(entry)
+    x.calls.clear()
+    return c
+
+
+def test_searching_the_allowed_list_never_calls_x(many, x) -> None:
+    page = many.get("/files?tab=twitter").text
+    assert 'id="twitter-search"' in page and page.count('action="/twitter/remove"') == 115
+    assert "Remove all accounts" in page
+    x.calls.clear()
+    for q, found in (("person114", 1), ("@PERSON114", 1), ("ann 11", 6), ("nobody", 0)):
+        page = many.get("/files", params={"tab": "twitter", "q": q}).text
+        assert page.count('action="/twitter/remove"') == found, q
+        assert f"Showing {found} of 115" in page
+        # It would remove everyone, not only the accounts the search shows.
+        assert "Remove all accounts" not in page
+    assert 'id="twitter-no-match"' in page and x.calls == []
+    page = many.get("/files", params={"tab": "twitter", "q": "<b>x"}).text
+    assert "<b>x" not in page and "&lt;b&gt;x" in page
+
+
+def test_removing_from_a_search_goes_back_to_it(many, memstore) -> None:
+    token = csrf(many, "/files?tab=twitter")
+    data = {"csrf": token, "source": "user:9114", "q": "ann 11&next=//evil"}
+    r = many.post("/twitter/remove", data=data)
+    assert r.headers["location"] == "/files?tab=twitter&q=ann+11%26next%3D%2F%2Fevil"
+    assert "user:9114" not in allowed_ids(memstore) and len(allowed_ids(memstore)) == 114
+
+
+def test_a_short_allowed_list_has_no_search(allowed) -> None:
+    assert 'id="twitter-search"' not in allowed.get("/files?tab=twitter").text
+
+
 def test_allow_by_handle_and_list_stores_ids(allowed, memstore) -> None:
     stored = memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}")
     assert set(stored) == {f"user:{BOB}", f"list:{FRIENDS}"}
