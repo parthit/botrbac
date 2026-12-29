@@ -25,6 +25,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
   settings; the page warns that a different account clears them ([docs/twitter.md](docs/twitter.md#reconnecting-x)).
 - The Connections cards for Notion and OneDrive offer the same (**Pick pages in Notion**, **Reconnect OneDrive**), and
   Files offers a reconnect button when X, Microsoft or Google has ended the X, OneDrive or Gmail connection.
+- Files, X: the buttons that allow accounts, sync who you follow and allow your followers are above the allowed list, so
+  a long list no longer pushes them down.
 
 ### Upgrading
 

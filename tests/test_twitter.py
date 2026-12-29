@@ -657,6 +657,12 @@ def test_tab_offers_connect_then_lists_own_lists(c) -> None:
     assert "Friends" in page and "Private" in page and "Account: <b>@owner</b>" in page
 
 
+def test_the_buttons_that_add_accounts_come_before_the_list(allowed) -> None:
+    page = allowed.get("/files?tab=twitter").text
+    first_row = page.index('action="/twitter/remove"')
+    assert page.index('id="twitter-allow"') < page.index('id="twitter-import"') < first_row
+
+
 def test_allow_by_handle_and_list_stores_ids(allowed, memstore) -> None:
     stored = memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}")
     assert set(stored) == {f"user:{BOB}", f"list:{FRIENDS}"}

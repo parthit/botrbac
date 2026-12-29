@@ -156,15 +156,15 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                 "happening, this deployment’s X app may not have API access.",
             )
         # Read again: it may have been disconnected while X answered.
-        previous = await blocking(ctx.twitter_record)
-        same = previous is not None and previous.get("user_id") == account.user_id
+        current = await blocking(ctx.twitter_record)
+        same = current is not None and current.get("user_id") == account.user_id
         if not same:
             # The list is kept only when the same X account reconnects.
             await blocking(ctx.twitter.clear)
         # The choices of what assistants may do on X first, every one as a field, so the
         # connection can say they were written down: deleting them later turns X off.
         await blocking(
-            ctx.twitter.actions.write_down, bool(same and previous and previous.get("acts"))
+            ctx.twitter.actions.write_down, bool(same and current and current.get("acts"))
         )
         await blocking(
             lambda: ctx.vault.set_twitter(
@@ -184,7 +184,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                 "X is reconnected. What you allowed and what assistants may do are as you "
                 "left them; tick anything new below to turn it on."
             )
-        elif previous is not None:
+        elif current is not None:
             done = (
                 f"X is now connected as @{account.username}, a different account, so your "
                 "allowed list was cleared and what assistants may do was set back to reading. "
