@@ -384,7 +384,7 @@ def test_the_gateway_checks_geminis_calls_too(allowed) -> None:
 def test_the_installed_hook_does_this(project) -> None:
     given = {"file_path": ".env", "content": "OPENSSL_CONF=x"}
     payload = {"tool_name": "write_file", "tool_input": given, "cwd": str(project)}
-    done = subprocess.run(  # noqa: S603 - this Python
+    done = subprocess.run(
         [sys.executable, "-E", "-P", "-m", "botrbac_cli", "check", "--agent", "gemini"],
         input=json.dumps(payload),
         text=True,

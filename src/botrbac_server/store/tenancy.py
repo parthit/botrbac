@@ -9,6 +9,7 @@ import secrets
 import time
 from typing import Any
 
+from ..jsontext import json_object
 from .keys import (
     USERS_INDEX,
 )
@@ -42,7 +43,7 @@ ACCOUNT_ID_KEY = "acct:sub:"
 # The store's set-if-absent takes an expiry in every backend, so the claim is made with
 # this one and then written again without (see bind_account_id).
 _FOR_GOOD = 10 * 365 * 24 * 3600
-_ACCOUNT_ID = re.compile(r"^[A-Za-z0-9._-]{1,255}$")
+_ACCOUNT_ID = re.compile(r"^[A-Za-z0-9._-]{1,255}\Z")
 
 # What `bind_account_id` answers.
 ACCOUNT_BOUND = "bound"  # no id was stored for this address: this one is now
@@ -64,7 +65,7 @@ def _first_seen(raw: str | None) -> str | None:
     if not raw:
         return None
     try:
-        value = json.loads(raw).get("created_at")
+        value = json_object(raw).get("created_at")
     except ValueError:
         return None
     return str(value) if value else None

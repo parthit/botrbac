@@ -381,6 +381,28 @@ def test_unpairing_does_not_put_back_an_item_removed_at_the_same_moment() -> Non
     assert MemoryStore.hget(store, EXTERNAL_ALLOWLIST_KEY, "doc") is None
 
 
+def test_approving_an_item_already_allowed_keeps_a_change_made_at_the_same_moment(world) -> None:
+    class ChangedMidway(MemoryStore):
+        changed = False
+
+        def hget(self, key, field):
+            raw = super().hget(key, field)
+            if raw and not self.changed:  # another tab saves right after the read
+                self.changed = True
+                self.hset(key, field, json.dumps({**json.loads(raw), "name": "Changed"}))
+            return raw
+
+    store = ChangedMidway()
+    allowed = Allowlist(store)
+    allowed.add(AllowEntry("loose-doc", "Doc", "text/plain", None))
+    grants = GrantService(
+        lambda: world.as_user(OWNER_EMAIL), allowed, AccessRequests(MemoryStore())
+    )
+    grants.grant("loose-doc", request_id="r1")
+    entry = allowed.get("loose-doc")
+    assert entry is not None and (entry.name, entry.request_id) == ("Changed", "r1")
+
+
 def test_unpairing_still_takes_the_person_off_when_the_store_cannot_swap() -> None:
     class NeverSwaps(MemoryStore):
         def hswap(self, key, field, old, new):

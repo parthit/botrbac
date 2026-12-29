@@ -108,11 +108,14 @@ class FakeTwitterApi:
             raise TwitterUnauthorizedError(401, "Unauthorized")
         self.world.calls.append(call)
 
-    def _page(self, posts: list[dict]) -> dict:
+    def _page(self, posts: list[dict], max_results: int) -> dict:
+        more = {"meta": {"next_token": "more"}} if len(posts) > max_results else {}
+        posts = posts[:max_results]
         authors = {p["author_id"] for p in posts}
         return {
             "data": posts,
             "includes": {"users": [self.world.users[a] for a in authors]},
+            **more,
         }
 
     def me(self) -> dict:
@@ -159,13 +162,13 @@ class FakeTwitterApi:
     def user_posts(self, user_id: str, max_results: int) -> dict:
         self._check("user_posts", user_id)
         posts = [p for p in self.world.posts.values() if p["author_id"] == user_id]
-        return self._page(posts[:max_results])
+        return self._page(posts, max_results)
 
     def list_posts(self, list_id: str, max_results: int) -> dict:
         self._check("list_posts", list_id)
         members = self.world.members.get(list_id, set())
         posts = [p for p in self.world.posts.values() if p["author_id"] in members]
-        return self._page(posts[:max_results])
+        return self._page(posts, max_results)
 
     def get_post(self, post_id: str) -> dict:
         self._check("get_post", post_id)
@@ -184,7 +187,7 @@ class FakeTwitterApi:
 
             raise TwitterForbiddenError(403, "client-not-enrolled")
         # Answers as if the query were ignored: every post. Bot RBAC must filter.
-        return self._page(list(self.world.posts.values())[:max_results])
+        return self._page(list(self.world.posts.values()), max_results)
 
     def like(self, user_id: str, post_id: str) -> dict:
         self._check("like", user_id, post_id)
@@ -1091,12 +1094,13 @@ def test_a_timeline_returns_no_more_posts_than_asked(allowed, x, monkeypatch) ->
         FakeTwitterApi,
         "user_posts",
         lambda self, uid, n: self._page(
-            [p for p in self.world.posts.values() if p["author_id"] == uid]
+            [p for p in self.world.posts.values() if p["author_id"] == uid], 5
         ),
     )
     out = call(allowed, "twitter_read_timeline", source=f"user:{BOB}", max_results=1)
     body = out["structuredContent"]
     assert len(body["posts"]) == 1 and body["content"].count("[post ") == 1
+    assert body["truncated"] is True
 
 
 # ---- posting ------------------------------------------------------------------------------

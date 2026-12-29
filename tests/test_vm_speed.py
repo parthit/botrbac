@@ -141,7 +141,7 @@ def tree(tmp_path: Path) -> Path:
 
 
 def _set_rules(path: Path, text: str, stamp: int, now: list[float]) -> None:
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     os.utime(path, ns=(stamp, stamp))
     now[0] += 1.5  # past the once-a-second check
 

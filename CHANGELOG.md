@@ -38,6 +38,28 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - Files, X: the buttons that allow accounts, sync who you follow and allow your followers are above the allowed list, so
   a long list no longer pushes them down.
 
+### Security
+
+- Terminal: Protected files also refuses writes made with `&>`, `>|`, `<>` and `>&`, names handed to a command through
+  `xargs`, `parallel` or a shell, a link made over a protected file, `~/.$(…)` and `~/.$NAME` handed to a command that
+  writes, and a command hidden after a comment or a heredoc with a quote in it. A `cmd/` role reads `builtin` and these
+  redirects the same way.
+- A mailbox subject from another assistant is cleaned of invisible and text-reversing characters, as names already were.
+
+### Fixed
+
+- Two changes made at the same moment no longer undo each other: API keys, an assistant's hours and its settings in a
+  pairing, a file list's audience, X follows, a request's description, shared notes and a computer's login. This also
+  holds for the first hours or note, when nothing was saved yet.
+- A damaged record or a wrong answer from a service no longer takes a page or a tool down: the rest still shows.
+- `botrbac` reads agents' settings files that start with a byte order mark, and says in one line when a settings file is
+  damaged, whatever is wrong in it.
+- `botrbac login` no longer crashes on a wrong answer from the website.
+- Drive: when an edit, a rename or a move to the trash was made and the database then went away, the assistant is told
+  that it was made, not that it failed.
+- X: a list of posts cut to `max_results` says so (`truncated`).
+- Gmail: `gmail_list_allowed` names only tools the assistant has.
+
 ## [0.5.0] - 2026-12-27
 
 ### Highlights

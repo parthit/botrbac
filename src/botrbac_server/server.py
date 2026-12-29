@@ -1216,7 +1216,7 @@ def _mcp_endpoint(
     )
 
 
-_DROP_PIECE_PATH = re.compile(r"^/shared/send/[^/]+/piece/[^/]+$")
+_DROP_PIECE_PATH = re.compile(r"^/shared/send/[^/]+/piece/[^/]+\Z")
 # One megabyte of JSON-RPC around a tool call's arguments.
 _MCP_OVERHEAD = 1024 * 1024
 

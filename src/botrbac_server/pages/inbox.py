@@ -71,7 +71,7 @@ def inbox_pages(kit: Kit) -> InboxPages:
             return False
         try:
             return not ctx.pusher.subscriptions(email).all()
-        except Exception:
+        except Exception:  # noqa: BLE001 - only a hint on the page
             return False
 
     def load(email: str, open_key: str, peek: bool) -> tuple[list[InboxItem], InboxItem | None]:

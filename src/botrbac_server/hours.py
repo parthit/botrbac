@@ -33,6 +33,8 @@ from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from .jsontext import json_object
+
 ALL = "all"
 ITEM_PREFIX = "item:"
 MAX_WINDOWS = 20
@@ -122,8 +124,8 @@ class Window:
 
         def at(that: date, clock: str) -> float:
             hour, minute = clock.split(":")
-            local = datetime(that.year, that.month, that.day, int(hour), int(minute))
-            return local.replace(tzinfo=_zone(self.tz)).timestamp()
+            day_of = (that.year, that.month, that.day)
+            return datetime(*day_of, int(hour), int(minute), tzinfo=_zone(self.tz)).timestamp()
 
         last = day + timedelta(days=1) if self.end <= self.start else day
         return at(day, self.start), at(last, self.end)
@@ -264,7 +266,7 @@ class Hours:
         if raw is None:
             return cls(unreadable=saved)
         try:
-            return cls(tuple(Window.from_dict(w) for w in json.loads(raw)["windows"]))
+            return cls(tuple(Window.from_dict(w) for w in json_object(raw)["windows"]))
         except (ValueError, KeyError, TypeError, OverflowError):
             return cls(unreadable=True)
 

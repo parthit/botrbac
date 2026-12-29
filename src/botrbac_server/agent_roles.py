@@ -49,12 +49,13 @@ from .audit import audit_auth_failure
 from .auth import ROLE_PATH_PARAM, current_principal
 from .auth import ROLE_SLUG as SLUG
 from .config import Role
+from .jsontext import json_object
 from .store import AGENT_ROLES_KEY, KeyValueStore, utc_now
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["ROLE_PATH_PARAM", "SLUG"]
-_ITEM_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
+_ITEM_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}\Z")
 MAX_NAME = 40
 MAX_ROLES = 20
 MAX_ROLE_ITEMS = 200
@@ -141,7 +142,7 @@ class AgentRole:
 
     @classmethod
     def from_json(cls, raw: str) -> "AgentRole":
-        data = json.loads(raw)
+        data = json_object(raw)
         slug = str(data["slug"])
         if SLUG.fullmatch(slug) is None:
             raise ValueError("bad role slug")

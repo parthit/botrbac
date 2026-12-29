@@ -26,7 +26,7 @@ def report_exception(exc: BaseException, *, where: str) -> None:
         # fix it. Logged as an error it buried the real ones under "unhandled error".
         logger.warning("Google ended a Drive connection (seen in %s): its owner reconnects", where)
         return
-    logger.exception("unhandled error in %s", where)
+    logger.error("unhandled error in %s", where, exc_info=exc)
     # One structured line too: the request id and the error's class, never its message.
     error_line(exc, where=where)
     hook = sink

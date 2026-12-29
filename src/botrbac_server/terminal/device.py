@@ -12,9 +12,11 @@ import logging
 import secrets
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from ..jsontext import json_object, record_of
+from ..store.change import change_key
 from .roles import DEFAULT_ROLE, TerminalRoles
 
 logger = logging.getLogger(__name__)
@@ -122,7 +124,10 @@ class Terminals:
         raw = self.store.get(f"term:device:{digest}")
         if not raw:
             return None
-        record = json.loads(raw)
+        try:
+            record = json_object(raw)
+        except ValueError:
+            return None
         if record.get("user_code") != code or self.store.get(f"term:device:{digest}:decision"):
             return None
         return digest, record
@@ -186,9 +191,12 @@ class Terminals:
         raw = self.store.get(key) if key else None
         if not raw:
             raise DeviceError("expired_token")
-        record = json.loads(raw)
         decided = self.store.get(f"{key}:decision")
-        decision = json.loads(decided) if decided else {}
+        try:
+            record = json_object(raw)
+            decision = json_object(decided) if decided else {}
+        except ValueError:
+            raise DeviceError("expired_token") from None
         if decision.get("status") == "denied":
             self.store.delete(key)
             raise DeviceError("access_denied")
@@ -324,7 +332,7 @@ class Terminals:
         if not raw:
             return None
         try:
-            terminal = self.get(str(json.loads(raw).get("terminal_id")))
+            terminal = self.get(str(json_object(raw).get("terminal_id")))
         except ValueError:
             return None
         if terminal is None or not self._live(terminal) or not self.signed_in(terminal.email):
@@ -389,7 +397,10 @@ class Terminals:
         if self.store.get(f"term:terminal:{terminal_id}") is None:
             return  # disconnected meanwhile: write nothing
         raw = self.store.get(f"term:terminal:{terminal_id}:seen")
-        current = json.loads(raw) if raw else {}
+        try:
+            current = json_object(raw or "{}")
+        except ValueError:
+            current = {}
         current.update(allowed)
         # Expires on its own, so a check-in racing a disconnect leaves nothing behind.
         self.store.set(f"term:terminal:{terminal_id}:seen", json.dumps(current), ex=REFRESH_TTL)
@@ -401,12 +412,12 @@ class Terminals:
         if not raw:
             return None
         try:
-            data = json.loads(raw)
+            data = json_object(raw)
             seen = self.store.get(f"term:terminal:{terminal_id}:seen")
             if seen:
-                data.update(json.loads(seen))
-            return Terminal(**{k: v for k, v in data.items() if k in Terminal.__dataclass_fields__})
-        except (ValueError, TypeError):
+                data.update(json_object(seen))
+            return record_of(Terminal, data)
+        except ValueError:
             return None
 
     def owned(self, email: str, terminal_id: str) -> Terminal | None:
@@ -426,20 +437,15 @@ class Terminals:
         terminal = self.owned(email, terminal_id)
         if terminal is None:
             return None
-        # Saved without what the terminal reports about itself (touch keeps that apart).
-        updated = replace(terminal, **changes)
-        self._save(
-            replace(
-                updated,
-                last_seen=0.0,
-                queued=0,
-                unguarded=[],
-                hook_missing=[],
-                coverage={},
-                refresh_reuse={},
-            )
+        # Changed as the record is at this moment: a rename in one tab must not undo a role
+        # chosen in another. What the terminal reports about itself is kept apart (touch).
+        saved = change_key(
+            self.store,
+            f"term:terminal:{terminal_id}",
+            lambda raw: json.dumps({**json_object(raw), **changes}) if raw else None,
         )
-        if not self._live(updated):
+        updated = self.get(terminal_id) if saved is not None else None
+        if updated is None or not self._live(updated):
             # Disconnected while this edit was in flight: don't leave the record behind.
             self.store.delete(f"term:terminal:{terminal_id}")
             return None

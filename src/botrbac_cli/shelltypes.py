@@ -31,7 +31,7 @@ class Token(NamedTuple):
 SPLITTABLE = re.compile(r"[$*?\[\]{}]")
 # `$X`, or `${…}` with all that is inside: `${X/a/--exec=b}` is not the value of X.
 _VARIABLE = re.compile(r"\$(?:\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-]))")
-_ASSIGNED = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.DOTALL)
+_ASSIGNED = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)\Z", re.DOTALL)
 # Always a folder, and setting them is refused (envvars.py): never an option.
 _FOLDER_VARIABLES = frozenset({"HOME", "PWD"})
 

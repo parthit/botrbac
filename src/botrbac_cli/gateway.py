@@ -246,7 +246,7 @@ class Gateway:
         changes nothing: told that a finished call failed, an agent would repeat it."""
         try:
             self.queue.add(**row)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - said below, and the call goes on
             print(f"botrbac: could not record this call: {exc}", file=sys.stderr)
 
     async def _call_own(
@@ -297,7 +297,7 @@ class Gateway:
 
         while True:
             if self.api is not None:
-                with contextlib.suppress(Exception):
+                with contextlib.suppress(Exception):  # noqa: BLE001 - the rows wait for the next round
                     await asyncio.to_thread(sync, self.api, self.queue)
             await asyncio.sleep(SYNC_EVERY)
 
@@ -319,7 +319,7 @@ class Gateway:
     def _note_agent(self, app: Server) -> None:
         if self.agent:
             return
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(Exception):  # noqa: BLE001 - a name for the log only
             info = app.request_context.session.client_params.clientInfo  # type: ignore[union-attr]
             self.agent = re.sub(r"[^A-Za-z0-9_.-]", "-", info.name)[:40] or None
 
@@ -330,7 +330,7 @@ _META_CALL_IDS = ("claudecode/toolUseId", "toolUseId", "tool_use_id")
 
 
 def _tool_use_id(app: Server) -> str | None:
-    with contextlib.suppress(Exception):
+    with contextlib.suppress(Exception):  # noqa: BLE001 - an id for the log only
         meta = app.request_context.meta
         extra = meta.model_dump() if meta is not None else {}
         for key in _META_CALL_IDS:
@@ -433,7 +433,7 @@ async def _start(stack: AsyncExitStack, name: str, spec: dict[str, Any]) -> Upst
 
     async def close() -> None:
         done.set()
-        with contextlib.suppress(BaseException):
+        with contextlib.suppress(BaseException):  # noqa: BLE001 - closing: nothing left to tell
             await asyncio.wait_for(task, 5)
         if ready.done() and not ready.cancelled():
             ready.exception()  # read, so one nobody waited for is not reported at exit
@@ -459,5 +459,5 @@ async def serve(agent: str | None, api: Any) -> None:
             if api is not None:
                 from .sync import sync
 
-                with contextlib.suppress(Exception):
+                with contextlib.suppress(Exception):  # noqa: BLE001 - the rows wait for the next sync
                     await asyncio.to_thread(sync, api, gateway.queue)

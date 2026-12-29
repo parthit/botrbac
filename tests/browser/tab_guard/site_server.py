@@ -45,7 +45,7 @@ def approve(person: Person, code: str, role_id: str) -> None:
 def main() -> None:
     out = sys.stdout
     # The app writes an audit line per call to stdout; only our answers belong there.
-    sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - for the life of the process
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 - for the life of the process
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     serve(base, port)

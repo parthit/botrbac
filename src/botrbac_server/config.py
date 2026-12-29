@@ -18,15 +18,15 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 if TYPE_CHECKING:
     from .store.wrappers import KeyRing
 
-_SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
-_TOKEN_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
-_DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{10,200}$")
+_SHA256_HEX = re.compile(r"^[0-9a-f]{64}\Z")
+_TOKEN_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}\Z")
+_DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{10,200}\Z")
 # Each address keys its own store (`u:{email}:`), so ':' and control, whitespace and
 # Redis glob characters are refused (see store.tenant_prefix).
 _EMAIL_CHAR = r"[^@:\s\x00-\x1f\x7f*?\[\]\\]"
-_EMAIL = re.compile(rf"^{_EMAIL_CHAR}+@{_EMAIL_CHAR}+\.{_EMAIL_CHAR}+$")
-_HOST_NAME = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$")
-_PROJECT_NUMBER = re.compile(r"^[0-9]{6,20}$")
+_EMAIL = re.compile(rf"^{_EMAIL_CHAR}+@{_EMAIL_CHAR}+\.{_EMAIL_CHAR}+\Z")
+_HOST_NAME = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?\Z")
+_PROJECT_NUMBER = re.compile(r"^[0-9]{6,20}\Z")
 _LOCAL_HOSTS = ("localhost", "127.0.0.1")
 # Settings that have more than one variable name. Vercel's Upstash integration sets the
 # KV_REST_API_* names, an Upstash account the UPSTASH_REDIS_REST_* ones: messages name both,

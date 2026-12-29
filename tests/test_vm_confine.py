@@ -137,7 +137,7 @@ class FakeLibc:
         self.calls: list[int] = []
         self.filters: list[list[tuple[int, int, int, int]]] = []
 
-    def prctl(self, option: int, arg2, arg3, *rest) -> int:  # noqa: ANN001
+    def prctl(self, option: int, arg2, arg3, *rest) -> int:
         self.calls.append(option)
         if option == confine._PR_SET_SECCOMP:
             assert arg2 == confine._SECCOMP_MODE_FILTER

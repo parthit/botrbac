@@ -106,7 +106,7 @@ def add_next(
     offset: int,
     items_key: str,
     *scope: object,
-    furthest: int = MAX_OFFSET,
+    furthest: int,
 ) -> dict[str, object]:
     """Put `next_page_token` on a result that says more follows. Nothing is added when
     the listing ended, returned nothing, or would pass the furthest page. `furthest` is

@@ -34,7 +34,7 @@ from typing import Any, NamedTuple
 
 from . import envvars, state
 from .gitcmd import git_command, git_config_writes, is_git_folder
-from .shellcmd import given_commands, names_shell, runs_command
+from .shellcmd import OPERATOR, given_commands, names_shell, runs_command
 
 # Codex's, Gemini CLI's and Cursor's files that hold botrbac's hook or gateway.
 OTHER_AGENT_FILES = (
@@ -857,7 +857,37 @@ def _changes_anything(args: list[str]) -> bool:
     `mkdir` and `touch` not counted), or a `>` redirect."""
     name = os.path.basename(args[0]) if args else ""
     looks = name in _LOOK_COMMANDS and name not in ("mkdir", "touch")
-    return bool(args) and (not looks or any(t in (">", ">>") for t in args))
+    return bool(args) and (not looks or _writes_out(args))
+
+
+def _writes_out(args: list[str]) -> bool:
+    """Whether a redirect in the command writes to a file (`>`, `&>`, `>|`, `<>`), not only
+    to another output (`2>&1`)."""
+    return any(
+        ">" in t and set(t) <= set("<>&|") and not (t == ">&" and re.fullmatch(r"\d+-?|-", to))
+        for t, to in itertools.zip_longest(args, args[1:], fillvalue="")
+    )
+
+
+def _operators_apart(tokens: list[str]) -> list[str]:
+    """`;<` as `;` and `<`: a redirect stuck to a separator must not hide that a new command
+    starts there."""
+    out: list[str] = []
+    for tok in tokens:
+        out += OPERATOR.findall(tok) if tok and set(tok) <= set(";&|()<>") else [tok]
+    return out
+
+
+def _handed_on(command: list[str]) -> bool:
+    """Whether the command may write to the files a pipe names: `… | xargs rm`, or a shell,
+    whose script can do anything with them (`… | xargs sh -c 'rm "$0"'`, `… | sh`)."""
+    names = [os.path.basename(a) for a in command]
+    if names and names[0] in _SHELLS:
+        return True
+    return ("xargs" in names or "parallel" in names) and (
+        any(n in _WRITE_COMMANDS or n in _SHELLS for n in names)
+        or (any(n in ("sed", "perl") for n in names) and _flag(command, "i"))
+    )
 
 
 def _shell_words(
@@ -872,19 +902,25 @@ def _shell_words(
     or an archive's contents somewhere go in `copies` (_copy). `alone`: no other command
     in the line could change what they copy before they run."""
     segments: list[list[str]] = [[]]
+    piped: list[bool] = []  # whether each command's output goes to the next one
     # Twice: once to see which variables the command sets, then with those filled in.
     text, many = _expanded(command, _assigned(_lex(_expanded(command, _NOTHING_KNOWN)[0])))
-    tokens = _lex(text)
+    tokens = _operators_apart(_lex(text))
     if len(tokens) > _MAX_SHELL_WORDS * 2:
         return [("", base, "long")]
     for tok in tokens:
         if tok and set(tok) <= set(";&|()"):
             segments.append([])
+            piped.append(tok in ("|", "|&"))
         else:
             segments[-1].append(tok)
     # A brace expansion too large to write out: nothing below can say what it names.
     out: list[Word] = [("", base, "names")] if many else []
     changes = [_changes_anything(_command_args(seg)) for seg in segments]
+    piped.append(False)
+    for at in reversed(range(len(segments) - 1)):
+        # Handed on through any number of pipes (`echo a | sort | xargs rm`).
+        piped[at] = piped[at] and (piped[at + 1] or _handed_on(segments[at + 1]))
     # Commands after a copy run after it, unless a pipe or `&` runs them alongside it.
     together = any(t in ("|", "&", "|&") for t in tokens)
     for index, seg in enumerate(segments):
@@ -925,8 +961,11 @@ def _shell_words(
             out.append((".", base, "sweep"))  # `rg token`: searches the working folder
         if name in _REMOVE_COMMANDS:
             kind = "remove"
-        elif name in _LOOK_COMMANDS and not any(
-            t in (">", ">>") or t.startswith(_FIND_ACTIONS) for t in args
+        elif (
+            name in _LOOK_COMMANDS
+            and not piped[index]
+            and not _writes_out(args)
+            and not any(t.startswith(_FIND_ACTIONS) for t in args)
         ):
             kind = "look"
         else:
@@ -969,7 +1008,14 @@ def _shell_words(
             writes = name in _WRITE_COMMANDS or (
                 name in ("sed", "perl") and any(re.match(r"-[a-zA-Z]*i", a) for a in rest)
             )
-            if nameless and (redirected or (writes and i > 0 and what in ("change", "remove"))):
+            # `~/.$X` handed to any command that may write, a link to it included. For the
+            # programs that are not known to write, `$X` alone is everyday use.
+            homely = what in ("link", "change", "remove") and re.match(
+                r"['\"]?[~.]", word.lstrip(_UNPLACED)
+            )
+            if nameless and (
+                redirected or homely or (writes and i > 0 and what in ("change", "remove"))
+            ):
                 out.append((word.lstrip(_UNPLACED).replace(_ANY, "$…"), base, "unplaced"))
             if not nameless or not value:
                 out.append((word, base, what))
@@ -994,7 +1040,7 @@ def _attached(word: str) -> list[str]:
 
 
 _HEREDOC = re.compile(
-    r"<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|\"([A-Za-z_]\w*)\"|([A-Za-z_]\w*))(?=[\s;|&>)]|$)"
+    r"<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|\"([A-Za-z_]\w*)\"|([A-Za-z_]\w*))(?=[\s;|&>)]|\Z)"
 )
 # Quoting and arithmetic where `<<` may not start a heredoc, or that _without_heredocs would
 # have to follow to know: then nothing is left out.
@@ -1007,6 +1053,64 @@ _STARTS_A_SHELL = re.compile(
 
 
 _QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+
+
+def _commands_only(command: str) -> str:
+    """The command without what is not one: comments, the text of heredocs, and line breaks
+    after a backslash. A quote in the first two (`# it's`) opens nothing, but reads as if it
+    did, and would hide the commands after it; `~/.bash\\` and `rc` on the next line are one
+    name. Read as well as the command as written, never instead: a heredoc's text can be
+    commands too (`bash <<EOF`)."""
+    out: list[str] = []
+    waiting: list[tuple[str, bool]] = []  # heredocs whose text starts at the next line
+    quote = ""
+    at, size = 0, len(command)
+    while at < size:
+        char = command[at]
+        if quote != "'" and char == "\\" and at + 1 < size:
+            if command[at + 1] != "\n":
+                out.append(command[at : at + 2])
+            at += 2
+        elif quote:
+            quote = "" if char == quote else quote
+            out.append(char)
+            at += 1
+        elif char == "$" and command[at + 1 : at + 2] == "'":
+            end = at + 2
+            while end < size and command[end] != "'":
+                end += 2 if command[end] == "\\" else 1
+            out.append(command[at : end + 1])
+            at = end + 1
+        elif char == "#" and (at == 0 or command[at - 1] in " \t\n;&|()<>"):
+            end = command.find("\n", at)
+            at = size if end < 0 else end
+        elif command.startswith("<<<", at):
+            out.append("<<<")
+            at += 3
+        elif char == "<" and (start := _HEREDOC.match(command, at)):
+            waiting.append((start[2] or start[3] or start[4], bool(start[1])))
+            out.append(start[0])
+            at = start.end()
+        elif char == "\n" and waiting:
+            for marker, tabs in waiting:
+                while at < size:
+                    end = command.find("\n", at + 1)
+                    end = size if end < 0 else end
+                    line, at = command[at + 1 : end], end
+                    if (line.lstrip("\t") if tabs else line) == marker:
+                        break
+            waiting = []
+            out.append("\n")
+            at += 1
+        else:
+            quote = char if char in "'\"" else ""
+            out.append(char)
+            at += 1
+    return "".join(out)
+
+
+def _readings(command: str) -> list[str]:
+    return list(dict.fromkeys([command, _commands_only(command)]))
 
 
 def _without_heredocs(command: str) -> str:
@@ -1115,15 +1219,17 @@ def _copy(name: str, args: list[str], base: Path, alone: bool) -> list[Copy]:
         return found if found is not None and found.is_dir() else None
 
     makes_folders = name == "install" and _flag(args, "d", "--directory")  # `install -d DIR`
-    if name in ("cp", "install") and not _links(name, args) and not makes_folders:
+    if name in ("cp", "install", "ln") and not makes_folders:
         dest_index, inline = _target_dir(args)
         plain = _plain_words(args, _CP_VALUES if name == "cp" else frozenset({"-m", "-o", "-g"}))
-        no_target = name == "cp" and _flag(args, "T", "--no-target-directory")
+        no_target = name in ("cp", "ln") and _flag(args, "T", "--no-target-directory")
         if dest_index is not None or inline:
             dest_text = inline[-1] if inline else args[dest_index or 0]
             sources = [w for w in plain if w != dest_text]
         elif len(plain) >= 2:
             dest_text, sources = plain[-1], plain[:-1]
+        elif name == "ln" and plain:
+            dest_text, sources = ".", plain  # `ln -s x/.bashrc`: here, under its own name
         else:
             return []
         dest = _resolved(dest_text, base) if no_target else into(dest_text)
@@ -1800,7 +1906,7 @@ def _words(
     for text in _command_lines(tool, arguments, raw):
         if len(text) > _MAX_SHELL_TEXT:
             return [("", cwd, "long")]
-        found = _shell_words(text, cwd, copies=copies)
+        found = [w for t in _readings(text) for w in _shell_words(t, cwd, copies=copies)]
         if any(kind == "long" for _, _, kind in found):
             shorter = _without_heredocs(text)
             if shorter != text:
@@ -1937,7 +2043,8 @@ def refusal(
     raw = _strings(arguments)
     if not raw:
         return None
-    texts = _normalised(raw)
+    commands = [t for line in _command_lines(tool, arguments, raw) for t in _readings(line)]
+    texts = _normalised(list(dict.fromkeys([*raw, *commands])))
     protected, login = markers(more)
     targets, secrets = _targets(base_dir, more)
     folders, broad = _folders(base_dir)
