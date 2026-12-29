@@ -61,8 +61,9 @@ class KeyValueStore(Protocol):
         """Read a string and delete it in one step, so only one caller gets it."""
         ...
 
-    def swap(self, key: str, old: str, new: str) -> bool:
-        """Replace a string with `new` only if it still says `old`. Keeps its expiry."""
+    def swap(self, key: str, old: str | None, new: str) -> bool:
+        """Replace a string with `new` only if it still says `old`. Keeps its expiry.
+        `old` None: only if there is none, and the new one does not expire."""
         ...
 
     def replace_list(self, key: str, items: list[str]) -> None:

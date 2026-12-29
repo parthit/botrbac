@@ -879,10 +879,13 @@ def _operators_apart(tokens: list[str]) -> list[str]:
 
 
 def _handed_on(command: list[str]) -> bool:
-    """Whether the command writes to the files a pipe names (`… | xargs rm`)."""
+    """Whether the command may write to the files a pipe names: `… | xargs rm`, or a shell,
+    whose script can do anything with them (`… | xargs sh -c 'rm "$0"'`, `… | sh`)."""
     names = [os.path.basename(a) for a in command]
-    return "xargs" in names and (
-        any(n in _WRITE_COMMANDS for n in names)
+    if names and names[0] in _SHELLS:
+        return True
+    return ("xargs" in names or "parallel" in names) and (
+        any(n in _WRITE_COMMANDS or n in _SHELLS for n in names)
         or (any(n in ("sed", "perl") for n in names) and _flag(command, "i"))
     )
 

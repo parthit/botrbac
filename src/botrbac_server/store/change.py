@@ -2,8 +2,8 @@
 
 Several servers share one store, so reading a record, changing it and writing it back can
 undo what another request saved in between. `change_key` and `change_field` write only if the
-record still says what was read, and read again when it does not. tests/watch.py fails
-a test in which a record is read and then written over without this.
+record still says what was read, or is still missing if it was, and otherwise read again.
+tests/watch.py fails a test in which a record is read and then written over without this.
 """
 
 from collections.abc import Callable
@@ -22,8 +22,8 @@ class KeepsChangingError(RuntimeError):
 
 
 def change_key(store: Any, key: str, edit: Edit) -> str | None:
-    """Change the string `key`, keeping its expiry. Answers what was written, or None when
-    `edit` left it alone."""
+    """Change the string `key`, keeping its expiry; one that `edit` makes new has none.
+    Answers what was written, or None when `edit` left it alone."""
     # `replace` first: on a signing store it checks and signs, `swap` would not.
     swap = getattr(store, "replace", None) or getattr(store, "swap", None)
     for _ in range(TRIES):
@@ -32,7 +32,7 @@ def change_key(store: Any, key: str, edit: Edit) -> str | None:
         new = edit(old)
         if new is None:
             return None
-        if old is None or swap is None:
+        if swap is None:
             store.set(key, new)
             return new
         if new == old or swap(key, old, new):
@@ -49,7 +49,7 @@ def change_field(store: Any, key: str, field: str, edit: Edit) -> str | None:
         new = edit(old)
         if new is None:
             return None
-        if old is None or swap is None:
+        if swap is None:
             store.hset(key, field, new)
             return new
         if new == old or swap(key, field, old, new):

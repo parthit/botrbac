@@ -145,6 +145,21 @@ def test_compare_and_swap(b: Backend) -> None:
     assert s.hswap(h, "f", "a", "b") is True and s.hget(h, "f") == "b"
 
 
+def test_swap_from_nothing_only_makes_a_record_that_is_not_there(b: Backend) -> None:
+    s, key, h = b.store, b.k("made"), b.k("made-h")
+    assert s.swap(key, None, "a") is True and s.get(key) == "a"
+    assert s.swap(key, None, "b") is False and s.get(key) == "a"
+    assert s.hswap(h, "f", None, "a") is True and s.hget(h, "f") == "a"
+    assert s.hswap(h, "f", None, "b") is False and s.hget(h, "f") == "a"
+    assert s.hswap(h, "g", None, "b") is True and s.hgetall(h) == {"f": "a", "g": "b"}
+    # In the place of one that has ended, and then it does not end.
+    s.set(b.k("ended"), "old", ex=1)
+    b.wait(1)
+    assert s.swap(b.k("ended"), None, "new") is True
+    b.wait(1)
+    assert s.get(b.k("ended")) == "new"
+
+
 def test_hashes(b: Backend) -> None:
     s, h = b.store, b.k("h")
     assert s.hgetall(h) == {} and s.hget(h, "a") is None

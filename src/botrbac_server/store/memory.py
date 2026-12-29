@@ -56,18 +56,22 @@ class MemoryStore:
             expires = self._clock() + ex if ex else None
             self._values[key] = (expires, value)
 
-    def swap(self, key: str, old: str, new: str) -> bool:
-        """Replace a string with `new` only if it still says `old`. Keeps its expiry."""
+    def swap(self, key: str, old: str | None, new: str) -> bool:
+        """Replace a string with `new` only if it still says `old` (None: is not there).
+        Keeps its expiry."""
         with self._lock:
             if self._live(key) != old:
                 return False
-            self._values[key] = (self._values[key][0], new)
+            self._values[key] = (None if old is None else self._values[key][0], new)
             return True
 
-    def hswap(self, key: str, field: str, old: str, new: str) -> bool:
-        """Replace one hash field with `new` only if it still says `old`."""
+    def hswap(self, key: str, field: str, old: str | None, new: str) -> bool:
+        """Replace one hash field with `new` only if it still says `old` (None: is not there)."""
         with self._lock:
             current = self._live(key)
+            if current is None and old is None:
+                current = {}
+                self._values[key] = (None, current)
             if not isinstance(current, dict) or current.get(field) != old:
                 return False
             current[field] = new

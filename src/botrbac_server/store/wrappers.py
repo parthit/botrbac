@@ -554,29 +554,28 @@ class SignedStore:
         earlier key, which `replace` cannot match. False when it changed meanwhile."""
         return self.inner.swap(key, raw, self._seal(key, None, new) if signs(key) else new)
 
-    def replace(self, key: str, old: str, new: str) -> bool:
+    def replace(self, key: str, old: str | None, new: str) -> bool:
         """Change a string from `old` to `new` only if it still says `old`. Keeps its expiry.
-        False when it changed meanwhile; a caller that retries ends with a plain write."""
-        raw = self.inner.get(key)
-        if raw is None:
-            return False
+        False when it changed meanwhile. `old` None: only if `get` still finds none, which
+        is also so for a record that is refused, and that one is replaced."""
         if not signs(key):
             # Read as `get` reads it: a record of a kind that is never signed is not
             # refused for having no signature.
             return self.inner.swap(key, old, new)
-        if self._open(key, None, raw) != old:
+        raw = self.inner.get(key)
+        if (None if raw is None else self._open(key, None, raw)) != old:
             return False
         return self.inner.swap(key, raw, self._seal(key, None, new))
 
-    def hreplace(self, key: str, field: str, old: str, new: str) -> bool:
-        """Change one hash field from `old` to `new` only if it still says `old`."""
-        raw = self.inner.hget(key, field)
+    def hreplace(self, key: str, field: str, old: str | None, new: str) -> bool:
+        """`replace` for one field of a hash."""
         swap = getattr(self.inner, "hswap", None)
-        if raw is None or swap is None:
+        if swap is None:
             return False
         if not signs(key):
             return bool(swap(key, field, old, new))  # as `replace`: never refused as unsigned
-        if self._open(key, field, raw) != old:
+        raw = self.inner.hget(key, field)
+        if (None if raw is None else self._open(key, field, raw)) != old:
             return False
         return bool(swap(key, field, raw, self._seal(key, field, new)))
 
@@ -682,7 +681,7 @@ class ActorStore:
             return key
         return tenant_prefix(actor) + key
 
-    def hreplace(self, key: str, field: str, old: str, new: str) -> bool:
+    def hreplace(self, key: str, field: str, old: str | None, new: str) -> bool:
         """Change one hash field from `old` to `new` only if it still says `old`. False
         when it changed meanwhile, or the store below cannot do that in one step."""
         # `hreplace` first: on a signing store it checks and signs, `hswap` would not.
@@ -698,7 +697,7 @@ class ActorStore:
     def getdel(self, key: str) -> str | None:
         return self.inner.getdel(self._key(key))
 
-    def swap(self, key: str, old: str, new: str) -> bool:
+    def swap(self, key: str, old: str | None, new: str) -> bool:
         """Change a string from `old` to `new` only if it still says `old`."""
         # `replace` first: on a signing store it checks and signs, `swap` would not.
         replace = getattr(self.inner, "replace", None) or self.inner.swap

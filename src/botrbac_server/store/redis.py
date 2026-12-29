@@ -212,10 +212,15 @@ class RedisStore:
         removed = self._redis.lrem(key, 0, value)
         return int(removed or 0)
 
-    def swap(self, key: str, old: str, new: str) -> bool:
+    def swap(self, key: str, old: str | None, new: str) -> bool:
+        if old is None:
+            made: object = self._redis.set(key, new, nx=True)  # as in set_if_absent
+            return made is True or made == "OK"
         return bool(self._redis.eval(_SWAP_SCRIPT, keys=[key], args=[old, new]))
 
-    def hswap(self, key: str, field: str, old: str, new: str) -> bool:
+    def hswap(self, key: str, field: str, old: str | None, new: str) -> bool:
+        if old is None:
+            return bool(self._redis.hsetnx(key, field, new))
         return bool(self._redis.eval(_HSWAP_SCRIPT, keys=[key], args=[field, old, new]))
 
     def lreplace(self, key: str, old: str, new: str) -> int:
