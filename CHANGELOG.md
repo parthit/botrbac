@@ -27,6 +27,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 - The server's Python package is named `botrbac_server` (it was `scoped_drive_mcp`, the project's first name). Stored
   data, settings, addresses and the `botrbac` command are unchanged.
+- Files, X: the buttons that allow accounts, sync who you follow and allow your followers are above the allowed list, so
+  a long list no longer pushes them down.
 
 ## [0.5.0] - 2026-12-27
 
