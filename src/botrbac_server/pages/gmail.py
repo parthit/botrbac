@@ -285,6 +285,7 @@ def gmail_pages(kit: Kit) -> GmailPages:
                     "mailbox": (record or {}).get("email") or "",
                     "own_labels": [],
                     "gmail_error": None,
+                    "ended": False,
                 }
                 if record is not None:
                     try:
@@ -293,6 +294,7 @@ def gmail_pages(kit: Kit) -> GmailPages:
                         )
                     except PayloadToolError as exc:
                         out["gmail_error"] = for_owner(exc, "Gmail refused.")
+                        out["ended"] = exc.payload.get("error") == "gmail_reconnect"
                     except GmailApiError:
                         out["gmail_error"] = (
                             "Gmail didn’t list your labels. Reload the page in a minute."

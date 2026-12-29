@@ -49,7 +49,21 @@ assistants may take. Only actions this deployment offers are shown.
   admin resets the account. Each change is on Activity.
 
 If X did not grant what an action needs (the person connected before the deployment offered it, or
-unticked it on X's screen), the page says so next to the action; they choose **Connect X** again.
+unticked it on X's screen), the page says so next to the action and shows **Reconnect X**.
+
+### Reconnecting X
+
+**Reconnect X** is on **Files → X** and on the X card under **Connections → Services**. It shows when the
+connection lacks a permission this deployment offers, and on **Files → X** also when X has ended the
+connection. It asks X for everything the deployment offers, and there is no need to disconnect first.
+
+- **The same X account** keeps the allowed accounts and lists and the ticked actions. Newly approved actions
+  stay off until the person ticks them.
+- **A different X account** clears the allowed list and sets the actions back to reading and searching. The
+  page says so next to the button.
+- **Cancelling, or an error on the way**, leaves the stored connection as it was.
+- **Disconnect** is different: it deletes the tokens, asks X to revoke them, clears the allowed list and
+  resets the actions.
 
 ## How access works
 
@@ -81,8 +95,8 @@ On **Files → X**, the person allows:
     read and removes nothing; the page says so.
 - **Your followers**, at once, with **Allow your followers**. It only adds, up to 1,000 accounts. Anyone can
   follow an account, so the button asks first.
-- Both need X's `follows.read` scope: a connection made before it was asked for shows a note to choose
-  **Connect X** again.
+- Both need X's `follows.read` scope: a connection made before it was asked for shows a note and
+  **Reconnect X**.
 - **Remove all accounts** takes every allowed account off the list at once; allowed lists stay.
 
 What each tool may read:
@@ -161,7 +175,7 @@ page say Bot RBAC never posts.
 - **The person ticks it.** **Post** and **Reply** start off on Files → X; a call for one that is off
   answers `twitter_action_off`.
 - **The person approves too.** X's screen asks the person to allow posting. If they did not (or connected
-  before posting was turned on), the tool answers `twitter_cannot_post` and they choose **Connect X** again.
+  before posting was turned on), the tool answers `twitter_cannot_post` and they choose **Reconnect X**.
 - **What.** Up to 280 characters of plain text. X counts some characters and links differently and may
   still refuse a post as too long, or as a duplicate of a recent post (`twitter_post_refused`).
 - **Replies.** `reply_to` must pass the same check as `twitter_read_post`: a post by an allowed account.
@@ -193,7 +207,7 @@ Off by default. They exist only on a server with `TWITTER_ALLOW_ENGAGE=1`; Conne
 - **What.** `post_id` (an id or an x.com post link) must pass the same check as `twitter_read_post`: a post
   by an allowed account. Anything else answers `twitter_not_allowed`.
 - **Granted.** If the stored connection lacks the scope (`like.write` for liking, `tweet.write` for
-  reposting), the tool answers `twitter_cannot_engage` and the person chooses **Connect X** again.
+  reposting), the tool answers `twitter_cannot_engage` and the person chooses **Reconnect X**.
 - **Activity.** Every like and repost is a change on Activity, with the post's id.
 
 There is no unlike or undo-repost tool; the person does that on X.
@@ -220,14 +234,14 @@ answers `twitter_rate_limited` or `twitter_not_allowed` and nothing else changes
 1. Set the app's permissions to **Read and write** in the X developer portal.
 2. Set `TWITTER_ALLOW_ENGAGE=1` and redeploy. This registers `twitter_like` and `twitter_repost` for `editor`
    and `admin` connections, and Connect X then asks for `tweet.write` and `like.write`.
-3. Each person chooses **Connect X** again and approves, then ticks **Like** or **Repost** on Files → X.
+3. Each person who already connected chooses **Reconnect X** and approves, then ticks **Like** or **Repost** on Files → X.
 
 ### Turning posting on
 
 1. Set the app's permissions to **Read and write** in the X developer portal.
 2. Set `TWITTER_ALLOW_POST=1` and redeploy. This registers `twitter_create_post` for `editor` and `admin`
    connections, and Connect X then asks for `tweet.write`.
-3. Each person who already connected chooses **Connect X** again on **Connections → Services** and approves
+3. Each person who already connected chooses **Reconnect X** on **Connections → Services** and approves
    posting, then ticks **Post** or **Reply** on Files → X.
 
 To turn it off again, unset `TWITTER_ALLOW_POST` (the tool disappears). Existing connections keep a token

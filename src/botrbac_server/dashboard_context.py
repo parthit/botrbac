@@ -19,9 +19,12 @@ from .drive_client import (
     LazyBotDriveClient,
     OwnerDriveClient,
 )
+from .gmail.client import can_draft
+from .gmail.client import normalize_scopes as normalize_gmail_scopes
 from .grants import GrantError, GrantService
 from .mcp_oauth import McpOAuth
 from .oauth import OAuthClient
+from .onedrive.service import can_write as onedrive_can_write
 from .pages.common import FolderMemo, OwnerNotConnectedError
 from .request_memo import DRIVE_SIGN_IN, recall
 from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, KeyValueStore, TokenVault
@@ -315,6 +318,9 @@ class DashboardContext:
         for conn in CONNECTIONS.values():
             detail = None
             needs_reconnect = False
+            # What the connection was not granted that could be asked for (X's in words).
+            missing: list[str] = []
+            account = ""
             if conn.provider == "notion":
                 if self.notion is None:
                     continue
@@ -332,6 +338,8 @@ class DashboardContext:
                 connected = record is not None
                 if record and record.get("account"):
                     detail = f"Account: {record['account']}"
+                if record and not onedrive_can_write(record):
+                    missing = ["edit"]
                 needs_upgrade = False
             elif conn.provider == "gmail":
                 if not self.gmail_offered():
@@ -340,6 +348,8 @@ class DashboardContext:
                 connected = record is not None
                 if record and record.get("email"):
                     detail = f"Mailbox: {record['email']}"
+                if record and not can_draft(normalize_gmail_scopes(record.get("scp"))):
+                    missing = ["drafts"]
                 needs_upgrade = False
             elif conn.provider == "twitter":
                 if self.twitter is None:
@@ -348,6 +358,9 @@ class DashboardContext:
                 connected = record is not None
                 if record and record.get("username"):
                     detail = f"Account: @{record['username']}"
+                if record:
+                    account = record.get("username") or ""
+                    missing = self.twitter.missing(record)
                 needs_upgrade = False
                 conn = twitter_connection(self.twitter_post, self.twitter_engage)
             else:
@@ -363,6 +376,8 @@ class DashboardContext:
                     "connected": connected,
                     "needs_upgrade": needs_upgrade,
                     "needs_reconnect": needs_reconnect,
+                    "missing": missing,
+                    "account": account,
                     "detail": detail,
                 }
             )
