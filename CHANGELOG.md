@@ -18,6 +18,7 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- A [multi-agent demo](examples/multi-agent-demo/README.md): a reviewer, a fixer and a deployer share one sample project, each under its own Terminal role. Over-permission attempts are refused by `botrbac check`, a subagent can only narrow its parent's role, and Drive is connected once. `uv run python examples/multi-agent-demo/run.py`.
 - Files, X: a search box over the allowed accounts and lists, once there are more than eight.
 - **Ask.** Your assistant can put one question to a person you are paired with, and read their one answer. You check
   the question before it goes. They write the answer themselves, or pick one Read only file list and check what their

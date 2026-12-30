@@ -37,5 +37,7 @@ If you are an AI agent, start with the file for your task. Each is written to be
 - [Every environment variable](docs/settings.md)
 - [Terminal](docs/terminal.md): roles and commands. [Terminal reference](docs/terminal-reference.md): how
   calls are checked, and the limits.
+- [Multi-agent demo](examples/multi-agent-demo/README.md): reviewer, fixer and deployer under different
+  roles. `uv run python examples/multi-agent-demo/run.py`.
 - [FAQ](docs/faq.md) and [glossary](docs/glossary.md)
 - [Architecture](docs/architecture.md)

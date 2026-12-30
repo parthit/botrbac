@@ -83,7 +83,16 @@ uv run python scripts/demo.py      # prints a sign-in address; open it (--port 9
 ```
 
 It runs the real app with an in-memory store, the fake Drive and a fake Google sign-in, seeded with a few
-days of made-up use, and prints a bearer token for `/mcp`. Google's file picker needs a real Google account, so the
+days of made-up use, and prints a bearer token for `/mcp`.
+
+**See three agents under different roles:**
+
+```bash
+uv run python examples/multi-agent-demo/run.py
+```
+
+A reviewer, a fixer and a deployer share a sample project. Each refused call is a real `botrbac check`.
+See [examples/multi-agent-demo/README.md](examples/multi-agent-demo/README.md). Google's file picker needs a real Google account, so the
 demo leaves it out (there is no **Add from Google Drive**); allow and remove files with the buttons in the
 Files page's list. To run the real server against Google
 (`uv run botrbac serve`) you need a Google OAuth client: see
