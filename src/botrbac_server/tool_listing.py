@@ -46,6 +46,8 @@ from .policy import (
     FEATURE_TOOLS,
     GMAIL_DRAFT_TOOLS,
     GMAIL_TOOLS,
+    GOOGLE_CALENDAR_TOOLS,
+    GOOGLE_CALENDAR_WRITE_TOOLS,
     GUEST_TOOLS,
     GUEST_WRITE_TOOLS,
     KEYS_TOOLS,
@@ -69,6 +71,7 @@ from .store import TokenVault
 from .store.keys import (
     ACTIVITY_CHANGES_KEY,
     GMAIL_TOKEN_KEY,
+    GOOGLE_CALENDAR_TOKEN_KEY,
     NOTION_TOKEN_KEY,
     ONEDRIVE_TOKEN_KEY,
     TEAMWORK_USED_KEY,
@@ -141,6 +144,14 @@ FEATURES: tuple[Feature, ...] = (
         "Gmail",
     ),
     Feature(
+        "google_calendar",
+        "Google Calendar",
+        GOOGLE_CALENDAR_TOOLS | GOOGLE_CALENDAR_WRITE_TOOLS,
+        "read events in the Google calendars they allow",
+        _CONNECT.format(name="Google Calendar"),
+        "Google Calendar",
+    ),
+    Feature(
         "keys",
         "Keys",
         KEYS_TOOLS,
@@ -187,6 +198,7 @@ _SIGN_INS: dict[str, tuple[str, Callable[[TokenVault], dict[str, str] | None]]] 
     "notion": (NOTION_TOKEN_KEY, TokenVault.notion),
     "x": (TWITTER_TOKEN_KEY, TokenVault.twitter),
     "gmail": (GMAIL_TOKEN_KEY, TokenVault.gmail),
+    "google_calendar": (GOOGLE_CALENDAR_TOKEN_KEY, TokenVault.google_calendar),
 }
 
 

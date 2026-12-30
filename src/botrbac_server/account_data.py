@@ -62,7 +62,7 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
 
     def allowed() -> dict[str, Any]:
         lists = {"google_drive": _picked(ctx.allowlist.entries().values(), *_ITEM)}
-        for name in ("notion", "onedrive", "twitter", "gmail"):
+        for name in ("notion", "onedrive", "twitter", "gmail", "google_calendar"):
             service = getattr(ctx, name)
             if service is not None:
                 lists["x" if name == "twitter" else name] = _picked(

@@ -528,7 +528,7 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         except Exception:
             logger.exception("ending an account's access: the %s step failed", name)
             result.failed.append(name)
-            if name in ("drive", "notion", "twitter", "gmail"):
+            if name in ("drive", "notion", "twitter", "gmail", "google_calendar"):
                 # Its records go next either way, so whether access ended is not known.
                 result.done.setdefault(name, "unconfirmed")
 
@@ -614,6 +614,20 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         ctx.gmail.clear()
         return how
 
+    def end_google_calendar() -> str:
+        if ctx.google_calendar is None:
+            return "off"
+        record = ctx.google_calendar_record()
+        ctx.vault.clear_google_calendar()
+        oauth = ctx.google_calendar.oauth
+        how = "cleared" if record else "none"
+        if record and oauth is not None:
+            # One revoke ends the whole grant at Google.
+            token = record.get("r") or record.get("t") or ""
+            how = ask("google_calendar", lambda: oauth.revoke(token))
+        ctx.google_calendar.clear()
+        return how
+
     # As the person whose account it is: their vault, lists and Drive client.
     as_them = current_actor.set(email)
     try:
@@ -626,6 +640,7 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         step("onedrive", end_onedrive)
         step("twitter", end_twitter)
         step("gmail", end_gmail)
+        step("google_calendar", end_google_calendar)
     finally:
         current_actor.reset(as_them)
     return result

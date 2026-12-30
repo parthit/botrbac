@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% from "_tabs.html" import files_tabs %}
+{% block title %}Google Calendar{% endblock %}
+{% block content %}
+<h1>Files</h1>
+{{ files_tabs('google_calendar', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used, google_calendar_tab) }}
+{% if not calendar_connected %}
+<div class="card empty" id="google-calendar-connect">
+  <h2>Google Calendar isn’t connected</h2>
+  <p>Connect it, then come back here and <b>Allow</b> the calendars your assistants may read. No other calendar is reachable. Once connected, you can also let assistants add events; Bot RBAC never invites anyone, and never changes or deletes an event.</p>
+  <p class="muted small" id="google-calendar-unverified">Google may first show “Google hasn’t verified this app”. To continue, choose <b>Advanced</b>, then <b>Go to</b> the app. Tick every box on Google’s screen.</p>
+  <form method="post" action="/connect/google_calendar">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="/files?tab=google_calendar">
+    <button class="primary" type="submit">Connect Google Calendar</button>
+  </form>
+</div>
+{% else %}
+<p class="muted lead">Your assistants can read only the calendars you <b>Allow</b> here, and only if you turn <b>Google Calendar</b> on for them under <a href="/connections#assistants">Connections</a>. Events you marked private show only as busy times.{% if account %} Account: <b>{{ account }}</b>.{% endif %}</p>
+
+{% if ended %}
+<div class="card" id="google-calendar-ended">
+  <p>Google ended this connection, so your assistants can’t reach your calendars until you reconnect. The calendars you allowed are kept.</p>
+  <form method="post" action="/connect/google_calendar">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="/files?tab=google_calendar">
+    {% if calendar_events %}<input type="hidden" name="events" value="on">{% endif %}
+    <button class="primary" type="submit">Reconnect Google Calendar</button>
+  </form>
+</div>
+{% endif %}
+
+<h2>Allowed{% if allowed %} <span class="count neutral">{{ allowed | length }}</span>{% endif %}</h2>
+{% if allowed %}
+<table class="cards" data-list>
+  <thead><tr><th>Calendar</th><th>Added</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for e in allowed %}
+  <tr data-row>
+    <td data-label="Calendar">{{ e.name }}</td>
+    <td data-label="Added" class="muted">{{ e.granted_at | when }}</td>
+    <td data-label="Action">
+      <form class="inline" method="post" action="/google-calendar/remove" data-confirm="Stop assistants reading this calendar?" data-confirm-action="Remove">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="calendar" value="{{ e.id }}">
+        <button class="danger" type="submit">Remove<span class="sr-only"> {{ e.name }}</span></button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted" id="google-calendar-none-allowed">No calendars are allowed yet. Allow one below.</p>
+{% endif %}
+
+<h2>Your calendars</h2>
+<p class="muted small" id="google-calendar-caution">An allowed calendar shows its events’ titles, places, descriptions, guests and meeting links. Anyone can send you an invitation, and its text can contain instructions aimed at the assistant.</p>
+{% if calendar_error %}
+<div class="warn" role="alert" id="google-calendar-error">{{ calendar_error }}</div>
+{% elif own_calendars %}
+<table class="cards">
+  <thead><tr><th>Calendar</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for k in own_calendars %}
+  <tr>
+    <td data-label="Calendar">{{ k.name }}{% if k.primary %}<div class="muted small">Your main calendar</div>{% elif not k.owned %}<div class="muted small">Someone else’s: read only</div>{% endif %}</td>
+    <td data-label="Action">
+      {% if k.allowed %}<span class="pill ok"><span aria-hidden="true">✓</span> Allowed</span>
+      {% else %}
+      <form class="inline" method="post" action="/google-calendar/allow">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="calendar" value="{{ k.id }}">
+        <button class="soft" type="submit">Allow<span class="sr-only"> {{ k.name }}</span></button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted" id="google-calendar-none">Google lists no calendars for this account.</p>
+{% endif %}
+
+<h2 id="google-calendar-events">Adding events</h2>
+{% if calendar_events %}
+<p class="muted lead" id="google-calendar-events-on"><span class="pill ok"><span aria-hidden="true">✓</span> Allowed</span> Assistants you turn <b>Add calendar events</b> on for under <a href="/connections#assistants">Connections</a> can add events to the allowed calendars you own. Nobody is invited, but people you share a calendar with can see what is added.</p>
+<p class="muted small">Google’s permission for this also covers changing and deleting events; Bot RBAC has no way to do either. To take the permission back, reconnect to read only.</p>
+<form method="post" action="/connect/google_calendar" data-confirm="Reconnect Google Calendar to read only? Google’s screen opens again; assistants stop being able to add events." data-confirm-action="Reconnect">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="next" value="/files?tab=google_calendar">
+  <button type="submit">Stop adding events</button>
+</form>
+{% else %}
+<p class="muted lead" id="google-calendar-events-off">Assistants can’t add events. Allow it to let them add new ones to the allowed calendars you own. They can’t invite anyone, or change or delete an event.</p>
+<p class="muted small">Google asks again, adding “See, create, change, and delete events on Google calendars you own”: it has no permission that only adds. Then turn <b>Add calendar events</b> on for each assistant that should, under Connections; it needs <b>Read and edit</b>.</p>
+<form method="post" action="/connect/google_calendar">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="next" value="/files?tab=google_calendar">
+  <input type="hidden" name="events" value="on">
+  <button type="submit">Let assistants add events</button>
+</form>
+{% endif %}
+
+<h2>Disconnect</h2>
+<form method="post" action="/connect/google_calendar/disconnect" data-confirm="Disconnect Google Calendar? Assistants lose access to it immediately, and your list of allowed calendars is cleared." data-confirm-action="Disconnect">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="danger" type="submit">Disconnect Google Calendar</button>
+</form>
+{% endif %}
+{% endblock %}

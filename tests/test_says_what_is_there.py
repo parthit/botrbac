@@ -143,7 +143,7 @@ def test_every_page_link_opens_the_tab_it_names(seen: dict[str, Page]) -> None:
     known = {
         value
         for path in (ROOT / "src/botrbac_server/pages").glob("*.py")
-        for value in re.findall(r'"([a-z-]+)"', path.read_text(encoding="utf-8"))
+        for value in re.findall(r'"([a-z_-]+)"', path.read_text(encoding="utf-8"))
     }
     for page, has in seen.items():
         for link in has.links:

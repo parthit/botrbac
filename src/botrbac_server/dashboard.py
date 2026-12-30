@@ -66,6 +66,7 @@ from .pages.consent import consent_pages
 from .pages.drops import drop_pages
 from .pages.files import file_pages
 from .pages.gmail import gmail_pages
+from .pages.google_calendar import calendar_pages
 from .pages.hours import hours_pages
 from .pages.inbox import inbox_pages
 from .pages.keys import keys_pages
@@ -560,6 +561,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     signin = signin_pages(kit, picked)
     x_pages = twitter_pages(kit)
     mail_pages = gmail_pages(kit)
+    cal_pages = calendar_pages(kit)
     key_pages = keys_pages(kit)
     kept = vault_pages(kit)
     conn = connection_pages(
@@ -568,6 +570,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         login_rate_limited=signin.login_rate_limited,
         twitter=x_pages,
         gmail=mail_pages,
+        google_calendar=cal_pages,
     )
     files = file_pages(kit)
     share = sharing_pages(kit, still_covered=files.still_covered)
@@ -588,6 +591,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         onedrive_files=conn.onedrive_files,
         twitter_files=x_pages.twitter_files,
         gmail_files=mail_pages.gmail_files,
+        google_calendar_files=cal_pages.files,
         vault_files=kept.vault_files,
         sharing=share.sharing,
         shared_overview=drops.shared_overview,
@@ -658,6 +662,9 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/connect/gmail/callback", owner_only(mail_pages.gmail_callback), methods=["GET"]),
         Route("/gmail/allow", csrf_protected(mail_pages.gmail_allow), methods=["POST"]),
         Route("/gmail/remove", csrf_protected(mail_pages.gmail_remove), methods=["POST"]),
+        Route("/connect/google_calendar/callback", owner_only(cal_pages.callback), methods=["GET"]),
+        Route("/google-calendar/allow", csrf_protected(cal_pages.allow), methods=["POST"]),
+        Route("/google-calendar/remove", csrf_protected(cal_pages.remove), methods=["POST"]),
         Route("/keys", owner_only(key_pages.keys_home), methods=["GET"]),
         Route("/keys/{key_id}", owner_only(key_pages.key_page), methods=["GET"]),
         Route("/keys/{key_id}/limits", csrf_protected(key_pages.key_limits), methods=["POST"]),
