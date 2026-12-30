@@ -44,7 +44,7 @@ from botrbac_server.store import (
     KEY_PREFIX,
 )
 from tests.conftest import OWNER_EMAIL, make_settings
-from tests.dash import client, csrf, login, mcp_call
+from tests.dash import client, csrf, login, mcp_call, post
 
 MAIN = OWNER_EMAIL
 WORK = "work@group.calendar.google.com"
@@ -748,3 +748,13 @@ def test_activity_reads_well() -> None:
     assert (
         owner("allow", name="Work") == "You allowed the Google calendar “Work” for your assistants."
     )
+
+
+def test_deleting_an_account_says_where_to_end_access_google_did_not_confirm(
+    allowed, cal_oauth
+) -> None:
+    cal_oauth.revoke = lambda token: False
+    post(allowed, "/settings/delete", email=OWNER_EMAIL)
+    page = allowed.get("/account-deleted").text
+    assert "Google Calendar did not confirm" in page
+    assert "myaccount.google.com/permissions" in page

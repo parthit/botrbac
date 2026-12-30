@@ -339,7 +339,7 @@ message. If the receiver may do something the sender may not, the message is han
 off: the assistant shows it to you and waits, and the result says why.
 
 - "May do more" means a higher access level (Read only, Read and edit, Full), files outside the sender's
-  file list, or a part the sender does not have, such as Keys, Gmail, the Vault or X.
+  file list, or a part the sender does not have, such as Keys, Gmail, Google Calendar, the Vault or X.
 - It covers messages, replies, tasks, plan steps and board notes.
 - You can accept it. The forms on the pairing card name both assistants and what each may do, and have a box
   for this. It is per direction, and ends by itself if either connection changes so that the difference

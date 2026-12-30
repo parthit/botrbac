@@ -9,7 +9,8 @@ the same thing. There are two parts:
   key, or by a record that names them as its owner. tests/test_account_erase.py puts one
   of each kind in a store and fails if anything about the person is left.
 * `end_connections` ends what lives outside the store first, while its tokens are still
-  there: sessions, assistants, terminals, and the sign-ins at Google, Notion, X and Gmail.
+  there: sessions, assistants, terminals, and the sign-ins at Google, Notion, X, Gmail and
+  Google Calendar.
 
 What stays, on purpose: files in Google Drive, OneDrive and Notion (never touched); lines
 in *other* people's Activity that mention the person (they are those people's record);

@@ -15,7 +15,7 @@ One word for each thing. The website, the docs and the messages an assistant get
 | **Pairing** | A link you approved between two of your assistants, or between you and another person | `request_link`, `link_id` in the tools |
 | **Sharing list** | What people you paired with may read. Separate from the Allowed list | |
 | **Ask** | One question to a paired person and one answer, each checked by a person before it goes | `ask_person` in the tools |
-| **Extra** | A part beyond the core (Files, Connections, Activity): Mailbox, Vault, Keys, X, Gmail and others. Off until you turn it on. README.md says which are beta or experimental | "feature", "switch" in the code |
+| **Extra** | A part beyond the core (Files, Connections, Activity): Mailbox, Vault, Keys, X, Gmail, Google Calendar and others. Off until you turn it on. README.md says which are beta or experimental | "feature", "switch" in the code |
 | **Vault item** | A stored value an assistant may read by asking, each read logged | |
 | **Key** | A Vault item an assistant can use and never read | |
 | **Admin** | The person who runs a copy of Bot RBAC (`OWNER_EMAIL`). Not an access level | "operator", "owner" in the settings |
