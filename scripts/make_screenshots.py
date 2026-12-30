@@ -49,6 +49,7 @@ from botrbac_server.config import Settings  # noqa: E402
 from botrbac_server.drive_client import FOLDER_MIME  # noqa: E402
 from botrbac_server.external import acting_as  # noqa: E402
 from botrbac_server.gmail.client import SCOPES as GMAIL_SCOPES  # noqa: E402
+from botrbac_server.google_calendar.client import SCOPES as CALENDAR_SCOPES  # noqa: E402
 from botrbac_server.server import build_app  # noqa: E402
 from botrbac_server.service import DOC_MIME, SHEET_MIME  # noqa: E402
 from botrbac_server.store import MemoryStore, protocol  # noqa: E402
@@ -113,7 +114,7 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-EVERY_SERVICE = ("notion", "onedrive", "twitter", "gmail")
+EVERY_SERVICE = ("notion", "onedrive", "twitter", "gmail", "google_calendar")
 
 
 def every_service() -> dict[str, object]:
@@ -169,6 +170,7 @@ def serve(
             vault.set_onedrive("demo", "demo", OWNER, 4e9)
             vault.set_twitter("demo", "demo", OWNER, 4e9)
             vault.set_gmail("demo", "demo", OWNER, 4e9, " ".join(GMAIL_SCOPES))
+            vault.set_google_calendar("demo", "demo", OWNER, 4e9, " ".join(CALENDAR_SCOPES))
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):

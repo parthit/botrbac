@@ -68,7 +68,7 @@
         <span><b>Full</b>
           <span class="muted">Also move files inside allowed folders to Drive trash (recoverable for 30 days).</span></span></label>
     </fieldset>
-    {% if mailbox_on or shared_on or x_on or gmail_on or vault_on or keys_on %}
+    {% if mailbox_on or shared_on or x_on or gmail_on or google_calendar_on or vault_on or keys_on %}
     <fieldset class="features" id="consent-features">
       <legend>May it also use anything else?</legend>
       <input type="hidden" name="features_shown" value="{{ features_shown }}">
@@ -99,6 +99,14 @@
       <label class="role"><input type="checkbox" name="feature_gmail_drafts" value="on">
         <span><b>Gmail drafts</b>
           <span class="muted">Save drafts for you to send yourself. Needs Read and edit.</span></span></label>
+      {% endif %}
+      {% if google_calendar_on %}
+      <label class="role"><input type="checkbox" name="feature_google_calendar" value="on">
+        <span><b>Google Calendar</b>
+          <span class="muted">Read events in the calendars you allow. Never changes or deletes one.</span></span></label>
+      <label class="role"><input type="checkbox" name="feature_google_calendar_events" value="on">
+        <span><b>Add calendar events</b>
+          <span class="muted">Add new events, without inviting anyone. Needs Read and edit.</span></span></label>
       {% endif %}
       {% if keys_on %}
       <label class="role"><input type="checkbox" name="feature_keys" value="on">

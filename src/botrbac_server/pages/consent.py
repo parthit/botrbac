@@ -198,6 +198,8 @@ def consent_pages(kit: Kit) -> ConsentPages:
             x_write_on = x_on and (ctx.twitter_post or ctx.twitter_engage)
             # Gmail always starts unticked: reading mail is a deliberate choice per app.
             gmail_on = agent_role is None and await blocking(ctx.gmail_offered)
+            # So does Google Calendar, for the same reason.
+            google_calendar_on = agent_role is None and ctx.google_calendar is not None
             keys_on = agent_role is None and ctx.keys is not None
             # The Vault always starts unticked too: stored secrets are chosen per app.
             vault_on = agent_role is None and ctx.item_vault is not None
@@ -245,6 +247,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 x_on=x_on,
                 x_write_on=x_write_on,
                 gmail_on=gmail_on,
+                google_calendar_on=google_calendar_on,
                 keys_on=keys_on,
                 vault_on=vault_on,
                 features_shown=",".join(
@@ -256,6 +259,8 @@ def consent_pages(kit: Kit) -> ConsentPages:
                         ("x_write", x_write_on),
                         ("gmail", gmail_on),
                         ("gmail_drafts", gmail_on),
+                        ("google_calendar", google_calendar_on),
+                        ("google_calendar_events", google_calendar_on),
                         ("keys", keys_on),
                         ("vault", vault_on),
                         ("vault_save", vault_on),

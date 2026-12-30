@@ -19,6 +19,7 @@ from .keys import (
     API_KEYS_KEY,
     EXTERNAL_ALLOWLIST_KEY,
     GMAIL_ALLOWLIST_KEY,
+    GOOGLE_CALENDAR_ALLOWLIST_KEY,
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
     ONEDRIVE_ALLOWLIST_KEY,
@@ -160,6 +161,7 @@ _SIGNED_HASHES = frozenset(
         TWITTER_ALLOWLIST_KEY,
         TWITTER_ACTIONS_KEY,
         GMAIL_ALLOWLIST_KEY,
+        GOOGLE_CALENDAR_ALLOWLIST_KEY,
         AGENT_ROLES_KEY,
         # Keys: where a saved API key may be sent, and which endpoints pass.
         API_KEYS_KEY,

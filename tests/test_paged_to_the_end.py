@@ -14,7 +14,14 @@ from typing import Any
 
 import pytest
 
-from tests import test_drops, test_gmail, test_notion, test_onedrive, test_twitter
+from tests import (
+    test_drops,
+    test_gmail,
+    test_google_calendar,
+    test_notion,
+    test_onedrive,
+    test_twitter,
+)
 from tests.conftest import OffLoopStore
 from tests.dash import csrf
 from tests.everything import World, build
@@ -135,6 +142,18 @@ def many_mails(w: World) -> dict[str, Any]:
     return {"query": "walk", "max_results": 4}
 
 
+def one_event(w: World) -> dict[str, Any]:
+    fake = w.fakes["google_calendar"]
+    fake.add(test_google_calendar.MAIN, "long", "Long", description=LONG)
+    return {"calendar_id": test_google_calendar.MAIN, "event_id": "long"}
+
+
+def many_events(w: World) -> dict[str, Any]:
+    for n in range(MANY):
+        w.fakes["google_calendar"].add(test_google_calendar.MAIN, f"w{n}", f"{mark(n)} walk", day=n)
+    return {"query": "walk", "max_results": 4}
+
+
 def _send(w: World, **extra: Any) -> None:
     """From the other assistant's side: the thread has both their messages."""
     for n in range(MANY):
@@ -209,6 +228,7 @@ WALKS: list[tuple[str, Prepare, int]] = [
     ("notion_read_page", notion_page, 700),
     ("twitter_read_post", one_post, 700),
     ("gmail_read_message", one_mail, 700),
+    ("google_calendar_read_event", one_event, 700),
     ("list_inbox", inbox, MANY),
     ("get_thread", thread, MANY),
     ("get_attachment", attachment, HUGE),
@@ -222,6 +242,7 @@ CUT_SHORT: list[tuple[str, Prepare]] = [
     ("twitter_read_timeline", many_posts),
     ("twitter_search", many_posts_found),
     ("gmail_search", many_mails),
+    ("google_calendar_list_events", many_events),
     ("search_messages", messages_found),
     ("list_plans", plans),
     ("list_tasks", tasks),

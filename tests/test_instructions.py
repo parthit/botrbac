@@ -21,6 +21,7 @@ def test_the_instructions_fit_with_every_optional_part() -> None:
         + text.TWITTER_INSTRUCTIONS
         + text.TWITTER_POST_INSTRUCTIONS
         + text.GMAIL_INSTRUCTIONS
+        + text.GOOGLE_CALENDAR_INSTRUCTIONS
         + text.KEYS_INSTRUCTIONS
     )
     # A client was seen keeping exactly 4,096 characters; stay well inside that.

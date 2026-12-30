@@ -153,8 +153,9 @@ class GmailTokens:
     scopes: str
 
 
-class GmailOAuth:
-    """Google's OAuth 2.0 authorization-code flow for Connect Gmail."""
+class GoogleOAuth:
+    """Google's OAuth 2.0 authorization-code flow, for a service with an OAuth client of its
+    own: Gmail here, Google Calendar in google_calendar/client.py."""
 
     def __init__(
         self, client_id: str, client_secret: str, redirect_uri: str, timeout: float = 15
@@ -164,13 +165,12 @@ class GmailOAuth:
         self.redirect_uri = redirect_uri
         self.timeout = timeout
 
-    def authorization_url(self, state: str, login_hint: str, drafts: bool = False) -> str:
-        """Google's consent screen: reading mail, and with `drafts` creating drafts too."""
+    def consent_url(self, state: str, login_hint: str, scopes: tuple[str, ...]) -> str:
         params = {
             "response_type": "code",
             "client_id": self.client_id,
             "redirect_uri": self.redirect_uri,
-            "scope": " ".join(DRAFT_SCOPES if drafts else SCOPES),
+            "scope": " ".join(scopes),
             "state": state,
             # A refresh token, and the consent screen every time so one always comes back.
             "access_type": "offline",
@@ -229,6 +229,14 @@ class GmailOAuth:
         except httpx.HTTPError:
             return False
         return resp.status_code == 200
+
+
+class GmailOAuth(GoogleOAuth):
+    """Connect Gmail."""
+
+    def authorization_url(self, state: str, login_hint: str, drafts: bool = False) -> str:
+        """Google's consent screen: reading mail, and with `drafts` creating drafts too."""
+        return self.consent_url(state, login_hint, DRAFT_SCOPES if drafts else SCOPES)
 
 
 class GmailApi(Protocol):

@@ -39,6 +39,7 @@ CLOSED = {
     "onedrive": (test_onedrive.DIARY, "D00D!999"),
     "twitter": ("1002", "9002"),
     "gmail": ("m2", "m9"),
+    "google_calendar": ("work@group.calendar.google.com", "none@group.calendar.google.com"),
 }
 # Ids of the owner's own things: that one does not exist is theirs to know.
 OWN = {

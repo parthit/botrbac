@@ -25,6 +25,8 @@ from .keys import (
     BOT_TOKEN_KEY,
     GMAIL_EPOCH_KEY,
     GMAIL_TOKEN_KEY,
+    GOOGLE_CALENDAR_EPOCH_KEY,
+    GOOGLE_CALENDAR_TOKEN_KEY,
     GUEST_ROW_EVERY,
     NOTION_EPOCH_KEY,
     NOTION_TOKEN_KEY,
@@ -685,6 +687,59 @@ class TokenVault:
     def clear_gmail(self) -> None:
         # A refresh still running sees the new epoch and does not write back.
         self._change(GMAIL_EPOCH_KEY, lambda: self.store.delete(GMAIL_TOKEN_KEY))
+
+    def set_google_calendar(
+        self,
+        access_token: str,
+        refresh_token: str | None,
+        email: str,
+        expires_at: float,
+        scopes: str,
+        *,
+        epoch: str | None = None,
+    ) -> bool:
+        """This person's Google Calendar connection: as set_gmail, with the signed-in
+        address it was checked to belong to."""
+        if self._fernet is None:
+            raise RuntimeError("ENCRYPTION_KEY is not set")
+        payload = {
+            "t": access_token,
+            "email": email,
+            "at": utc_now(),
+            "exp": str(int(expires_at)),
+            "scp": scopes,
+        }
+        if refresh_token:
+            payload["r"] = refresh_token
+        blob = self._seal(GOOGLE_CALENDAR_TOKEN_KEY, payload)
+        if epoch is not None:
+            return self._put_refreshed(
+                GOOGLE_CALENDAR_TOKEN_KEY, GOOGLE_CALENDAR_EPOCH_KEY, epoch, access_token, blob
+            )
+        self._change(
+            GOOGLE_CALENDAR_EPOCH_KEY, lambda: self.store.set(GOOGLE_CALENDAR_TOKEN_KEY, blob)
+        )
+        return True
+
+    def google_calendar(self) -> dict[str, str] | None:
+        """The stored Google Calendar connection for the current person, or None."""
+        record = self._take(GOOGLE_CALENDAR_TOKEN_KEY)
+        if not record or not record.get("t"):
+            return None
+        want = self.expected() if self.expected is not None else None
+        have = record.get("email")
+        if want and (not have or str(have).strip().lower() != want.strip().lower()):
+            logger.warning(
+                "stored Google Calendar connection belongs to a different account; ignored"
+            )
+            return None
+        return record
+
+    def clear_google_calendar(self) -> None:
+        # A refresh still running sees the new epoch and does not write back.
+        self._change(
+            GOOGLE_CALENDAR_EPOCH_KEY, lambda: self.store.delete(GOOGLE_CALENDAR_TOKEN_KEY)
+        )
 
     def bot(self) -> dict[str, str] | None:
         """A bot-account token from before sign-in became per person. Nothing writes

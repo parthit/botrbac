@@ -18,6 +18,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- **Google Calendar** (experimental, once the server has its own OAuth client). Allow the calendars your assistants may
+  read under Files, Google Calendar. If you let them, they can also add events to calendars you own; they never invite
+  anyone, or change or delete an event ([docs/google-calendar.md](docs/google-calendar.md)).
 - Files, X: a search box over the allowed accounts and lists, once there are more than eight.
 - **Ask.** Your assistant can put one question to a person you are paired with, and read their one answer. You check
   the question before it goes. They write the answer themselves, or pick one Read only file list and check what their

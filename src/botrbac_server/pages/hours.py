@@ -23,6 +23,7 @@ PART_WORDS = {
     "shared": "Files shared with me",
     "x": "X (Twitter)",
     "gmail": "Gmail",
+    "google_calendar": "Google Calendar",
     "keys": "API keys",
     "vault": "Vault",
 }

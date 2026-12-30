@@ -21,6 +21,7 @@ from .drive_client import (
 )
 from .gmail.client import can_draft
 from .gmail.client import normalize_scopes as normalize_gmail_scopes
+from .google_calendar.client import can_add_events
 from .grants import GrantError, GrantService
 from .mcp_oauth import McpOAuth
 from .oauth import OAuthClient
@@ -83,6 +84,8 @@ class DashboardContext:
     twitter_engage: bool = False
     # Gmail (gmail.GmailService), when its OAuth client is configured. None hides it.
     gmail: Any = None
+    # Google Calendar (google_calendar.CalendarService), when its OAuth client is configured.
+    google_calendar: Any = None
     # The Vault (item_vault.ItemVault), when ENCRYPTION_KEY is set. None hides it.
     item_vault: Any = None
     # Files paired people send this person (drops.DropBox). None hides sending.
@@ -280,6 +283,12 @@ class DashboardContext:
         """Gmail is configured here (its OAuth client is set), so everyone who signs in has it."""
         return self.gmail is not None
 
+    def google_calendar_record(self) -> dict[str, str] | None:
+        """This person's stored Google Calendar connection, when it is offered here."""
+        if self.google_calendar is None or not self.vault.enabled:
+            return None
+        return self.vault.google_calendar()
+
     def allowed_total(self, drive_count: int | None = None) -> int:
         """How many items the Allowed tab lists: Drive, plus OneDrive and Notion when offered."""
         total = len(self.allowlist.entries()) if drive_count is None else drive_count
@@ -308,6 +317,7 @@ class DashboardContext:
             "onedrive": lambda: self.onedrive_record() is not None,
             "twitter": lambda: self.twitter_record() is not None,
             "gmail": lambda: self.gmail_record() is not None,
+            "google_calendar": lambda: self.google_calendar_record() is not None,
             "vault": lambda: self.item_vault is not None and bool(self.item_vault.items()),
         }
         return frozenset(key for key, check in used.items() if check())
@@ -351,6 +361,16 @@ class DashboardContext:
                 if record and not can_draft(normalize_gmail_scopes(record.get("scp"))):
                     missing = ["drafts"]
                 needs_upgrade = False
+            elif conn.provider == "google_calendar":
+                if self.google_calendar is None:
+                    continue
+                record = self.google_calendar_record()
+                connected = record is not None
+                if record and record.get("email"):
+                    detail = f"Account: {record['email']}"
+                if record and not can_add_events(normalize_gmail_scopes(record.get("scp"))):
+                    missing = ["events"]
+                needs_upgrade = False
             elif conn.provider == "twitter":
                 if self.twitter is None:
                     continue
@@ -390,6 +410,7 @@ class DashboardContext:
             "notion": self.notion is not None,
             "microsoft": self.onedrive is not None,
             "gmail": self.gmail_offered(),
+            "google_calendar": self.google_calendar is not None,
             "twitter": self.twitter is not None,
         }
         return [c for c in CONNECTIONS.values() if not offered.get(c.provider, True)]
