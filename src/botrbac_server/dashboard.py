@@ -71,6 +71,7 @@ from .pages.inbox import inbox_pages
 from .pages.keys import keys_pages
 from .pages.kit import Handler, Kit
 from .pages.metrics import metrics_pages
+from .pages.outlook import outlook_pages
 from .pages.push import push_pages
 from .pages.requests import request_pages
 from .pages.settings import settings_pages
@@ -560,6 +561,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     signin = signin_pages(kit, picked)
     x_pages = twitter_pages(kit)
     mail_pages = gmail_pages(kit)
+    outlook = {key: outlook_pages(kit, key) for key in ("outlook", "outlook_calendar")}
     key_pages = keys_pages(kit)
     kept = vault_pages(kit)
     conn = connection_pages(
@@ -568,6 +570,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         login_rate_limited=signin.login_rate_limited,
         twitter=x_pages,
         gmail=mail_pages,
+        outlook=outlook,
     )
     files = file_pages(kit)
     share = sharing_pages(kit, still_covered=files.still_covered)
@@ -588,6 +591,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         onedrive_files=conn.onedrive_files,
         twitter_files=x_pages.twitter_files,
         gmail_files=mail_pages.gmail_files,
+        outlook_files={key: pages.files for key, pages in outlook.items()},
         vault_files=kept.vault_files,
         sharing=share.sharing,
         shared_overview=drops.shared_overview,
@@ -654,6 +658,15 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             "/twitter/remove-accounts",
             csrf_protected(x_pages.twitter_remove_accounts),
             methods=["POST"],
+        ),
+        *(
+            route
+            for key, pages in outlook.items()
+            for route in (
+                Route(f"/connect/{key}/callback", owner_only(pages.callback), methods=["GET"]),
+                Route(f"/{key}/allow", csrf_protected(pages.allow), methods=["POST"]),
+                Route(f"/{key}/remove", csrf_protected(pages.remove), methods=["POST"]),
+            )
         ),
         Route("/connect/gmail/callback", owner_only(mail_pages.gmail_callback), methods=["GET"]),
         Route("/gmail/allow", csrf_protected(mail_pages.gmail_allow), methods=["POST"]),

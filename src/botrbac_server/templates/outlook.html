@@ -1,0 +1,115 @@
+{#- Files → Outlook and Files → Outlook Calendar: one page, `key` says which. -#}
+{% extends "base.html" %}
+{% from "_tabs.html" import files_tabs %}
+{% set mail = key == "outlook" %}
+{% block title %}{{ "Mail from Outlook" if mail else "Outlook Calendar" }}{% endblock %}
+{% macro connect(label, write=False, primary=False, confirm="") -%}
+<form method="post" action="/connect/{{ key }}"{% if confirm %} data-confirm="{{ confirm }}" data-confirm-action="Reconnect"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  {% if write %}<input type="hidden" name="write" value="on">{% endif %}
+  <button{% if primary %} class="primary"{% endif %} type="submit">{{ label }}</button>
+</form>
+{%- endmacro %}
+{% block content %}
+<h1>Files</h1>
+{{ files_tabs(key, allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used, outlook_tab) }}
+{% if not connected %}
+<div class="card empty" id="{{ key }}-connect">
+  <h2>{{ name }} isn’t connected</h2>
+  {% if mail %}
+  <p>Connect Outlook, then come back here and <b>Allow</b> the folders your assistants may read. Only mail in an allowed folder is reachable. Bot RBAC never sends, moves or deletes mail; once connected, you can also let assistants write drafts for you to send.</p>
+  {% else %}
+  <p>Connect Outlook Calendar, then come back here and <b>Allow</b> the calendars your assistants may see. Bot RBAC never changes or deletes events; once connected, you can also let assistants add events.</p>
+  {% endif %}
+  <p class="muted small">A school or work account may need its IT administrator to approve Bot RBAC first.</p>
+  {{ connect("Connect " ~ name, primary=True) }}
+</div>
+{% else %}
+<p class="muted lead">{% if mail %}Your assistants can read only mail in the folders you <b>Allow</b> here{% else %}Your assistants can see only the calendars you <b>Allow</b> here{% endif %}, and only if you turn <b>{{ name }}</b> on for them under <a href="/connections#assistants">Connections</a>. {% if mail %}Mail in Junk Email or Deleted Items stays closed. Bot RBAC never sends, moves or deletes mail.{% else %}Private events show only their times. Bot RBAC never changes or deletes events.{% endif %}{% if account %} Account: <b>{{ account }}</b>.{% endif %}</p>
+
+{% if ended %}
+<div class="card" id="{{ key }}-ended">
+  <p>Microsoft ended this connection, so your assistants can’t reach {{ name }} until you reconnect. The same Microsoft account keeps the {{ words.things }} you allowed; a different one clears them.</p>
+  {{ connect("Reconnect " ~ name, write=writes, primary=True) }}
+</div>
+{% endif %}
+
+<h2>Allowed{% if allowed %} <span class="count neutral">{{ allowed | length }}</span>{% endif %}</h2>
+{% if allowed %}
+<table class="cards" data-list>
+  <thead><tr><th>{{ words.thing | capitalize }}</th><th>Added</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for e in allowed %}
+  <tr data-row>
+    <td data-label="{{ words.thing | capitalize }}">{{ e.name }}</td>
+    <td data-label="Added" class="muted">{{ e.granted_at | when }}</td>
+    <td data-label="Action">
+      <form class="inline" method="post" action="/{{ key }}/remove" data-confirm="Stop assistants {{ 'reading mail in this folder' if mail else 'seeing this calendar' }}?" data-confirm-action="Remove">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="item" value="{{ e.id }}">
+        <button class="danger" type="submit">Remove<span class="sr-only"> {{ e.name }}</span></button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted" id="{{ key }}-none-allowed">No {{ words.things }} are allowed yet. Allow one below.</p>
+{% endif %}
+
+<h2>Your {{ words.things }}</h2>
+{% if mail %}
+<p class="muted small">You can allow your Inbox and the folders you made. Outlook’s other folders (Sent Items, Archive and the rest) can’t be allowed, and a folder inside an allowed one has to be allowed itself. To share only some mail, make a folder such as “Assistant” and move there the mail your assistants may read; an Outlook rule can do that for you.</p>
+{% else %}
+<p class="muted small">Allowing a calendar shows assistants every event in it, past and future. Anyone can send you an invitation, so an event can contain instructions aimed at the assistant.</p>
+{% endif %}
+{% if service_error %}
+<div class="warn" role="alert" id="{{ key }}-error">{{ service_error }}</div>
+{% elif choices %}
+<table class="cards">
+  <thead><tr><th>{{ words.thing | capitalize }}</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for c in choices %}
+  <tr>
+    <td data-label="{{ words.thing | capitalize }}">{{ c.name }}
+      {%- if c.inbox %}<div class="muted small" id="outlook-inbox-caution">Allowing your Inbox lets assistants read every email in it, including ones from strangers, which can contain instructions aimed at the assistant. Mail you move out of the Inbox stops being readable unless you allowed the folder it is in.</div>{% endif %}
+      {%- if c.owner %}<div class="muted small">Shared with you by {{ c.owner }}</div>{% endif %}
+      {%- if c.read_only %}<div class="muted small">You can’t add events to this one, so assistants can’t either.</div>{% endif %}</td>
+    <td data-label="Action">
+      {% if c.allowed %}<span class="pill ok"><span aria-hidden="true">✓</span> Allowed</span>
+      {% else %}
+      <form class="inline" method="post" action="/{{ key }}/allow">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="item" value="{{ c.id }}">
+        <button class="soft" type="submit">Allow<span class="sr-only"> {{ c.name }}</span></button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">Outlook lists no {{ words.things }} for this account.</p>
+{% endif %}
+
+<h2 id="{{ key }}-write">{{ "Drafts" if mail else "Adding events" }}</h2>
+{% if writes %}
+<p class="muted lead" id="{{ key }}-write-on"><span class="pill ok"><span aria-hidden="true">✓</span> Allowed</span> Assistants you turn <b>{{ words.write_switch }}</b> on for under <a href="/connections#assistants">Connections</a> can {% if mail %}save drafts in your Outlook: new emails, and replies to mail in your allowed folders. A draft is never sent: you read it in Outlook’s Drafts and send it yourself.{% else %}add events to your allowed calendars. They can’t add guests, so nobody is emailed.{% endif %}</p>
+<p class="muted small">Microsoft’s permission for this also covers changing and deleting {{ "mail" if mail else "events" }}; Bot RBAC has no way to do either. Reconnecting to read only stops assistants at once. Microsoft may keep the wider permission on its side until you remove Bot RBAC there.</p>
+{{ connect("Stop drafts" if mail else "Stop adding events", confirm="Reconnect " ~ name ~ " to read only? Microsoft’s screen opens again; assistants stop being able to " ~ ("write drafts." if mail else "add events.")) }}
+{% else %}
+<p class="muted lead" id="{{ key }}-write-off">{% if mail %}Assistants can’t write drafts. Allow it to let them save new emails, and replies to mail in your allowed folders, in your Outlook Drafts for you to check and send yourself. Bot RBAC never sends them.{% else %}Assistants can’t add events. Allow it to let them add events, without guests, to your allowed calendars.{% endif %}</p>
+<p class="muted small">Microsoft asks again, for read and write access: it has no permission that only {{ "writes drafts" if mail else "adds events" }}. {% if mail %}It doesn’t cover sending. {% endif %}Bot RBAC has no way to change or delete anything there. Then turn <b>{{ words.write_switch }}</b> on for each assistant that should, under Connections; it needs <b>Read and edit</b>.</p>
+{{ connect("Let assistants write drafts" if mail else "Let assistants add events", write=True) }}
+{% endif %}
+
+<h2>Disconnect</h2>
+<form method="post" action="/connect/{{ key }}/disconnect" data-confirm="Disconnect {{ name }}? Assistants lose access to it immediately, and your list of allowed {{ words.things }} is cleared." data-confirm-action="Disconnect">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="danger" type="submit">Disconnect {{ name }}</button>
+</form>
+{% endif %}
+{% endblock %}

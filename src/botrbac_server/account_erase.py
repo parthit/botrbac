@@ -614,6 +614,16 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         ctx.gmail.clear()
         return how
 
+    def end_outlook(key: str) -> str:
+        service = getattr(ctx, key)
+        if service is None:
+            return "off"
+        had = ctx.vault.outlook(key) is not None
+        ctx.vault.clear_outlook(key)
+        service.clear()
+        # Microsoft offers no revoke call; the tokens are deleted here.
+        return "cleared" if had else "none"
+
     # As the person whose account it is: their vault, lists and Drive client.
     as_them = current_actor.set(email)
     try:
@@ -626,6 +636,8 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         step("onedrive", end_onedrive)
         step("twitter", end_twitter)
         step("gmail", end_gmail)
+        step("outlook", lambda: end_outlook("outlook"))
+        step("outlook_calendar", lambda: end_outlook("outlook_calendar"))
     finally:
         current_actor.reset(as_them)
     return result

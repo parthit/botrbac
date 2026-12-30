@@ -37,7 +37,10 @@ class SharedTransport(httpx.BaseTransport):
     as for the rest of the settings.
     `close()` does nothing, so the pools last as long as the process."""
 
-    def __init__(self) -> None:
+    def __init__(self, service: str = "") -> None:
+        # What its calls are timed as, when the host alone does not say (Outlook and OneDrive
+        # are both graph.microsoft.com).
+        self._service = service
         env = urllib.request.getproxies_environment()
         # NO_PROXY too, so every proxy setting is the one the process started with.
         self._env = env
@@ -76,7 +79,9 @@ class SharedTransport(httpx.BaseTransport):
         return self._proxied.get(url.scheme) or self._proxied.get("all") or self._inner
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        with upstream_call(request.url.host):  # timed for the request's metric line
+        with upstream_call(
+            self._service or request.url.host
+        ):  # timed for the request's metric line
             return self.transport_for(request.url).handle_request(request)
 
     def close(self) -> None:

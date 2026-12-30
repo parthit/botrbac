@@ -18,6 +18,10 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- **Outlook** and **Outlook Calendar** (experimental), two optional connections. Assistants read mail only in the Outlook
+  folders you allow and events only in the calendars you allow. If you let them, they save drafts you send yourself, and add
+  events without guests. Nothing sends, changes or deletes. Both need a Microsoft app registration of their own,
+  `OUTLOOK_OAUTH_CLIENT_ID` and `OUTLOOK_OAUTH_CLIENT_SECRET` ([docs/outlook.md](docs/outlook.md)).
 - Files, X: a search box over the allowed accounts and lists, once there are more than eight.
 - **Ask.** Your assistant can put one question to a person you are paired with, and read their one answer. You check
   the question before it goes. They write the answer themselves, or pick one Read only file list and check what their

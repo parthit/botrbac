@@ -22,6 +22,8 @@ from .keys import (
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
     ONEDRIVE_ALLOWLIST_KEY,
+    OUTLOOK_ALLOWLIST_KEY,
+    OUTLOOK_CALENDAR_ALLOWLIST_KEY,
     TWITTER_ACTIONS_KEY,
     TWITTER_ALLOWLIST_KEY,
 )
@@ -160,6 +162,8 @@ _SIGNED_HASHES = frozenset(
         TWITTER_ALLOWLIST_KEY,
         TWITTER_ACTIONS_KEY,
         GMAIL_ALLOWLIST_KEY,
+        OUTLOOK_ALLOWLIST_KEY,
+        OUTLOOK_CALENDAR_ALLOWLIST_KEY,
         AGENT_ROLES_KEY,
         # Keys: where a saved API key may be sent, and which endpoints pass.
         API_KEYS_KEY,

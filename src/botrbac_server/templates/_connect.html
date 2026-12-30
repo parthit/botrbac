@@ -70,6 +70,10 @@
 </div>
 {% elif key == "gmail" and row.missing %}
 <p class="small" id="gmail-more">Assistants can’t write drafts. <a href="/files?tab=gmail#gmail-drafts">Let them on Files, Gmail</a></p>
+{% elif key == "outlook" and row.missing %}
+<p class="small" id="outlook-more">Assistants can’t write drafts. <a href="/files?tab=outlook#outlook-write">Let them on Files, Outlook</a></p>
+{% elif key == "outlook_calendar" and row.missing %}
+<p class="small" id="outlook_calendar-more">Assistants can’t add events. <a href="/files?tab=outlook_calendar#outlook_calendar-write">Let them on Files, Outlook Calendar</a></p>
 {% endif %}
 {%- endmacro %}
 

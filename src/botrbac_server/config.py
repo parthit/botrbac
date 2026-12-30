@@ -234,6 +234,11 @@ class Settings(BaseSettings):
     # scopes are restricted; see docs/gmail.md). Offered only when both are set.
     gmail_oauth_client_id: SecretStr | None = None
     gmail_oauth_client_secret: SecretStr | None = None
+    # Optional: Outlook email and Outlook Calendar, limited to the folders and calendars each
+    # person allows. A Microsoft app registration of its own, apart from OneDrive's
+    # (docs/outlook.md says why). Both are offered only when both values are set.
+    outlook_oauth_client_id: SecretStr | None = None
+    outlook_oauth_client_secret: SecretStr | None = None
     # Optional: Keys. Off: nobody can save an API key here and no keys_ tool exists. On
     # (and with ENCRYPTION_KEY): each person can save API keys with the base URL each is
     # for, and assistants they turn Keys on for call those APIs through this server
@@ -661,6 +666,16 @@ class Settings(BaseSettings):
         return (
             _real_secret(self.onedrive_oauth_client_id)
             and _real_secret(self.onedrive_oauth_client_secret)
+            and bool(self.app_base_url)
+        )
+
+    @property
+    def outlook_configured(self) -> bool:
+        """Both Outlook OAuth values are set (not placeholders) and there is a public
+        address for Microsoft to send people back to."""
+        return (
+            _real_secret(self.outlook_oauth_client_id)
+            and _real_secret(self.outlook_oauth_client_secret)
             and bool(self.app_base_url)
         )
 

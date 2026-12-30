@@ -3,9 +3,9 @@
 Signing in (step 1) only proves who someone is. Each entry here is a separate,
 explicit step 2: the person chooses **Connect**, Google (or later, another provider)
 shows the wider permission, and the refresh token that comes back is stored for that
-person. Google Drive is the first connection; Notion, OneDrive, X and Gmail are optional
+person. Google Drive is the first connection; Notion, OneDrive, X, Gmail and Outlook are optional
 (each offered only when its OAuth client is configured, see the notion/, onedrive/,
-twitter/ and gmail/ packages).
+twitter/, gmail/ and outlook/ packages).
 Adding another service means adding an entry here, a token slot for it, and the tools
 that use it; the sign-in step does not change.
 """
@@ -20,6 +20,8 @@ from .gmail.client import SCOPES as GMAIL_SCOPES
 from .onedrive.client import ALLOWED_SCOPES as ONEDRIVE_ALLOWED_SCOPES
 from .onedrive.client import REQUIRED_SCOPE as ONEDRIVE_REQUIRED_SCOPE
 from .onedrive.client import SCOPES as ONEDRIVE_SCOPES
+from .outlook.client import ALLOWED_SCOPES as OUTLOOK_ALLOWED_SCOPES
+from .outlook.client import CALENDAR_READ, CALENDAR_SCOPES, MAIL_READ, MAIL_SCOPES
 from .twitter.client import POST_SCOPES as TWITTER_POST_SCOPES
 from .twitter.client import READ_SCOPES as TWITTER_READ_SCOPES
 from .twitter.client import requested_scopes as twitter_scopes
@@ -32,8 +34,9 @@ class Connection:
     name: str
     """What the person sees, e.g. "Google Drive"."""
     provider: str
-    """Who runs the consent screen: "google", "notion", "microsoft", "twitter" or "gmail"
-    (Google too, with Gmail's own OAuth client)."""
+    """Who runs the consent screen: "google", "notion", "microsoft", "twitter", "gmail"
+    (Google too, with Gmail's own OAuth client) or "outlook" (Microsoft too, with an app
+    registration of its own, for both Outlook connections)."""
     scopes: tuple[str, ...]
     """Scopes requested in addition to the sign-in scopes."""
     required_scope: str
@@ -295,8 +298,71 @@ GMAIL = Connection(
     ),
 )
 
+OUTLOOK = Connection(
+    key="outlook",
+    name="Outlook",
+    provider="outlook",
+    whole="Microsoft gives Bot RBAC all your email. The folders you allow are the only limit.",
+    scopes=MAIL_SCOPES,
+    required_scope=MAIL_READ,
+    allowed_scopes=OUTLOOK_ALLOWED_SCOPES,
+    summary="Only email in the Outlook folders you allow; drafts only if you allow them.",
+    facts=(
+        (
+            "Microsoft gives Bot RBAC",
+            "Read access to your email, and your name. Microsoft can’t limit that to some folders.",
+        ),
+        (
+            "Your assistants get",
+            "Only mail in the folders you allow on Files.",
+        ),
+        (
+            "Drafts",
+            "Only if you later allow them, for you to send yourself.",
+        ),
+        (
+            "Bot RBAC never",
+            "Sends, moves or deletes mail.",
+        ),
+    ),
+)
+
+OUTLOOK_CALENDAR = Connection(
+    key="outlook_calendar",
+    name="Outlook Calendar",
+    provider="outlook",
+    whole=(
+        "Microsoft gives Bot RBAC all your calendars. The calendars you allow are the only limit."
+    ),
+    scopes=CALENDAR_SCOPES,
+    required_scope=CALENDAR_READ,
+    allowed_scopes=OUTLOOK_ALLOWED_SCOPES,
+    summary="Only the Outlook calendars you allow; adding events only if you allow it.",
+    facts=(
+        (
+            "Microsoft gives Bot RBAC",
+            (
+                "Read access to your calendars, and your name. Microsoft can’t limit that to some "
+                "calendars."
+            ),
+        ),
+        (
+            "Your assistants get",
+            "Only the calendars you allow on Files, and only the times of private events.",
+        ),
+        (
+            "Adding events",
+            "Only if you later allow it, and never with guests.",
+        ),
+        (
+            "Bot RBAC never",
+            "Changes or deletes events, or invites anyone.",
+        ),
+    ),
+)
+
 CONNECTIONS: dict[str, Connection] = {
-    c.key: c for c in (GOOGLE_DRIVE, NOTION, ONEDRIVE, TWITTER, GMAIL)
+    c.key: c for c in (GOOGLE_DRIVE, NOTION, ONEDRIVE, TWITTER, GMAIL, OUTLOOK, OUTLOOK_CALENDAR)
 }
 
 

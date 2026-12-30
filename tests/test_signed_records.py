@@ -638,6 +638,8 @@ def test_a_sealed_sign_in_opens_only_in_its_own_slot() -> None:
         GMAIL_TOKEN_KEY,
         NOTION_TOKEN_KEY,
         ONEDRIVE_TOKEN_KEY,
+        OUTLOOK_CALENDAR_TOKEN_KEY,
+        OUTLOOK_TOKEN_KEY,
         OWNER_TOKEN_KEY,
         TWITTER_TOKEN_KEY,
     )
@@ -656,6 +658,11 @@ def test_a_sealed_sign_in_opens_only_in_its_own_slot() -> None:
     kv.set(NOTION_TOKEN_KEY, kv.get(OWNER_TOKEN_KEY))
     assert vault.twitter() is None
     assert vault.onedrive() is None
+    # Outlook's two connections hold the same kind of token: each opens in its own place.
+    vault.set_outlook("outlook", "o-at", "o-rt", OWNER_EMAIL, 9e9, "ms", "a@b.example", "mail.read")
+    assert vault.outlook("outlook")["t"] == "o-at"
+    kv.set(OUTLOOK_CALENDAR_TOKEN_KEY, kv.get(OUTLOOK_TOKEN_KEY))
+    assert vault.outlook("outlook_calendar") is None
     assert vault.notion() is None
 
 
