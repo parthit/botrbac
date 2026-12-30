@@ -15,6 +15,7 @@ from ..drive_client import (
     is_drive_unavailable,
 )
 from ..gmail.service import GmailService
+from ..google_calendar.service import CalendarService
 from ..notion.service import NotionService
 from ..onedrive.service import OneDriveService
 from ..outlook.calendar import OutlookCalendarService
@@ -45,7 +46,8 @@ class SetUp(Protocol):
 
 
 def _stored(list_roots: Any, list_tool: str, service: str | None = None) -> dict[str, Any]:
-    """A service whose allowed list is stored here (OneDrive, Notion, X, Gmail): its first items."""
+    """A service whose allowed list is stored here (OneDrive, Notion, X, Gmail, Google
+    Calendar): its first items."""
     try:
         items = list_roots().get("items") or []
     except PayloadToolError as exc:
@@ -68,6 +70,7 @@ def register(
     onedrive: OneDriveService | None,
     twitter: TwitterService | None = None,
     gmail: GmailService | None = None,
+    google_calendar: CalendarService | None = None,
     outlook: OutlookService | None = None,
     outlook_calendar: OutlookCalendarService | None = None,
 ) -> None:
@@ -114,6 +117,11 @@ def register(
         if gmail is not None and may_call_now(principal, "gmail_list_allowed"):
             # Gmail labels, not files: search them with gmail_search.
             services["gmail"] = _stored(gmail.list_allowed, "gmail_list_allowed")
+        if google_calendar is not None and may_call_now(principal, "google_calendar_list_allowed"):
+            # Calendars, not files: read them with google_calendar_list_events.
+            services["google_calendar"] = _stored(
+                google_calendar.list_allowed, "google_calendar_list_allowed"
+            )
         if outlook is not None and may_call_now(principal, "outlook_list_allowed"):
             services["outlook"] = _stored(outlook.list_allowed, "outlook_list_allowed")
         if outlook_calendar is not None and may_call_now(

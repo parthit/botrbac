@@ -33,6 +33,7 @@ ENDED: dict[str, Exception] = {
     "onedrive": OneDriveOAuthError("invalid_grant"),
     "twitter": TwitterOAuthError("invalid_grant"),
     "gmail": GmailOAuthError("invalid_grant"),
+    "google_calendar": GmailOAuthError("invalid_grant"),
     "outlook": OneDriveOAuthError("invalid_grant"),
 }
 READS: dict[str, tuple[str, dict[str, Any]]] = {
@@ -41,6 +42,7 @@ READS: dict[str, tuple[str, dict[str, Any]]] = {
     "onedrive": ("read_file", {"service": "onedrive", "file_id": test_onedrive.ESSAY}),
     "twitter": ("twitter_read_timeline", {"source": "@bob"}),
     "gmail": ("gmail_search", {"query": "a"}),
+    "google_calendar": ("google_calendar_list_events", {}),
     "outlook": ("outlook_search", {"query": "a"}),
 }
 

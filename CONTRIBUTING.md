@@ -1,7 +1,7 @@
 # Contributing
 
 Bot RBAC is an MCP server and web dashboard that sits between AI assistants and Google Drive (and,
-optionally, Notion, OneDrive, Gmail, Outlook and X). A person signs in, ticks the files, folders and pages an assistant may
+optionally, Notion, OneDrive, Gmail, Google Calendar, Outlook and X). A person signs in, ticks the files, folders and pages an assistant may
 use, and everything else stays out of reach. The `botrbac` CLI ("Terminal") does the same kind of job for
 coding agents on a person's own computer.
 
@@ -38,7 +38,7 @@ for what you submit: read it, run `scripts/check`, and say in the pull request h
 | Path | What is there |
 | --- | --- |
 | `src/botrbac_server/` | The server: MCP tools, the allowlist and role checks, the dashboard, the stores |
-| `src/botrbac_server/notion/`, `onedrive/`, `twitter/`, `gmail/`, `outlook/`, `bridge/` | The optional features, a package each: Notion, OneDrive, X, Gmail, Outlook, and pairing with the mailbox |
+| `src/botrbac_server/notion/`, `onedrive/`, `twitter/`, `gmail/`, `google_calendar/`, `outlook/`, `bridge/` | The optional features, a package each: Notion, OneDrive, X, Gmail, Google Calendar, Outlook, and pairing with the mailbox |
 | `src/botrbac_cli/` | The `botrbac` command (Terminal) |
 | `src/botrbac_cli/sandbox/` | The sandbox VM (`botrbac vm`), experimental |
 | `src/botrbac_cli/tab_guard_extension/`, `tabguard.py` | The Tab Guard Chrome extension and its link to `botrbac` ([docs/tab-guard.md](docs/tab-guard.md#changing-the-extension)) |

@@ -39,6 +39,7 @@ CLOSED = {
     "onedrive": (test_onedrive.DIARY, "D00D!999"),
     "twitter": ("1002", "9002"),
     "gmail": ("m2", "m9"),
+    "google_calendar": ("work@group.calendar.google.com", "none@group.calendar.google.com"),
     "outlook": ("m2", "m9"),
     "outlook_calendar": ("e3", "e9"),
 }

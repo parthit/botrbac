@@ -287,6 +287,7 @@ LASTING = {
     "term:webhook:*": ONE,
     "users:index": "one for each person",
     "vault:gmail_token": ONE,
+    "vault:google_calendar_token": ONE,
     "vault:notion_token": ONE,
     "vault:onedrive_token": ONE,
     "vault:owner_ended": ONE,

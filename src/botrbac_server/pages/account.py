@@ -27,6 +27,7 @@ SERVICE_NAMES = {
     "onedrive": "OneDrive",
     "twitter": "X",
     "gmail": "Gmail",
+    "google_calendar": "Google Calendar",
     "outlook": "Outlook",
     "outlook_calendar": "Outlook Calendar",
 }

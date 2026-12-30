@@ -85,6 +85,8 @@ from .drops import DropBox, drop_partition
 from .external import ExternalShares, acting_as
 from .gmail.client import GmailApi, GmailOAuth, HttpGmailApi
 from .gmail.service import GmailService
+from .google_calendar.client import CalendarApi, CalendarOAuth, HttpCalendarApi
+from .google_calendar.service import CalendarService
 from .item_vault import ItemVault
 from .key_rotation import KeyRotation
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
@@ -134,6 +136,7 @@ from .site_notice import SiteNotice
 from .store import (
     EXTERNAL_ALLOWLIST_KEY,
     GMAIL_ALLOWLIST_KEY,
+    GOOGLE_CALENDAR_ALLOWLIST_KEY,
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
     ONEDRIVE_ALLOWLIST_KEY,
@@ -166,6 +169,7 @@ from .tools import discovery as discovery_tools
 from .tools import drive as drive_tools
 from .tools import drops as drop_tools
 from .tools import gmail as gmail_tools
+from .tools import google_calendar as google_calendar_tools
 from .tools import keys as keys_tools
 from .tools import mailbox as mailbox_tools
 from .tools import notion as notion_tools
@@ -177,6 +181,7 @@ from .tools import uploads as upload_tools
 from .tools import vault as vault_tools
 from .tools.instructions import (
     GMAIL_INSTRUCTIONS,
+    GOOGLE_CALENDAR_INSTRUCTIONS,
     INSTRUCTIONS,
     KEYS_INSTRUCTIONS,
     MAILBOX_INSTRUCTIONS,
@@ -683,6 +688,7 @@ def create_mcp(
     listing: ToolListing | None = None,
     asks: Asks | None = None,
     base_url: str = "",
+    google_calendar: CalendarService | None = None,
 ) -> ScopedFastMCP:
     # Each optional part of the instructions, with the tools it is about: a connection is
     # told about a part only when it may call one of them (ScopedFastMCP.instructions_for).
@@ -705,6 +711,8 @@ def create_mcp(
             parts.append((TWITTER_WRITE_TOOLS, TWITTER_POST_INSTRUCTIONS))
     if gmail is not None:
         parts.append((frozenset({"gmail_list_allowed"}), GMAIL_INSTRUCTIONS))
+    if google_calendar is not None:
+        parts.append((frozenset({"google_calendar_list_allowed"}), GOOGLE_CALENDAR_INSTRUCTIONS))
     if outlook is not None:
         parts.append((frozenset({"outlook_list_allowed"}), OUTLOOK_INSTRUCTIONS))
     if outlook_calendar is not None:
@@ -739,7 +747,7 @@ def create_mcp(
 
     # Clients see the tools in the order they are registered here.
     discovery_tools.register(
-        mcp, service, notion, onedrive, twitter, gmail, outlook, outlook_calendar
+        mcp, service, notion, onedrive, twitter, gmail, google_calendar, outlook, outlook_calendar
     )
     drive_tools.register(mcp, guarded, service)
     access_tools.register(mcp, access)
@@ -754,6 +762,7 @@ def create_mcp(
     onedrive_tools.register(mcp, guarded, onedrive)
     twitter_tools.register(mcp, twitter, twitter_post, twitter_engage)
     gmail_tools.register(mcp, gmail)
+    google_calendar_tools.register(mcp, google_calendar)
     outlook_tools.register(mcp, outlook, outlook_calendar)
     keys_tools.register(mcp, keys)
     vault_tools.register(mcp, item_vault)
@@ -1161,6 +1170,34 @@ def _gmail_service(
     )
 
 
+def _google_calendar_service(
+    settings: Settings,
+    vault: TokenVault,
+    actor_kv: KeyValueStore,
+    api_factory: Callable[[str], CalendarApi] | None,
+    oauth: CalendarOAuth | None,
+) -> CalendarService | None:
+    # Offered only when its own OAuth client is configured (or a test injects one).
+    if oauth is None and settings.google_calendar_configured:
+        assert settings.google_calendar_oauth_client_id is not None
+        assert settings.google_calendar_oauth_client_secret is not None
+        oauth = CalendarOAuth(
+            settings.google_calendar_oauth_client_id.get_secret_value().strip(),
+            settings.google_calendar_oauth_client_secret.get_secret_value().strip(),
+            f"{settings.app_base_url}/connect/google_calendar/callback",
+        )
+    if oauth is None:
+        return None
+    return CalendarService(
+        lambda: vault,
+        Allowlist(actor_kv, GOOGLE_CALENDAR_ALLOWLIST_KEY),
+        api_factory or HttpCalendarApi,
+        oauth,
+        base_url=settings.app_base_url,
+        max_chars=settings.max_chars,
+    )
+
+
 def _outlook_services(
     settings: Settings,
     vault: TokenVault,
@@ -1367,6 +1404,8 @@ def build_app(
     twitter_oauth: TwitterOAuth | None = None,
     gmail_api_factory: Callable[[str], GmailApi] | None = None,
     gmail_oauth: GmailOAuth | None = None,
+    google_calendar_api_factory: Callable[[str], CalendarApi] | None = None,
+    google_calendar_oauth: CalendarOAuth | None = None,
     outlook_api_factory: Callable[[str], OutlookApi] | None = None,
     outlook_oauth: OneDriveOAuth | None = None,
     keys_lookup: KeyLookup | None = None,
@@ -1687,6 +1726,9 @@ def build_app(
     notion = _notion_service(settings, vault, actor_kv, notion_api_factory, notion_oauth)
     twitter = _twitter_service(settings, vault, actor_kv, twitter_api_factory, twitter_oauth)
     gmail = _gmail_service(settings, vault, actor_kv, gmail_api_factory, gmail_oauth)
+    google_calendar = _google_calendar_service(
+        settings, vault, actor_kv, google_calendar_api_factory, google_calendar_oauth
+    )
     outlook, outlook_calendar = _outlook_services(
         settings, vault, actor_kv, outlook_api_factory, outlook_oauth
     )
@@ -1766,6 +1808,7 @@ def build_app(
         twitter_post=settings.twitter_allow_post,
         twitter_engage=settings.twitter_allow_engage,
         gmail=gmail,
+        google_calendar=google_calendar,
         outlook=outlook,
         outlook_calendar=outlook_calendar,
         keys=keys,
@@ -1876,6 +1919,7 @@ def build_app(
         twitter_post=twitter is not None and settings.twitter_allow_post,
         twitter_engage=twitter is not None and settings.twitter_allow_engage,
         gmail=gmail,
+        google_calendar=google_calendar,
         outlook=outlook,
         outlook_calendar=outlook_calendar,
         keys=keys,

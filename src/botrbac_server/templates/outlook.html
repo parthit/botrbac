@@ -13,7 +13,7 @@
 {%- endmacro %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs(key, allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used, outlook_tab) }}
+{{ files_tabs(key, allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used, google_calendar_tab, outlook_tab) }}
 {% if not connected %}
 <div class="card empty" id="{{ key }}-connect">
   <h2>{{ name }} isn’t connected</h2>

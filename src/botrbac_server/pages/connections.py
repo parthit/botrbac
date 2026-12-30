@@ -64,9 +64,11 @@ def connection_pages(
     login_rate_limited: Callable[[Request], Awaitable[Response | None]],
     twitter: Any = None,
     gmail: Any = None,
+    google_calendar: Any = None,
     outlook: Any = None,
 ) -> ConnectionPages:
-    """`twitter` is pages.twitter.TwitterPages and `gmail` pages.gmail.GmailPages, and
+    """`twitter` is pages.twitter.TwitterPages and `gmail` pages.gmail.GmailPages
+    (`google_calendar`: pages.google_calendar.CalendarPages), and
     `outlook` holds a pages.outlook.OutlookPages for each of its two connections:
     connecting and disconnecting them start here like every other service, and the rest
     of their pages live in those modules."""
@@ -125,6 +127,10 @@ def connection_pages(
             return render(request, "error.html", 404, message="Unknown connection.")
         if connection.provider == "gmail" and (ctx.gmail is None or gmail is None):
             return render(request, "error.html", 404, message="Unknown connection.")
+        if connection.provider == "google_calendar" and (
+            ctx.google_calendar is None or google_calendar is None
+        ):
+            return render(request, "error.html", 404, message="Unknown connection.")
         if connection.provider == "outlook" and getattr(ctx, connection.key) is None:
             return render(request, "error.html", 404, message="Unknown connection.")
         limited = await login_rate_limited(request)
@@ -139,6 +145,8 @@ def connection_pages(
             return await twitter.start(request)
         if connection.provider == "gmail":
             return await gmail.start(request, drafts=form.get("drafts") == "on")
+        if connection.provider == "google_calendar":
+            return await google_calendar.start(request, events=form.get("events") == "on")
         if connection.provider == "outlook":
             return await outlook[connection.key].start(request, write=form.get("write") == "on")
         if connection.key == "google_drive":
@@ -183,6 +191,10 @@ def connection_pages(
             if ctx.gmail is None or gmail is None:
                 return render(request, "error.html", 404, message="Unknown connection.")
             return await gmail.disconnect(request)
+        if connection.provider == "google_calendar":
+            if ctx.google_calendar is None or google_calendar is None:
+                return render(request, "error.html", 404, message="Unknown connection.")
+            return await google_calendar.disconnect(request)
         if connection.provider == "outlook":
             if getattr(ctx, connection.key) is None:
                 return render(request, "error.html", 404, message="Unknown connection.")

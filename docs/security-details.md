@@ -4,7 +4,7 @@ The full list of rules behind [security.md](security.md), for someone reviewing 
 threat model, what is stored and how to cut access off.
 
 On this page: [Security notes](#security-notes) · [How the restriction works](#how-the-restriction-works) ·
-[Notion](#notion) · [OneDrive](#onedrive) · [Gmail](#gmail) · [Outlook](#outlook) · [X (Twitter)](#x-twitter) · [Keys](#keys) ·
+[Notion](#notion) · [OneDrive](#onedrive) · [Gmail](#gmail) · [Google Calendar](#google-calendar) · [Outlook](#outlook) · [X (Twitter)](#x-twitter) · [Keys](#keys) ·
 [Terminal](#terminal)
 
 ## Security notes
@@ -154,8 +154,8 @@ How an assistant proves who it is and what its role lets it call.
   approved before the boxes keep the Mailbox, Shared with me and X reading, but not acting on X, which an app
   gets only when its owner ticks it. Where Gmail is set up and offered to the person there is a **Gmail** box
   (every `gmail_` tool) and a **Gmail drafts** box (saving drafts); both always start unticked, for new apps and
-  for apps approved before they existed. Outlook has four in the same way: **Outlook**, **Outlook drafts**,
-  **Outlook Calendar** and **Add Outlook events**. A damaged switch record turns every part off rather than on.
+  for apps approved before they existed. **Google Calendar** and **Add calendar events** work the same way, and so do Outlook's
+  four: **Outlook**, **Outlook drafts**, **Outlook Calendar** and **Add Outlook events**. A damaged switch record turns every part off rather than on.
   Revoke it under **Assistants** in Connections. The owner can read mail between their own assistants on
   Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
@@ -774,6 +774,26 @@ are bare addresses (an assistant's are refused otherwise; a header's are dropped
 `EmailMessage` rejects a line break in any header, so no text can add one such as `Bcc`. A draft is never
 sent by Bot RBAC: an assistant steered by mail could put mail text in a draft to any address, so the
 person reads it before sending.
+
+## Google Calendar
+
+Google Calendar is an optional connection ([google-calendar.md](google-calendar.md)). Google's scopes reach every
+calendar the person has, so the person's list of allowed calendars (signed, like the Drive allowlist) is the only
+limit on assistants. A call that names a calendar is checked against the list before Google is asked, and a list
+without one asks only about allowed calendars. Not allowed and not found give the same
+`google_calendar_not_allowed` answer. An event marked private gives its times alone, and is left out of a search,
+so a query cannot be used to guess its title. All text in an event goes inside untrusted-content markers:
+invitations from strangers can land in a calendar unasked.
+
+It has a Google OAuth client of its own (`GOOGLE_CALENDAR_OAUTH_CLIENT_ID`) and connects the way Gmail does: a
+signed, expiring `state` bound to the session and the account, `include_granted_scopes=false`, and a token with
+missing or extra scopes, or for another Google account than the signed-in one, revoked and not stored.
+
+**Adding events** needs `calendar.events.owned`, asked for only by the separate **Let assistants add events** flow, a
+role that may edit, and the app's **Add calendar events** switch (off by default). Google lets that scope change
+and delete events; the client's one write is `events.insert`, it refuses guests, and a guard test fails if
+`HttpCalendarApi` gains another write. An assistant steered by a document could still add a misleading event, at
+most 20 an hour, which people the calendar is shared with can see.
 
 ## Outlook
 

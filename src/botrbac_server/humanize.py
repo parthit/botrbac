@@ -251,6 +251,19 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     ),
     "gmail_create_draft": ("saved an email draft", "save an email draft"),
     "gmail_draft_reply": ("saved a reply draft", "save a reply draft"),
+    "google_calendar_list_allowed": (
+        "listed your allowed Google calendars",
+        "list your Google calendars",
+    ),
+    "google_calendar_list_events": (
+        "looked at your allowed Google calendars",
+        "look at your Google calendars",
+    ),
+    "google_calendar_read_event": ("read a calendar event", "read a calendar event"),
+    "google_calendar_create_event": (
+        "added an event to your Google Calendar",
+        "add an event to your Google Calendar",
+    ),
     "vault_list": ("looked at the names in your Vault", "look at your Vault"),
     "vault_read": ("read a value from your Vault", "read a value from your Vault"),
     "vault_save": ("saved an item in your Vault", "save an item in your Vault"),
@@ -535,6 +548,15 @@ _REFUSALS = {
     "gmail_error": "Gmail returned an error",
     "gmail_rate_limited": "Gmail was limiting calls",
     "gmail_unavailable": "Google didn’t answer",
+    "google_calendar_not_allowed": "that calendar or event isn’t one you allowed",
+    "google_calendar_not_connected": "Google Calendar isn’t connected",
+    "google_calendar_reconnect": "Google Calendar needs to be connected again",
+    "google_calendar_events_not_granted": "you haven’t let assistants add calendar events",
+    "google_calendar_not_owner": "events can only be added to a calendar you own",
+    "google_calendar_unconfirmed": "Google didn’t confirm it; the event may or may not exist",
+    "google_calendar_error": "Google Calendar returned an error",
+    "google_calendar_rate_limited": "Google Calendar was limiting calls",
+    "google_calendar_unavailable": "Google didn’t answer",
     "outlook_not_allowed": "that email isn’t in a folder you allowed",
     "outlook_not_connected": "Outlook isn’t connected",
     "outlook_reconnect": "Outlook needs to be connected again",
@@ -923,6 +945,22 @@ def _owner_row(
             f"You removed the Gmail label {notion_name} from your assistants’ list.",
             Badge("", "Removed", "–"),
         ),
+        "google_calendar_connect": (
+            "You connected Google Calendar.",
+            Badge("ok", "Connected", "✓"),
+        ),
+        "google_calendar_disconnect": (
+            "You disconnected Google Calendar.",
+            Badge("", "Disconnected", "–"),
+        ),
+        "google_calendar_allow": (
+            f"You allowed the Google calendar {notion_name} for your assistants.",
+            _ALLOWED,
+        ),
+        "google_calendar_remove": (
+            f"You removed the Google calendar {notion_name} from your assistants’ list.",
+            Badge("", "Removed", "–"),
+        ),
         "outlook_connect": ("You connected Outlook.", Badge("ok", "Connected", "✓")),
         "outlook_disconnect": ("You disconnected Outlook.", Badge("", "Disconnected", "–")),
         "outlook_allow": (
@@ -1013,6 +1051,10 @@ def _owner_row(
                     if reason == "not_offered"
                     else "."
                 )
+            ),
+            "google_calendar_connect": (
+                "Connecting Google Calendar was refused"
+                + (": Google returned a different account." if reason == "other_account" else ".")
             ),
             "outlook_connect": "Connecting Outlook was refused.",
             "outlook_calendar_connect": "Connecting Outlook Calendar was refused.",

@@ -1735,7 +1735,9 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
     oauth.store.set(f"oauth:features:{gid}", '{"mailbox": true, "shared": true}')
     assert oauth.features_of(gid) == {"mailbox": True, "shared": True, "x": True,
                                       "x_write": False, "gmail": False,
-                                      "gmail_drafts": False, "outlook": False,
+                                      "gmail_drafts": False,
+                                      "google_calendar": False,
+                                      "google_calendar_events": False, "outlook": False,
                                       "outlook_drafts": False, "outlook_calendar": False,
                                       "outlook_calendar_events": False, "keys": False,
                                       "vault": False, "vault_save": False,

@@ -3,9 +3,9 @@
 Signing in (step 1) only proves who someone is. Each entry here is a separate,
 explicit step 2: the person chooses **Connect**, Google (or later, another provider)
 shows the wider permission, and the refresh token that comes back is stored for that
-person. Google Drive is the first connection; Notion, OneDrive, X, Gmail and Outlook are optional
-(each offered only when its OAuth client is configured, see the notion/, onedrive/,
-twitter/, gmail/ and outlook/ packages).
+person. Google Drive is the first connection; Notion, OneDrive, X, Gmail, Google Calendar
+and Outlook are optional (each offered only when its OAuth client is configured, see the
+notion/, onedrive/, twitter/, gmail/, google_calendar/ and outlook/ packages).
 Adding another service means adding an entry here, a token slot for it, and the tools
 that use it; the sign-in step does not change.
 """
@@ -17,6 +17,9 @@ from .drive_client import ACCEPTABLE_SCOPES, DRIVE_FILE_SCOPE
 from .gmail.client import ALLOWED_SCOPES as GMAIL_ALLOWED_SCOPES
 from .gmail.client import READONLY_SCOPE as GMAIL_READONLY_SCOPE
 from .gmail.client import SCOPES as GMAIL_SCOPES
+from .google_calendar.client import ALLOWED_SCOPES as GOOGLE_CALENDAR_ALLOWED_SCOPES
+from .google_calendar.client import EVENTS_READ_SCOPE as GOOGLE_CALENDAR_READ_SCOPE
+from .google_calendar.client import SCOPES as GOOGLE_CALENDAR_SCOPES
 from .onedrive.client import ALLOWED_SCOPES as ONEDRIVE_ALLOWED_SCOPES
 from .onedrive.client import REQUIRED_SCOPE as ONEDRIVE_REQUIRED_SCOPE
 from .onedrive.client import SCOPES as ONEDRIVE_SCOPES
@@ -35,8 +38,8 @@ class Connection:
     """What the person sees, e.g. "Google Drive"."""
     provider: str
     """Who runs the consent screen: "google", "notion", "microsoft", "twitter", "gmail"
-    (Google too, with Gmail's own OAuth client) or "outlook" (Microsoft too, with an app
-    registration of its own, for both Outlook connections)."""
+    or "google_calendar" (Google too, each with an OAuth client of its own), or "outlook"
+    (Microsoft too, with an app registration of its own, for both Outlook connections)."""
     scopes: tuple[str, ...]
     """Scopes requested in addition to the sign-in scopes."""
     required_scope: str
@@ -298,6 +301,39 @@ GMAIL = Connection(
     ),
 )
 
+GOOGLE_CALENDAR = Connection(
+    key="google_calendar",
+    name="Google Calendar",
+    provider="google_calendar",
+    whole="Google gives Bot RBAC all your calendars. The ones you allow are the only limit.",
+    scopes=GOOGLE_CALENDAR_SCOPES,
+    required_scope=GOOGLE_CALENDAR_READ_SCOPE,
+    allowed_scopes=GOOGLE_CALENDAR_ALLOWED_SCOPES,
+    summary="Only the Google calendars you allow; new events only if you allow them.",
+    facts=(
+        (
+            "Google gives Bot RBAC",
+            "Read access to the events in all your calendars. Google can’t limit that to some.",
+        ),
+        (
+            "Your assistants get",
+            "Only the calendars you allow on Files. Private events show as busy, without details.",
+        ),
+        (
+            "New events",
+            "Only if you later allow them, and only in calendars you own.",
+        ),
+        (
+            "Bot RBAC never",
+            "Invites anyone, answers invitations, or changes or deletes an event.",
+        ),
+    ),
+    warning=(
+        "Google may first show “Google hasn’t verified this app”: this deployment’s Calendar"
+        " access may not be verified by Google. To continue, choose Advanced, then Go to the app."
+    ),
+)
+
 OUTLOOK = Connection(
     key="outlook",
     name="Outlook",
@@ -362,7 +398,17 @@ OUTLOOK_CALENDAR = Connection(
 )
 
 CONNECTIONS: dict[str, Connection] = {
-    c.key: c for c in (GOOGLE_DRIVE, NOTION, ONEDRIVE, TWITTER, GMAIL, OUTLOOK, OUTLOOK_CALENDAR)
+    c.key: c
+    for c in (
+        GOOGLE_DRIVE,
+        NOTION,
+        ONEDRIVE,
+        TWITTER,
+        GMAIL,
+        GOOGLE_CALENDAR,
+        OUTLOOK,
+        OUTLOOK_CALENDAR,
+    )
 }
 
 

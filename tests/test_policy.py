@@ -117,6 +117,13 @@ GMAIL_READ_TOOLS = {
 }
 # Drafts in the person's own Gmail, for connections that may edit; never sent.
 GMAIL_DRAFT_TOOLS = {"gmail_create_draft", "gmail_draft_reply"}
+# The person's own Google calendars: reading, and adding an event (never inviting anyone).
+CALENDAR_READ_TOOLS = {
+    "google_calendar_list_allowed",
+    "google_calendar_list_events",
+    "google_calendar_read_event",
+}
+CALENDAR_WRITE_TOOLS = {"google_calendar_create_event"}
 # Outlook email and Outlook Calendar, registered only when Outlook is configured. Nothing
 # sends, and no event is changed.
 OUTLOOK_READ_TOOLS = {
@@ -150,6 +157,8 @@ VAULT_TOOLS = {"vault_list", "vault_read"}
 VAULT_SAVE_TOOLS = {"vault_save"}
 OPTIONAL_TOOLS = (
     GMAIL_DRAFT_TOOLS
+    | CALENDAR_READ_TOOLS
+    | CALENDAR_WRITE_TOOLS
     | OUTLOOK_WRITE_TOOLS
     | KEYS_TOOLS
     | VAULT_TOOLS
@@ -188,6 +197,7 @@ VIEWER_EXPECTED = (
     | ONEDRIVE_READ_TOOLS
     | TWITTER_READ_TOOLS
     | GMAIL_READ_TOOLS
+    | CALENDAR_READ_TOOLS
     | OUTLOOK_READ_TOOLS
     | KEYS_TOOLS
     | VAULT_TOOLS
@@ -212,6 +222,7 @@ EXPECTED = {
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
     | VAULT_SAVE_TOOLS
+    | CALENDAR_WRITE_TOOLS
     | GMAIL_DRAFT_TOOLS
     | OUTLOOK_WRITE_TOOLS,
     Role.ADMIN: set(VALID_ARGS)
@@ -224,6 +235,8 @@ EXPECTED = {
     | ONEDRIVE_READ_TOOLS
     | TWITTER_READ_TOOLS
     | GMAIL_READ_TOOLS
+    | CALENDAR_READ_TOOLS
+    | CALENDAR_WRITE_TOOLS
     | OUTLOOK_READ_TOOLS
     | VAULT_TOOLS
     | DROP_READ_TOOLS

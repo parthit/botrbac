@@ -22,6 +22,7 @@ from googleapiclient.errors import HttpError
 
 from botrbac_server import errors
 from botrbac_server.gmail.client import GmailApiError, GmailRateLimitedError
+from botrbac_server.google_calendar.client import CalendarApiError, CalendarRateLimitedError
 from botrbac_server.notion.client import NotionApiError
 from botrbac_server.onedrive.client import OneDriveApiError
 from botrbac_server.outlook.client import OutlookApiError, OutlookRateLimitedError
@@ -60,6 +61,9 @@ FAULTS: dict[str, dict[str, Exception]] = {
                 "429": TwitterRateLimitedError(429, "")},
     "gmail": {"unreachable": GmailApiError(0, "unreachable"), "500": GmailApiError(500, ""),
               "429": GmailRateLimitedError(429, "")},
+    "google_calendar": {"unreachable": CalendarApiError(0, "unreachable"),
+                        "500": CalendarApiError(500, ""),
+                        "429": CalendarRateLimitedError(429, "")},
     "outlook": {"unreachable": OutlookApiError(0, "unreachable"), "500": OutlookApiError(500, ""),
                 "429": OutlookRateLimitedError(429, "")},
 }  # fmt: skip

@@ -42,7 +42,7 @@ const NEW_ACCOUNT = [
 // Where the optional services show.
 const EVERY_SERVICE = [
   "/overview", "/connect", "/connections", "/connections#assistants", "/files", "/files?tab=allowed",
-  "/files?tab=x", "/files?tab=gmail", "/files?tab=outlook",
+  "/files?tab=x", "/files?tab=gmail", "/files?tab=google_calendar", "/files?tab=outlook",
   "/files?tab=outlook_calendar", "/files?tab=onedrive", "/files?tab=notion", "/settings",
 ];
 const SIGNED_OUT = ["/", "/login", "/docs/connect", "/faq"];

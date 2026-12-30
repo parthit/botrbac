@@ -17,6 +17,7 @@ import pytest
 from tests import (
     test_drops,
     test_gmail,
+    test_google_calendar,
     test_notion,
     test_onedrive,
     test_outlook,
@@ -142,6 +143,18 @@ def many_mails(w: World) -> dict[str, Any]:
     return {"query": "walk", "max_results": 4}
 
 
+def one_event(w: World) -> dict[str, Any]:
+    fake = w.fakes["google_calendar"]
+    fake.add(test_google_calendar.MAIN, "long", "Long", description=LONG)
+    return {"calendar_id": test_google_calendar.MAIN, "event_id": "long"}
+
+
+def many_events(w: World) -> dict[str, Any]:
+    for n in range(MANY):
+        w.fakes["google_calendar"].add(test_google_calendar.MAIN, f"w{n}", f"{mark(n)} walk", day=n)
+    return {"query": "walk", "max_results": 4}
+
+
 def one_outlook_mail(w: World) -> dict[str, Any]:
     w.fakes["outlook"].messages["m1"] = test_outlook._message(
         "m1", test_outlook.ASSISTANT, "Long", LONG
@@ -157,13 +170,13 @@ def many_outlook_mails(w: World) -> dict[str, Any]:
     return {"query": "walk", "max_results": 4}
 
 
-def one_event(w: World) -> dict[str, Any]:
+def one_outlook_event(w: World) -> dict[str, Any]:
     event = w.fakes["outlook"].events[test_outlook.MAIN]["e1"]
     event["body"] = {"contentType": "text", "content": LONG}
     return {"calendar_id": test_outlook.MAIN, "event_id": "e1"}
 
 
-def many_events(w: World) -> dict[str, Any]:
+def many_outlook_events(w: World) -> dict[str, Any]:
     fake = w.fakes["outlook"]
     for n in range(MANY):
         fake.events[test_outlook.MAIN][f"w{n}"] = test_outlook._event(
@@ -246,8 +259,9 @@ WALKS: list[tuple[str, Prepare, int]] = [
     ("notion_read_page", notion_page, 700),
     ("twitter_read_post", one_post, 700),
     ("gmail_read_message", one_mail, 700),
+    ("google_calendar_read_event", one_event, 700),
     ("outlook_read_message", one_outlook_mail, 700),
-    ("outlook_calendar_read_event", one_event, 700),
+    ("outlook_calendar_read_event", one_outlook_event, 700),
     ("list_inbox", inbox, MANY),
     ("get_thread", thread, MANY),
     ("get_attachment", attachment, HUGE),
@@ -261,8 +275,9 @@ CUT_SHORT: list[tuple[str, Prepare]] = [
     ("twitter_read_timeline", many_posts),
     ("twitter_search", many_posts_found),
     ("gmail_search", many_mails),
+    ("google_calendar_list_events", many_events),
     ("outlook_search", many_outlook_mails),
-    ("outlook_calendar_list_events", many_events),
+    ("outlook_calendar_list_events", many_outlook_events),
     ("search_messages", messages_found),
     ("list_plans", plans),
     ("list_tasks", tasks),

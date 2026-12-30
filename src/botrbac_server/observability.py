@@ -171,7 +171,7 @@ def note_store_op() -> None:
 
 
 # The services a call can go out to. A fixed set: these are label values.
-UPSTREAMS = ("drive", "notion", "onedrive", "twitter", "gmail", "outlook")
+UPSTREAMS = ("drive", "notion", "onedrive", "twitter", "gmail", "google_calendar", "outlook")
 _UPSTREAM_HOSTS = {
     "api.notion.com": "notion",
     "graph.microsoft.com": "onedrive",
@@ -179,6 +179,8 @@ _UPSTREAM_HOSTS = {
     "api.x.com": "twitter",
     "api.twitter.com": "twitter",
     "gmail.googleapis.com": "gmail",
+    # Drive is called through its own client, which names itself: only Calendar comes by host.
+    "www.googleapis.com": "google_calendar",
 }
 
 
@@ -306,6 +308,7 @@ _OUTCOME_BY_CODE = {
     "onedrive_not_allowed": "refused_allowlist",
     "twitter_not_allowed": "refused_allowlist",
     "gmail_not_allowed": "refused_allowlist",
+    "google_calendar_not_allowed": "refused_allowlist",
     "outlook_not_allowed": "refused_allowlist",
     "outlook_calendar_not_allowed": "refused_allowlist",
     "outlook_calendar_unconfirmed": "upstream_error",
@@ -318,6 +321,7 @@ _OUTCOME_BY_CODE = {
     "too_many_requests": "rate_limited",
     "twitter_rate_limited": "rate_limited",
     "gmail_rate_limited": "rate_limited",
+    "google_calendar_rate_limited": "rate_limited",
     "outlook_rate_limited": "rate_limited",
     "outlook_calendar_rate_limited": "rate_limited",
     "row_budget_exceeded": "rate_limited",
@@ -343,7 +347,7 @@ def outcome_for_code(code: object) -> str:
 
 
 def _upstream_of(tool: str) -> str:
-    for prefix in ("notion", "onedrive", "twitter", "gmail", "outlook"):
+    for prefix in ("notion", "onedrive", "twitter", "gmail", "google_calendar", "outlook"):
         if tool.startswith(prefix + "_"):
             return prefix
     return "drive" if tool in _DRIVE_TOOLS else "none"

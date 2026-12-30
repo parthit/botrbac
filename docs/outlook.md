@@ -72,7 +72,7 @@ gains another.
   domain than its sender's, the answer says `"reply_to_differs": true`.
 - **Plain addresses only** (`name@example.com`), at most 20 per draft. The body is plain text, at most 50,000
   characters.
-- **At most 20 drafts an hour** for one person, new drafts and replies together. Each is on Activity.
+- **At most 20 drafts an hour** for one person, new drafts and replies together. Failed tries count too. Each is on Activity.
 
 A draft can carry anything an assistant was given, to any address it writes. Nothing leaves until the person sends it,
 so **read a draft before sending it**, recipients first.
@@ -112,7 +112,7 @@ event, and the same test guards it.
   calendar see the event. A calendar the person can only look at answers `outlook_calendar_not_owner`.
 - If Microsoft does not confirm, the answer is `outlook_calendar_unconfirmed`: the event may be there, so the assistant looks
   before trying again.
-- **At most 20 new events an hour** for one person. Each is on Activity.
+- **At most 20 new events an hour** for one person. Failed tries count too. Each is on Activity.
 
 ## What an assistant gets
 
@@ -146,8 +146,10 @@ files, so sharing one registration would end people's OneDrive connections when 
 3. **API permissions → Add → Microsoft Graph → Delegated:** `User.Read`, `offline_access`, `Mail.Read`,
    `Calendars.Read`, and `Mail.ReadWrite` and `Calendars.ReadWrite` if people may allow drafts and new events. Do not add
    `Mail.Send` or any permission ending in `.Shared` or `.All`: a token that carries one is refused.
-4. **Certificates & secrets → New client secret.** Copy its **Value** (not the Secret ID), and note when it expires:
-   when it does, every Outlook connection stops until you replace it.
+4. **Certificates & secrets → New client secret.** Copy its **Value** (not the Secret ID), and note when it expires
+   (Microsoft allows 24 months at most). From that day every Outlook connection stops working. Before it, create a new
+   secret here, put its value in `OUTLOOK_OAUTH_CLIENT_SECRET`, redeploy, then delete the old one. Nobody has to
+   reconnect. On botrbac.com the current secret expires on **June 28, 2027**.
 5. Set `OUTLOOK_OAUTH_CLIENT_ID` (the **Application (client) ID**) and `OUTLOOK_OAUTH_CLIENT_SECRET`, and redeploy. A
    value starting with `REPLACE` counts as unset.
 

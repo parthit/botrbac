@@ -82,7 +82,10 @@ def test_a_service_that_opens_the_whole_account_says_so_while_connected() -> Non
     from botrbac_server.connections import CONNECTIONS
 
     assert {k for k, c in CONNECTIONS.items() if c.whole} == {
-        "onedrive", "twitter", "gmail", "outlook", "outlook_calendar",
+        "onedrive",
+        "twitter",
+        "gmail",
+        "google_calendar", "outlook", "outlook_calendar",
     }  # fmt: skip
 
 
