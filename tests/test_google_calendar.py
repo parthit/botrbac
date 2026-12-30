@@ -673,7 +673,8 @@ def test_a_token_renewed_halfway_counts_the_event_once(adding, cal, cal_oauth, m
 def test_a_calendars_name_keeps_no_hidden_characters() -> None:
     name = CalendarService._name({"summary": "Team\u202e\u200b\n A\x07 👩\u200d💻"}, WORK)
     assert name == "Team A 👩\u200d💻"
-    assert CalendarService._name({"summary": "\u200b"}, WORK) == WORK
+    for nothing in ("\u200b", "\u200d", "\u200d \u200d"):
+        assert CalendarService._name({"summary": nothing}, WORK) == WORK
 
 
 # ---- tokens ---------------------------------------------------------------------------

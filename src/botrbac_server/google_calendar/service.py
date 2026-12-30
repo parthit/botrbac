@@ -747,9 +747,10 @@ class CalendarService:
                     {
                         "error": "google_calendar_events_not_granted",
                         "message": (
-                            "Google no longer lets Bot RBAC add events to this calendar. Nothing "
+                            "Google refused to let Bot RBAC add events to this calendar. Nothing "
                             "was added. Ask your human to choose Stop adding events, then Let "
-                            f"assistants add events, at {self._files_url()}."
+                            f"assistants add events, at {self._files_url()}. If that doesn't "
+                            "help, their organization may not allow it."
                         ),
                     }
                 ) from None
@@ -821,7 +822,7 @@ class CalendarService:
         seen = "".join(
             c for c in said if c == "\u200d" or c.isspace() or category(c) not in ("Cc", "Cf")
         )
-        return _line(seen, 200) or calendar_id
+        return _line(seen, 200).strip("\u200d ") or calendar_id
 
     def allow(self, raw: str) -> AllowEntry | None:
         """Allow one calendar in the person's own list. None for anything else."""
