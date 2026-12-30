@@ -33,11 +33,13 @@
   <li><b>Strict web pages.</b> Pages are served with a strict Content-Security-Policy and cannot be framed; dashboard cookies do not work on the MCP address and assistant tokens do not work on the dashboard.</li>
 </ul>
 
-<h2 id="services">Notion, OneDrive, Gmail and X</h2>
-<p class="answer">Notion works like Drive: it opens only the pages you share on its own screen, and Bot RBAC’s list narrows that. The permissions for OneDrive, Gmail and X cover the whole account, so there Bot RBAC’s list is the only check. A site may not offer all of them.</p>
+<h2 id="services">Notion, OneDrive, Gmail, Google Calendar, Outlook and X</h2>
+<p class="answer">Notion works like Drive: it opens only the pages you share on its own screen, and Bot RBAC’s list narrows that. The permissions for OneDrive, Gmail, Google Calendar, Outlook and X cover the whole account, so there Bot RBAC’s list is the only check. A site may not offer all of them.</p>
 <ul class="pts">
   <li><b>OneDrive.</b> The top of the drive can never be allowed, shortcuts to other people’s items are never followed, and writes are limited to creating, uploading, updating and renaming inside allowed folders. You can also connect it for reading only.</li>
   <li><b>Gmail.</b> Assistants read only mail under the labels you allow, never spam or trash. If you turn drafts on, an assistant can save a draft, and you send it yourself.</li>
+  <li><b>Google Calendar.</b> Its permission also covers the whole account. Assistants read only the calendars you allow, and see private events only as busy times. If you let them, they can add events, never invite anyone.</li>
+  <li><b>Outlook.</b> Assistants read only mail in the folders and events in the calendars you allow. If you turn them on, an assistant can save a draft you send yourself, or add an event without guests.</li>
   <li><b>X.</b> Assistants read only posts of the accounts and lists you allow, and do only what you turn on.</li>
 </ul>
 
@@ -50,7 +52,7 @@
 <ul class="pts">
   <li><b>Forget</b> (on Files) takes an item off every list, but Google still opens a picked file to the app. Only removing the app in your Google Account closes that.</li>
   <li><b>Anything placed inside an allowed folder</b>, by you or anyone with access, becomes visible to the assistant.</li>
-  <li><b>The operator</b> of a server holds the encrypted tokens and the key to them. For Drive and Notion those reach only what people picked; for OneDrive, Gmail and X they reach the whole account. On your own copy, the operator is you.</li>
+  <li><b>The operator</b> of a server holds the encrypted tokens and the key to them. For Drive and Notion those reach only what people picked; for OneDrive, Gmail, Google Calendar, Outlook and X they reach the whole account. On your own copy, the operator is you.</li>
 </ul>
 
 <h2 id="policies">Standards and policies</h2>

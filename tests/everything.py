@@ -21,17 +21,29 @@ from botrbac_server.server import build_app
 from botrbac_server.store import KEY_PREFIX, MemoryStore
 from tests import (
     test_gmail,
+    test_google_calendar,
     test_keys,
     test_mcp_oauth,
     test_notion,
     test_onedrive,
+    test_outlook,
     test_twitter,
 )
 from tests.conftest import EVE, OWNER_EMAIL, FakeOAuth, build_world, make_settings
 from tests.dash import client, csrf, login
 from tests.terminal_helpers import connect_terminal
 
-SERVICES = ("drive", "notion", "onedrive", "twitter", "gmail", "keys")
+SERVICES = (
+    "drive",
+    "notion",
+    "onedrive",
+    "twitter",
+    "gmail",
+    "outlook_calendar",
+    "outlook",
+    "google_calendar",
+    "keys",
+)
 
 
 # One of two parameters is needed, which a schema does not say.
@@ -157,7 +169,11 @@ def takes_forms(app: Starlette, ids: dict[str, str]) -> list[str]:
 def pages(app: Starlette, ids: dict[str, str]) -> list[str]:
     """Every page the app answers."""
     found = _addresses(app, ids, "GET")
-    tabs = ("drive", "notion", "onedrive", "twitter", "gmail", "vault", "shared")
+    tabs = (
+        "drive", "notion", "onedrive", "twitter", "gmail", "google_calendar", "outlook",
+        "outlook_calendar",
+        "vault", "shared",
+    )  # fmt: skip
     return list(
         dict.fromkeys(
             [
@@ -186,14 +202,18 @@ def build(store: MemoryStore, **settings: Any) -> World:
     sent: list[tuple[str, str]] = []
     after: list[Callable[[str], None]] = []
     drive, notion, onedrive = build_world(), test_notion.FakeNotion(), test_onedrive.FakeOneDrive()
+    cal = test_google_calendar.FakeCalendars()
     x, g, oauth = test_twitter.FakeTwitter(), test_gmail.FakeGmail(), FakeOAuth()
     notion_oauth = test_notion.FakeNotionOAuth()
     notion_oauth.world = notion
+    o = test_outlook.FakeOutlook()
     signs_in = {
         "notion": notion_oauth,
         "onedrive": test_onedrive.FakeOneDriveOAuth(onedrive),
         "twitter": test_twitter.FakeTwitterOAuth(x),
         "gmail": test_gmail.FakeGmailOAuth(g),
+        "google_calendar": test_google_calendar.FakeCalendarOAuth(cal),
+        "outlook": test_outlook.FakeOutlookOAuth(o),
     }
 
     def over(service: str, make: Callable[[str], Any]) -> Callable[[str], Any]:
@@ -230,6 +250,10 @@ def build(store: MemoryStore, **settings: Any) -> World:
         twitter_oauth=signs_in["twitter"],
         gmail_api_factory=over("gmail", g.factory),
         gmail_oauth=signs_in["gmail"],
+        google_calendar_api_factory=over("google_calendar", cal.factory),
+        google_calendar_oauth=signs_in["google_calendar"],
+        outlook_api_factory=over("outlook", o.factory),
+        outlook_oauth=signs_in["outlook"],
         keys_lookup=lambda host: test_keys.PUBLIC,
         keys_sender=test_keys.FakeApi(),
     )
@@ -244,6 +268,12 @@ def build(store: MemoryStore, **settings: Any) -> World:
     test_twitter.allow(owner, "@bob")
     test_gmail.connect(owner)
     test_gmail.allow(owner, f"label:{test_gmail.ASSISTANT}")
+    test_google_calendar.connect(owner, events=True)
+    test_google_calendar.allow(owner, test_google_calendar.MAIN)
+    test_outlook.connect(owner, "outlook", write=True)
+    test_outlook.allow(owner, test_outlook.ASSISTANT)
+    test_outlook.connect(owner, "outlook_calendar", write=True)
+    test_outlook.allow(owner, test_outlook.MAIN, "outlook_calendar")
     for item in ("proj", "loose-doc"):
         owner.post("/grant", data={"csrf": csrf(owner), "file_id": item})
     key_id = test_keys.add_key(owner)
@@ -297,6 +327,8 @@ def build(store: MemoryStore, **settings: Any) -> World:
     world.cookies = dict(owner.cookies)
     world.fakes = {
         "drive": drive, "notion": notion, "onedrive": onedrive, "twitter": x, "gmail": g,
+        "google_calendar": cal,
+        "outlook": o,
     }  # fmt: skip
     world.ids |= {
         "link_id": link, "msg_id": msg_id, "message_id": msg_id, "thread_id": thread,
@@ -313,6 +345,14 @@ def build(store: MemoryStore, **settings: Any) -> World:
         "notion:parent_page_id": test_notion.TOP, "notion:page_id": test_notion.TOP,
         "notion:parent_id": test_notion.TOP, "onedrive:file_id": test_onedrive.ESSAY,
         "gmail:message_id": "m1", "gmail:thread_id": "t1", "twitter:post_id": "1",
+        "google_calendar:calendar_id": test_google_calendar.MAIN,
+        "google_calendar:event_id": "e1",
+        "google_calendar:start": test_google_calendar.day(0),
+        "google_calendar:end": test_google_calendar.day(1),
+        "outlook:message_id": "m1", "outlook:thread_id": "t1",
+        "outlook_create_draft:to": ["a@example.com"],
+        "outlook_calendar:calendar_id": test_outlook.MAIN, "outlook_calendar:event_id": "e1",
+        "outlook_calendar:start": "2027-01-01", "outlook_calendar:end": "2027-01-02",
         "query": "notes", "name": "new.txt", "new_name": "newer.txt", "content": "x",
         "mime_type": "text/plain", "text": "hi", "body": "hi", "title": "New",
     }  # fmt: skip

@@ -72,9 +72,11 @@ them. An assistant should get the items its person allowed, at the level they ch
 - **What an assistant reaches outside Bot RBAC.** A question from a paired person ([Ask](sharing.md#ask)) is
   limited to one file list here. The assistant's other connectors and its memory are not, so read an answer
   before you send it.
-- **Whole-account scope on OneDrive, X and Gmail.** The permissions Microsoft, X and Google (for
-  Gmail) give the server reach the whole account, so there the allowlist is the only wall
-  ([OneDrive](security-details.md#onedrive), [X](security-details.md#x-twitter), [Gmail](security-details.md#gmail)). Notion is in between ([Notion](security-details.md#notion)).
+- **Whole-account scope on OneDrive, X, Gmail, Google Calendar and Outlook.** The permissions Microsoft, X and Google
+  (for Gmail and Calendar) give the server reach the whole account, so there the allowlist is the only wall
+  ([OneDrive](security-details.md#onedrive), [X](security-details.md#x-twitter), [Gmail](security-details.md#gmail),
+  [Google Calendar](security-details.md#google-calendar), [Outlook](security-details.md#outlook)). Notion is in between
+  ([Notion](security-details.md#notion)).
 - **The owner of the computer, for Terminal.** The `botrbac` CLI limits agents, not the person
   who can edit its files ([Terminal](security-details.md#terminal)).
 
@@ -93,6 +95,9 @@ allowed list, so Bot RBAC's list is the only limit there.
 | Notion (beta) | Notion's own screen, where you pick the pages to share | Only the pages you shared on that screen |
 | OneDrive (beta) | `Files.ReadWrite`, `User.Read`, `offline_access` (or `Files.Read` with **Connect for reading only**): Microsoft has no per-file permission for personal accounts | Whole OneDrive ([onedrive.md](onedrive.md)) |
 | Gmail (experimental) | `gmail.readonly`, plus `gmail.compose` only if you allow drafts: Google has no per-label permission | Whole mailbox ([gmail.md](gmail.md)). Nothing sends mail |
+| Google Calendar (experimental) | `calendar.events.readonly`, `calendar.calendarlist.readonly`, `openid`, `email`, plus `calendar.events.owned` only if you let assistants add events: Google has no per-calendar permission | The events of all your calendars ([google-calendar.md](google-calendar.md)). Nothing invites, changes or deletes |
+| Outlook (experimental) | `Mail.Read`, `User.Read`, `offline_access`; `Mail.ReadWrite` instead only if you allow drafts: Microsoft has no per-folder permission | Whole mailbox ([outlook.md](outlook.md)). Nothing sends mail, and Bot RBAC never asks for `Mail.Send` |
+| Outlook Calendar (experimental) | `Calendars.Read`, `User.Read`, `offline_access`; `Calendars.ReadWrite` instead only if you allow adding events | Every calendar ([outlook.md](outlook.md#calendar)). Nothing changes or deletes events, or invites anyone |
 | Keys (experimental, off unless the server turns it on) | none: you paste an API key and the base URL it is for | Whatever that key can do at that API ([keys.md](keys.md)). Bot RBAC's limits are the only check on assistants, and nothing limits the server |
 | X (experimental) | `tweet.read`, `users.read`, `list.read`, `follows.read`, `offline.access`; posting scopes only if the server enables posting | Whole account ([twitter.md](twitter.md)) |
 
@@ -101,7 +106,7 @@ allowed list, so Bot RBAC's list is the only limit there.
 - Your email address, and the Google account it is tied to.
 - For each service you connect, its sign-in (refresh token), **encrypted** with the server's
   `ENCRYPTION_KEY` ([stored secrets](security-details.md#stored-secrets)).
-- Your allowed list (the id, name and type of each file, page and label), connected assistants (their name, role, and a hash of
+- Your allowed list (the id, name and type of each file, page, label, mail folder and calendar), connected assistants (their name, role, and a hash of
   their token, never the token), and open access requests (kept 7 days).
 - Your Activity list: the last 500 reads and refusals and the last 500 changes, as ids, decisions and the names of some items. Never file contents or search text.
 - If you use the Terminal: each computer's tool calls (tool names, decisions and outcomes, the working folder and its
@@ -137,8 +142,8 @@ the maintainer, on your own copy it is you ([what it does not protect against](#
 | One assistant | Dashboard: **Connections → Assistants → Disconnect** (its tokens are deleted at once) |
 | Every assistant at once | **Connections → Assistants → Disconnect all assistants** |
 | Access to one file | **Files → Allowed → Remove**. The next call is refused within about 2 seconds |
-| A service (Drive, Notion, OneDrive, Gmail, X) | **Connections → Services → Disconnect**: deletes the stored token and asks the service to revoke it |
-| Everything, even if the server is gone | Remove Bot RBAC at each service: Google at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) (Drive and Gmail), Notion under Settings → Connections, Microsoft and X as in [operations.md](operations.md#the-hosted-instance-botrbaccom). The tokens the server holds stop working |
+| A service (Drive, Notion, OneDrive, Gmail, Google Calendar, Outlook, X) | **Connections → Services → Disconnect**: deletes the stored token and asks the service to revoke it (Microsoft has no way to ask) |
+| Everything, even if the server is gone | Remove Bot RBAC at each service: Google at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) (Drive, Gmail and Google Calendar), Notion under Settings → Connections, Microsoft and X as in [operations.md](operations.md#the-hosted-instance-botrbaccom). The tokens the server holds stop working |
 | A person on your own copy | Take their address out of `ALLOWED_EMAILS` and redeploy, then **Reset** it on `/admin` ([teams.md](teams.md#remove-a-person)) |
 | Every browser you are signed in with | **Settings → Sign out everywhere** |
 | Your whole account | **Settings → Delete my account**: ends all of the above and deletes what is stored for you |

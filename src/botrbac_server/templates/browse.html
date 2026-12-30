@@ -8,7 +8,7 @@
 {% from "_waiting.html" import waiting_banner %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('all', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
+{{ files_tabs('all', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used, google_calendar_tab, outlook_tab) }}
 <p class="muted lead"><b>Allow</b> lets your assistants use an item, and a folder includes everything in it. Items you add are allowed right away.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% endif %}</p>
 {% if unfinished %}
 {{ waiting_banner(unfinished, allow_count) }}

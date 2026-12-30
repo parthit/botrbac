@@ -289,7 +289,7 @@ FAQ_ITEMS: list[FaqItem] = [
         "Yes. Both are optional, each with its own Allowed list. Notion opens to Bot RBAC only the "
         "pages you share on Notion's own screen, and your list narrows that. OneDrive has no "
         "per-file permission for personal accounts, so there Bot RBAC's list is the only check. "
-        "Gmail and X work like OneDrive, where a site offers them.",
+        "Gmail, Google Calendar, Outlook and X work like OneDrive, where a site offers them.",
         "notion-onedrive",
     ),
     FaqItem(

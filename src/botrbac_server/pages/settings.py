@@ -3,7 +3,7 @@ bridge), the wake webhook, and the /files and /sharing hubs that pick a tab's pa
 """
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -135,6 +135,8 @@ def settings_pages(
     onedrive_files: Handler,
     twitter_files: Handler,
     gmail_files: Handler,
+    google_calendar_files: Handler,
+    outlook_files: Mapping[str, Handler],
     vault_files: Handler,
     sharing: Handler,
     shared_overview: Handler,
@@ -308,6 +310,9 @@ def settings_pages(
                             ("shared", ctx.shared_with_me is not None),
                             ("x", ctx.twitter is not None),
                             ("gmail", ctx.gmail_offered()),
+                            ("google_calendar", ctx.google_calendar is not None),
+                            ("outlook", ctx.outlook is not None),
+                            ("outlook_calendar", ctx.outlook_calendar is not None),
                             ("keys", ctx.keys is not None),
                             ("vault", ctx.item_vault is not None),
                         )
@@ -325,6 +330,8 @@ def settings_pages(
                 "x_write_feature": ctx.twitter is not None
                 and (ctx.twitter_post or ctx.twitter_engage),
                 "gmail_feature": ctx.gmail_offered(),
+                "google_calendar_feature": ctx.google_calendar is not None,
+                "outlook_feature": ctx.outlook is not None,
                 "keys_feature": ctx.keys is not None,
                 "vault_feature": ctx.item_vault is not None,
                 "vault_used": bool(vault_items),
@@ -340,6 +347,12 @@ def settings_pages(
                         ),
                         ("gmail", ctx.gmail_offered()),
                         ("gmail_drafts", ctx.gmail_offered()),
+                        ("google_calendar", ctx.google_calendar is not None),
+                        ("google_calendar_events", ctx.google_calendar is not None),
+                        ("outlook", ctx.outlook is not None),
+                        ("outlook_drafts", ctx.outlook is not None),
+                        ("outlook_calendar", ctx.outlook is not None),
+                        ("outlook_calendar_events", ctx.outlook is not None),
                         ("keys", ctx.keys is not None),
                         ("vault", ctx.item_vault is not None),
                         ("vault_save", ctx.item_vault is not None),
@@ -413,6 +426,8 @@ def settings_pages(
         request.state.onedrive_tab = ctx.onedrive is not None
         request.state.twitter_tab = ctx.twitter is not None
         request.state.gmail_tab = ctx.gmail_offered()
+        request.state.google_calendar_tab = ctx.google_calendar is not None
+        request.state.outlook_tab = ctx.outlook is not None
         if request.query_params.get("tab") == "notion" and ctx.notion is not None:
             # Notion does not need Google Drive, so this tab works without it.
             return await notion_files(request)
@@ -422,6 +437,10 @@ def settings_pages(
             return await twitter_files(request)
         if request.query_params.get("tab") == "gmail" and ctx.gmail_offered():
             return await gmail_files(request)
+        if request.query_params.get("tab") == "google_calendar" and ctx.google_calendar is not None:
+            return await google_calendar_files(request)
+        if (tab := request.query_params.get("tab")) in outlook_files and ctx.outlook is not None:
+            return await outlook_files[str(tab)](request)
         if request.query_params.get("tab") == "vault" and ctx.item_vault is not None:
             # The Vault holds what the person typed in: it works without Google Drive.
             return await vault_files(request)

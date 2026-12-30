@@ -101,7 +101,7 @@ For someone leaving the team, do both steps, in this order:
    working, they cannot sign in again, and their assistants and Terminal sessions are refused.
 2. **Cut every connection now.** On `/admin`, under **Google accounts**, pick their address and choose
    **Reset address** (tick the box first). That ends their sessions, disconnects their assistants and terminals, and revokes what they
-   connected (Google Drive, Notion, X and Gmail are asked to end the permission; OneDrive's tokens are
+   connected (Google Drive, Notion, X, Gmail and Google Calendar are asked to end the permission; OneDrive's and Outlook's tokens are
    deleted, since Microsoft has no revoke call). The page says if a service did not confirm. It then
    deletes what is stored for them: allowed files, sharing and pairings, requests, Mailbox, Vault, API keys,
    held files, Activity and settings.

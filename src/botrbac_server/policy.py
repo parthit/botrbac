@@ -24,11 +24,13 @@ from .drive_client import (
     is_drive_unavailable,
 )
 from .gmail.client import GmailApiError
+from .google_calendar.client import CalendarApiError
 from .hours import ALL as ALL_HOURS
 from .hours import Closed
 from .notion.client import NotionApiError
 from .observability import reference_note
 from .onedrive.client import OneDriveApiError
+from .outlook.client import OutlookApiError
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError, TrashedError
 from .twitter.client import TwitterApiError
 from .untrusted import safe_labels
@@ -82,6 +84,35 @@ GMAIL_TOOLS: frozenset[str] = frozenset(
 # once the person granted Google's compose scope. Nothing sends mail or changes a draft.
 GMAIL_DRAFT_TOOLS: frozenset[str] = frozenset({"gmail_create_draft", "gmail_draft_reply"})
 
+# Reading the person's own Google calendars, limited to those they allowed
+# (google_calendar/service.py).
+GOOGLE_CALENDAR_TOOLS: frozenset[str] = frozenset(
+    {"google_calendar_list_allowed", "google_calendar_list_events", "google_calendar_read_event"}
+)
+# Adding an event to an allowed calendar the person owns. Only for a connection allowed to
+# edit, with its own switch ("google_calendar_events", off), and only once the person granted
+# Google's wider scope. Nothing invites anyone, or changes or deletes an event.
+GOOGLE_CALENDAR_WRITE_TOOLS: frozenset[str] = frozenset({"google_calendar_create_event"})
+
+# Reading the person's own Outlook email, limited to the folders they allowed (outlook/mail.py),
+# and saving drafts in it. The same rules as Gmail's.
+OUTLOOK_TOOLS: frozenset[str] = frozenset(
+    {"outlook_list_allowed", "outlook_search", "outlook_read_message", "outlook_read_thread"}
+)
+OUTLOOK_DRAFT_TOOLS: frozenset[str] = frozenset({"outlook_create_draft", "outlook_draft_reply"})
+# Reading the person's own Outlook Calendar, limited to the calendars they allowed
+# (outlook/calendar.py), and adding an event to one, without guests. Adding is only for a
+# connection allowed to edit, with its own switch ("outlook_calendar_events", off), and only
+# once the person granted it. Nothing changes or deletes an event.
+OUTLOOK_CALENDAR_TOOLS: frozenset[str] = frozenset(
+    {
+        "outlook_calendar_list_allowed",
+        "outlook_calendar_list_events",
+        "outlook_calendar_read_event",
+    }
+)
+OUTLOOK_EVENT_TOOLS: frozenset[str] = frozenset({"outlook_calendar_create_event"})
+
 # Keys (apikeys/service.py): calling an API with a key the person saved, which the
 # assistant never holds. Offered only when the deployment sets KEYS_ENABLED, and off for
 # every app until its owner turns Keys on for it (FEATURE_DEFAULTS). A read-only
@@ -133,6 +164,9 @@ VIEWER_TOOLS: frozenset[str] = (
     | ONEDRIVE_TOOLS
     | TWITTER_TOOLS
     | GMAIL_TOOLS
+    | GOOGLE_CALENDAR_TOOLS
+    | OUTLOOK_TOOLS
+    | OUTLOOK_CALENDAR_TOOLS
     | KEYS_TOOLS
     | VAULT_TOOLS
     | frozenset(
@@ -227,6 +261,9 @@ EDITOR_TOOLS: frozenset[str] = (
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
     | GMAIL_DRAFT_TOOLS
+    | GOOGLE_CALENDAR_WRITE_TOOLS
+    | OUTLOOK_DRAFT_TOOLS
+    | OUTLOOK_EVENT_TOOLS
     | VAULT_SAVE_TOOLS
     | {
         "create_folder",
@@ -305,6 +342,16 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     # "gmail_drafts": saving drafts in it, which the person sends themselves.
     "gmail": GMAIL_TOOLS | GMAIL_DRAFT_TOOLS,
     "gmail_drafts": GMAIL_DRAFT_TOOLS,
+    # "google_calendar": the person's Google Calendar at all, for this app.
+    # "google_calendar_events": adding events to it.
+    "google_calendar": GOOGLE_CALENDAR_TOOLS | GOOGLE_CALENDAR_WRITE_TOOLS,
+    "google_calendar_events": GOOGLE_CALENDAR_WRITE_TOOLS,
+    # The same two for Outlook email, and for Outlook Calendar: reading it at all, and
+    # adding events to it.
+    "outlook": OUTLOOK_TOOLS | OUTLOOK_DRAFT_TOOLS,
+    "outlook_drafts": OUTLOOK_DRAFT_TOOLS,
+    "outlook_calendar": OUTLOOK_CALENDAR_TOOLS | OUTLOOK_EVENT_TOOLS,
+    "outlook_calendar_events": OUTLOOK_EVENT_TOOLS,
     # "keys": calling APIs with the keys the person keeps in the Vault for that, for this app.
     "keys": KEYS_TOOLS,
     # "vault": the items the person stored in their Vault, for this app.
@@ -332,6 +379,12 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     "x_write": False,
     "gmail": False,
     "gmail_drafts": False,
+    "google_calendar": False,
+    "google_calendar_events": False,
+    "outlook": False,
+    "outlook_drafts": False,
+    "outlook_calendar": False,
+    "outlook_calendar_events": False,
     # Handing an app stored secrets is chosen per app, never assumed.
     "vault": False,
     "vault_save": False,
@@ -359,6 +412,9 @@ HOUR_PARTS: dict[str, frozenset[str]] = {
     "shared": FEATURE_TOOLS["shared"],
     "x": FEATURE_TOOLS["x"],
     "gmail": FEATURE_TOOLS["gmail"],
+    "google_calendar": FEATURE_TOOLS["google_calendar"],
+    "outlook": FEATURE_TOOLS["outlook"],
+    "outlook_calendar": FEATURE_TOOLS["outlook_calendar"],
     "keys": KEYS_TOOLS,
     "vault": VAULT_TOOLS | VAULT_SAVE_TOOLS,
 }
@@ -789,8 +845,11 @@ ERROR_ACTIONS: tuple[str, ...] = (SHOW_URL, TELL_HUMAN, FIX_ARGUMENTS, RETRY_LAT
 _CODE_ACTIONS: dict[str, str] = {
     "access_required": SHOW_URL,
     "gmail_drafts_not_granted": REAUTHORIZE,
+    "google_calendar_events_not_granted": REAUTHORIZE,
     "notion_cannot_create": REAUTHORIZE,
     "onedrive_read_only": REAUTHORIZE,
+    "outlook_calendar_events_not_granted": REAUTHORIZE,
+    "outlook_drafts_not_granted": REAUTHORIZE,
     "not_connected": REAUTHORIZE,
     "twitter_cannot_engage": REAUTHORIZE,
     "twitter_cannot_post": REAUTHORIZE,
@@ -801,9 +860,12 @@ _CODE_ACTIONS: dict[str, str] = {
             "checked_out",
             "checkout_unknown",
             "gmail_unavailable",
+            "google_calendar_unavailable",
             "keys_daily_limit",
             "onedrive_locked",
             "onedrive_unavailable",
+            "outlook_calendar_unavailable",
+            "outlook_unavailable",
             "retry",
             "unavailable",
             "upload_busy",
@@ -1159,6 +1221,24 @@ def require(
                 raise CodedToolError(
                     "upstream_error",
                     "Gmail request failed. Try again in a moment.",
+                    retryable=True,
+                ) from None
+            except CalendarApiError as exc:
+                await _record(
+                    tool=tool, decision="error", reason="google_calendar_error", **who, **ids
+                )
+                logger.warning("tool %s: %s", tool, exc)
+                raise CodedToolError(
+                    "upstream_error",
+                    "Google Calendar request failed. Try again in a moment.",
+                    retryable=True,
+                ) from None
+            except OutlookApiError as exc:
+                await _record(tool=tool, decision="error", reason="outlook_error", **who, **ids)
+                logger.warning("tool %s: %s", tool, exc)
+                raise CodedToolError(
+                    "upstream_error",
+                    "Outlook request failed. Try again in a moment.",
                     retryable=True,
                 ) from None
             except Exception as exc:

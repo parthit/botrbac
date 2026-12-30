@@ -8,7 +8,7 @@
   <p>This is the privacy policy for Bot RBAC, linked from the Google sign-in screen
      and from the <a href="/">home page</a>.</p>
   <p>Bot RBAC is an access-control gateway between AI assistants and services you
-     connect: Google Drive, and optionally Notion, OneDrive, Gmail and X, where this
+     connect: Google Drive, and optionally Notion, OneDrive, Gmail, Google Calendar, Outlook and X, where this
      deployment has set them up. The
      <a href="/docs/terminal">Terminal</a> part checks coding agents on a computer you add. Signing in only identifies you.
      If you then connect a service, you choose the files, folders or pages an assistant
@@ -38,7 +38,7 @@
         closed to this app. This server further limits an assistant to the items you
         have allowed. Files the assistant creates inside an allowed folder are included.</li>
   </ul>
-  <p>Neither sign-in nor Google Drive asks for your name, contacts, email messages, or other Google products. Gmail is a separate, optional connection, described <a href="#gmail-data">below</a>; nothing in your mail is reachable unless this site offers it and you connect it.</p>
+  <p>Neither sign-in nor Google Drive asks for your name, contacts, email messages, or other Google products. Gmail and <a href="#outlook-data">Outlook</a> are separate, optional connections, described <a href="#gmail-data">below</a>; nothing in your mail is reachable unless this site offers one and you connect it. The same goes for <a href="#google-calendar-data">Google Calendar</a>.</p>
   <p>What an assistant can do depends on the access level you gave it: search,
      reading text, creating files and folders, editing, renaming, and moving an item to
      Drive’s trash. This app has no tool to permanently delete a file, to change who a
@@ -95,6 +95,34 @@
      tokens and ask Google to revoke them, or remove Bot RBAC at
      myaccount.google.com/connections.</p>
 
+  <h2 id="google-calendar-data">Google Calendar data we access</h2>
+  <p>When you connect Google Calendar, Google asks you to let Bot RBAC see your email address, the list of
+     your calendars and the events in them. Google can’t limit that to some calendars, so this app lets an
+     assistant read only the calendars you allow on Files, and only the assistants you turn Google Calendar
+     on for. Events you marked private are given only as busy times. If you choose to let assistants add
+     events, Google asks again, and the assistants you turn that on for can add events to calendars you own.
+     This app never invites anyone, answers an invitation, or changes or deletes an event. Your email address
+     is used only to check that the account is your own. The tokens are stored encrypted, like the Google
+     refresh token. Events are read only to answer an assistant’s request and are not stored; humans don’t
+     read them. Disconnect Google Calendar in Connections to delete the tokens and ask Google to revoke them,
+     or remove Bot RBAC at myaccount.google.com/connections.</p>
+
+  <h2 id="outlook-data">Outlook data we access</h2>
+  <p>Outlook email and Outlook Calendar are two connections; you can make one, both or neither.
+     Microsoft asks you to let Bot RBAC read your email, or your calendars. Microsoft can’t limit
+     that to some folders or calendars, so this app lets an assistant read only mail in the
+     folders, and events in the calendars, you allow on Files, and only for the assistants you
+     turn it on for. Of an event marked private, an assistant sees only the times. If you choose
+     to let assistants write drafts or add events, Microsoft asks again, for permission to change
+     your mail or calendars. This app uses it only to save drafts, which you send yourself, and
+     to add events without guests. It never sends, changes, moves or deletes mail, and never
+     changes or deletes events. The name of your Microsoft account is stored to show you which
+     one is connected. The Outlook tokens are stored encrypted, like the Google refresh token.
+     Messages and events are read only to answer an assistant’s request and are not stored;
+     humans don’t read them. Disconnect Outlook in Connections to delete the tokens. Microsoft
+     has no way for an app to give the permission back, so remove Bot RBAC there too, at
+     account.live.com/consent/Manage or, for a work or school account, myapps.microsoft.com.</p>
+
   <h2>How we use it</h2>
   <p>Google user data is used only to provide the features on the home page and in the
      dashboard:</p>
@@ -121,8 +149,8 @@
     <li>The Google refresh token from connecting Google Drive, encrypted at rest, so the server can keep calling Drive
         after you close the browser. It is stored in Redis (Upstash) or Postgres, whichever
         this deployment uses.</li>
-    <li>The sign-in for each other service you connect (Notion, OneDrive, Gmail, X), encrypted the same way.</li>
-    <li>Your Allowed list: the id, name and type of each file, folder, page, label or account.
+    <li>The sign-in for each other service you connect (Notion, OneDrive, Gmail, Google Calendar, Outlook, X), encrypted the same way.</li>
+    <li>Your Allowed list: the id, name and type of each file, folder, page, label, mail folder, calendar or account.
         These are not encrypted by us.</li>
     <li>Access requests, kept for 7 days: a request id, the file id, a short description,
         the tool name, the connection name, your decision, and the file name only when your
@@ -252,7 +280,7 @@
         for that connection.</li>
     <li>Disconnect Google Drive in Connections. That deletes the stored refresh
         token and asks Google to revoke it.</li>
-    <li>Disconnect Notion, OneDrive, Gmail or X in Connections. That deletes the stored sign-in
+    <li>Disconnect Notion, OneDrive, Gmail, Google Calendar, Outlook or X in Connections. That deletes the stored sign-in
         for that service.</li>
     <li>Delete a saved password, key or other value in Vault.</li>
     <li>Remove Bot RBAC at
@@ -266,6 +294,6 @@
   <p>Bot RBAC is not directed at children under 13 and does not knowingly collect
      their information.</p>
   <p>See also the <a href="/terms">terms of service</a>.</p>
-  <p class="muted">Last updated December 26, 2026.</p>
+  <p class="muted">Last updated December 30, 2026.</p>
 </div>
 {% endblock %}

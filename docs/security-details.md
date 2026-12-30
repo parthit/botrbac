@@ -4,7 +4,7 @@ The full list of rules behind [security.md](security.md), for someone reviewing 
 threat model, what is stored and how to cut access off.
 
 On this page: [Security notes](#security-notes) · [How the restriction works](#how-the-restriction-works) ·
-[Notion](#notion) · [OneDrive](#onedrive) · [Gmail](#gmail) · [X (Twitter)](#x-twitter) · [Keys](#keys) ·
+[Notion](#notion) · [OneDrive](#onedrive) · [Gmail](#gmail) · [Google Calendar](#google-calendar) · [Outlook](#outlook) · [X (Twitter)](#x-twitter) · [Keys](#keys) ·
 [Terminal](#terminal)
 
 ## Security notes
@@ -154,7 +154,8 @@ How an assistant proves who it is and what its role lets it call.
   approved before the boxes keep the Mailbox, Shared with me and X reading, but not acting on X, which an app
   gets only when its owner ticks it. Where Gmail is set up and offered to the person there is a **Gmail** box
   (every `gmail_` tool) and a **Gmail drafts** box (saving drafts); both always start unticked, for new apps and
-  for apps approved before they existed. A damaged switch record turns every part off rather than on.
+  for apps approved before they existed. **Google Calendar** and **Add calendar events** work the same way, and so do Outlook's
+  four: **Outlook**, **Outlook drafts**, **Outlook Calendar** and **Add Outlook events**. A damaged switch record turns every part off rather than on.
   Revoke it under **Assistants** in Connections. The owner can read mail between their own assistants on
   Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
@@ -383,7 +384,7 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   token only carries `drive.file`, a leaked one reaches only the files that person picked, not their Drive.
   The operator is in the same position: they can reach picked files, never the rest of the Drive.
 - **One key, one job.** `ENCRYPTION_KEY` itself encrypts only stored connection sign-ins: Google Drive,
-  Notion, OneDrive, X and Gmail. Each sealed record names the slot it was saved for, so one copied into
+  Notion, OneDrive, X, Gmail and Outlook. Each sealed record names the slot it was saved for, so one copied into
   another connection's slot (a Gmail sign-in put where X's goes, say) is refused rather than sent to the
   wrong service. A record saved before this names no slot and is read as before until it is next written.
   Mailbox text and the
@@ -773,6 +774,62 @@ are bare addresses (an assistant's are refused otherwise; a header's are dropped
 `EmailMessage` rejects a line break in any header, so no text can add one such as `Bcc`. A draft is never
 sent by Bot RBAC: an assistant steered by mail could put mail text in a draft to any address, so the
 person reads it before sending.
+
+## Google Calendar
+
+Google Calendar is an optional connection ([google-calendar.md](google-calendar.md)). Google's scopes reach every
+calendar the person has, so the person's list of allowed calendars (signed, like the Drive allowlist) is the only
+limit on assistants. A call that names a calendar is checked against the list before Google is asked, and a list
+without one asks only about allowed calendars. Not allowed and not found give the same
+`google_calendar_not_allowed` answer. An event marked private gives its times alone, and is left out of a search,
+so a query cannot be used to guess its title. All text in an event goes inside untrusted-content markers:
+invitations from strangers can land in a calendar unasked.
+
+It has a Google OAuth client of its own (`GOOGLE_CALENDAR_OAUTH_CLIENT_ID`) and connects the way Gmail does: a
+signed, expiring `state` bound to the session and the account, `include_granted_scopes=false`, and a token with
+missing or extra scopes, or for another Google account than the signed-in one, revoked and not stored.
+
+**Adding events** needs `calendar.events.owned`, asked for only by the separate **Let assistants add events** flow, a
+role that may edit, and the app's **Add calendar events** switch (off by default). Google lets that scope change
+and delete events; the client's one write is `events.insert`, it refuses guests, and a guard test fails if
+`HttpCalendarApi` gains another write. An assistant steered by a document could still add a misleading event, at
+most 20 an hour, which people the calendar is shared with can see.
+
+## Outlook
+
+Outlook email and Outlook Calendar are two optional connections ([outlook.md](outlook.md)), each read-only unless the
+person allows its one kind of write. There is no outer gate: `Mail.Read` and `Calendars.Read` reach the whole mailbox and
+every calendar, so the two allowlists (signed, like the Drive allowlist) are the only limit on assistants.
+
+**Email.** The list holds mail folders by id: the Inbox and folders the person made. Outlook's other own folders are
+refused by asking Microsoft for their ids, not by name, and a search folder is refused. Every read fetches the message
+and checks the folder it is in at that moment, and follows that folder's parents up to the top of the mailbox: a folder in
+Deleted Items or Junk Email, or whose parents do not end at the top, is closed. Subfolders are not included. Search puts the
+folder in the address, apart from the query, and checks every result's folder again. A conversation is listed by id and
+folder only, then its allowed messages are fetched one by one.
+
+**Calendar.** The list holds calendars by id. An event named with an allowed calendar is shown only if that calendar lists it
+at its own time, so the address Microsoft was asked is not the proof. A private or confidential event, or one that does not
+say, gives its times only, and a search skips it.
+
+Ids are matched against a fixed set of characters before they go in an address. Not allowed and not found give the same
+answer. What other people wrote is wrapped in untrusted-content markers. A next page is followed only at
+`graph.microsoft.com`, since the token goes with it.
+
+**Connecting** uses an app registration of its own (`OUTLOOK_OAUTH_CLIENT_ID`), apart from OneDrive's, because Microsoft puts
+every permission a person approved for an app on its tokens. For the same reason a token of either Outlook connection may
+carry both sets, and both are accepted; one with anything more (`Mail.Send`, `.Shared`, `.All`, files) is refused and not
+stored. What is stored is only what the person chose for that connection: the wider permission counts only when they had
+just asked for it, and a renewal never adds it. The `state` is signed, expires, names its connection, and is bound to the
+browser session and the signed-in account. The Microsoft account may have another address than the person's; its id is stored,
+and connecting another account clears the list. The tokens are encrypted with `ENCRYPTION_KEY`, name the account they belong
+to, and open only in their own slot. Microsoft has no revoke call for this kind of app.
+
+**Writes.** `Mail.ReadWrite` and `Calendars.ReadWrite` would let the holder change and delete, so what stops that is the
+client: it can make a new draft, a reply draft and a new event, and a guard test fails if `HttpOutlookApi` gains any other
+write. A write needs a role that may edit, the app's own switch (off by default) and the person's grant, and counts toward 20
+an hour. A new event never has guests, so it emails nobody. A draft is never sent by Bot RBAC: an assistant steered by mail
+could put mail text in a draft to any address, so the person reads it before sending.
 
 ## X (Twitter)
 

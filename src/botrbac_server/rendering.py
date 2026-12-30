@@ -202,6 +202,8 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     ctx.setdefault("onedrive_tab", getattr(request.state, "onedrive_tab", False))
     ctx.setdefault("twitter_tab", getattr(request.state, "twitter_tab", False))
     ctx.setdefault("gmail_tab", getattr(request.state, "gmail_tab", False))
+    ctx.setdefault("google_calendar_tab", getattr(request.state, "google_calendar_tab", False))
+    ctx.setdefault("outlook_tab", getattr(request.state, "outlook_tab", False))
     ctx.setdefault("tabs_used", getattr(request.state, "tabs_used", ()))
     ctx.setdefault("twitter_post", getattr(request.app.state, "twitter_post", False))
     ctx.setdefault("twitter_engage", getattr(request.app.state, "twitter_engage", False))
@@ -394,6 +396,12 @@ _PART_WORDS = {
     "x_write": "Act on X for you",
     "gmail": "Gmail",
     "gmail_drafts": "Gmail drafts",
+    "google_calendar": "Google Calendar",
+    "google_calendar_events": "Add calendar events",
+    "outlook": "Outlook",
+    "outlook_drafts": "Outlook drafts",
+    "outlook_calendar": "Outlook Calendar",
+    "outlook_calendar_events": "adding Outlook events",
     "keys": "Keys",
     "vault": "Vault",
     "vault_save": "Save to Vault",
@@ -451,12 +459,27 @@ _EXTRA_NAMES = {
     "x_write": "acting on X",
     "gmail": "Gmail",
     "gmail_drafts": "Gmail drafts",
+    "google_calendar": "Google Calendar",
+    "google_calendar_events": "adding calendar events",
+    "outlook": "Outlook",
+    "outlook_drafts": "Outlook drafts",
+    "outlook_calendar": "Outlook Calendar",
+    "outlook_calendar_events": "adding Outlook events",
     "keys": "Keys",
     "vault": "Vault",
     "vault_save": "saving to Vault",
 }
 # Ticked, but of no use to an assistant that may only read.
-_EXTRAS_THAT_WRITE = frozenset({"x_write", "gmail_drafts", "vault_save"})
+_EXTRAS_THAT_WRITE = frozenset(
+    {
+        "x_write",
+        "gmail_drafts",
+        "google_calendar_events",
+        "outlook_drafts",
+        "outlook_calendar_events",
+        "vault_save",
+    }
+)
 
 
 def _extra_name(part: str, role: str) -> str:

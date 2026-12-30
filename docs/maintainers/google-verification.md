@@ -11,7 +11,9 @@ clicks. Nothing here changes Vercel settings for you.
 The optional Gmail connection asks for `gmail.readonly`, a restricted scope, so it has a Google Cloud
 project and OAuth client of its own (`GMAIL_OAUTH_CLIENT_ID`) and is never added to this project's data
 access. Left unverified, it serves a small, listed group of accounts; see
-[gmail.md](../gmail.md#google-verification). Nothing on this page changes for it.
+[gmail.md](../gmail.md#google-verification). The optional Google Calendar connection also has a project and
+OAuth client of its own (`GOOGLE_CALENDAR_OAUTH_CLIENT_ID`); see
+[google-calendar.md](../google-calendar.md#google-verification). Nothing on this page changes for either.
 
 ## What the server already does
 
