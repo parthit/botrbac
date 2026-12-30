@@ -26,7 +26,7 @@ from botrbac_server.google_calendar.client import (
     HttpCalendarApi,
     valid_calendar_id,
 )
-from botrbac_server.google_calendar.service import EVENTS_PER_HOUR
+from botrbac_server.google_calendar.service import EVENTS_PER_HOUR, CalendarService
 from botrbac_server.humanize import describe
 from botrbac_server.policy import (
     AGENT_ROLE_TOOLS,
@@ -633,7 +633,7 @@ def test_an_answer_lost_on_the_way_is_not_called_a_failure(adding, cal) -> None:
         (CalendarApiError(0, "unreachable"), "google_calendar_unconfirmed"),
         (CalendarApiError(503, ""), "google_calendar_unconfirmed"),
         (CalendarNotFoundError(400, "invalid"), "invalid_input"),
-        (CalendarForbiddenError(403, "forbidden"), "upstream_error"),
+        (CalendarForbiddenError(403, "forbidden"), "google_calendar_events_not_granted"),
         (CalendarRateLimitedError(403, "quotaExceeded"), "google_calendar_rate_limited"),
     ):
         cal.create_fault = fault
@@ -649,6 +649,31 @@ def test_a_loop_cannot_fill_a_calendar(adding, cal) -> None:
     out = sc(adding, "create_event", role="editor", **NEW)
     assert out["error"] == "rate_limited" and out["retry_after_seconds"] > 0
     assert len(cal.made) == EVENTS_PER_HOUR
+
+
+def test_a_token_renewed_halfway_counts_the_event_once(adding, cal, cal_oauth, monkeypatch) -> None:
+    counted: list[int] = []
+    count = CalendarService._count_new_event
+    monkeypatch.setattr(
+        CalendarService, "_count_new_event", lambda self: (counted.append(1), count(self))[1]
+    )
+    real, tries = FakeCalendarApi.create_event, []
+
+    def once_refused(self, *args: Any) -> Any:
+        tries.append(1)
+        if len(tries) == 1:
+            raise CalendarUnauthorizedError(401, "")
+        return real(self, *args)
+
+    monkeypatch.setattr(FakeCalendarApi, "create_event", once_refused)
+    assert "error" not in sc(adding, "create_event", role="editor", **NEW)
+    assert len(tries) == 2 and len(counted) == 1 and len(cal.made) == 1
+
+
+def test_a_calendars_name_keeps_no_hidden_characters() -> None:
+    name = CalendarService._name({"summary": "Team\u202e\u200b\n A\x07 👩\u200d💻"}, WORK)
+    assert name == "Team A 👩\u200d💻"
+    assert CalendarService._name({"summary": "\u200b"}, WORK) == WORK
 
 
 # ---- tokens ---------------------------------------------------------------------------

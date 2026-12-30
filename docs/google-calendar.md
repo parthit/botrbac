@@ -44,11 +44,13 @@ covers changing and deleting them. Bot RBAC's client has exactly one write, `eve
 
 - **Who may.** A connection allowed to edit (**Read and edit** or **Full**), with its own **Add calendar
   events** switch on (it starts off for every app, and needs **Google Calendar** on too), once the person has
-  granted the scope. Without the grant the tool answers `google_calendar_events_not_granted`.
+  granted the scope. Without the grant, or when Google refuses it, the tool answers
+  `google_calendar_events_not_granted`.
 - **Where.** Only an allowed calendar the person owns; another gets `google_calendar_not_owner`.
 - **No guests.** The tool has no way to name one, so nobody is sent an invitation. People the person shares
   that calendar with can see the event, and Google may notify those who asked it to.
-- **At most 20 events an hour** for one person. Past that the tool answers `rate_limited`.
+- **At most 20 events an hour** for one person. Past that the tool answers `rate_limited`. An event Google
+  refuses, or doesn't confirm, counts too.
 - **A lost answer is not called a failure.** When Google does not confirm a new event the tool answers
   `google_calendar_unconfirmed`, and the assistant should look before it tries again.
 
