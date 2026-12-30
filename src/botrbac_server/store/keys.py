@@ -27,6 +27,10 @@ TWITTER_ACTIONS_KEY = "twitter_actions"
 GMAIL_ALLOWLIST_KEY = "gmail_allowlist"
 # The Google calendars this person's assistants may read (chosen on Files, Google Calendar).
 GOOGLE_CALENDAR_ALLOWLIST_KEY = "google_calendar_allowlist"
+# The mail folders and the calendars this person's assistants may use in Outlook (chosen on
+# Files, "Outlook" and "Outlook Calendar").
+OUTLOOK_ALLOWLIST_KEY = "outlook_allowlist"
+OUTLOOK_CALENDAR_ALLOWLIST_KEY = "outlook_calendar_allowlist"
 # Keys (apikeys/service.py): the API keys this person saved, each sealed, with its limits;
 # the endpoints their assistants found, asked for or were refused; and the assistants' notes.
 API_KEYS_KEY = "api_keys"
@@ -51,6 +55,8 @@ ONEDRIVE_TOKEN_KEY = "vault:onedrive_token"  # noqa: S105 - a key name
 TWITTER_TOKEN_KEY = "vault:twitter_token"  # noqa: S105 - a key name
 GMAIL_TOKEN_KEY = "vault:gmail_token"  # noqa: S105 - a key name
 GOOGLE_CALENDAR_TOKEN_KEY = "vault:google_calendar_token"  # noqa: S105 - a key name
+OUTLOOK_TOKEN_KEY = "vault:outlook_token"  # noqa: S105 - a key name
+OUTLOOK_CALENDAR_TOKEN_KEY = "vault:outlook_calendar_token"  # noqa: S105 - a key name
 # A random value that changes whenever a Notion, OneDrive, X, Gmail or Calendar connection is
 # made or ended. A token refresh reads it before calling the service and checks it again around
 # its write, so a refresh that finishes after a disconnect (or a new connection) cannot bring
@@ -60,6 +66,8 @@ ONEDRIVE_EPOCH_KEY = "vault:onedrive_epoch"
 TWITTER_EPOCH_KEY = "vault:twitter_epoch"
 GMAIL_EPOCH_KEY = "vault:gmail_epoch"
 GOOGLE_CALENDAR_EPOCH_KEY = "vault:google_calendar_epoch"
+OUTLOOK_EPOCH_KEY = "vault:outlook_epoch"
+OUTLOOK_CALENDAR_EPOCH_KEY = "vault:outlook_calendar_epoch"
 USERS_INDEX = "users:index"
 REDIS_IMPORT_FLAG = "sdm:meta:redis_admin_imported"  # on the raw store, not the sdm: view
 REDIS_IMPORT_LOCK = "sdm:meta:redis_admin_import_lock"  # same raw store; expires if a copy dies

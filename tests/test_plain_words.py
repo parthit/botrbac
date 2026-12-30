@@ -85,8 +85,8 @@ def test_a_service_that_opens_the_whole_account_says_so_while_connected() -> Non
         "onedrive",
         "twitter",
         "gmail",
-        "google_calendar",
-    }
+        "google_calendar", "outlook", "outlook_calendar",
+    }  # fmt: skip
 
 
 def test_sign_in_mentions_terminal_only_on_the_way_there(p2_app) -> None:

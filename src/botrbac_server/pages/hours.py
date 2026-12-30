@@ -24,6 +24,8 @@ PART_WORDS = {
     "x": "X (Twitter)",
     "gmail": "Gmail",
     "google_calendar": "Google Calendar",
+    "outlook": "Outlook",
+    "outlook_calendar": "Outlook Calendar",
     "keys": "API keys",
     "vault": "Vault",
 }

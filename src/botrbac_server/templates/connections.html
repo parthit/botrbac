@@ -169,7 +169,7 @@
   </dl>
   {% endif %}
   <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %} on its file list <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View</a>{% else %} · <a href="/files?tab=allowed">View</a>{% endif %}</p>
-  {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature or google_calendar_feature or vault_feature or keys_feature) %}
+  {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature or google_calendar_feature or outlook_feature or vault_feature or keys_feature) %}
   {#- One form, one Save: the level ("Can") and the extras go together. The features
       endpoint checks the role the same way /oauth/grants/role does. -#}
   <form class="role-form" method="post" action="{{ '/oauth/grants/features' if with_features else '/oauth/grants/role' }}" id="role-{{ a.id }}">
@@ -198,6 +198,10 @@
       {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail_drafts" value="on"{% if a.features.gmail and a.features.gmail_drafts %} checked{% endif %}> <span>Gmail drafts{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
       {% if google_calendar_feature %}<label class="check"><input type="checkbox" name="feature_google_calendar" value="on"{% if a.features.google_calendar %} checked{% endif %}> <span>Google Calendar</span></label>{% endif %}
       {% if google_calendar_feature %}<label class="check"><input type="checkbox" name="feature_google_calendar_events" value="on"{% if a.features.google_calendar and a.features.google_calendar_events %} checked{% endif %}> <span>Add calendar events{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if outlook_feature %}<label class="check"><input type="checkbox" name="feature_outlook" value="on"{% if a.features.outlook %} checked{% endif %}> <span>Outlook</span></label>{% endif %}
+      {% if outlook_feature %}<label class="check"><input type="checkbox" name="feature_outlook_drafts" value="on"{% if a.features.outlook and a.features.outlook_drafts %} checked{% endif %}> <span>Outlook drafts{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if outlook_feature %}<label class="check"><input type="checkbox" name="feature_outlook_calendar" value="on"{% if a.features.outlook_calendar %} checked{% endif %}> <span>Outlook Calendar</span></label>{% endif %}
+      {% if outlook_feature %}<label class="check"><input type="checkbox" name="feature_outlook_calendar_events" value="on"{% if a.features.outlook_calendar and a.features.outlook_calendar_events %} checked{% endif %}> <span>Add Outlook events{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
       {% if keys_feature %}<label class="check"><input type="checkbox" name="feature_keys" value="on"{% if a.features.keys %} checked{% endif %}> <span>Keys</span></label>{% endif %}
       {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault" value="on"{% if a.features.vault %} checked{% endif %}> <span>Vault</span></label>{% endif %}
       {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault_save" value="on"{% if a.features.vault_save %} checked{% endif %}> <span>Save to Vault{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}

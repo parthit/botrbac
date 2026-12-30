@@ -86,6 +86,9 @@ class DashboardContext:
     gmail: Any = None
     # Google Calendar (google_calendar.CalendarService), when its OAuth client is configured.
     google_calendar: Any = None
+    # Outlook email and Outlook Calendar (outlook/), when their OAuth client is configured.
+    outlook: Any = None
+    outlook_calendar: Any = None
     # The Vault (item_vault.ItemVault), when ENCRYPTION_KEY is set. None hides it.
     item_vault: Any = None
     # Files paired people send this person (drops.DropBox). None hides sending.
@@ -289,6 +292,15 @@ class DashboardContext:
             return None
         return self.vault.google_calendar()
 
+    def outlook_record(self, key: str = "outlook") -> dict[str, str] | None:
+        """This person's Outlook email ("outlook") or calendar ("outlook_calendar")
+        connection, when it is offered here and can still be used."""
+        service = getattr(self, key)
+        if service is None or not self.vault.enabled:
+            return None
+        record: dict[str, str] | None = service.record()
+        return record
+
     def allowed_total(self, drive_count: int | None = None) -> int:
         """How many items the Allowed tab lists: Drive, plus OneDrive and Notion when offered."""
         total = len(self.allowlist.entries()) if drive_count is None else drive_count
@@ -318,6 +330,8 @@ class DashboardContext:
             "twitter": lambda: self.twitter_record() is not None,
             "gmail": lambda: self.gmail_record() is not None,
             "google_calendar": lambda: self.google_calendar_record() is not None,
+            "outlook": lambda: self.outlook_record() is not None,
+            "outlook_calendar": lambda: self.outlook_record("outlook_calendar") is not None,
             "vault": lambda: self.item_vault is not None and bool(self.item_vault.items()),
         }
         return frozenset(key for key, check in used.items() if check())
@@ -371,6 +385,17 @@ class DashboardContext:
                 if record and not can_add_events(normalize_gmail_scopes(record.get("scp"))):
                     missing = ["events"]
                 needs_upgrade = False
+            elif conn.provider == "outlook":
+                service = getattr(self, conn.key)
+                if service is None:
+                    continue
+                record = self.outlook_record(conn.key)
+                connected = record is not None
+                if record and record.get("account"):
+                    detail = f"Account: {record['account']}"
+                if record and not service.can_write(record):
+                    missing = ["drafts" if conn.key == "outlook" else "events"]
+                needs_upgrade = False
             elif conn.provider == "twitter":
                 if self.twitter is None:
                     continue
@@ -412,6 +437,7 @@ class DashboardContext:
             "gmail": self.gmail_offered(),
             "google_calendar": self.google_calendar is not None,
             "twitter": self.twitter is not None,
+            "outlook": self.outlook is not None,
         }
         return [c for c in CONNECTIONS.values() if not offered.get(c.provider, True)]
 

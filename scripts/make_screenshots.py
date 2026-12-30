@@ -114,7 +114,7 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-EVERY_SERVICE = ("notion", "onedrive", "twitter", "gmail", "google_calendar")
+EVERY_SERVICE = ("notion", "onedrive", "twitter", "gmail", "google_calendar", "outlook")
 
 
 def every_service() -> dict[str, object]:
@@ -171,6 +171,10 @@ def serve(
             vault.set_twitter("demo", "demo", OWNER, 4e9)
             vault.set_gmail("demo", "demo", OWNER, 4e9, " ".join(GMAIL_SCOPES))
             vault.set_google_calendar("demo", "demo", OWNER, 4e9, " ".join(CALENDAR_SCOPES))
+            vault.set_outlook("outlook", "demo", "demo", OWNER, 4e9, "demo", OWNER, "mail.read")
+            vault.set_outlook(
+                "outlook_calendar", "demo", "demo", OWNER, 4e9, "demo", OWNER, "calendars.read"
+            )
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):

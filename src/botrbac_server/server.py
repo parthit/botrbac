@@ -106,6 +106,9 @@ from .observability import (
 from .onedrive.client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
 from .onedrive.service import OneDriveService
 from .ops import READY_PATH, readiness_route, sweep_route, usable_cron_secret
+from .outlook.calendar import OutlookCalendarService
+from .outlook.client import HttpOutlookApi, OutlookApi
+from .outlook.mail import OutlookService
 from .pages.common import DROP_FORM_OVERHEAD, DROP_PIECE_LIMIT, DROP_UPLOAD_LIMIT
 from .policy import (
     ATTACHMENT_PERMISSIONS,
@@ -137,6 +140,8 @@ from .store import (
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
     ONEDRIVE_ALLOWLIST_KEY,
+    OUTLOOK_ALLOWLIST_KEY,
+    OUTLOOK_CALENDAR_ALLOWLIST_KEY,
     TWITTER_ACTIONS_KEY,
     TWITTER_ALLOWLIST_KEY,
     ActivityLog,
@@ -169,6 +174,7 @@ from .tools import keys as keys_tools
 from .tools import mailbox as mailbox_tools
 from .tools import notion as notion_tools
 from .tools import onedrive as onedrive_tools
+from .tools import outlook as outlook_tools
 from .tools import shared as shared_tools
 from .tools import twitter as twitter_tools
 from .tools import uploads as upload_tools
@@ -182,6 +188,8 @@ from .tools.instructions import (
     NOTION_CREATE_INSTRUCTIONS,
     NOTION_INSTRUCTIONS,
     ONEDRIVE_INSTRUCTIONS,
+    OUTLOOK_CALENDAR_INSTRUCTIONS,
+    OUTLOOK_INSTRUCTIONS,
     PAIRING_INSTRUCTIONS,
     SHARED_INSTRUCTIONS,
     TEAMWORK_INSTRUCTIONS,
@@ -673,6 +681,8 @@ def create_mcp(
     twitter_post: bool = False,
     twitter_engage: bool = False,
     gmail: GmailService | None = None,
+    outlook: OutlookService | None = None,
+    outlook_calendar: OutlookCalendarService | None = None,
     keys: KeysService | None = None,
     item_vault: ItemVault | None = None,
     listing: ToolListing | None = None,
@@ -703,6 +713,10 @@ def create_mcp(
         parts.append((frozenset({"gmail_list_allowed"}), GMAIL_INSTRUCTIONS))
     if google_calendar is not None:
         parts.append((frozenset({"google_calendar_list_allowed"}), GOOGLE_CALENDAR_INSTRUCTIONS))
+    if outlook is not None:
+        parts.append((frozenset({"outlook_list_allowed"}), OUTLOOK_INSTRUCTIONS))
+    if outlook_calendar is not None:
+        parts.append((frozenset({"outlook_calendar_list_allowed"}), OUTLOOK_CALENDAR_INSTRUCTIONS))
     if keys is not None:
         parts.append((frozenset({"keys_list"}), KEYS_INSTRUCTIONS))
     mcp = ScopedFastMCP(
@@ -732,7 +746,9 @@ def create_mcp(
     run_shared = shared_tools.shared_runner(shares)
 
     # Clients see the tools in the order they are registered here.
-    discovery_tools.register(mcp, service, notion, onedrive, twitter, gmail, google_calendar)
+    discovery_tools.register(
+        mcp, service, notion, onedrive, twitter, gmail, google_calendar, outlook, outlook_calendar
+    )
     drive_tools.register(mcp, guarded, service)
     access_tools.register(mcp, access)
     mailbox_tools.register(mcp, guarded, box, sessions)
@@ -747,6 +763,7 @@ def create_mcp(
     twitter_tools.register(mcp, twitter, twitter_post, twitter_engage)
     gmail_tools.register(mcp, gmail)
     google_calendar_tools.register(mcp, google_calendar)
+    outlook_tools.register(mcp, outlook, outlook_calendar)
     keys_tools.register(mcp, keys)
     vault_tools.register(mcp, item_vault)
 
@@ -1181,6 +1198,49 @@ def _google_calendar_service(
     )
 
 
+def _outlook_services(
+    settings: Settings,
+    vault: TokenVault,
+    actor_kv: KeyValueStore,
+    api_factory: Callable[[str], OutlookApi] | None,
+    oauth: OneDriveOAuth | None,
+) -> tuple[OutlookService, OutlookCalendarService] | tuple[None, None]:
+    # Outlook: both are offered only when their OAuth client is configured (or a test injects
+    # one). One client, and an address for Microsoft to come back to for each.
+    if oauth is None and not settings.outlook_configured:
+        return None, None
+
+    def sign_in(key: str) -> OneDriveOAuth:
+        if oauth is not None:
+            return oauth
+        assert settings.outlook_oauth_client_id is not None
+        assert settings.outlook_oauth_client_secret is not None
+        return OneDriveOAuth(
+            settings.outlook_oauth_client_id.get_secret_value().strip(),
+            settings.outlook_oauth_client_secret.get_secret_value().strip(),
+            f"{settings.app_base_url}/connect/{key}/callback",
+        )
+
+    return (
+        OutlookService(
+            lambda: vault,
+            Allowlist(actor_kv, OUTLOOK_ALLOWLIST_KEY),
+            api_factory or HttpOutlookApi,
+            sign_in("outlook"),
+            base_url=settings.app_base_url,
+            max_chars=settings.max_chars,
+        ),
+        OutlookCalendarService(
+            lambda: vault,
+            Allowlist(actor_kv, OUTLOOK_CALENDAR_ALLOWLIST_KEY),
+            api_factory or HttpOutlookApi,
+            sign_in("outlook_calendar"),
+            base_url=settings.app_base_url,
+            max_chars=settings.max_chars,
+        ),
+    )
+
+
 def _onedrive_service(
     settings: Settings,
     vault: TokenVault,
@@ -1346,6 +1406,8 @@ def build_app(
     gmail_oauth: GmailOAuth | None = None,
     google_calendar_api_factory: Callable[[str], CalendarApi] | None = None,
     google_calendar_oauth: CalendarOAuth | None = None,
+    outlook_api_factory: Callable[[str], OutlookApi] | None = None,
+    outlook_oauth: OneDriveOAuth | None = None,
     keys_lookup: KeyLookup | None = None,
     keys_sender: KeySender | None = None,
     blob_api: BlobApi | None = None,
@@ -1667,6 +1729,9 @@ def build_app(
     google_calendar = _google_calendar_service(
         settings, vault, actor_kv, google_calendar_api_factory, google_calendar_oauth
     )
+    outlook, outlook_calendar = _outlook_services(
+        settings, vault, actor_kv, outlook_api_factory, outlook_oauth
+    )
     # The Vault needs a key to encrypt with: without ENCRYPTION_KEY it is not offered.
     item_vault = (
         ItemVault(
@@ -1744,6 +1809,8 @@ def build_app(
         twitter_engage=settings.twitter_allow_engage,
         gmail=gmail,
         google_calendar=google_calendar,
+        outlook=outlook,
+        outlook_calendar=outlook_calendar,
         keys=keys,
         item_vault=item_vault,
         listing=ToolListing(
@@ -1853,6 +1920,8 @@ def build_app(
         twitter_engage=twitter is not None and settings.twitter_allow_engage,
         gmail=gmail,
         google_calendar=google_calendar,
+        outlook=outlook,
+        outlook_calendar=outlook_calendar,
         keys=keys,
         item_vault=item_vault,
         drops=drop_box,

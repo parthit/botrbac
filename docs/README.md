@@ -32,7 +32,7 @@ Open the page for your task; each can be followed on its own.
 | [sharing.md](sharing.md) | Pairing with people, sharing and sending files |
 | [mailbox.md](mailbox.md) | Your own assistants writing to each other: messages, tasks, plans |
 | [tools.md](tools.md) | Every MCP tool and the level that may use it |
-| [notion.md](notion.md), [onedrive.md](onedrive.md), [gmail.md](gmail.md), [google-calendar.md](google-calendar.md), [twitter.md](twitter.md) | The optional connections |
+| [notion.md](notion.md), [onedrive.md](onedrive.md), [gmail.md](gmail.md), [google-calendar.md](google-calendar.md), [outlook.md](outlook.md), [twitter.md](twitter.md) | The optional connections |
 | [keys.md](keys.md) | Keys: letting an assistant call an API with a key it never holds |
 | [vault.md](vault.md) | The Vault: API keys and small files an assistant sees by name and reads only by asking, each read logged |
 | [terminal.md](terminal.md) | The `botrbac` command: roles for coding agents on your computer |

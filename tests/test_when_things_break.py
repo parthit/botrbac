@@ -25,6 +25,7 @@ from botrbac_server.gmail.client import GmailApiError, GmailRateLimitedError
 from botrbac_server.google_calendar.client import CalendarApiError, CalendarRateLimitedError
 from botrbac_server.notion.client import NotionApiError
 from botrbac_server.onedrive.client import OneDriveApiError
+from botrbac_server.outlook.client import OutlookApiError, OutlookRateLimitedError
 from botrbac_server.store import KEY_PREFIX, MemoryStore
 from botrbac_server.store.wrappers import (
     SIGNED_MARK,
@@ -63,6 +64,8 @@ FAULTS: dict[str, dict[str, Exception]] = {
     "google_calendar": {"unreachable": CalendarApiError(0, "unreachable"),
                         "500": CalendarApiError(500, ""),
                         "429": CalendarRateLimitedError(429, "")},
+    "outlook": {"unreachable": OutlookApiError(0, "unreachable"), "500": OutlookApiError(500, ""),
+                "429": OutlookRateLimitedError(429, "")},
 }  # fmt: skip
 # What an outage must never be called. The words, not the codes: people and models read them.
 MISLEADS = re.compile(
@@ -289,6 +292,8 @@ def damaged(world: World, kind: str, how: Damage) -> None:
 CLOSED = {
     "read_file": ({"file_id": "priv-secret"}, "TOP SECRET"),
     "gmail_read_message": ({"message_id": "m3"}, "body"),
+    "outlook_read_message": ({"message_id": "m2"}, "secret body"),
+    "outlook_calendar_read_event": ({"calendar_id": "C-family", "event_id": "e3"}, "Birthday"),
     "onedrive_read_file": ({"file_id": "D00D!106"}, "diary"),
 }
 

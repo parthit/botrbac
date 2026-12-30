@@ -28,6 +28,8 @@ from botrbac_server.policy import (
     LEVEL_NAMES,
     NOTION_TOOLS,
     ONEDRIVE_TOOLS,
+    OUTLOOK_CALENDAR_TOOLS,
+    OUTLOOK_TOOLS,
     PLAN_TOOLS,
     TWITTER_TOOLS,
     VAULT_TOOLS,
@@ -71,6 +73,10 @@ MOST = (
     "gmail_drafts",
     "google_calendar",
     "google_calendar_events",
+    "outlook",
+    "outlook_drafts",
+    "outlook_calendar",
+    "outlook_calendar_events",
     "keys",
     "vault",
     "vault_save",
@@ -94,7 +100,7 @@ def full_app(world, memstore, oauth):
         twitter_allow_engage=True,
         **{
             f"{name}_oauth_client_{part}": value
-            for name in ("notion", "onedrive", "twitter", "gmail", "google_calendar")
+            for name in ("notion", "onedrive", "twitter", "gmail", "google_calendar", "outlook")
             for part, value in (("id", client_id), ("secret", "a-real~secret-value"))
         },
     )
@@ -140,12 +146,23 @@ def connect_service(app, service: str) -> None:
             vault.set_gmail("t", "r", OWNER_EMAIL, 4e9, " ".join(GMAIL_SCOPES))
         elif service == "google_calendar":
             vault.set_google_calendar("t", "r", OWNER_EMAIL, 4e9, " ".join(CALENDAR_SCOPES))
+        elif service in ("outlook", "outlook_calendar"):
+            scope = {"outlook": "mail.read", "outlook_calendar": "calendars.read"}[service]
+            vault.set_outlook(service, "t", "r", OWNER_EMAIL, 4e9, "ms", OWNER_EMAIL, scope)
         else:
             getattr(vault, f"set_{service}")("t", "r", OWNER_EMAIL, 4e9)
 
 
 def everything_on(app, c) -> None:
-    for service in ("notion", "onedrive", "twitter", "gmail", "google_calendar"):
+    for service in (
+        "notion",
+        "onedrive",
+        "twitter",
+        "gmail",
+        "google_calendar",
+        "outlook",
+        "outlook_calendar",
+    ):
         connect_service(app, service)
     add_key(c)
     self_pair(app.state.mailbox)
@@ -173,7 +190,7 @@ def test_with_only_drive_set_up_the_list_is_short(c, role, most, most_bytes) -> 
 # 65, 93 and 94 tools (51, 74 and 74 KB) before the services shared one set of file tools.
 @pytest.mark.parametrize(
     ("role", "count", "most_bytes"),
-    [("viewer", 46, 33_600), ("editor", 63, 48_400), ("admin", 64, 48_800)],
+    [("viewer", 53, 37_700), ("editor", 73, 55_100), ("admin", 74, 55_500)],
 )
 def test_the_whole_list_has_a_budget(full_app, c, role, count, most_bytes) -> None:
     everything_on(full_app, c)
@@ -184,7 +201,7 @@ def test_the_whole_list_has_a_budget(full_app, c, role, count, most_bytes) -> No
 
 @pytest.mark.parametrize(
     ("role", "count", "most_bytes"),
-    [("viewer", 58, 42_400), ("editor", 80, 59_900), ("admin", 81, 60_400)],
+    [("viewer", 65, 46_500), ("editor", 90, 66_600), ("admin", 91, 67_100)],
 )
 def test_every_box_ticked_has_a_budget_too(full_app, c, role, count, most_bytes) -> None:
     """Acting on X, plans, the board, checkouts and wake-ups as well: the most there is."""
@@ -212,6 +229,8 @@ def test_with_nothing_set_up_only_the_way_to_pair_is_listed(c) -> None:
         ("twitter", TWITTER_TOOLS, "X:"),
         ("gmail", GMAIL_TOOLS, "Gmail:"),
         ("google_calendar", GOOGLE_CALENDAR_TOOLS, "Google Calendar:"),
+        ("outlook", OUTLOOK_TOOLS, "Outlook"),
+        ("outlook_calendar", OUTLOOK_CALENDAR_TOOLS, "Outlook"),
     ],
 )
 def test_connecting_a_service_lists_its_tools(full_app, c, service, tools, says) -> None:
@@ -671,10 +690,10 @@ def test_list_allowed_names_what_could_be_turned_on(full_app, c) -> None:
         "X",
         "Gmail",
         "Google Calendar",
-        "Keys",
+        "Outlook", "Outlook Calendar", "Keys",
         "Mailbox",
         "Shared with me",
-    }
+    }  # fmt: skip
     assert all(m["status"] == "not_set_up" and "Your human can" in m["how"] for m in more.values())
     assert "request_link" in more["Mailbox"]["how"]
     assert "refresh" in out["more_features_note"]
@@ -747,6 +766,8 @@ FAMILIES = {
     "twitter_": "X",
     "gmail_": "Gmail",
     "google_calendar_": "Google Calendar",
+    "outlook_calendar_": "Outlook Calendar",
+    "outlook_": "Outlook",
     "keys_": "Keys",
     "vault_": "Vault",
 }
@@ -755,9 +776,10 @@ FAMILIES = {
 def test_a_tools_family_is_in_its_title_and_opens_its_description(tools) -> None:
     for name, tool in tools.items():
         for prefix, family in FAMILIES.items():
-            if name.startswith(prefix):
+            if name.startswith(prefix):  # the longer name first, and only that one
                 assert tool["title"].startswith(f"{family}: "), name
                 assert re.match(rf"{family}\b", tool["description"]), name
+                break
 
 
 def test_assistants_read_the_dashboards_words_not_the_stored_ones(full_app, c, tools) -> None:
@@ -780,6 +802,7 @@ def test_hints_tell_a_client_what_a_tool_can_do(tools) -> None:
         "twitter_repost",
         "gmail_create_draft",
         "google_calendar_create_event",
+        "outlook_create_draft",
         "send_file",
         "set_webhook",
         "request_link",
@@ -810,6 +833,8 @@ def test_tools_that_look_alike_say_which_is_which(tools) -> None:
         "check_messages": ("unread",),
         "search_messages": ("find messages",),
         "gmail_create_draft": ("it is not sent",),
+        "outlook_create_draft": ("it is not sent",),
+        "outlook_calendar_create_event": ("no guests",),
         "start_upload": ("upload_file",),
         "send_file": ("person",),
         "send_message": ("assistant",),

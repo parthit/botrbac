@@ -18,6 +18,8 @@ from ..gmail.service import GmailService
 from ..google_calendar.service import CalendarService
 from ..notion.service import NotionService
 from ..onedrive.service import OneDriveService
+from ..outlook.calendar import OutlookCalendarService
+from ..outlook.mail import OutlookService
 from ..policy import (
     HOUR_PARTS,
     PayloadToolError,
@@ -69,6 +71,8 @@ def register(
     twitter: TwitterService | None = None,
     gmail: GmailService | None = None,
     google_calendar: CalendarService | None = None,
+    outlook: OutlookService | None = None,
+    outlook_calendar: OutlookCalendarService | None = None,
 ) -> None:
     def drive_roots() -> dict[str, Any]:
         try:
@@ -117,6 +121,14 @@ def register(
             # Calendars, not files: read them with google_calendar_list_events.
             services["google_calendar"] = _stored(
                 google_calendar.list_allowed, "google_calendar_list_allowed"
+            )
+        if outlook is not None and may_call_now(principal, "outlook_list_allowed"):
+            services["outlook"] = _stored(outlook.list_allowed, "outlook_list_allowed")
+        if outlook_calendar is not None and may_call_now(
+            principal, "outlook_calendar_list_allowed"
+        ):
+            services["outlook_calendar"] = _stored(
+                outlook_calendar.list_allowed, "outlook_calendar_list_allowed"
             )
         more = mcp.not_set_up(principal) if isinstance(mcp, SetUp) else []
         sharing = not any(m["feature"] == "Shared with me" for m in more)

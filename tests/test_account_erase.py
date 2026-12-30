@@ -58,6 +58,8 @@ OWN = {
     "first_reads",
     "gmail:drafts:*",
     "google_calendar:events:*",
+    "outlook:drafts:*",
+    "outlook:events:*",
     "guestdeny:*",
     "inbox:read",
     "items:adding",
@@ -92,6 +94,8 @@ OWN = {
     "vault:google_calendar_token",
     "vault:notion_token",
     "vault:onedrive_token",
+    "vault:outlook_calendar_token",
+    "vault:outlook_token",
     "vault:owner_ended",
     "vault:owner_refresh_token",
     "vault:twitter_token",
@@ -106,12 +110,16 @@ OWN = {
     "google_calendar_allowlist",
     "notion_allowlist",
     "onedrive_allowlist",
+    "outlook_allowlist",
+    "outlook_calendar_allowlist",
     "twitter_actions",
     "twitter_allowlist",
     "vault:gmail_epoch",
     "vault:google_calendar_epoch",
     "vault:notion_epoch",
     "vault:onedrive_epoch",
+    "vault:outlook_calendar_epoch",
+    "vault:outlook_epoch",
     "vault:twitter_epoch",
 }
 
@@ -159,6 +167,7 @@ HELPERS = {
     "store/records.py:__call__": "activity",
     "store/records.py:_new_epoch": "vault:notion_epoch",
     "store/records.py:_put": "vault:owner_refresh_token",
+    "store/records.py:set_outlook": "vault:outlook_token",
     "store/records.py:_put_refreshed": "vault:owner_refresh_token",
     "store/records.py:add": "allowlist",
     "store/records.py:change": "allowlist",
@@ -532,6 +541,8 @@ def use_everything(app) -> object:
     try:
         ctx.vault.set_notion("notion-token", None, EVE)
         ctx.vault.set_gmail("gmail-token", "gmail-refresh", EVE, 9e9, "")
+        for service in ("outlook", "outlook_calendar"):
+            ctx.vault.set_outlook(service, "o-token", "o-refresh", EVE, 9e9, "ms", EVE, "")
     finally:
         current_actor.reset(acting)
     return admin, eve, pair["link_id"]

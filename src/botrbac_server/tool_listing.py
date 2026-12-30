@@ -56,6 +56,10 @@ from .policy import (
     NOTION_WRITE_TOOLS,
     ONEDRIVE_TOOLS,
     ONEDRIVE_WRITE_TOOLS,
+    OUTLOOK_CALENDAR_TOOLS,
+    OUTLOOK_DRAFT_TOOLS,
+    OUTLOOK_EVENT_TOOLS,
+    OUTLOOK_TOOLS,
     PLAN_TOOLS,
     TEAMWORK_ALL,
     TWITTER_TOOLS,
@@ -74,6 +78,8 @@ from .store.keys import (
     GOOGLE_CALENDAR_TOKEN_KEY,
     NOTION_TOKEN_KEY,
     ONEDRIVE_TOKEN_KEY,
+    OUTLOOK_CALENDAR_TOKEN_KEY,
+    OUTLOOK_TOKEN_KEY,
     TEAMWORK_USED_KEY,
     TWITTER_TOKEN_KEY,
 )
@@ -152,6 +158,22 @@ FEATURES: tuple[Feature, ...] = (
         "Google Calendar",
     ),
     Feature(
+        "outlook",
+        "Outlook",
+        OUTLOOK_TOOLS | OUTLOOK_DRAFT_TOOLS,
+        "read mail in the Outlook folders they allow",
+        _CONNECT.format(name="Outlook"),
+        "Outlook",
+    ),
+    Feature(
+        "outlook_calendar",
+        "Outlook Calendar",
+        OUTLOOK_CALENDAR_TOOLS | OUTLOOK_EVENT_TOOLS,
+        "read events in the Outlook calendars they allow",
+        _CONNECT.format(name="Outlook Calendar"),
+        "Outlook Calendar",
+    ),
+    Feature(
         "keys",
         "Keys",
         KEYS_TOOLS,
@@ -199,6 +221,8 @@ _SIGN_INS: dict[str, tuple[str, Callable[[TokenVault], dict[str, str] | None]]] 
     "x": (TWITTER_TOKEN_KEY, TokenVault.twitter),
     "gmail": (GMAIL_TOKEN_KEY, TokenVault.gmail),
     "google_calendar": (GOOGLE_CALENDAR_TOKEN_KEY, TokenVault.google_calendar),
+    "outlook": (OUTLOOK_TOKEN_KEY, TokenVault.outlook),
+    "outlook_calendar": (OUTLOOK_CALENDAR_TOKEN_KEY, TokenVault.outlook_calendar),
 }
 
 

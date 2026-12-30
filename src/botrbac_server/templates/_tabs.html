@@ -1,11 +1,11 @@
 {#- Tabs for the two merged pages. Links, not ARIA tabs: each tab is its own address. -#}
 {#- Files: Allowed and every source this server offers, all in view. -#}
-{% macro files_tabs(active, allow_count=None, notion_tab=False, onedrive_tab=False, twitter_tab=False, gmail_tab=False, used=(), google_calendar_tab=False) -%}
+{% macro files_tabs(active, allow_count=None, notion_tab=False, onedrive_tab=False, twitter_tab=False, gmail_tab=False, used=(), google_calendar_tab=False, outlook_tab=False) -%}
 {% macro tab(key, label) %}<a href="/files?tab={{ key }}" {% if active == key %}aria-current="true"{% endif %}>{{ label }}</a>{% endmacro %}
 <nav class="tabs" aria-label="Files">
   <a href="/files" {% if active == 'all' %}aria-current="true"{% endif %}>Google Drive</a>
   <a href="/files?tab=allowed" {% if active == 'allowed' %}aria-current="true"{% endif %}>Allowed{% if allow_count is not none %} <span class="count neutral">{{ allow_count }}</span>{% endif %}</a>
-  {% for key, on, label in (("notion", notion_tab, "Notion"), ("onedrive", onedrive_tab, "OneDrive"), ("twitter", twitter_tab, "X"), ("gmail", gmail_tab, "Gmail"), ("google_calendar", google_calendar_tab, "Google Calendar")) if on %}
+  {% for key, on, label in (("notion", notion_tab, "Notion"), ("onedrive", onedrive_tab, "OneDrive"), ("twitter", twitter_tab, "X"), ("gmail", gmail_tab, "Gmail"), ("google_calendar", google_calendar_tab, "Google Calendar"), ("outlook", outlook_tab, "Outlook"), ("outlook_calendar", outlook_tab, "Outlook Calendar")) if on %}
   {{ tab(key, label) }}
   {% endfor %}
 </nav>

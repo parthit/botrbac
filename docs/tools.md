@@ -99,6 +99,16 @@ listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 | `google_calendar_list_events(start?, end?, query?, calendar_id?, max_results?)` | ✓ | ✓ | ✓ |
 | `google_calendar_read_event(calendar_id, event_id, offset?)` | ✓ | ✓ | ✓ |
 | `google_calendar_create_event(calendar_id, title, start, end, time_zone?, location?, description?)` (only once the person allowed adding events; invites nobody, [google-calendar.md](google-calendar.md#adding-events)) |  | ✓ | ✓ |
+| `outlook_list_allowed()` (only when Outlook is configured, [outlook.md](outlook.md)) | ✓ | ✓ | ✓ |
+| `outlook_search(query?, max_results?, folder?)` | ✓ | ✓ | ✓ |
+| `outlook_read_message(message_id, offset?)` | ✓ | ✓ | ✓ |
+| `outlook_read_thread(thread_id)` | ✓ | ✓ | ✓ |
+| `outlook_create_draft(to, subject, body, cc?)` (only once the person allowed drafts; saved, never sent, [outlook.md](outlook.md#drafts)) |  | ✓ | ✓ |
+| `outlook_draft_reply(message_id, body, reply_all?)` (a reply to a message in an allowed folder; saved, never sent) |  | ✓ | ✓ |
+| `outlook_calendar_list_allowed()` (only when Outlook is configured, [outlook.md](outlook.md#calendar)) | ✓ | ✓ | ✓ |
+| `outlook_calendar_list_events(start?, end?, query?, calendar_id?, max_results?)` | ✓ | ✓ | ✓ |
+| `outlook_calendar_read_event(calendar_id, event_id, offset?)` | ✓ | ✓ | ✓ |
+| `outlook_calendar_create_event(calendar_id, title, start, end, time_zone?, location?, description?)` (only once the person allowed it; no guests, [outlook.md](outlook.md#adding-events)) |  | ✓ | ✓ |
 | `keys_list()` (only with `KEYS_ENABLED=1`, and only for an app connected by signing in with **Keys** on, never an `API_TOKENS` entry, [keys.md](keys.md)) | ✓ | ✓ | ✓ |
 | `keys_list_endpoints(key_id)` | ✓ | ✓ | ✓ |
 | `keys_call(key_id, method, path, path_params?, query?, body?, headers?)` (`viewer`: `GET` and `HEAD` only; other methods need a connection that may edit and the key's limits or the person's approval) | ✓ | ✓ | ✓ |
@@ -139,6 +149,11 @@ The Google Calendar tools work the same way: the app's own **Google Calendar** s
 **Add calendar events** switch and the person's grant on Files → Google Calendar
 ([google-calendar.md](google-calendar.md)). Nothing invites anyone, or changes or deletes an event.
 
+The Outlook tools work the same way ([outlook.md](outlook.md#which-assistants)), with four switches that start off:
+**Outlook** and **Outlook drafts** for email, **Outlook Calendar** and **Add Outlook events** for the calendar. Without the
+person's grant on Files the writes answer `outlook_drafts_not_granted` or `outlook_calendar_events_not_granted`. Nothing
+sends mail, invites anyone, or changes or deletes a message or an event.
+
 `vault_list` and `vault_read` also need one of the app's own Vault switches, which start off for every
 app: **Vault** to read every item, or **Save to Vault**, which also allows `vault_save` and reading
 back the items that name the app ([vault.md](vault.md#which-assistants)). An API token and a file
@@ -174,7 +189,7 @@ An assistant reads the whole tool list each time it connects, so the list holds 
 person now:
 
 - the tools its access level, its switches and its file list allow (calls to anything else are refused);
-- Notion, OneDrive, X, Gmail and Google Calendar tools once that service is connected, and the Keys tools once an API key is
+- Notion, OneDrive, X, Gmail, Google Calendar, Outlook and Outlook Calendar tools once that service is connected, and the Keys tools once an API key is
   saved;
 - the mailbox tools once two of your own assistants are paired. Before that only `request_link` and `list_links`
   are listed, to start a pairing;
@@ -208,8 +223,8 @@ tool's name. An error names the tool the assistant called. The names in the tabl
 are not listed, but still work when an assistant calls them.
 
 With only Drive in use a **Read only** app gets 11 tools and a **Read and edit** app 21. With OneDrive, Notion, X,
-Gmail, Google Calendar, Keys, the Vault, the mailbox and sharing all in use, a **Read only** app gets about 46 and
-a **Full** one about 64.
+Gmail, Google Calendar, Outlook, Keys, the Vault, the mailbox and sharing all in use, a **Read only** app gets about 53
+and a **Full** one about 74.
 [`list_allowed`](#what-can-i-reach-list_allowed) names the features left out and how you turn each one on. An app
 usually keeps the tool list it read when it connected: after you connect a service, approve a pairing or tick a
 switch, start a new chat, or disconnect and connect Bot RBAC in the app, to see the new tools.
@@ -291,7 +306,7 @@ as `null` counts as left out.
 | `invalid_input` | an argument is wrong | fix the argument and call again |
 | `not_connected` | Google Drive is not connected, or Google ended the connection | tell the human to connect (or reconnect) it in **Connections**, under **Services** |
 | `notion_unsupported` | Notion cannot serve this page or database | tell the human |
-| `upstream_error` | Google Drive did not answer, or Notion, OneDrive, X, Gmail or Google Calendar failed (`retryable: true`) | try again in a moment |
+| `upstream_error` | Google Drive did not answer, or Notion, OneDrive, X, Gmail, Google Calendar or Outlook failed (`retryable: true`) | try again in a moment |
 | `upstream_error` with `retryable: false` | Google Drive did not answer while a new file was being made, so it may be there already | look in the folder first; create it again only if it is not there |
 | `unknown_tool` | there is no tool with that name | use a name from the tool list |
 | `tool_error` | the call failed in a way with no code of its own | tell the human |
@@ -304,7 +319,7 @@ The Keys tools' own codes (`keys_read_only`, `keys_endpoint_blocked`, `keys_dail
 listed in [keys.md](keys.md#errors).
 
 Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not_allowed`,
-`onedrive_read_only`, `gmail_not_allowed`) in the same shape.
+`onedrive_read_only`, `gmail_not_allowed`, `outlook_not_allowed`) in the same shape.
 
 ## What can I reach: `list_allowed`
 
@@ -320,7 +335,8 @@ Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not
   not listed. Left out when there is nothing to add;
 - `services`: one entry for each service this connection can use. `google_drive`, `onedrive`, `notion`,
   `x` (allowed X accounts and lists, when X is configured), `gmail` (allowed Gmail labels, when Gmail is
-  configured) and `google_calendar` (allowed calendars, when it is configured) each say `connected`, the first 25 allowed items as `roots`, `more` when there are others, and `list_tool`, the tool that lists them all (with the
+  configured), `outlook` and `outlook_calendar` (allowed folders and calendars, when Outlook is configured) and
+  `google_calendar` (allowed calendars, when it is configured) each say `connected`, the first 25 allowed items as `roots`, `more` when there are others, and `list_tool`, the tool that lists them all (with the
   `service` to pass it, if any). `shared_with_me` is
   only a pointer to `list_shared_with_me`, once you are paired with someone;
 - `limits`: `max_chars` (text one read returns) and `max_bytes` (the largest file a read handles).
@@ -337,8 +353,8 @@ too, folders first and then by name), `search_files`, `list_shared_folder`, `sea
 `owner` is given), `list_drops`, `onedrive_list_folder`, `onedrive_search` and `notion_search`. A search
 looks inside at most 5,000 shared folders; past that, `search_files` says `folder_limit_reached` and matches
 in the other folders are missing (browse them with `list_folder`). `truncated` without a token means the listing cannot be continued further. A Drive folder with nothing to list carries a `note`: Google opens a picked folder but not the files already inside it, so the folder may not be empty in Drive, and its owner picks those files on the Files page. The X tools,
-`gmail_search` and `google_calendar_list_events` have no further pages: they always say `truncated`, and when it is true a `note` says how to
-reach the rest (a higher `max_results`, up to 100 posts, or a narrower query).
+`gmail_search`, `google_calendar_list_events`, `outlook_search` and `outlook_calendar_list_events` have no further pages: they always say `truncated`, and when it is true a `note` says how to
+reach the rest (a higher `max_results`, a narrower query, or a shorter time).
 
 A page token is not a cursor from Google, Microsoft or Notion, and it is not a pass:
 

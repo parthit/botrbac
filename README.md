@@ -92,10 +92,10 @@ account.
   whoever runs the server. On botrbac.com that is the maintainer. [Run your own copy](#run-your-own-copy)
   if you'd rather hold that token yourself.
 - **Only Drive has that first wall.** Notion limits the server to the pages you share on Notion's own
-  screen. OneDrive (personal accounts), X, Gmail and Google Calendar give the server the whole account, so there
-  Bot RBAC's list is the only check. See [docs/notion.md](docs/notion.md), [docs/onedrive.md](docs/onedrive.md),
-  [docs/twitter.md](docs/twitter.md), [docs/gmail.md](docs/gmail.md) and
-  [docs/google-calendar.md](docs/google-calendar.md).
+  screen. OneDrive (personal accounts), X, Gmail, Google Calendar and Outlook give the server the whole account, so
+  there Bot RBAC's list is the only check. See [docs/notion.md](docs/notion.md), [docs/onedrive.md](docs/onedrive.md),
+  [docs/twitter.md](docs/twitter.md), [docs/gmail.md](docs/gmail.md),
+  [docs/google-calendar.md](docs/google-calendar.md) and [docs/outlook.md](docs/outlook.md).
 - **Documents are untrusted input.** A file can contain text written to steer an assistant. Give an assistant
   **Read only** unless it needs to write.
 
@@ -213,7 +213,7 @@ Extras, all built on the same check.
 | [Notion](docs/notion.md), [OneDrive](docs/onedrive.md) | The same list, for pages and items there | Beta |
 | [File lists](docs/roles.md) | One assistant sees only part of your Allowed list | Beta |
 | [Sharing](docs/sharing.md) | Pair with a person; share items, send files or ask a question | Beta |
-| [Gmail](docs/gmail.md), [X](docs/twitter.md) | Read the labels, accounts and lists you allow | Experimental |
+| [Gmail](docs/gmail.md), [Outlook](docs/outlook.md), [X](docs/twitter.md) | Read the labels, mail folders, calendars, accounts and lists you allow | Experimental |
 | [Google Calendar](docs/google-calendar.md) | Read the calendars you allow, and add events if you let it | Experimental |
 | [Vault](docs/vault.md), [Keys](docs/keys.md) | Stored values an assistant reads by asking; API keys it uses and never sees | Experimental |
 | [Mailbox and plans](docs/mailbox.md#mailbox) | Your own assistants message each other | Experimental |

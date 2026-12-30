@@ -68,7 +68,7 @@
         <span><b>Full</b>
           <span class="muted">Also move files inside allowed folders to Drive trash (recoverable for 30 days).</span></span></label>
     </fieldset>
-    {% if mailbox_on or shared_on or x_on or gmail_on or google_calendar_on or vault_on or keys_on %}
+    {% if mailbox_on or shared_on or x_on or gmail_on or google_calendar_on or outlook_on or vault_on or keys_on %}
     <fieldset class="features" id="consent-features">
       <legend>May it also use anything else?</legend>
       <input type="hidden" name="features_shown" value="{{ features_shown }}">
@@ -107,6 +107,20 @@
       <label class="role"><input type="checkbox" name="feature_google_calendar_events" value="on">
         <span><b>Add calendar events</b>
           <span class="muted">Add new events, without inviting anyone. Needs Read and edit.</span></span></label>
+      {% endif %}
+      {% if outlook_on %}
+      <label class="role"><input type="checkbox" name="feature_outlook" value="on">
+        <span><b>Outlook</b>
+          <span class="muted">Read mail in the folders you allow. Never sends or deletes.</span></span></label>
+      <label class="role"><input type="checkbox" name="feature_outlook_drafts" value="on">
+        <span><b>Outlook drafts</b>
+          <span class="muted">Save drafts for you to send yourself. Needs Read and edit.</span></span></label>
+      <label class="role"><input type="checkbox" name="feature_outlook_calendar" value="on">
+        <span><b>Outlook Calendar</b>
+          <span class="muted">Read events in the calendars you allow. Private events show only their times.</span></span></label>
+      <label class="role"><input type="checkbox" name="feature_outlook_calendar_events" value="on">
+        <span><b>Add Outlook events</b>
+          <span class="muted">Add events without guests. Never changes or deletes one. Needs Read and edit.</span></span></label>
       {% endif %}
       {% if keys_on %}
       <label class="role"><input type="checkbox" name="feature_keys" value="on">

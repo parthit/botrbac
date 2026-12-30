@@ -34,6 +34,7 @@ ENDED: dict[str, Exception] = {
     "twitter": TwitterOAuthError("invalid_grant"),
     "gmail": GmailOAuthError("invalid_grant"),
     "google_calendar": GmailOAuthError("invalid_grant"),
+    "outlook": OneDriveOAuthError("invalid_grant"),
 }
 READS: dict[str, tuple[str, dict[str, Any]]] = {
     "drive": ("list_folder", {"folder_id": "proj"}),
@@ -42,6 +43,7 @@ READS: dict[str, tuple[str, dict[str, Any]]] = {
     "twitter": ("twitter_read_timeline", {"source": "@bob"}),
     "gmail": ("gmail_search", {"query": "a"}),
     "google_calendar": ("google_calendar_list_events", {}),
+    "outlook": ("outlook_search", {"query": "a"}),
 }
 
 

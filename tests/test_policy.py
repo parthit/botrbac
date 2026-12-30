@@ -124,6 +124,22 @@ CALENDAR_READ_TOOLS = {
     "google_calendar_read_event",
 }
 CALENDAR_WRITE_TOOLS = {"google_calendar_create_event"}
+# Outlook email and Outlook Calendar, registered only when Outlook is configured. Nothing
+# sends, and no event is changed.
+OUTLOOK_READ_TOOLS = {
+    "outlook_list_allowed",
+    "outlook_search",
+    "outlook_read_message",
+    "outlook_read_thread",
+    "outlook_calendar_list_allowed",
+    "outlook_calendar_list_events",
+    "outlook_calendar_read_event",
+}
+OUTLOOK_WRITE_TOOLS = {
+    "outlook_create_draft",
+    "outlook_draft_reply",
+    "outlook_calendar_create_event",
+}
 # Files on messages: listed only for a connected app whose owner turned on
 # attachments:read (test_attachments.py), so never for these token-only principals.
 ATTACHMENT_TOOLS = {"list_attachments", "get_attachment"}
@@ -143,6 +159,7 @@ OPTIONAL_TOOLS = (
     GMAIL_DRAFT_TOOLS
     | CALENDAR_READ_TOOLS
     | CALENDAR_WRITE_TOOLS
+    | OUTLOOK_WRITE_TOOLS
     | KEYS_TOOLS
     | VAULT_TOOLS
     | VAULT_SAVE_TOOLS
@@ -151,6 +168,7 @@ OPTIONAL_TOOLS = (
     | ONEDRIVE_WRITE_TOOLS
     | TWITTER_READ_TOOLS
     | GMAIL_READ_TOOLS
+    | OUTLOOK_READ_TOOLS
 )
 UPLOAD_TOOLS = {"start_upload", "append_chunk", "finish_upload", "cancel_upload", "save_export"}
 SHARED_WRITE_TOOLS = {
@@ -180,6 +198,7 @@ VIEWER_EXPECTED = (
     | TWITTER_READ_TOOLS
     | GMAIL_READ_TOOLS
     | CALENDAR_READ_TOOLS
+    | OUTLOOK_READ_TOOLS
     | KEYS_TOOLS
     | VAULT_TOOLS
     | DROP_READ_TOOLS
@@ -204,7 +223,8 @@ EXPECTED = {
     | ONEDRIVE_WRITE_TOOLS
     | VAULT_SAVE_TOOLS
     | CALENDAR_WRITE_TOOLS
-    | GMAIL_DRAFT_TOOLS,
+    | GMAIL_DRAFT_TOOLS
+    | OUTLOOK_WRITE_TOOLS,
     Role.ADMIN: set(VALID_ARGS)
     | {"list_checkouts"}
     | CHECKOUT_TOOLS
@@ -217,6 +237,7 @@ EXPECTED = {
     | GMAIL_READ_TOOLS
     | CALENDAR_READ_TOOLS
     | CALENDAR_WRITE_TOOLS
+    | OUTLOOK_READ_TOOLS
     | VAULT_TOOLS
     | DROP_READ_TOOLS
     | ASK_TOOLS
@@ -224,6 +245,7 @@ EXPECTED = {
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
     | GMAIL_DRAFT_TOOLS
+    | OUTLOOK_WRITE_TOOLS
     | KEYS_TOOLS
     | VAULT_SAVE_TOOLS,
 }

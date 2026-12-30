@@ -40,6 +40,8 @@ CLOSED = {
     "twitter": ("1002", "9002"),
     "gmail": ("m2", "m9"),
     "google_calendar": ("work@group.calendar.google.com", "none@group.calendar.google.com"),
+    "outlook": ("m2", "m9"),
+    "outlook_calendar": ("e3", "e9"),
 }
 # Ids of the owner's own things: that one does not exist is theirs to know.
 OWN = {
@@ -67,7 +69,7 @@ def test_a_closed_item_answers_like_one_that_does_not_exist(world: World) -> Non
             if not re.search(r"(^|_)ids?$|^source$", param) or param in OWN - {"thread_id"}:
                 continue
             services = [s for s in CLOSED if name.startswith(s)] or ["drive"]
-            if param == "thread_id" and services != ["gmail"]:
+            if param == "thread_id" and services not in (["gmail"], ["outlook"]):
                 continue
             if "service" in takes:
                 services.append("onedrive")
@@ -117,6 +119,9 @@ KEPT = re.compile(
     r"(?i)id$|ids$|^(object|type|url|mimeType|parents?|created|last_|date|labels?|username"
     r"|sizeEstimate|internalDate|data|state|status|weburl|checked|workspace)"
 )
+OUTLOOK_KEPT = re.compile(
+    r"(?i)id$|^(webLink|receivedDateTime|contentType|sensitivity|start|end|dateTime|timeZone)$"
+)
 
 
 def planted(world: World) -> None:
@@ -137,6 +142,13 @@ def planted(world: World) -> None:
         "m1", [test_gmail.ASSISTANT], "Hello" + NASTY, "body" + NASTY
     )
     fakes["gmail"].labels[test_gmail.ASSISTANT]["name"] += NASTY
+    for message in fakes["outlook"].messages.values():
+        message |= plant(message, OUTLOOK_KEPT)
+    for events in fakes["outlook"].events.values():
+        for event in events.values():
+            event |= plant(event, OUTLOOK_KEPT)
+    for calendar in fakes["outlook"].calendars.values():
+        calendar["name"] += NASTY
     world.other("send_message", link_id=world.ids["link_id"], body=NASTY, subject=NASTY[:80])
     world.other("write_board", link_id=world.ids["link_id"], key="nasty", text=NASTY)
     world.other("set_status", status=NASTY[:60], about=NASTY[:100])
@@ -231,13 +243,15 @@ def test_a_stored_sign_in_works_in_its_own_place_only(world: World) -> None:
         ("notion_search", {"query": "a"}),
         ("twitter_read_timeline", {"source": "@bob"}),
         ("gmail_search", {"query": "a"}),
+        ("outlook_search", {"query": "a"}),
+        ("outlook_calendar_list_events", {}),
     ]
     before = copy.deepcopy(values)
     world.sent.clear()
     for tool, arguments in asked:
         world.call(tool, **arguments)
     right = set(world.sent)
-    assert {"notion", "twitter", "gmail"} <= {service for service, _ in right}
+    assert {"notion", "twitter", "gmail", "outlook"} <= {service for service, _ in right}
     wrong = set()
     for to in kept:
         for donor in kept:

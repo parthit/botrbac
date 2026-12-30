@@ -9,6 +9,7 @@ made-up arguments, so a new method is covered the day it is written. What it mus
   setup, over an outage.
 """
 
+import datetime
 import importlib
 import inspect
 import re
@@ -95,7 +96,14 @@ def made_up(kind: Any) -> Any:
     if kind is Any or origin is typing.Union or "|" in str(kind):
         return "a1" if "str" in str(kind) or kind is Any else None
     values: dict[Any, Any] = {str: "a1", int: 5, float: 5.0, bool: True, bytes: b"x"}
-    return {**values, tuple: ("a",), list: [], dict: {}}.get(origin)
+    return {
+        **values,
+        tuple: ("a",),
+        list: ["a1"],
+        dict: {},
+        set: set(),
+        datetime.datetime: datetime.datetime(2027, 1, 1, tzinfo=datetime.UTC),
+    }.get(origin)
 
 
 def calls() -> list[tuple[type, str]]:

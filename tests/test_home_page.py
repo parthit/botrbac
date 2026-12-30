@@ -93,8 +93,8 @@ def test_what_each_connection_opens_to_bot_rbac_is_said_plainly(home) -> None:
     facts = dict(re.findall(r"<dt>([^<]+)</dt><dd>(.*?)</dd>", sees))
     assert "files and folders you pick" in facts["Google Drive"]
     assert "pages you share" in facts["Notion"]
-    assert "The whole account" in facts["OneDrive, Gmail and X"]
-    assert "only limit" in facts["OneDrive, Gmail and X"]
+    assert "The whole account" in facts["OneDrive, Gmail, Outlook and X"]
+    assert "only limit" in facts["OneDrive, Gmail, Outlook and X"]
     assert "<details" not in home.split("<main", 1)[1]
 
 

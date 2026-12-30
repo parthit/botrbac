@@ -36,7 +36,7 @@ flowchart LR
     PY --> BLOB[(Vercel Blob<br/>held files, optional)]
     PY -->|as the person, drive.file scope| G[Google Drive API]
     PY -.optional.-> N[Notion API]
-    PY -.optional.-> M[Microsoft Graph]
+    PY -.optional.-> M["Microsoft Graph (OneDrive, Outlook)"]
     PY -.optional.-> X[X API]
     PY -.optional.-> GM[Gmail API]
     B -.pieces of a held file, sealed.-> BLOB
@@ -50,7 +50,7 @@ signer to it. The app is stateless: any instance can serve any request, and all 
 | Choice | Reason | Cost |
 |---|---|---|
 | One Python function for MCP, OAuth and the dashboard | One deploy, one set of secrets, one place the allowlist is checked. Fits Vercel's free plan | Cold starts import everything; no independent scaling of the dashboard |
-| Connection pools for Notion, Graph, X and Gmail are built on first use | A cold start that calls none of them does not build four TLS contexts (about 0.1 s) | The first call to each service pays for its own |
+| Connection pools for Notion, Graph, X and Gmail are built on first use | A cold start that calls none of them does not build a TLS context for each (about 0.1 s) | The first call to each service pays for its own |
 | A second, tiny Node function | Vercel's Blob client-token signing exists only in the Node SDK. It holds no logic: it checks an HMAC from the Python app and signs a URL | Two runtimes to keep patched (dependabot covers both) |
 | Stateless MCP (JSON responses, a session manager per request) | Serverless runtimes may skip ASGI lifespan, and nothing needs a stream. Any instance can answer | No server-initiated messages; assistants poll (`check_messages`) or are woken by a webhook |
 | A key-value store, not a relational schema | The data is small, per person, and read by key. Redis and Postgres both implement the same small interface (strings, hashes, lists, counters), so a self-hoster picks either | No joins or ad-hoc queries; listing "all users" is an index hash, not a scan |
@@ -156,6 +156,7 @@ Optional features, each offered only when it is configured
   twitter/      Experimental   X (Twitter)                           docs/twitter.md
   gmail/        Experimental   Gmail, read-only                      docs/gmail.md
   google_calendar/ Experimental Google Calendar, reading and adding  docs/google-calendar.md
+  outlook/      Experimental   Outlook email and calendar            docs/outlook.md
   apikeys/      Experimental   Keys: calling APIs with saved keys    docs/keys.md
   item_vault.py Experimental   the Vault: stored items, read by asking docs/vault.md
 ```

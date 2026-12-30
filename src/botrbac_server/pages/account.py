@@ -28,6 +28,8 @@ SERVICE_NAMES = {
     "twitter": "X",
     "gmail": "Gmail",
     "google_calendar": "Google Calendar",
+    "outlook": "Outlook",
+    "outlook_calendar": "Outlook Calendar",
 }
 
 
