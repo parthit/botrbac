@@ -141,6 +141,11 @@ class World:
             print(json.dumps({"do": do, **more}), file=self._app.stdin, flush=True)
             return self._answer()
 
+    def log(self) -> str:
+        """All that the server has printed so far."""
+        with open(f"/proc/self/fd/{self._log.fileno()}", encoding="utf-8", errors="replace") as out:
+            return out.read()
+
     def advance(self, *, hours: float = 0, minutes: float = 0, seconds: float = 0) -> None:
         self.order("advance", seconds=hours * 3600 + minutes * 60 + seconds)
 
