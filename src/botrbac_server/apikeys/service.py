@@ -331,7 +331,8 @@ class KeysService:
         value = (secret or "").strip()
         if not value or len(value) > MAX_SECRET or any(not 0x21 <= ord(ch) <= 0x7E for ch in value):
             raise shape.ShapeError(
-                "Paste the key itself: one line of letters, digits and symbols, no spaces."
+                "Paste the key itself: one line of letters, digits and symbols, no spaces.",
+                "vault-value",
             )
         if len(self.saved()) >= MAX_KEYS:
             raise shape.ShapeError(
@@ -342,10 +343,12 @@ class KeysService:
         except KeyCallError as exc:
             if exc.code == "host_not_public":
                 raise shape.ShapeError(
-                    f"{base.host} is not a public address, so a key can’t be sent there."
+                    f"{base.host} is not a public address, so a key can’t be sent there.",
+                    "vault-base",
                 ) from None
             raise shape.ShapeError(
-                f"{base.host} doesn’t exist, or couldn’t be looked up. Check the base URL."
+                f"{base.host} doesn’t exist, or couldn’t be looked up. Check the base URL.",
+                "vault-base",
             ) from None
         item = self.vault.add(
             name,
@@ -391,9 +394,11 @@ class KeysService:
         try:
             cap = int(str(daily_cap).strip())
         except ValueError:
-            raise shape.ShapeError("The daily limit must be a whole number.") from None
+            raise shape.ShapeError("The daily limit must be a whole number.", "key-cap") from None
         if not 1 <= cap <= MAX_DAILY_CAP:
-            raise shape.ShapeError(f"The daily limit must be between 1 and {MAX_DAILY_CAP}.")
+            raise shape.ShapeError(
+                f"The daily limit must be between 1 and {MAX_DAILY_CAP}.", "key-cap"
+            )
         changed = self._change_settings(key, limit=limit, daily_cap=cap)
         if limit == READ and key.limit == ALL:
             # Write endpoints found while every method was allowed were never decided one

@@ -22,8 +22,8 @@
 <p class="muted">Only the pages you picked on Notion’s screen, and what is inside them. To add or remove pages there, choose <b>Pick pages in Notion</b>. The same workspace keeps your allowed pages; <b>a different workspace clears them</b>.</p>
 <form method="get" action="/files" class="actions" role="search" data-live-search>
   <input type="hidden" name="tab" value="notion">
-  <label class="sr-only" for="nq">Search Notion</label>
-  <input id="nq" type="search" name="q" value="{{ query }}" placeholder="Search your shared Notion pages" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <label class="field-label" for="nq">Search Notion</label>
+  <input id="nq" type="search" name="q" value="{{ query }}" placeholder="Type part of a page title" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
   <button type="submit">Search</button>
   <span class="live-slot" id="notion-search-clear" data-live-region>{% if query %}<a href="/files?tab=notion">Clear search</a>{% endif %}</span>
 </form>

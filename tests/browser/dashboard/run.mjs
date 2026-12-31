@@ -28,7 +28,7 @@ const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const PAGES = [
   "/overview", "/inbox", "/requests", "/files", "/files?tab=allowed", "/files?tab=vault",
-  "/connections", "/connections#assistants", "/connections#roles", "/connect", "/terminal",
+  "/connections", "/connections#assistants", "/connections#hours", "/connections#roles", "/connect", "/terminal",
   "/terminal/roles", "/terminal/roles/new", "/terminal/activity", "/sharing", "/sharing?tab=by-me",
   "/sharing?tab=with-me", "/activity", "/activity?tab=mailbox", "/settings", "/settings/delete",
   "/admin", "/docs", "/device", "/privacy", "/terms",
@@ -36,13 +36,13 @@ const PAGES = [
 // What a person sees before anything is connected, allowed or asked for.
 const NEW_ACCOUNT = [
   "/connect", "/overview", "/inbox", "/requests", "/files", "/files?tab=allowed", "/files?tab=vault",
-  "/connections", "/connections#assistants", "/connections#roles", "/terminal", "/terminal/activity",
+  "/connections", "/connections#assistants", "/connections#hours", "/connections#roles", "/terminal", "/terminal/activity",
   "/sharing", "/sharing?tab=by-me", "/activity", "/activity?tab=mailbox", "/settings", "/device",
 ];
 // Where the optional services show.
 const EVERY_SERVICE = [
   "/overview", "/connect", "/connections", "/connections#assistants", "/files", "/files?tab=allowed",
-  "/files?tab=x", "/files?tab=gmail", "/files?tab=google_calendar", "/files?tab=outlook",
+  "/files?tab=twitter", "/files?tab=gmail", "/files?tab=google_calendar", "/files?tab=outlook",
   "/files?tab=outlook_calendar", "/files?tab=onedrive", "/files?tab=notion", "/settings",
 ];
 const SIGNED_OUT = ["/", "/login", "/docs/connect", "/faq"];
@@ -54,7 +54,7 @@ const SIZES = [
   ["phone, dark", { viewport: { width: 390, height: 844 }, colorScheme: "dark" }],
   // Between the two, and as small as phones get: only how the page is laid out is new here.
   ["tablet on desktop, layout", { viewport: { width: 820, height: 1100 }, colorScheme: "light" }],
-  ["small phone, layout", { viewport: { width: 360, height: 640 }, colorScheme: "light" }],
+  ["small phone, layout", { viewport: { width: 320, height: 640 }, colorScheme: "light" }],
 ];
 const PART = process.argv[2] ?? "";
 assert.ok(["", "desktop", "phone"].includes(PART), `desktop, phone or nothing, not ${PART}`);
@@ -383,6 +383,19 @@ try {
     await page.locator("dialog[open]").getByRole("button", { name: /Remove/ }).click();
     await row("Vendor contracts").getByRole("button", { name: /Allow/ }).waitFor();
     assert.doesNotMatch((await call("search_files", { query: "Vendor" })).body, /Vendor contracts/);
+  });
+
+  await click("An error about one field is under it, tied to it and has the focus", async () => {
+    await page.goto(`${base}/connections#roles`);
+    await page.locator("#role-name-new").fill("!!!");
+    await page.getByRole("button", { name: "Create file list" }).click();
+    const field = page.locator("#role-name-new[aria-invalid='true']");
+    await field.waitFor();
+    assert.ok(await field.evaluate((e) => e === document.activeElement));
+    const about = await field.getAttribute("aria-describedby");
+    assert.match(await page.locator(`#${about}`).textContent(), /letters or numbers/);
+    await field.press("a");
+    assert.equal(await page.locator(".field-error").count(), 0);
   });
 
   await click("The app's icon shows the Inbox count, and approving a request lowers it", async () => {

@@ -470,7 +470,7 @@ class PeerRequestService:
             if not self.mailbox.is_linked(owner, req.requester):
                 raise GrantError(
                     f"You are no longer paired with {req.requester}, so nothing can be "
-                    "shared with them. Decline this request."
+                    "shared with them. Deny this request."
                 )
             if req.kind == DESCRIBE:
                 if not target_id:
@@ -500,13 +500,13 @@ class PeerRequestService:
         if entry is None or not named:
             raise GrantError(
                 f"“{req.item_name or 'That item'}” is no longer shared with "
-                f"{req.requester}, so there is nothing to change. Decline this request."
+                f"{req.requester}, so there is nothing to change. Deny this request."
             )
         audience = _audience_of(entry)
         if req.kind == EDIT:
             if entry.expired():
                 raise GrantError(
-                    f"Sharing of “{entry.name}” has ended. Decline this request, "
+                    f"Sharing of “{entry.name}” has ended. Deny this request, "
                     "or give the item a new end date on Shared by me first."
                 )
             if entry.access == ACCESS_EDIT:

@@ -128,9 +128,14 @@ def shortened(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def flash(request: Request, kind: str, message: str) -> None:
+def flash(request: Request, kind: str, message: str, field: str = "") -> None:
+    """Say `message` at the top of the next page. `field` is the id of the box it is about,
+    if there is one: ui.js repeats the message under it and moves there (fieldError)."""
     text = _QUOTED.sub(lambda m: f"“{shortened(m.group(1), FLASH_NAME_MAX)}”", message)
-    messages = [*request.session.get("flash", []), [kind, shortened(text, FLASH_MAX)]][-5:]
+    messages = [
+        *request.session.get("flash", []),
+        [kind, shortened(text, FLASH_MAX), *([field] if field else [])],
+    ][-5:]
     request.session["flash"] = messages
 
     def too_large() -> bool:
@@ -155,6 +160,7 @@ def action_done(
     *,
     changed: bool | None = None,
     extra: dict[str, Any] | None = None,
+    field: str = "",
 ) -> Response:
     """Finish a dashboard action that changes one row.
 
@@ -162,7 +168,8 @@ def action_done(
     JSON back. A plain form POST (no JavaScript) still gets a flash and a redirect.
     `changed` says whether the row's state changed. It defaults to success, but a revoke
     can remove the item from the list and still report a Drive error. `extra` adds fields
-    to the JSON answer only, such as a new count for a tab label on the page.
+    to the JSON answer only, such as a new count for a tab label on the page. `field` is
+    the id of the box a refusal is about (flash).
     """
     if wants_json(request):
         # ui.js shows this as it is, outside any template: take out what templates take
@@ -173,11 +180,12 @@ def action_done(
                 "kind": kind,
                 "message": _no_bidi_controls(message),
                 "changed": (kind == "ok") if changed is None else changed,
+                **({"field": field} if field else {}),
                 **(extra or {}),
             },
             status_code=200 if kind == "ok" else 400,
         )
-    flash(request, kind, message)
+    flash(request, kind, message, field)
     return RedirectResponse(next_url, status_code=303)
 
 
@@ -198,6 +206,7 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     ctx.setdefault("mailbox_count", getattr(request.state, "mailbox_count", 0))
     ctx.setdefault("own_pair_count", getattr(request.state, "own_pair_count", 0))
     ctx.setdefault("allow_count", getattr(request.state, "allow_count", None))
+    ctx.setdefault("needs_assistant", getattr(request.state, "needs_assistant", False))
     ctx.setdefault("notion_tab", getattr(request.state, "notion_tab", False))
     ctx.setdefault("onedrive_tab", getattr(request.state, "onedrive_tab", False))
     ctx.setdefault("twitter_tab", getattr(request.state, "twitter_tab", False))
@@ -222,7 +231,8 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
         csrf=_csrf_token(request) if owner else None,
         # A speculative prefetch (the browser guessing the next click) may never be shown,
         # so it leaves waiting messages in the session for the page that is.
-        flashes=request.session.pop("flash", [])
+        # (kind, message, field), the field empty where the message is about none.
+        flashes=[(*note, "")[:3] for note in request.session.pop("flash", [])]
         if owner and not focused and not is_prefetch(request)
         else [],
         focused=focused,

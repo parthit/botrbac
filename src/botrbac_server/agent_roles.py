@@ -91,7 +91,12 @@ def slugify(name: str) -> str:
 
 
 class AgentRoleError(Exception):
-    """A role could not be saved. The message is written for the owner."""
+    """A role could not be saved. The message is written for the owner; `field` names the box
+    it is about ("name" or "items"), if it is about one."""
+
+    def __init__(self, message: str, field: str = "") -> None:
+        super().__init__(message)
+        self.field = field
 
 
 @dataclass(frozen=True)
@@ -242,7 +247,7 @@ class AgentRoles:
             if self.get(slug) is None:
                 raise AgentRoleError("That file list no longer exists.")
             if not slugify(name):
-                raise AgentRoleError("Give the file list a name with letters or numbers.")
+                raise AgentRoleError("Give the file list a name with letters or numbers.", "name")
             clash = next(
                 (
                     r
@@ -252,16 +257,18 @@ class AgentRoles:
                 None,
             )
             if clash is not None:
-                raise AgentRoleError(f"You already have a file list called {clash.name}.")
+                raise AgentRoleError(f"You already have a file list called {clash.name}.", "name")
         else:
             slug = slugify(name)
         if not slug:
-            raise AgentRoleError("Give the file list a name with letters or numbers.")
+            raise AgentRoleError("Give the file list a name with letters or numbers.", "name")
         if level not in {r.value for r in _LEVELS}:
             raise AgentRoleError("Choose what this file list may do.")
         chosen = tuple(dict.fromkeys(i for i in items if i in allowlisted))
         if not chosen:
-            raise AgentRoleError("Choose at least one allowed file or folder for this list.")
+            raise AgentRoleError(
+                "Choose at least one allowed file or folder for this list.", "items"
+            )
         if len(chosen) > MAX_ROLE_ITEMS:
             raise AgentRoleError(f"A file list can hold at most {MAX_ROLE_ITEMS} items.")
         existing = self.get(slug)

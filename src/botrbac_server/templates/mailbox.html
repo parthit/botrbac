@@ -27,7 +27,7 @@
   </dl>
   <p class="muted">Approve only if you asked for this change. Until then the wake-up stays as it is.</p>
   <div class="actions">
-    {% for act, words, css in (("approve", "Approve new address", "primary"), ("decline", "Decline", "danger")) %}
+    {% for act, words, css in (("approve", "Approve new address", "primary"), ("decline", "Deny", "danger")) %}
     <form class="inline" method="post" action="/bridge/webhook">
       {{ back() }}
       <input type="hidden" name="app" value="{{ w.app or "account" }}">
@@ -169,9 +169,9 @@
       {{ back() }}
       <button class="primary" type="submit">Approve</button>
     </form>
-    <form class="inline" method="post" action="/bridge/{{ link.link_id }}/deny" data-confirm="Decline? Pairing these assistants later needs a new invite.">
+    <form class="inline" method="post" action="/bridge/{{ link.link_id }}/deny" data-confirm="Deny? Pairing these assistants later needs a new invite.">
       {{ back() }}
-      <button class="danger" type="submit">Decline</button>
+      <button class="danger" type="submit">Deny</button>
     </form>
   </div>
   {% elif link.status == "awaiting_peer" %}
@@ -191,7 +191,7 @@
   {% endif %}
 </div>
 {% else %}
-<p class="muted" id="pairs-empty">No assistants paired yet.</p>
+<p class="muted" id="pairs-empty">No assistants paired yet. Ask one of your assistants to pair with another, then approve it here.</p>
 {% endfor %}
 </section>
 

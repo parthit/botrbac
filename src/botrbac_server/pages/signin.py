@@ -597,7 +597,9 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
         ctx.forget_drive(email)
         audit_owner("connect", connection=connection.key)
         next_url = safe_next(request.session.pop("oauth_next", None))
-        flash(request, "ok", f"{connection.name} is connected.")
+        # Only when Files is where this leads: a request or an approval page says its own.
+        then = " Next, pick a file or folder for your assistants." if next_url == "/files" else ""
+        flash(request, "ok", f"{connection.name} is connected.{then}")
         return RedirectResponse(next_url, status_code=303)
 
     async def logout(request: Request, form: dict[str, str]) -> Response:

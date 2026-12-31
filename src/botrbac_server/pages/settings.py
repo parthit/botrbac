@@ -409,14 +409,22 @@ def settings_pages(
         )
 
     async def files_counts(request: Request) -> None:
-        """The Allowed tab's count and which optional tabs are in use, for the route to read
-        beside the nav badges."""
+        """The Allowed tab's count, which optional tabs are in use and whether an assistant
+        is connected (if none is, Files says that comes next), for the route to read beside
+        the nav badges."""
+        email = str(request.session.get("owner") or "")
 
-        def read() -> tuple[int, frozenset[str]]:
+        def read() -> tuple[int, frozenset[str], bool]:
             used = beside(ctx.sources_in_use)
-            return ctx.allowed_total(), used.result()
+            oauth = ctx.mcp_oauth
+            apps = beside(lambda: bool(oauth.list_grants(email))) if oauth else None
+            return ctx.allowed_total(), used.result(), bool(apps and not apps.result())
 
-        request.state.allow_count, request.state.tabs_used = await blocking(read)
+        (
+            request.state.allow_count,
+            request.state.tabs_used,
+            request.state.needs_assistant,
+        ) = await blocking(read)
 
     async def files_page(request: Request) -> Response:
         if getattr(request.state, "allow_count", None) is None:
@@ -618,7 +626,7 @@ def settings_pages(
         if same and result["status"] == "active":
             return "Approved. Your two assistants can message each other now."
         if action == "deny" or result["status"] == "revoked":
-            return "Pairing declined. Nothing is shared through it."
+            return "Pairing denied. Nothing is shared through it."
         if result["status"] == "active":
             return "You approved. You can now share documents with each other."
         return "You approved. Nothing is shared until the other person approves."
@@ -749,13 +757,13 @@ def settings_pages(
         back = RedirectResponse("/sharing?tab=people", status_code=303)
         code = (form.get("invite_code") or "").strip()
         if not code or len(code) > INVITE_CODE_MAX:
-            flash(request, "error", "Enter the invite code you were given.")
+            flash(request, "error", "Enter the invite code you were given.", "invite-code")
             return back
         try:
             link = await blocking(ctx.mailbox.request_link, email, code)
         except MailboxError as exc:
             audit_owner("pairing_join", "deny", reason=exc.code)
-            flash(request, "error", exc.message)
+            flash(request, "error", exc.message, "invite-code")
             return back
         audit_owner("pairing_join", link=link["link_id"])
         if link.get("created_by_you"):
@@ -812,7 +820,7 @@ def settings_pages(
                     "ok",
                     "Approved. New mail now starts that assistant at the new address."
                     if yes
-                    else "Declined. Its wake-up stays as it was.",
+                    else "Denied. Its wake-up stays as it was.",
                 )
             elif action == "remove":
                 await blocking(ctx.mailbox.clear_webhook, email, app)
@@ -977,7 +985,8 @@ def settings_pages(
             if taken:
                 raise AgentRoleError(
                     f"You already have the file list {taken.name}, and this name would get the "
-                    "same address. Change that list instead, or pick another name."
+                    "same address. Change that list instead, or pick another name.",
+                    "name",
                 )
             # Only a form that showed the box changes the mailbox switch: an unticked box
             # is absent, so without the marker a page that never offered it (loaded before
@@ -1013,7 +1022,8 @@ def settings_pages(
         try:
             role = await blocking(save)
         except AgentRoleError as exc:
-            return action_done(request, "error", str(exc), back)
+            box = f"role-{exc.field}-{form.get('slug') or 'new'}" if exc.field else ""
+            return action_done(request, "error", str(exc), back, field=box)
         # The scope guard caches each role's part of the list.
         ctx.on_allowlist_change()
         audit_owner(
@@ -1114,7 +1124,7 @@ def settings_pages(
         return action_done(
             request,
             "ok",
-            "Disconnected the assistant. Its tokens no longer work.",
+            "Disconnected the assistant. It can no longer open anything here.",
             "/connections#assistants",
         )
 
@@ -1202,8 +1212,8 @@ def settings_pages(
         return action_done(
             request,
             "ok",
-            f"Disconnected {' and '.join(parts)}. Their tokens no longer work; "
-            "each one has to sign in and be allowed again.",
+            f"Disconnected {' and '.join(parts)}. They can no longer open anything "
+            "here; each one has to sign in and be allowed again.",
             "/connections#assistants",
         )
 

@@ -54,12 +54,12 @@
     <td data-label="Status">
       <span class="pill {{ 'pending' if r.status == 'pending' else ('ok' if r.status == 'approved' else 'bad') }}">
         <span aria-hidden="true">{% if r.status == 'pending' %}●{% elif r.status == 'approved' %}✓{% else %}!{% endif %}</span>
-        {{ "Waiting for you" if r.status == 'pending' else ("Approved" if r.status == 'approved' else "Declined") }}
+        {{ "Waiting for you" if r.status == 'pending' else ("Approved" if r.status == 'approved' else "Denied") }}
       </span>
     </td>
     <td data-label="Decision">
       {% if r.status == 'pending' %}
-      <a class="btn primary" href="/requests/peer/{{ r.id }}">Approve or decline<span class="sr-only"> the request from {{ r.requester }}</span></a>
+      <a class="btn primary" href="/requests/peer/{{ r.id }}">Approve or deny<span class="sr-only"> the request from {{ r.requester }}</span></a>
       {% else %}
       <a href="/requests/peer/{{ r.id }}">Details<span class="sr-only"> of the request from {{ r.requester }}</span></a>
       {% endif %}

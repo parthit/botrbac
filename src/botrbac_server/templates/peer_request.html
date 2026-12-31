@@ -7,7 +7,7 @@
   <p class="status">
     {% if req.status == "pending" %}<span class="pill pending"><span aria-hidden="true">●</span> Waiting for you</span>
     {% elif req.status == "approved" %}<span class="pill ok"><span aria-hidden="true">✓</span> Approved</span>
-    {% else %}<span class="pill bad"><span aria-hidden="true">!</span> Declined</span>{% endif %}
+    {% else %}<span class="pill bad"><span aria-hidden="true">!</span> Denied</span>{% endif %}
   </p>
   {% if req.kind == kinds.describe %}
   <blockquote class="reason" id="peer-words">
@@ -27,12 +27,12 @@
 {% if req.status == "pending" %}
 <div class="card">
   {% if not paired %}
-  <p id="peer-unpaired">You are no longer paired with {{ req.requester }}, so nothing can be shared with them. Decline this request to close it.</p>
+  <p id="peer-unpaired">You are no longer paired with {{ req.requester }}, so nothing can be shared with them. Deny this request to close it.</p>
   {% elif req.kind == kinds.describe %}
   <p>Pick the one item to share. It is shared with {{ req.requester }} only, and anyone it is already shared with keeps it. They are not told what else is in your Drive.</p>
   <p><a class="btn primary" href="/files?peer_request={{ req.id }}">Pick an item</a></p>
   {% elif not entry %}
-  <p id="peer-gone">You no longer share this item, so there is nothing to change. Decline this request to close it.</p>
+  <p id="peer-gone">You no longer share this item, so there is nothing to change. Deny this request to close it.</p>
   {% else %}
   <form method="post" action="/requests/peer/{{ req.id }}/approve">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -53,12 +53,12 @@
     </div>
   </form>
   {% endif %}
-  <form method="post" action="/requests/peer/{{ req.id }}/deny" data-confirm="Decline this request? {{ req.requester }} will see that it was declined.">
+  <form method="post" action="/requests/peer/{{ req.id }}/deny" data-confirm="Deny this request? {{ req.requester }} will see that it was denied.">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="requester" value="{{ req.requester }}">
-    <button class="danger" type="submit">Decline</button>
+    <button class="danger" type="submit">Deny</button>
   </form>
 </div>
 {% endif %}
-<p><a href="/requests">All requests</a></p>
+<p><a class="lone-link" href="/requests">All requests</a></p>
 {% endblock %}

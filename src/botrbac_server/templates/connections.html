@@ -57,12 +57,13 @@
 {% else %}No wake sent yet.{% endif %}</span>
 {%- endmacro %}
 {% macro role_fields(role=None) -%}
+  {% set box = role.slug if role else "new" %}
   <label>Access level
     <select name="level">
       {% for key, label in role_labels.items() %}<option value="{{ key }}"{% if (role.level if role else 'viewer') == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
   </label>
-  <fieldset>
+  <fieldset id="role-items-{{ box }}">
     <legend>Files and folders on this list</legend>
     {% for e in allowed_items %}
     <label class="check"><input type="checkbox" name="item" value="{{ e.id }}"{% if role and e.id in role.items %} checked{% endif %}> <span>{{ e.name or e.id }} <span class="muted hint">{{ describe_mime(e.mime_type) }}</span></span></label>
@@ -108,6 +109,7 @@
 <div class="hash-tabs" data-hash-tabs>
 <section id="services">
 <h2 class="sr-only">Services</h2>
+<p class="muted lead">Where your files and messages are. Connecting a service opens nothing to assistants until you allow it on <a href="/files">Files</a>.</p>
 {% set mine = rows | selectattr("connected") | list %}
 {% set drive = rows | selectattr("connection.key", "equalto", "google_drive") | list %}
 {% set main = drive + (mine | rejectattr("connection.key", "equalto", "google_drive") | list) %}
@@ -140,6 +142,7 @@
 
 <section id="assistants">
 <h2 class="sr-only">Assistants</h2>
+<p class="muted lead">The assistants you connected, and what each may do.</p>
 {{ connect_assistant(mcp_url, assistants) }}
 
 {% if missing_wakeups %}
@@ -153,9 +156,9 @@
 
 {% if assistants %}<p class="small muted autosave-note" hidden>Changes save automatically.</p>{% endif %}
 {% for a in assistants %}
-<article class="card" id="app-{{ a.id }}">
+<article class="card" id="app-{{ a.id }}" aria-labelledby="app-name-{{ a.id }}">
   <div class="card-head">
-    <h3>{{ assistant_name(a) }}</h3>
+    <h3 id="app-name-{{ a.id }}">{{ assistant_name(a) }}</h3>
   </div>
   <p class="muted">{% if a.renamed %}registered as {{ a.app_name }} · {% endif %}added {{ a.created_at | when(date_only=True) }} · last used {{ a.last_used | when("never") }}{% if a.ends_at %} · <span class="conn-ends">ends on {{ a.ends_at | epoch | when(date_only=True) }}</span>{% endif %}</p>
   {% if a.wag_issuer %}
@@ -168,7 +171,7 @@
     <dd>{% if a.wag_agents %}{% for agent in a.wag_agents %}<code>{{ agent }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}Every agent of this issuer{% endif %}</dd>
   </dl>
   {% endif %}
-  <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %} on its file list <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View</a>{% else %} · <a href="/files?tab=allowed">View</a>{% endif %}</p>
+  <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %} on its file list <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View<span class="sr-only"> what {{ a.name }} can open</span></a>{% else %} · <a href="/files?tab=allowed">View<span class="sr-only"> what {{ a.name }} can open</span></a>{% endif %}</p>
   {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature or google_calendar_feature or outlook_feature or vault_feature or keys_feature) %}
   {#- One form, one Save: the level ("Can") and the extras go together. The features
       endpoint checks the role the same way /oauth/grants/role does. -#}
@@ -296,7 +299,7 @@
 {% if wag_on %}
 <div class="card" id="agent-identity">
   <h3>Agents that run without you</h3>
-  <p class="muted">For platforms such as Claude Managed Agents. Trust the platform’s issuer once, then set the <b>aud_tenant</b> its new card shows on the platform’s credential.</p>
+  <p class="muted">For developers: agents on a platform such as Claude Managed Agents, which sign in without you there. The issuer is the web address that vouches for them. Trust it once, then copy the <b>aud_tenant</b> code from its new card to the platform.</p>
   <details class="disclosure-form"><summary class="btn">Trust an issuer</summary>
     <form class="stack" method="post" action="/oauth/wag/trust">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -329,7 +332,7 @@
 
 <section id="hours">
 <h2 class="sr-only">Hours</h2>
-<p class="muted lead">Let an assistant use something only at set times.</p>
+<p class="muted lead">Let an assistant use something only at set times. Without hours it can use it at any time.</p>
 {% for a in hours_unreadable %}
 <div class="warn" role="status" id="hours-unreadable-{{ a.id }}">
   <p>The hours of <b>{{ assistant_name(a) }}</b> can’t be read, so it can use nothing.</p>
@@ -380,10 +383,10 @@
       </select>
     </label>
     <label>From
-      <input type="time" name="start" required>
+      <input type="time" name="start" id="hours-start" required>
     </label>
     <label>Until
-      <input type="time" name="end" required>
+      <input type="time" name="end" id="hours-end" required>
     </label>
     <label>Repeat
       <select name="repeat">
@@ -391,15 +394,16 @@
       </select>
     </label>
     <label class="once-only">Date
-      <input type="date" name="date">
+      <input type="date" name="date" id="hours-date" data-needs="repeat=once">
     </label>
     <label>Time zone
-      <input type="text" name="tz" required maxlength="64" value="{{ hours_tz }}"{% if not hours_rows %} data-local-zone{% endif %} autocapitalize="off" autocomplete="off" spellcheck="false">
+      <input type="text" name="tz" id="hours-tz" required maxlength="64" value="{{ hours_tz }}"{% if not hours_rows %} data-local-zone{% endif %} autocapitalize="off" autocomplete="off" spellcheck="false">
     </label>
     <div class="actions"><button class="primary" type="submit">Add hours</button></div>
   </form>
   {% else %}
-  <p class="muted"><a href="#assistants">Connect an assistant</a> first.</p>
+  <p class="muted">Hours are for a connected assistant, and you have none yet.</p>
+  <p><a class="btn primary" href="#assistants">Connect an assistant</a></p>
   {% endif %}
 </article>
 </section>
@@ -407,14 +411,14 @@
 {% if roles_on %}
 <section id="roles">
 <h2 class="sr-only">File lists</h2>
-<p class="muted lead">Give one assistant only some of your allowed files. Each list has its own address.{% if terminal_tab %} <span id="roles-other">For tools and shell commands, see <a href="/terminal/roles">Tool roles</a>.</span>{% endif %}</p>
+<p class="muted lead">A file list is a smaller set of your allowed files, with its own link. An assistant connected with that link can open only what is on the list.{% if terminal_tab %} <span id="roles-other">For tools and shell commands, see <a href="/terminal/roles">Tool roles</a>.</span>{% endif %}</p>
 {% for r in roles %}
 {% set role = r.role %}
 <article class="card" id="role-card-{{ role.slug }}">
   <div class="card-head"><h3>{{ role.name }}</h3><span class="pill">{{ role_labels[role.level] }}</span></div>
   <p class="muted">{{ r.live | length }} of your allowed items{% if r.live | length != role.items | length %} · {{ role.items | length - r.live | length }} no longer allowed{% endif %}{% if shared_count %} · <span id="role-shared-{{ role.slug }}">plus {{ shared_count }} on <a href="/files?tab=allowed">all file lists</a></span>{% endif %}{% if mailbox_feature %} · <span id="role-mail-{{ role.slug }}">{{ "Can message your other assistants" if role.mailbox else "No mailbox" }}</span>{% if role.mailbox and (role.attachments_send or role.attachments_read) %} · <span id="role-att-{{ role.slug }}">{{ "Sends and opens" if role.attachments_send and role.attachments_read else ("Sends" if role.attachments_send else "Opens") }} attachments</span>{% endif %}{% endif %}</p>
   <div class="copy-row">
-    <label class="sr-only" for="role-url-{{ role.slug }}">Address for {{ role.name }}</label>
+    <label class="field-label" for="role-url-{{ role.slug }}">Link for this file list</label>
     <input id="role-url-{{ role.slug }}" type="text" readonly value="{{ role_url_base }}{{ role.slug }}">
     <button type="button" data-copy="{{ role_url_base }}{{ role.slug }}">Copy link</button>
   </div>
@@ -426,7 +430,7 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="slug" value="{{ role.slug }}">
       <label>Name
-        <input name="name" type="text" required maxlength="40" autocomplete="off" value="{{ role.name }}">
+        <input name="name" id="role-name-{{ role.slug }}" type="text" required maxlength="40" autocomplete="off" value="{{ role.name }}">
       </label>
             {{ role_fields(role) }}
       <div class="actions"><button class="primary" type="submit">Save<span class="sr-only"> {{ role.name }}</span></button></div>
@@ -448,13 +452,14 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="new" value="1">
     <label>Name
-      <input name="name" type="text" required maxlength="40" autocomplete="off" placeholder="Researcher">
+      <input name="name" id="role-name-new" type="text" required maxlength="40" autocomplete="off" placeholder="Researcher">
     </label>
     {{ role_fields() }}
     <div class="actions"><button class="primary" type="submit">Create file list</button></div>
   </form>
   {% else %}
-  <p class="muted"><a href="/files">Allow a file or folder</a> first.</p>
+  <p class="muted">A file list is made from what you allowed, and nothing is allowed yet.</p>
+  <p><a class="btn primary" href="/files">Allow a file or folder</a></p>
   {% endif %}
 </article>
 </section>

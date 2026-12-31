@@ -25,7 +25,7 @@ def _setup(world, memstore, oauth, names=("Claude", "Cursor")):
     for name in names:
         _grok(owner, name)
     page = owner.get("/connections").text
-    card = r'id="app-([^"]+)">\s*<div class="card-head">\s*<h3>'
+    card = r'id="app-([^"]+)" [^>]*>\s*<div class="card-head">\s*<h3[^>]*>'
     ids = {name: re.search(card + re.escape(name) + "[ <]", page).group(1) for name in names}
     return app, owner, ids
 

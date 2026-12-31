@@ -842,9 +842,9 @@ def test_declined_card_and_cancel_from_the_dashboard(p2_app) -> None:
     box.request_link(EVE, created["invite_code"])
     eve.post(f"/bridge/{created['link_id']}/deny", data={"csrf": csrf(eve, PEOPLE)})
     page = owner.get(PEOPLE).text
-    assert f"Declined by {EVE} on " in page
+    assert f"Denied by {EVE} on " in page
     assert "Turned off" not in page
-    assert "Declined by you" in eve.get(PEOPLE).text
+    assert "Denied by you" in eve.get(PEOPLE).text
 
     invite = box.request_link(OWNER_EMAIL)
     cancelled = owner.post(

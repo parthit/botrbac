@@ -1,11 +1,14 @@
 """Accessibility markup the dashboard relies on: current page, live region, button context."""
 
 import re
+from html.parser import HTMLParser
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
 
 from tests.dash import client, login, mcp_call, post
+from tests.test_mcp_oauth import connect
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "src/botrbac_server/templates"
 
@@ -39,8 +42,8 @@ def test_repeated_row_buttons_name_their_row(owner_c) -> None:
     assert re.search(r'Remove<span class="sr-only"> Projects</span></button>', browse)
     access = owner_c.get("/files?tab=allowed").text
     assert 'Remove<span class="sr-only"> Projects</span>' in access
-    # The search label uses the real class, no inline clipping styles.
-    assert '<label class="sr-only" for="q">' in browse
+    # The search box's label can be seen, not only heard.
+    assert '<label class="field-label" for="q">' in browse
 
 
 def test_requests_last_column_has_a_header(owner_c) -> None:
@@ -148,3 +151,164 @@ def test_live_search_script_keeps_a_plain_fallback() -> None:
     )
     for name in pages:
         assert "data-live-search" in (TEMPLATES / name).read_text(), name
+
+
+# ---- every page, from the shared parts ------------------------------------------------
+
+PAGES = [
+    "/overview",
+    "/inbox",
+    "/requests",
+    "/files",
+    "/files?tab=allowed",
+    "/files?tab=vault",
+    "/connections",
+    "/activity",
+    "/activity?tab=mailbox",
+    "/sharing",
+    "/sharing?tab=by-me",
+    "/sharing?tab=with-me",
+    "/terminal",
+    "/terminal/roles",
+    "/terminal/roles/new",
+    "/settings",
+    "/settings/delete",
+    "/device",
+    "/status",
+]
+
+
+class _Outline(HTMLParser):
+    """Headings, form fields without a name, and landmarks of one page."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.headings: list[int] = []
+        self.fors: set[str] = set()
+        self.fields: list[tuple[str, dict[str, str | None]]] = []
+        self.tags: list[str] = []
+        self.in_label = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        found = dict(attrs)
+        self.tags.append(tag)
+        if re.fullmatch("h[1-6]", tag):
+            self.headings.append(int(tag[1]))
+        if tag == "label":
+            self.in_label += 1
+            self.fors.add(found.get("for") or "")
+        named = self.in_label or found.get("aria-label") or found.get("aria-labelledby")
+        shown = tag in ("input", "select", "textarea") and found.get("type") != "hidden"
+        if shown and not named:
+            self.fields.append((tag, found))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "label":
+            self.in_label -= 1
+
+
+@pytest.mark.parametrize("path", PAGES)
+def test_every_page_has_one_title_landmarks_and_named_fields(owner_c, path) -> None:
+    r = owner_c.get(path)
+    assert r.status_code == 200, path
+    page = _Outline()
+    page.feed(r.text)
+    assert page.headings.count(1) == 1 and page.headings[0] == 1, page.headings
+    for before, after in pairwise(page.headings):
+        assert after <= before + 1, page.headings
+    assert page.tags.count("main") == 1 and {"header", "nav", "footer"} <= set(page.tags)
+    nameless = [f for f in page.fields if (f[1].get("id") or "-") not in page.fors]
+    assert not nameless, nameless
+
+
+@pytest.mark.parametrize("path", [p for p in PAGES if p != "/inbox" and p != "/requests"])
+def test_every_page_says_what_it_is_for(owner_c, path) -> None:
+    """One short paragraph near the title. Inbox and Requests say it beside their filters."""
+    main = owner_c.get(path).text.split('<main id="main"', 1)[1]
+    start = main.split("</h1>", 1)[1]
+    said = re.search(r"<p[^>]*>(.*?)</p>", start, re.S)
+    assert said, path
+    assert len(re.sub(r"<[^>]+>|\s+", " ", said.group(1)).split()) >= 5, said.group(1)
+
+
+def test_search_boxes_and_links_to_copy_have_a_label_you_can_see() -> None:
+    hidden = re.compile(r'<label class="sr-only" for="([^"]+)"')
+    allowed = {"akind", "awho", "test_days"}  # selects whose choices say what they are
+    for path in TEMPLATES.glob("*.html"):
+        for name in hidden.findall(path.read_text()):
+            assert name in allowed or path.name == "terminal.html", (path.name, name)
+
+
+def test_a_refused_form_names_the_field(owner_c) -> None:
+    """The message goes to the field it is about: ui.js needs the box's id on the message
+    and a box with that id on the page."""
+    for path, back, field, form in (
+        (
+            "/roles/save",
+            "/connections",
+            "role-items-new",
+            {"new": "1", "level": "viewer", "name": "Zed"},
+        ),
+        (
+            "/roles/save",
+            "/connections",
+            "role-name-new",
+            {"new": "1", "level": "viewer", "name": "!!!"},
+        ),
+        ("/vault/add", "/files?tab=vault", "vault-name", {"name": "bad name", "value": "x"}),
+        ("/vault/add", "/files?tab=vault", "vault-value", {"name": "GOOD", "value": ""}),
+        ("/bridge/join", "/sharing", "invite-code", {"invite_code": "zzzzzzzzzz"}),
+    ):
+        post(owner_c, "/grant", file_id="proj")
+        owner_c.get("/overview")  # reads the message about the item just allowed
+        post(owner_c, path, **form)
+        page = owner_c.get(back).text
+        shown = re.findall(r'<div class="flash[^>]*>[^<]*', page)
+        assert f'<div class="flash error" data-field="{field}">' in page, shown
+        assert f'id="{field}"' in page, field
+        assert "data-field=" not in owner_c.get(back).text
+
+
+def test_the_next_step_after_a_first_item_is_an_assistant(owner_c) -> None:
+    before = owner_c.get("/files").text
+    assert re.search(r'id="next-assistant" hidden>', before)
+    post(owner_c, "/grant", file_id="proj")
+    after = owner_c.get("/files").text
+    assert re.search(r'id="next-assistant">', after)
+    assert 'href="/connections#mcp-address">Connect an assistant</a>' in after
+    connect(owner_c)
+    assert "next-assistant" not in owner_c.get("/files").text
+
+
+def test_shared_rules_stay_in_the_stylesheet_and_script() -> None:
+    css = (TEMPLATES / "app.css").read_text()
+    script = (TEMPLATES / "ui.js").read_text()
+    calm = css.split("@media (prefers-reduced-motion: reduce)", 1)[1][:400]
+    assert "animation: none !important" in calm and "transition: none !important" in calm
+    assert "@media (forced-colors: active)" in css
+    assert "label.check, label.term-later { min-height: 44px; }" in css
+    assert 'field.setAttribute("aria-invalid", "true")' in script
+    # Every scroll the script animates asks first whether to.
+    assert script.count('"smooth"') == script.count('calm() ? "auto" : "smooth"')
+
+
+def _contrast(one: str, two: str) -> float:
+    def light(color: str) -> float:
+        parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    high, low = sorted((light(one), light(two)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def test_field_borders_stand_out_in_light_and_dark() -> None:
+    """WCAG 1.4.11: the edge of a box you type in is 3:1 against what is around it."""
+    css = (TEMPLATES / "app.css").read_text()
+    light, dark = css.split("@media (prefers-color-scheme: dark)", 1)
+    for part in (light, dark):
+        colors = dict(re.findall(r"--(field|card|paper|bg): (#[0-9a-fA-F]{6})", part[:6000]))
+        around = [v for k, v in colors.items() if k != "field"]
+        assert "field" in colors and around, colors
+        for color in around:
+            assert _contrast(colors["field"], color) >= 3, colors

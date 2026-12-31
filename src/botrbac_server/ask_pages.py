@@ -105,7 +105,7 @@ def ask_routes(asks: Asks, kit: AskKit) -> list[Route]:
                 done = f"Answer sent to {row['from']}."
             elif action == "decline":
                 row = await _run(asks.decline, email, ask_id)
-                done = f"Declined. {row['from']} sees only that."
+                done = f"Denied. {row['from']} sees only that."
             else:
                 return missing(request)
         except AskError as exc:

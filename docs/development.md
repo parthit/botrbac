@@ -86,14 +86,32 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
 - Few words, nothing hidden: an option is on the page, not inside a fold. A `<details>` is only for a form a
   button opens (`disclosure-form` with a `btn` summary: Rename, Edit list) or a long record. No Beta or
   Experimental tags on pages (README.md says which parts are new), and no arrows; a guard test checks both.
-- Adding an assistant is drawn by `connect_assistant()` in `_connect_assistant.html`: one link to copy, the same
-  for every app. Where each app takes it is in the guide (`/docs/connect#clients`), not on the page.
+- Adding an assistant is drawn by `connect_assistant()` in `_connect_assistant.html` (`connect_assistant_form()` inside
+  Overview's step 3): one link to copy, the same for every app. Where each app takes it is in the guide (`/docs/connect#clients`), not on the page.
 - Names in the UI: what a person connects is an **assistant** (not an app or an agent) on every dashboard
   page and the consent page; Terminal alone says **coding agents**, for tools such as Claude Code running
   on a computer. An assistant's Read only / Read and edit / Full is its **access level**; a set of files
   with its own MCP address is a **file list** (Connections → File lists; `agent_roles`
   in the code); a computer's list of tools is a **tool role** (Terminal → Tool roles). Pages under
   tabs keep one title (Inbox, Terminal) and the tab names the part; locations in text are written with commas (Settings, Connectors).
+- The same action has the same word everywhere: a request, a question or a pairing is **approved** or **denied**
+  (not declined), and what assistants may open is the **Allowed list**.
+- Every page has one `h1`, one short line under it that says what the page is for, and at most one `primary`
+  button that is the next step. An empty state says what goes there and links to how to start. A new term is explained
+  in one line where it first matters. The setup order (service, file, assistant) is told by `_waiting.html` on Files
+  and the steps on Overview.
+- Accessibility (WCAG 2.2 AA) comes from the shared parts, so use them:
+  - A label you can see: a `<label>` around the field, or `class="field-label"` above a search box or a link to copy.
+    Borders of fields use `--field`, which is 3:1 against the page in light and dark.
+  - An error about one field: give the field an `id` and pass it as `field=` to `flash()` or `action_done()` (the
+    exceptions `VaultError`, `ShapeError`, `HoursError` and `AgentRoleError` carry it). `fieldError` in `ui.js` puts the message under the
+    field, ties the two together, opens the form if it is folded and moves focus there. `data-needs="use=api"` on a field that shows only with a choice makes that choice first.
+  - `showFlash` and `cardNote` announce through the live regions in `base.html`. An error stays until it is closed.
+  - Tap targets are 44px: buttons, fields and `label.check` already are. Give a link that stands alone, not in a sentence,
+    `class="lone-link"`.
+  - Nothing moves with reduced motion on: one rule in `app.css` for every page, and `calm()` in `ui.js` for scrolling.
+  - `tests/test_a11y_markup.py` checks the markup of every main page and `tests/browser/dashboard` runs axe. Both miss
+    a lot: also go through a new page by keyboard, at 320px and at 200% zoom.
 - A guide with four or more `<h2 id>` sections gets an "On this page" list (`site/_layout.html`, built by
   the `headings` filter in `rendering.py`). A guide that already has its own `.guide-toc` (the FAQ) keeps
   only that one.
