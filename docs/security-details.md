@@ -60,6 +60,8 @@ How the allowlist is applied to folders, parents and shortcuts, and what no tool
 - **Revoking** removes the allowlist entry first (every server instance re-reads the allowlist at least every
   `ALLOWLIST_CACHE_TTL` seconds, default 2). If the entry still has a permission id from an older bot share,
   that permission is deleted in Drive.
+- **Approving** holds on the next call on every instance: a call that a cached list would refuse is checked once more
+  against the list as stored.
 - **Sharing is inherited.** Anything placed inside a shared folder, by you or anyone else with access, becomes
   visible to the assistant. Moving a file *out* removes access: immediately for the file itself, and within
   `SCOPE_CACHE_TTL` seconds (default 60) for files under a moved subfolder.
