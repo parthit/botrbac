@@ -316,3 +316,25 @@ def test_questions_results_and_sending_back(both):
     do(eve, one, "result_send")
     do(ada, one, "close")
     assert "Done" in read(ada.page, path) and 'action="/handoffs' not in read(ada.page, path)
+
+
+def test_a_send_back_that_waits_for_its_own_person(both):
+    """It says what it is, and the warning is there only when something was found."""
+    ada, one = both.ada, both.open()
+    waiting = {"by": "from", "name": "Ada", "kind": "again", "text": "Also the title."}
+    both.book.book.change(
+        one,
+        lambda found: found["held"].extend(
+            [
+                waiting | {"id": "plain", "found": []},
+                waiting | {"id": "odd", "found": [{"line": 1}]},
+            ]
+        ),
+    )
+    page = read(ada.page, f"/handoffs/{one}")
+    assert page.count("To send back") == 2 and page.count(">Send it as it is<") == 1
+    assert page.count("This looks like it holds a key or a password.") == 1
+    assert "To send back" not in read(both.eve.page, f"/handoffs/{one}")
+    do(both.eve, one, "held_drop", id="plain")  # not Eve's
+    do(ada, one, "held_drop", id="plain")
+    assert read(ada.page, f"/handoffs/{one}").count("To send back") == 1
