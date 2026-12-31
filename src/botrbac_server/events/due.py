@@ -26,6 +26,8 @@ PEOPLE_KEY = "events:people"
 # How long one tick works, and how long a poll waits for the part it needs.
 TICK_FOR = 50.0
 POLL_FOR = 5.0
+# Root key: there while what is done once a day was done today.
+DAILY_KEY = "meta:events:daily"
 
 
 class Runner:
@@ -40,6 +42,8 @@ class Runner:
         self.known = known
         self.clock = clock
         self.parts: list[Due] = []
+        # Clean-up that looks through the whole store: done by the first tick of a day.
+        self.daily: list[Callable[[], None]] = []
 
     def register(self, part: Due) -> None:
         self.parts.append(part)
@@ -62,6 +66,12 @@ class Runner:
         """Look after everyone, whoever waited longest first, until `budget` seconds are used.
         Returns how many people were looked after."""
         deadline = self.clock() + budget
+        if self.daily and self.store.set_if_absent(DAILY_KEY, "1", ex=24 * 3600):
+            for job in self.daily:
+                try:
+                    job()
+                except Exception as exc:  # noqa: BLE001 - what is due still runs
+                    report_exception(exc, where="due:daily")
         waiting = sorted(self.store.hgetall(PEOPLE_KEY).items(), key=lambda row: _when(row[1]))
         done = 0
         for email, last in waiting:

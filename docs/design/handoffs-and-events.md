@@ -58,8 +58,8 @@ and sit beside `bridge:`; code that reads one checks that the caller is a party 
 | `limits` | person | hash, `<kind>:<id>` | yes | | with its subject |
 | `limits:any` | person | string, a hint for pages only | no | | |
 | `limits:n:<digest>` | person | counter | no | | past the limit's end |
-| `handoff:rec:<id>` | shared | string | yes | words | end time + 30 days |
-| `handoff:of:<email>` | shared | list, 200 kept | no: the record says who is a party | | |
+| `handoff:rec:<id>` | shared | string | yes | words | 60 days after it was written; it ends 30 days after that moment at the latest |
+| `handoff:of:<email>` | shared | list, 200 kept | no: the record says who is a party | | each id with its record |
 | `handoff:talk:<id>` | shared | list | rows sealed to their handoff | yes | with the record |
 | `handoff:part:<id>:<n>` | shared | string | yes | yes, or sealed by the sender | with the record |
 | `handoff:invite:<hash>` | shared | string | yes | | 7 days at most, single use |

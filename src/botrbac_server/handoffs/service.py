@@ -98,6 +98,7 @@ from .records import (
     _limit,
     gone,
     invalid,
+    looks_like_id,
     move,
     new_id,
     not_found,
@@ -390,7 +391,9 @@ class Handoffs:
             move(record, EXPIRED, SERVER, now)
             return "ended"
         if state in OPEN and now >= record["ends_at"]:
-            if record["mode"] != "free" or now >= record["ends_at"] + TIME_WAITS:
+            if record["mode"] != "free" or now >= min(
+                record["ends_at"] + TIME_WAITS, record["created_at"] + LONGEST
+            ):
                 move(record, EXPIRED, SERVER, now)
                 return "ended"
             if record["paused"] is None:
@@ -919,8 +922,8 @@ class Handoffs:
 
     @staticmethod
     def _fix_times(record: Record, now: float) -> None:
-        if record["ends_at"] is None:
-            record["ends_at"] = int(now) + (record["lasts"] or LASTS)
+        end = record["ends_at"] or int(now) + (record["lasts"] or LASTS)
+        record["ends_at"] = min(end, record["created_at"] + LONGEST)
         record["accept_by"] = (
             min(int(now) + record["accept_within"], record["ends_at"])
             if record["backups"] or not own(record) and record["invites"]
@@ -1079,8 +1082,10 @@ class Handoffs:
                   late it is accepted"""
         email, to = record["from"]["email"], record["to"].get("email")
         runs = not own(record) and self.free.will_run(record, self.free.between(email, to))
-        typed = record["ends_at"]
+        typed, last = record["ends_at"], record["created_at"] + LONGEST
         whole = None if typed else record["lasts"] or LASTS
+        if (typed or self._now() + (whole or 0)) > last:
+            typed, whole = last, None  # a draft that waited: 30 days count from its writing
         out: dict[str, Any] = {
             "mode": "free" if runs else "ask",
             "messages": record["limits"].get("messages"),
@@ -2325,7 +2330,7 @@ class Handoffs:
 
         def keep(one: Record) -> None:
             for f in kept:
-                self.put_part(one["id"], one["turn"], "file", f["n"], f["data"])
+                self.put_part(one, one["turn"], "file", f["n"], f["data"])
 
         record = self._returned(record, result, keep)
         if record["state"] != RETURNED:
@@ -2469,13 +2474,14 @@ class Handoffs:
     def _part_key(handoff_id: str, turn: int, direction: str, seq: int) -> str:
         return f"handoff:part:{handoff_id}:{turn}.{direction}.{seq}"
 
-    def put_part(self, handoff_id: str, turn: int, direction: str, seq: int, data: str) -> None:
+    def put_part(self, record: Record, turn: int, direction: str, seq: int, data: str) -> None:
         """One piece, encrypted and tied to its place. A piece is written once."""
+        handoff_id = record["id"]
         place = f"{turn}.{direction}.{seq}"
         sealed = self.book.seal(handoff_id, place, data)
         row = json.dumps({"id": handoff_id, "place": place, "data": sealed})
         key = self._part_key(handoff_id, turn, direction, seq)
-        new = self.store.set_if_absent(key, row, ex=2 * LONGEST)
+        new = self.store.set_if_absent(key, row, ex=self.book.left(record))
         if not new and self.get_part(handoff_id, turn, direction, seq) != data:
             raise HandoffError("invalid_state", "That piece was sent already.")
 
@@ -2502,6 +2508,22 @@ class Handoffs:
 
     def drop_part(self, handoff_id: str, place: str) -> None:
         self.store.delete(f"handoff:part:{handoff_id}:{place}")
+
+    def forget_old(self) -> None:
+        """Once a day: what is left of handoffs whose record is gone. The record and the
+        pieces run out by themselves; a list in the store cannot."""
+        for key in self.store.scan_keys("handoff:of:"):
+            email = key.removeprefix("handoff:of:")
+            for handoff_id in self.store.lrange(key, 0, -1):
+                if self.store.get(self.book.key(handoff_id)) is None:
+                    self.store.lrem(key, handoff_id)
+                    self.limits.forget(Subject(email, "handoff", handoff_id))
+        for key in self.store.scan_keys("handoff:talk:"):
+            subject = key.removeprefix("handoff:talk:")
+            if looks_like_id(subject) and self.store.get(self.book.key(subject)) is None:
+                self.talks.forget(subject)
+        if self.shared is not None:
+            self.shared.forget_old()
 
     # ---- things that end -----------------------------------------------------------------
 
