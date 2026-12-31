@@ -19,7 +19,7 @@
     it is saved: the server refuses it without. -#}
 {% macro place(chosen, warning) -%}
 <fieldset class="hand-place">
-  <legend>Run freely with</legend>
+  <legend>Where your side runs</legend>
   <label class="check"><input type="radio" name="where" value="isolated"{% if chosen != "any" %} checked{% endif %}> <span>Isolated <span class="muted hint">Recommended. An agent that botrbac starts in its sandbox, with only these files.</span></span></label>
   <label class="check"><input type="radio" name="where" value="any"{% if chosen == "any" %} checked{% endif %}> <span>Any assistant <span class="muted hint">{{ warning }}</span></span></label>
   <label class="check indent"><input type="checkbox" name="warned" value="on"> <span>I read this, any assistant is fine</span></label>

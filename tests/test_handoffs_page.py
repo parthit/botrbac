@@ -971,6 +971,7 @@ def test_accepting_can_turn_run_freely_on(both):
     assert both.by(EVE, "view", two)["mode"] == "ask"
     page = read(eve.page, path)
     assert "Waits for you: it does not run isolated." in page and "Your side: isolated." in page
+    assert "without asking either of you" not in page
     do(eve, two, "free", **ANY)
     assert both.by(EVE, "view", two)["mode"] == "free"
     assert "Your side: any assistant." in read(eve.page, path)
