@@ -233,6 +233,8 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
     if ctx.tasks is not None:
         part("tasks", lambda: ctx.tasks.overview(email))
         part("minutes_a_task_is_held", lambda: ctx.tasks.lease_minutes(email))
+    if ctx.handoffs is not None:
+        part("handoffs", lambda: ctx.handoffs.export(email))
     if ctx.clocks is not None:
         part("alarms", lambda: ctx.clocks.overview(email))
     if ctx.monitors is not None:

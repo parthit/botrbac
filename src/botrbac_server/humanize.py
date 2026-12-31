@@ -756,6 +756,102 @@ def _x_actions_changed(on: Any, off: Any) -> str:
     return ": " + "; ".join(parts) if parts else ""
 
 
+_PAUSED = {
+    "limit": "what was allowed is used up",
+    "time": "its time is over",
+    "loop": "the two assistants went round in circles",
+}
+_ENDED = {
+    "unpaired": "you are no longer paired",
+    "disconnected": "an assistant or an account it needs was disconnected",
+    "time": "nobody sent it",
+}
+
+
+def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
+    """What happened to a handoff (handoffs/service.py `_row`), for the person on one side of
+    it. Names, addresses and ids are all the record has: never a title or anything written."""
+    action, reason = str(record.get("action") or ""), str(record.get("reason") or "")
+    person, sent = str(record.get("person") or ""), record.get("side") != "to"
+    assistant = str(record.get("assistant") or "An assistant")
+    on = record.get("state") == "on"
+    if not person:
+        this, it = "A handoff between your assistants", "a handoff between your assistants"
+    elif sent:
+        this, it = f"Your handoff to {person}", f"your handoff to {person}"
+    else:
+        this, it = f"The handoff from {person}", f"the handoff from {person}"
+    off, asks = Badge("", "Ended", "–"), Badge("", "Waiting", "–")
+    texts: dict[str, tuple[str, Badge]] = {
+        "handoff_drafted": (f"{this} was drafted. Nothing was sent yet.", asks),
+        "handoff_sent": (
+            f"You sent {person} a handoff."
+            if person
+            else "One of your assistants handed work to another.",
+            _DONE,
+        ),
+        "handoff_received": (f"{person or 'Someone'} sent you a handoff.", asks),
+        "handoff_link_used": (f"{person or 'Someone'} opened the link to your handoff.", _DONE),
+        "handoff_accepted": (
+            f"{this} was accepted"
+            + (f" for {record['assistant']}." if "assistant" in record else ".")
+            if person
+            else f"{assistant} took a handoff from another of your assistants.",
+            _ALLOWED,
+        ),
+        "handoff_next": (f"Your handoff went to the next person, {person}.", _DONE),
+        "handoff_declined": (f"{this} was declined.", off),
+        "handoff_cancelled": (
+            f"{this} ended: {_ENDED[reason]}." if reason in _ENDED else f"{this} was stopped.",
+            off,
+        ),
+        "handoff_expired": (f"{this} ended: its time was over.", off),
+        "handoff_returned": (f"{this} came back with a result.", _DONE),
+        "handoff_closed": (f"{this} is finished: the result was accepted.", _DONE),
+        "handoff_again": (f"{this} went back for changes.", _DONE),
+        "handoff_read": (f"{assistant} read {item} through {it}.", _DONE),
+        "handoff_edit": (f"{assistant} changed {item} through {it}.", _DONE),
+        "handoff_question": (f"You sent a question about {it}.", _DONE),
+        "handoff_answered": (f"You answered a question about {it}.", _DONE),
+        "handoff_held": (
+            f"Something your assistant wrote for {it} waits for you. It was not sent.",
+            asks,
+        ),
+        "handoff_held_sent": (f"You sent what was waiting for {it}.", _DONE),
+        "handoff_paused": (f"{this} is paused: {_PAUSED.get(reason, 'it needs you')}.", asks),
+        "handoff_more": (f"You allowed more time or use for {it}.", _ALLOWED),
+        "handoff_files": (f"You added {record.get('count') or 'some'} files to {it}.", _ALLOWED),
+        "handoff_free": (
+            f"You turned Run freely {'on' if on else 'off'} for {it}.",
+            _DONE,
+        ),
+        "handoff_free_pairing": (
+            f"You turned Run freely {'on' if on else 'off'} with {person or 'someone'}.",
+            _DONE,
+        ),
+        "handoff_refused": (
+            f"An assistant asked for a file that {it} does not open. It was refused.",
+            _BLOCKED,
+        ),
+        "handoff_file_lost": (f"A file that came with {it} could not be delivered.", _FAILED),
+    }
+    text, badge = texts.get(action, (f"{this} changed.", _DONE))
+    refused = record.get("decision") in ("deny", "error")
+    handoff_id = str(record.get("handoff_id") or "")
+    return ActivityRow(
+        ts=str(record.get("ts") or ""),
+        who="Handoffs",
+        text=text,
+        badge=badge,
+        group="security" if refused else "people" if person else "assistant",
+        attention=refused,
+        polling=False,
+        detail=" · ".join(
+            p for p in (action, f"id {handoff_id}" if handoff_id else "", reason) if p
+        ),
+    )
+
+
 def _owner_row(
     record: Mapping[str, Any],
     names: Mapping[str, str],
@@ -766,6 +862,8 @@ def _owner_row(
     decision = str(record.get("decision") or "allow")
     reason = str(record.get("reason") or "")
     item = _item_text(record, names, request_names)
+    if action.startswith("handoff_"):
+        return _handoff_row(record, item)
     client = str(record.get("client") or "an assistant")
     role_words = _ROLE_WORDS.get(str(record.get("role")), "its access")
     notion_name = _quoted(str(record.get("name") or "Untitled"))

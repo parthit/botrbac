@@ -101,6 +101,8 @@ from .gmail.service import GmailService
 from .google_calendar.client import CalendarApi, CalendarOAuth, HttpCalendarApi
 from .google_calendar.service import CalendarService
 from .half_characters import replace_halves
+from .handoffs.guard import HandedFiles
+from .handoffs.service import Handoffs
 from .item_vault import ItemVault
 from .key_rotation import KeyRotation
 from .limits import Limits, Subject
@@ -176,6 +178,7 @@ from .store import (
     build_store,
     signing_key,
 )
+from .store.keys import HANDOFFS_USED_KEY
 from .tasks import Tasks
 from .terminal import TerminalFeature
 from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
@@ -189,6 +192,7 @@ from .tools import drive as drive_tools
 from .tools import drops as drop_tools
 from .tools import gmail as gmail_tools
 from .tools import google_calendar as google_calendar_tools
+from .tools import handoffs as handoff_tools
 from .tools import keys as keys_tools
 from .tools import mailbox as mailbox_tools
 from .tools import notion as notion_tools
@@ -723,6 +727,7 @@ def create_mcp(
     tasks: Tasks | None = None,
     clocks: Clocks | None = None,
     monitors: Monitors | None = None,
+    handoffs: Handoffs | None = None,
 ) -> ScopedMCP:
     """The server with its tools. A tool that comes with an extension passes the same role
     check at registration (`ScopedMCP.add_tool`). A request method of its own does not: its
@@ -802,6 +807,8 @@ def create_mcp(
         task_tools.register(mcp, guarded, tasks)
     if clocks is not None and monitors is not None:
         time_tools.register(mcp, guarded, clocks, monitors)
+    if handoffs is not None:
+        handoff_tools.register(mcp, guarded, handoffs)
 
     return mcp
 
@@ -1863,8 +1870,39 @@ def build_app(
         if enc_key
         else None
     )
-    if asks is not None:
-        mailbox.on_link_ended = asks.forget
+    # Work handed to another assistant (handoffs/). Its words are only kept encrypted.
+    handoffs = (
+        Handoffs(
+            kv,
+            enc_key,
+            mailbox=mailbox,
+            limits=limits,
+            files=HandedFiles(routed, settings, allowlist.lists),
+            clock=time,
+            base_url=settings.app_base_url or "",
+            known=directory.is_known_user,
+            has_drive=directory.has_owner_refresh,
+            may_sign_in=settings.sign_in_allowed,
+            drops=drop_box,
+            notify=pusher.notify if pusher is not None else None,
+            charge_write=lambda guest: actor_kv.incr(f"guestwrites:{guest}", 3600),
+        )
+        if enc_key
+        else None
+    )
+    if handoffs is not None:
+        handoffs.used = lambda email: directory.store_for(email).set(HANDOFFS_USED_KEY, "1")
+
+    def pairing_ended(link_id: str, people: tuple[str, str]) -> None:
+        """A pairing ended: what was only possible because of it ends too."""
+        try:
+            if asks is not None:
+                asks.forget(link_id, people)
+        finally:
+            if handoffs is not None:
+                handoffs.forget_link(link_id, people)
+
+    mailbox.on_link_ended = pairing_ended
 
     def access_to_named_file(
         file_id: str, tool: str, token_name: str | None
@@ -1920,6 +1958,7 @@ def build_app(
         tasks=tasks,
         clocks=clocks,
         monitors=monitors,
+        handoffs=handoffs,
         extensions=[EventsExtension(events)] if events is not None else (),
     )
     if events is not None:
@@ -1929,6 +1968,10 @@ def build_app(
             part.on_waiting = events.runner.watch
         for due in (tasks, clocks, monitors, StepLeases(mailbox)):
             events.runner.register(due)
+        if handoffs is not None:
+            handoffs.emit = events.emit
+            handoffs.on_waiting = events.runner.watch
+            events.runner.register(handoffs)
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
         assert settings.google_oauth_client_id is not None
@@ -1973,6 +2016,9 @@ def build_app(
         if item_vault is not None:
             item_vault.standing = mcp_oauth.may_read_vault
         monitors.principal_now = mcp_oauth.principal_now
+        if handoffs is not None:
+            handoffs.connection = mcp_oauth.connection
+            handoffs.grants = mcp_oauth.list_grants
 
         def assistant_gone(email: str, grant_id: str) -> None:
             """Disconnecting an app (or its grant being dropped) ends its own-assistant
@@ -1984,6 +2030,7 @@ def build_app(
                 tasks.forget_assistant,
                 clocks.forget_assistant,
                 monitors.forget_assistant,
+                *([handoffs.forget_assistant] if handoffs is not None else []),
             )
             for end in ends:
                 try:
@@ -2020,6 +2067,8 @@ def build_app(
         install_from_pypi=settings.terminal_install_from_pypi,
         item_vault=item_vault,
     )
+    if handoffs is not None:
+        handoffs.computer = terminal.terminals.connected
     # Only while ENCRYPTION_KEY_PREVIOUS names an old key.
     rotation = (
         KeyRotation(kv, enc_key)
@@ -2066,6 +2115,7 @@ def build_app(
         item_vault=item_vault,
         drops=drop_box,
         asks=asks,
+        handoffs=handoffs,
         events=events,
         limits=limits,
         terminal=terminal,
@@ -2162,6 +2212,7 @@ def build_app(
     app.state.shared_with_me = shared_with_me
     app.state.drops = drop_box
     app.state.asks = asks
+    app.state.handoffs = handoffs
     app.state.events = events
     app.state.pusher = pusher
     app.state.terminal = terminal
