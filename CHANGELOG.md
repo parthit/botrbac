@@ -69,6 +69,9 @@ Everyone:
   accepting a key takes a person at the keyboard ([docs/security-details.md](docs/security-details.md#sealed-handoffs)).
 - `botrbac handoff keys allow ID` lets agents on this computer take sealed handoffs from a computer you compared the words with,
   without you. Until you run it, `accept` waits for a person, also where **Accept by itself** is on.
+- An agent in the sandbox can send its work back itself with `botrbac handoff return`, without you only while both of you run the
+  handoff freely and that run is isolated. An agent started beside it, outside the sandbox, ends the label
+  ([docs/security-details.md](docs/security-details.md#work-an-agent-in-the-sandbox-sends-back)). Build the sandbox's image again.
 - A handoff is called **isolated** only while a run lasts that `botrbac` started in the sandbox and checked from outside. Build the
   sandbox's image again to get this ([docs/handoffs.md](docs/handoffs.md)).
 - `botrbac handoff return` without `--changed` shows a person the files and asks whether they are the ones; an agent has to name them.
