@@ -28,6 +28,9 @@ async def test_run_13_run_freely(w: World, saw: Saw) -> None:
     _free(ann, link)
     _free(ben, link, accept=bens.grant)
     async with anns.session() as a, bens.session() as b:
+        assert "handoff.offered" not in await a.events()  # off until its person turns it on
+    anns = ann.connect("Anns again", "handoffs", role="editor")
+    async with anns.session() as a, bens.session() as b:
         for agent in (a, b):
             for name in ("handoff.offered", "handoff.message", "handoff.returned", "handoff.ended"):
                 await agent.poll(name)
