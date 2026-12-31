@@ -476,8 +476,10 @@ with the exact name lets one through. Files travel as they are on disk: Git LFS 
 `--include-prompts`, `keys accept` and `keys allow`, and `accept` for anything but sealed handoffs from a computer you
 [allowed](security-details.md#sealed-handoffs) (`botrbac handoff keys allow ID`, after you compared the words): your own, and
 those that **Accept by itself** took. The rest asks for a person when there is one to ask, and stops when there is none; `return` goes without asking
-only between your own computers or while both of you **run freely**. The hook reads the command's text, so an agent whose
-role lets it run any program can get past it.
+only between your own computers or while both of you **run freely**. The hook reads the command's text. A `botrbac` command
+whose subcommand, handoff action or an option there is a variable, `$(…)` or a pattern (`botrbac handoff $A`) is refused:
+write it out. A message or a note may be a variable. The hook does not see an alias, a function or a script written
+earlier, so an agent whose role lets it run any program can get past it.
 
 ### Talking while it runs
 

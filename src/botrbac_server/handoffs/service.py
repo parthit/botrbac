@@ -124,7 +124,6 @@ TIME_WAITS = 3 * DAY
 MAX_QUESTIONS = 5
 MAX_STATUS = 500
 MAX_LEDGER = 500
-MAX_CLAIMED = 100
 MAX_RESULT_FILES = 5
 RESULT_BYTES = 3 * 1024 * 1024
 # New handoffs one person's assistants and computers may write in a day.
@@ -649,7 +648,7 @@ class Handoffs:
                 k: result[k]
                 for k in ("summary", "changed", "tests", "found", "parts", "size", "code")
                 if k in result
-            } | {"files": [{"name": f["name"], "size": f["size"]} for f in result["files"]]}
+            } | {"files": [{k: f[k] for k in ("name", "mime", "size")} for f in result["files"]]}
         for row, question in zip(
             out["questions"],
             [q for q in record["questions"] if q["by"] == side or q["state"] in _ASKED],
@@ -1544,8 +1543,9 @@ class Handoffs:
             elif found["paused"] == "limit":
                 found["given"] += 1
             if found["paused"] is not None and (found["paused"] == "time" or ends_at is None):
+                if found["paused"] == "loop":
+                    talk.begin_again(found)
                 found["paused"] = None
-                talk.begin_again(found)
                 note(found, "resumed", SENDER, now)
             return True
 
@@ -2308,18 +2308,14 @@ class Handoffs:
         record = self._stands(record)
         said = talk.clean(summary, what="summary")
         tested = talk.clean(tests, what="tests") if tests else ""
-        if changed is not None and (
-            not isinstance(changed, list) or not all(isinstance(one, str) for one in changed)
-        ):
-            raise invalid("changed must be a list of file ids.")
+        ids = talk.claimed(changed, [item["id"] for item in record["items"]])
         kept, texts = self._result_files(record, files)
-        found = [] if own(record) else talk.secrets_in(summary=said, tests=tested, **texts)
+        crosses = {"summary": said, "changed": ids, "tests": tested, **texts}
+        found = [] if own(record) else talk.secrets_in(**crosses)
         now = self._now()
         result = {
             "summary": said,
-            "changed": [one[:300] for one in changed[: MAX_CLAIMED + 1]]
-            if changed is not None
-            else None,
+            "changed": ids,
             "tests": tested,
             "files": [{k: f[k] for k in ("name", "mime", "size", "n")} for f in kept],
             "at": int(now),
@@ -2395,7 +2391,7 @@ class Handoffs:
             if total > RESULT_BYTES:
                 raise invalid("The files are too large to send back.")
             kept.append({"n": n, "name": name, "mime": mime, "size": len(data), "data": data.hex()})
-            texts[f"file {n}"] = f"{name}\n{data.decode('utf-8', 'replace')}"
+            texts[f"file {n}"] = f"{name}\n{mime}\n{data.decode('utf-8', 'replace')}"
         return kept, texts
 
     def _hand_in(self, record: Record, who: str) -> Record:

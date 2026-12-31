@@ -36,7 +36,7 @@ SPELLINGS = [
     "echo $(botrbac handoff {})",
     "# it's\nbotrbac handoff {}",
 ]
-# Read for the record, though the hook does not refuse them.
+# Read for the record too: the hook refuses all but the first, as ones it cannot read.
 MORE = [
     "botrbac --home '/tmp/a;b' handoff {}",
     "H=handoff; botrbac $H {}",

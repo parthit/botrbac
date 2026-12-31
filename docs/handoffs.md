@@ -87,6 +87,7 @@ Inbox lists what waits as well.
 - **Isolated** is said only of a run that `botrbac` starts in its sandbox. The agent in there cannot reach that person's
   other connections, files, shell or logins. It still reaches its own model's service, and the other side through messages, so
   text can leave those two ways. It is that person's computer that says it. We cannot check it.
+  If the sandbox does not start, or the run ends with an error, their computer takes it back.
 
 **[Run freely](#run-freely)** for all handoffs with one person is on its own page: **Sharing → Pairings → Run freely**. Each of
 you turns on your half. There you also choose **Send without asking me**, and one assistant that accepts by
@@ -178,6 +179,9 @@ moment, or their own person added them for this one task, for reading. When the 
 - Limits count for the whole list, on both sides. The lower one holds, so many small tasks get no further than
   one big one. When something runs out, or the two sides go round in circles, the list pauses until
   the person whose limit it is says to go on.
+- What you let go on counts for your side only. If the other person's limit is reached as well, they are asked too.
+- Taking a task and putting it back count as messages. A task that was taken five times with no file opened waits
+  for the person whose assistant added it.
 - A task, note or result that looks like it holds a key or a password waits for the person whose assistant wrote it.
 - Both of you see every task, who did it, what it opened and changed, and whether that matches what the
   assistant said.

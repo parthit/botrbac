@@ -1,6 +1,7 @@
 """`botrbac handoff create`, `accept`, `return` and `apply`: two computers with their own botrbac
 folder, two copies of a real git project, and everything that has to stop them."""
 
+import contextlib
 import dataclasses
 import io
 import json
@@ -902,6 +903,24 @@ def test_the_sandbox_is_asked_for_with_rules_of_its_own(desks, monkeypatch, caps
     assert main([*dry, "--dry-run", *argv[cut:]]) == 0, capsys.readouterr().err
 
 
+@pytest.mark.parametrize("ends", [1, 125, 127, KeyboardInterrupt()])
+def test_isolated_is_taken_back_when_the_sandbox_did_not_start(desks, monkeypatch, ends):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    monkeypatch.setattr(verify, "sandbox_ready", lambda: True)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k" * 40)
+
+    def fails(argv):
+        if isinstance(ends, int):
+            return ends
+        raise ends
+
+    monkeypatch.setattr(cli, "main", fails)
+    with contextlib.suppress(KeyboardInterrupt):
+        eve("accept", handoff_id, "--", "claude")
+    assert web.record(handoff_id)["where"] == "not isolated"
+
+
 # ---- a website that names someone else at the other end ----------------------------------------
 
 
@@ -1503,6 +1522,53 @@ def test_the_hook_keeps_these_for_the_person(command, tmp_path, monkeypatch):
 def test_the_hook_lets_an_agent_do_these(command, tmp_path, monkeypatch):
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
     seen_by_an_agent(["ho_mine"], [])
+    assert protect.refusal("Bash", {"command": command}, str(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "H=handoff; botrbac $H apply ho_1", "botrbac $H apply ho_1", "botrbac handoff $A ho_1",
+        "botrbac handoff ${A:-apply} ho_1", "botrbac handoff $(echo apply) ho_1",
+        "botrbac handoff `echo apply` ho_1", 'botrbac "$H" list', "botrbac hand?ff apply ho_1",
+        "botrbac handoff appl[y] ho_1", "botrbac handoff ap${E}ply ho_1", "botrbac${IFS}handoff",
+        "botrbac handoff keys $A t_1", "botrbac --home $X apply ho_1", 
+        "botrbac --ho$X handoff list",
+        "botrbac handoff return ho_1 --y$X", "botrbac handoff create --to a@b.c $MORE",
+        "python -m botrbac_cli $H apply ho_1", "/usr/bin/botrbac handoff $A ho_1",
+        "env A=b botrbac handoff $A ho_1", "uv run botrbac $H list", "cd x && botrbac $H list",
+        "bash -c 'botrbac handoff $A ho_1'", "H=handoff; sh -c \"botrbac $H apply ho_1\"",
+        "echo \"$(botrbac handoff $A ho_1)\"", "bash <<E\nbotrbac handoff $A ho_1\nE",
+        "botrbac $CMD", "B=botrbac; $B handoff apply ho_1", "bash -lc 'botrbac $H list'",
+        "timeout 5 botrbac $H list", 'botrbac handoff return "$X"',
+        "botrbac handoff return --read-only $X",
+        "f() { botrbac handoff $1 ho_1; }; f apply", "botrbac > out handoff $A", "botrbac -h $X",
+    ],
+)  # fmt: skip
+def test_the_hook_refuses_words_it_cannot_read(command, tmp_path, monkeypatch):
+    """The words that say what botrbac does have to be there as they are."""
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
+    assert "Write the command out" in (
+        protect.refusal("Bash", {"command": command}, str(tmp_path)) or ""
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'botrbac handoff message ho_1 "$TEXT"', 'botrbac handoff message "$ID" "$(cat notes)"',
+        "botrbac handoff message ho_1 'why * and [x]?'", 'botrbac handoff show "$ID"',
+        'botrbac handoff create --to "$WHO" --note "$NOTE" --file *.py --read-only',
+        'botrbac handoff return ho_1 --note="$NOTE" --changed $F', "botrbac handoff messages $ID",
+        "botrbac log --limit $N", "ls ~/botrbac $X", 'grep botrbac "$F"', 'echo "botrbac $V"',
+        "pip show botrbac $X", "cd ~/botrbac; $RUN", "git -C ~/botrbac log $REV", "botrbac handoff",
+        "uv pip show botrbac $X", "botrbac run -- cmd $X", "botrbac handoff list > $OUT.txt",
+        'cat *.md | botrbac handoff message ho_1 -', "botrbac --home /tmp/h status $X",
+        "cat > notes <<'E'\nbotrbac handoff $A ho_1\nE",
+    ],
+)  # fmt: skip
+def test_the_hook_lets_a_variable_stand_for_text(command, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
     assert protect.refusal("Bash", {"command": command}, str(tmp_path)) is None
 
 
