@@ -57,6 +57,9 @@ Everyone:
   you, within the files, limits and end you set. Another file, more time or a higher limit still needs you. Each person chooses for
   their own side: only while it runs isolated (the default), or any assistant.
 - Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
+- **Proof of what changed.** When work comes back, the server or your computer compares what the other side says with what
+  really changed, and answers **Matches**, **Doesn't match** with each difference, or **Couldn't check** with the reason
+  ([docs/handoffs.md](docs/handoffs.md)).
 - `botrbac handoff create`, `accept`, `return` and `apply`: when your coding agent runs out of tokens, someone else's finishes
   the work and sends it back. You see everything before it leaves, and nothing changes in your folder until you say yes
   ([docs/terminal.md](docs/terminal.md#out-of-tokens-hand-the-work-over)). Install the hook again (**Upgrading**) to be
