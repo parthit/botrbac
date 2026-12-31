@@ -410,7 +410,14 @@ def handoffs(sam: Person, claude: str) -> None:
         person.post(f"/bridge/{pairing}/approve", peer=peer)
     for person in (sam, maya):
         person.post(
-            f"/handoffs/with/{pairing}", free="on", reads="100", changes="20", hours="24", open="2"
+            f"/handoffs/with/{pairing}",
+            free="on",
+            where="any",
+            warned="on",
+            reads="100",
+            changes="20",
+            hours="24",
+            open="2",
         )
 
     def ask(token: str, tool: str, **arguments: object) -> dict:
@@ -461,6 +468,8 @@ def handoffs(sam: Person, claude: str) -> None:
             "Finish the launch checklist",
             brief,
             mode="free",
+            where="any",
+            warned="on",
             assistant=follows[1],
             reads="40",
             **checklist,

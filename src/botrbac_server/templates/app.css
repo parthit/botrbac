@@ -2353,7 +2353,9 @@ html:has(form:focus-within > .term-save) { scroll-padding-bottom: 96px; }
 .work-main h3 a:hover { text-decoration: underline; }
 .hand-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
 .hand-title { overflow-wrap: anywhere; }
-.hand-form fieldset, .hand-limits { border: 0; margin: 0 0 24px; padding: 0; min-width: 0; }
+.hand-form fieldset:not(.hand-place), .hand-limits { border: 0; margin: 0 0 24px; padding: 0; min-width: 0; }
+.hand-place { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
+.hand-place legend { padding: 0; margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 .hand-form legend, .hand-limits legend { padding: 0; margin: 0 0 8px; font-size: 17px; font-weight: 600; }
 .hand-limits { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .hand-limits legend { width: 100%; }
@@ -2387,5 +2389,13 @@ html:has(.hand-bar) { scroll-padding-top: 150px; }
 .hand-halves li { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
 .hand-form .check { max-width: 36rem; }
 .stack.hand-form label.check.warn { padding: 12px 16px; }
+.hand-form > .actions { margin-bottom: 28px; }
+@media (max-width: 600px) {
+  .hand-form fieldset, .hand-limits { margin-bottom: 16px; }
+  .hand-form.stack label { margin-bottom: 10px; }
+  .hand-form .copy-row { flex-wrap: nowrap; }
+  .hand-form .copy-row input { min-width: 0; }
+  .hand-choose .hand-files { max-height: 236px; }
+}
 .hand-choose .copy-row input { font: inherit; }
 .hand-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }

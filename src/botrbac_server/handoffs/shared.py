@@ -1559,11 +1559,11 @@ class Shared:
         return out
 
     def _asked_of(self, record: List, side: str) -> int:
-        """How many tasks wait for this side to decide about a file."""
+        """How many tasks wait for this side: about a file, or because one got nowhere."""
         held = ListTasks(self, self._space(record, None)).on_hold()
         raws = read_many(self.store, [(self._work_key(record, one), None) for one in held])
         works = [self._open_work(record, one, raw) for one, raw in zip(held, raws, strict=True)]
-        return len([work for work in works if side in work["asked"].values()])
+        return len([w for w in works if side in w["asked"].values() or w["stuck"] == side])
 
     def lists_for(self, email: str) -> list[dict[str, Any]]:
         """Each pairing that has a set-up, for the pages, the Inbox and a copy of the data."""

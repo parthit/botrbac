@@ -22,6 +22,7 @@ from botrbac_cli.handoffs import report
 from ..auth import current_actor
 from ..bridge.common import MailboxError
 from ..drive_client import FOLDER_MIME, SHORTCUT_MIME
+from ..handoffs.free import ISOLATED, NOT_ISOLATED
 from ..humanize import human_size, parse_ts, when
 from ..limits import Limit, more_text
 from ..scope import clean_search_text
@@ -34,6 +35,7 @@ HOME = "/handoffs"
 FINAL = frozenset({"closed", "declined", "expired", "cancelled"})
 RUNNING = frozenset({"accepted", "working"})
 MOST_FILES = 20
+NEEDS_ANY = "needs Any assistant"
 BACKUPS = 3
 SHOWN_MESSAGES = 100
 LIST_FIELDS = "id,name,mimeType"
@@ -48,7 +50,8 @@ HOURS = (
 MAY = (("", "Don’t send"), ("read", "Read"), ("edit", "Edit"))
 LIMITS = (("reads", "Reads"), ("changes", "Changes"), ("messages", "Messages"))
 # What a handoff's page has beside the handoff itself, before there is any of it.
-NO_TALK = {"digest": "", "talk": (), "older": 0, "takers": (), "every": False, "no_drive": False}
+NO_TALK = {"digest": "", "talk": (), "older": 0, "takers": (), "every": False, "no_drive": False,
+           "tell_it": ""}  # fmt: skip
 PAUSED = {
     "limit": "Paused: a limit is used up.",
     "time": "Paused: the time is over.",
@@ -65,19 +68,31 @@ def _one(form: Mapping[str, str]) -> tuple[Any, ...]:
     return (form.get("id") or "",)
 
 
+def _place(form: Mapping[str, str]) -> tuple[str, bool]:
+    """Where this person's side may run, and whether they ticked the note about it. A form
+    that says nothing is the stricter one."""
+    return form.get("where") or ISOLATED, form.get("warned") == "on"
+
+
 # What a button does: what the page says after it, the service's method, and the values that
 # method takes from the form. Nothing else can be called.
 ACTS: dict[str, tuple[str, str, Callable[[Mapping[str, str]], tuple[Any, ...]]]] = {
     "accept": (
         "Accepted.",
         "accept",
-        lambda form: (number(form, "turn") or 0, form.get("grant") or ""),
+        lambda form: (
+            number(form, "turn") or 0,
+            form.get("grant") or "",
+            # No choice on the page: what this person set for the pairing counts.
+            form.get("mode") or None,
+            *_place(form),
+        ),
     ),
     "decline": ("Declined.", "decline", _nothing),
     "stop": ("Stopped.", "stop", _nothing),
     "close": ("Done.", "close", _nothing),
     "again": ("Sent back.", "send_back", lambda form: (form.get("note") or "",)),
-    "free": ("Saved.", "set_free", lambda _form: (True,)),
+    "free": ("Saved.", "set_free", lambda form: (True, *_place(form))),
     "ask": ("Saved.", "set_free", lambda _form: (False,)),
     "more": ("It goes on.", "allow_more", _nothing),
     "extend": ("The end was moved.", "extend", lambda form: (number(form, "hours") or 0,)),
@@ -102,7 +117,8 @@ ACTS: dict[str, tuple[str, str, Callable[[Mapping[str, str]], tuple[Any, ...]]]]
 # And the fields each of them may come with, beside the ones every form has.
 EVERY_FORM = frozenset({"csrf", "action", "next"})
 TAKES: dict[str, frozenset[str]] = {
-    "accept": frozenset({"turn", "grant"}),
+    "accept": frozenset({"turn", "grant", "mode", "where", "warned"}),
+    "free": frozenset({"where", "warned"}),
     "again": frozenset({"note"}),
     "extend": frozenset({"hours"}),
     "answer": frozenset({"id", "text"}),
@@ -296,6 +312,8 @@ def draft_form(form: Mapping[str, str]) -> dict[str, Any]:
         "mode": {"": None, "free": "free"}.get(form.get("mode") or "", "ask")
         if "mode" in form
         else "ask",
+        "where": _place(form)[0],
+        "warned": _place(form)[1],
         "assistant": (form.get("assistant") or "").strip() or None,
     }
 
@@ -311,6 +329,7 @@ def as_form(view: Mapping[str, Any]) -> dict[str, str]:
         "hours": str(round(view["lasts"] / 3600)),
         "accept_hours": str(round(view["accept_within"] / 3600)),
         "mode": "free" if view["wants_free"] else "ask" if view["chose_mode"] else "",
+        "where": view["wants_where"],
         "assistant": str(view["from"].get("assistant") or ""),
     }
     form |= {f"backup{n}": one["email"] for n, one in enumerate(view["backups"], 1)}
@@ -353,7 +372,9 @@ def handoff_pages(kit: Kit) -> HandoffPages:
     def pick(grant: Any) -> dict[str, Any]:
         """An assistant to choose, and what choosing it does."""
         turns_on = "" if ctx.handoffs.is_on(grant.id) else "turns on Handoffs"
-        return {"id": grant.id, "name": grant.client_name, "turns_on": turns_on}
+        # One that is connected by signing in never runs isolated.
+        says = ", ".join(one for one in (turns_on, NEEDS_ANY) if one)
+        return {"id": grant.id, "name": grant.client_name, "turns_on": turns_on, "says": says}
 
     def takers(email: str, view: Mapping[str, Any]) -> list[dict[str, Any]]:
         """Which of this person's assistants can take it, and why another cannot."""
@@ -365,6 +386,14 @@ def handoff_pages(kit: Kit) -> HandoffPages:
                 out.append({**pick(grant), "why": why})
         # The first one is chosen as the page opens: one that needs nothing turned on.
         return sorted(out, key=lambda one: bool(one["turns_on"]))
+
+    def hears(email: str, grant: str) -> bool:
+        """Whether this assistant listens for handoffs, so that it starts by itself."""
+        if ctx.events is None:
+            return False
+        rows = [one for one in ctx.events.subscriptions(email) if one["grant"] == grant]
+        rows += ctx.events.polls(email, [grant]).get(grant, [])
+        return any(one["event"] == "handoff.offered" and one.get("working", True) for one in rows)
 
     def files_for(form: Mapping[str, str], q: str) -> tuple[list[dict[str, Any]], str]:
         """What the form lists: the chosen ones first, then what was searched for, or else
@@ -432,6 +461,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             hours=HOURS,
             may=MAY,
             limits=LIMITS,
+            warning=NOT_ISOLATED,
             backups=range(1, BACKUPS + 1),
             **await blocking(load),
         )
@@ -513,6 +543,10 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             page["takers"] = takers(email, view)
             # An assistant works only while its person's Drive is connected.
             page["no_drive"] = view["kind"] == "files" and not ctx.drive_connected()
+        if view["state"] == "accepted" and view["kind"] == "files":
+            grant = view["to"].get("assistant")  # of this person's own assistant only
+            if grant and not hears(email, grant):
+                page["tell_it"] = f"Work on the handoff “{view['title']}” in Bot RBAC."
         limits = ctx.limits_of(email) if view.get("paused") == "limit" and ctx.limits else {}
         return {"h": view, "row": handoff_row(view, limits), **page}
 
@@ -540,7 +574,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             human_size=human_size,
             links=links,
             # A free run moves by itself; the rest waits for a person.
-            live=0 if view["state"] in (*FINAL, "draft") else 5 if view["mode"] == "free" else 15,
+            live=0 if view["state"] in (*FINAL, "draft") else 5 if view["free"]["on"] else 15,
             **page,
         )
         if links:
@@ -575,17 +609,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
         links = view.pop("invite_links", None)
         if not links:
             return action_done(request, "ok", "Sent.", at(one))
-        page = {
-            "h": view,
-            "row": handoff_row(view, {}),
-            "digest": "",
-            "talk": [],
-            "older": 0,
-            "takers": [],
-            "every": False,
-            "no_drive": False,
-        }
-        return shown(request, page, links)
+        return shown(request, {**NO_TALK, "h": view, "row": handoff_row(view, {})}, links)
 
     async def act(request: Request, form: dict[str, str]) -> Response:
         one = str(request.path_params["handoff_id"])
@@ -692,6 +716,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
                 numbers,
                 form.get("send") == "on",
                 form.get("out") == "on",
+                *_place(form),
             )
         except MailboxError as exc:
             field = str(exc.details.get("field") or "")

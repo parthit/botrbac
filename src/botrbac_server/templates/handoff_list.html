@@ -42,10 +42,21 @@
   <div class="actions">{% if not gone %}{{ act(path ~ "/act", "Add", t.title, {"action": "file_yes", "task": t.task_id}, "primary") }} {% endif %}{{ act(path ~ "/act", "Deny", t.title, {"action": "file_no", "task": t.task_id}) }}</div>
 </section>
 {% endfor %}
+{% for t in stuck %}
+<section class="card">
+  <h2>A task gets nowhere</h2>
+  <p dir="auto">{{ t.title }}</p>
+  <p class="muted">It was taken again and again, and nothing came of it.</p>
+  <div class="actions">{{ act(path ~ "/act", "Try again", t.title, {"action": "again", "task": t.task_id}, "primary") }} {{ act(path ~ "/act", "Cancel", t.title, {"action": "end", "task": t.task_id}) }}</div>
+</section>
+{% endfor %}
 {% for one in s.held %}
 <section class="card">
   <h2>Not sent yet</h2>
   {{ words("Your assistant’s " ~ one.kind, one.text) }}
+  {% for name, files in (("Files", one.files), ("Files it says it changed", one.changed)) if files %}<p class="muted small">{{ name }}: {% for file in files %}<bdi>{{ file.name or "one that is not in your Drive" }}</bdi>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endfor %}
+  {% if one.outcome == "failed" %}<p class="muted small">It says that it failed.</p>{% endif %}
+  {% if one.needs %}<p class="muted small">It waits for {{ one.needs | length }} other {{ "task" if one.needs | length == 1 else "tasks" }}.</p>{% endif %}
   {% if one.found %}<p class="warn">{{ secret }}</p>{% endif %}
   <div class="actions">{% if one.found %}{{ act(path ~ "/act", "Don’t send", "this " ~ one.kind, {"action": "held_drop", "id": one.id}, "primary") }} {{ act(path ~ "/act", "Send it as it is", "this " ~ one.kind, {"action": "held_send", "id": one.id}, "", "Send it with what looks like a key or a password?") }}{% else %}{{ act(path ~ "/act", "Send", "this " ~ one.kind, {"action": "held_send", "id": one.id}, "primary") }} {{ act(path ~ "/act", "Don’t send", "this " ~ one.kind, {"action": "held_drop", "id": one.id}) }}{% endif %}</div>
 </section>

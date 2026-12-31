@@ -17,14 +17,15 @@ Handing work to **another person**, **Run freely** and [a task list shared with 
 
 3. Open it under **Handoffs**, read what will leave, and choose **Send**.
 4. Maya picks one of her assistants and accepts.
-5. An app that takes [events](events.md) hears of it. With any other, Maya tells her assistant, in a new chat:
+5. An app that takes [events](events.md) hears of it. For any other, the page has a sentence for Maya to copy
+   and send to her assistant, in a new chat:
 
    ```text
-   Look at the handoff I accepted in Bot RBAC, do the task and return it.
+   Work on the handoff “Launch checklist” in Bot RBAC.
    ```
 
 6. Her assistant works, and she sends you the result.
-7. The page shows the answer of the [check](#proof). Choose **Accept result** or **Send back**.
+7. The page names the files that were changed and shows the answer of the [check](#proof). Choose **Accept result** or **Send back**.
 
 Without an assistant, start at **Handoffs → New handoff**.
 
