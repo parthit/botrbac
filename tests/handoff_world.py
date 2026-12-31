@@ -84,10 +84,10 @@ class Someone:
 
 
 class World:
-    def __init__(self, world: Any, store: Any, oauth: Any) -> None:
+    def __init__(self, world: Any, store: Any, oauth: Any, **settings: Any) -> None:
         self.drive = world
         world.add(BESIDE, "beside.txt", "text/plain", ["proj"], b"beside quartz", owner=OWNER_EMAIL)
-        self.app = _app(world, store, oauth)
+        self.app = _app(world, store, oauth, settings=settings)
         self.book = self.app.state.handoffs
         self.store = self.book.store
         self.told: list[tuple[str, str]] = []
@@ -162,7 +162,7 @@ class World:
         for email in (OWNER_EMAIL, EVE):
             token = current_actor.set(email)
             try:
-                self.book.free.set_pairing(email, self.link, True)
+                self.book.free.set_pairing(email, self.link, True, where="any", warned=True)
             finally:
                 current_actor.reset(token)
 

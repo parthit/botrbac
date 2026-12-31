@@ -32,7 +32,9 @@ from .records import (
     DECLINED,
     DRAFT,
     FINAL,
+    ISOLATED,
     MAX_TITLE,
+    NOT_ISOLATED,
     OFFERED,
     RECEIVER,
     RETURNED,
@@ -45,6 +47,7 @@ from .records import (
     move,
     not_found,
     own,
+    place,
     stands,
     view,
 )
@@ -58,7 +61,6 @@ MAX_PARTS = (bundle.MAX_BYTES + PIECE - 1) // PIECE
 BOX = len(PREFIX) + 4 * ((32 + 12 + 64 + PIECE + 16 + 2) // 3)
 MAX_BOX_TEXT = 20_000
 MAX_FOUND = 100
-ISOLATED, NOT_ISOLATED = "isolated", "not isolated"
 # What has to hold on the other computer before anyone reads "isolated".
 CHECKS = ("sandbox", "role", "network_limited")
 
@@ -162,7 +164,9 @@ class Code:
         """The handoff for the computer on one side, in plain text. What waits for a person
         is only named, with where they find it."""
         service = self._service
-        out = view(record, side, mode=service.mode(record), used_text=service._used(record))
+        seen, used = service.seen(record, side), service._used(record)
+        out = view(record, side, mode=seen["mode"], now=service._now(), used_text=used)
+        out["free"] = seen["free"]
         out["ends_at"] = record["ends_at"]  # as a time in seconds, the way it is sent
         result, held = record["result"], [h for h in record["held"] if h["by"] == side]
         # A question of this side to send, or one of the other side to answer.
@@ -536,7 +540,8 @@ class Code:
 
     def where(self, computer: "Agent", said: dict[str, Any]) -> dict[str, Any]:
         """Where the other side's agent runs, as `botrbac` on that computer says after it
-        started it. "isolated" only when it says so and every check held."""
+        started it. "isolated" only when it says so and every check held. It counts for two
+        minutes, so the computer says it again while the run lasts."""
         record, side = self._find(computer, said.get("id"))
         checks = said.get("checks")
         if type(said.get("isolated")) is not bool or not isinstance(checks, dict):
@@ -544,14 +549,20 @@ class Code:
         if side != "to":
             raise not_found()
         held = {name: checks.get(name) is True for name in CHECKS}
-        place = ISOLATED if said["isolated"] and all(held.values()) else NOT_ISOLATED
+        runs = ISOLATED if said["isolated"] and all(held.values()) else NOT_ISOLATED
+        now, news = self._service._now(), False
 
-        def edit(found: Record) -> None:
+        def edit(found: Record) -> bool:
+            nonlocal news
             self._service._must_run(found)
-            found["where"], found["where_checks"] = place, held
+            before = (place(found, now), found["where_checks"])
+            news = before != (runs, held)
+            found.update(where=runs, where_checks=held, where_at=int(now))
+            return news or runs == ISOLATED
 
         record = self.book.change(record["id"], edit)
-        self._service._row(record, "handoff_where", state=place)
+        if news:
+            self._service._row(record, "handoff_where", state=runs)
         return self.shown(record, side)
 
     # ---- talking -------------------------------------------------------------------------
@@ -571,7 +582,7 @@ class Code:
         box = sealed_text(said.get("box"))
         record = self._service._stands(record)
         self._service._must_run(record)
-        if not self._service._direct(record):
+        if not self._service._direct(record, side):
             raise HandoffError(
                 "permission_denied",
                 "It is sealed, so nobody here can read a message before it goes. Messages work "
@@ -671,7 +682,7 @@ class Code:
             text = sealed_text(said.get("box"))
         elif "box" in said or not isinstance(text, str):
             raise invalid("Write the note as plain text.")
-        if service._direct(record):
+        if service._direct(record, "from"):
             service.message(computer, record["id"], "again", text)
             return self.show(computer, record["id"])
         record = service._stands(record)
@@ -698,7 +709,7 @@ class Code:
             checked = {"answer": Report.answer_in(proof)}
         elif proof:
             checked = Report.from_dict(proof).as_dict()
-        who = SENDING_AGENT if self._service._direct(record) else SENDER
+        who = SENDING_AGENT if self._service._direct(record, "from") else SENDER
         return self.shown(self._service._close(record["id"], who, checked), "from")
 
 

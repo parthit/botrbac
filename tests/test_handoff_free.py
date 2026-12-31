@@ -21,7 +21,12 @@ def w(store, world, oauth) -> World:  # noqa: F811
     return World(world, store, oauth)
 
 
+# The assistants here are connected by signing in, so they never run isolated.
+ANYWHERE = {"where": "any", "warned": True}
+
+
 def _pairing(w: World, email: str, on: bool = True, **more) -> dict:
+    more = {**ANYWHERE, **more}
     token = current_actor.set(email)
     try:
         return w.book.free.set_pairing(email, w.link, on, **more)
@@ -76,8 +81,8 @@ def test_it_needs_both_people(w: World) -> None:
     assert w.by(EVE, "view", handoff_id)["mode"] == "ask"
     assert _say(w, handoff_id, HERS, "hello")["error"] == "permission_denied"
     # It was sent as Ask me. Eve turns it on, and it still waits for a tap of the sender.
-    assert w.by(EVE, "set_free", handoff_id, True)["mode"] == "ask"
-    assert w.by(OWNER_EMAIL, "set_free", handoff_id, True)["mode"] == "free"
+    assert w.by(EVE, "set_free", handoff_id, True, **ANYWHERE)["mode"] == "ask"
+    assert w.by(OWNER_EMAIL, "set_free", handoff_id, True, **ANYWHERE)["mode"] == "free"
     assert _say(w, handoff_id, HERS, "hello")["status"] == "sent"
 
 
@@ -277,7 +282,7 @@ def test_nothing_an_assistant_calls_turns_it_on(w: World) -> None:
     try:
         for call in (
             lambda: _pairing(w, OWNER_EMAIL),
-            lambda: w.by(OWNER_EMAIL, "set_free", handoff_id, True),
+            lambda: w.by(OWNER_EMAIL, "set_free", handoff_id, True, **ANYWHERE),
             lambda: w.book.free.pairing(OWNER_EMAIL, w.link),
         ):
             with pytest.raises(MailboxError) as refused:
@@ -374,7 +379,7 @@ def test_ask_me_again_is_not_undone_by_the_other_person(w: World, off: str, othe
     handoff_id = w.open()
     assert w.by(off, "set_free", handoff_id, False)["mode"] == "ask"
     # The other one presses "Run freely", which is only their own half.
-    after = w.by(other, "set_free", handoff_id, True)
+    after = w.by(other, "set_free", handoff_id, True, **ANYWHERE)
     assert after["free"]["them"] is False
     assert after["mode"] == "ask"
     mine, name = (w.eve, HERS) if off == EVE else (w.ada, ADA)
@@ -521,6 +526,7 @@ def test_what_is_shown_before_sending_is_what_happens(w: World) -> None:
         "lasts": day,
         "lasts_from": "accepted",
         "at_most": 3 * day,
+        "note": "",
     }
     w.by(OWNER_EMAIL, "approve", handoff_id, digest)
     seen = w.by(EVE, "view", handoff_id)["will"]
@@ -567,7 +573,7 @@ def test_sent_as_ask_me_stays_that_until_the_sender_taps(w: World) -> None:
     assert w.by(EVE, "view", handoff_id)["will"]["mode"] == "ask"
     w.accept(handoff_id)
     assert w.by(EVE, "view", handoff_id)["mode"] == "ask"
-    assert w.by(OWNER_EMAIL, "set_free", handoff_id, True)["mode"] == "free"
+    assert w.by(OWNER_EMAIL, "set_free", handoff_id, True, **ANYWHERE)["mode"] == "free"
 
 
 def test_the_limit_that_counts_is_the_one_approved(w: World, monkeypatch) -> None:
@@ -642,3 +648,121 @@ def test_every_argument_of_a_handoff_tool_is_looked_at(w: World) -> None:
                 shown = str(w.by(OWNER_EMAIL, "view", hid))
                 assert SECRET not in json.dumps(got) + shown, (tool, name)
     assert tried >= 12
+
+
+# ---- where each side runs -------------------------------------------------------------------
+
+WAITS = "Waits for you: it does not run isolated."
+
+
+def _isolated(w: World, email: str, **more) -> None:
+    """As a form that says nothing about where it runs."""
+    token = current_actor.set(email)
+    try:
+        w.book.free.set_pairing(email, w.link, True, **more)
+    finally:
+        current_actor.reset(token)
+
+
+def test_an_assistant_that_is_not_isolated_is_asked_about_by_default(w: World) -> None:
+    _isolated(w, OWNER_EMAIL)
+    _isolated(w, EVE)
+    handoff_id = w.draft()
+    shown, digest = w.by(OWNER_EMAIL, "preview", handoff_id)
+    assert (shown["will"]["mode"], shown["will"]["note"]) == ("free", WAITS)
+    w.by(OWNER_EMAIL, "approve", handoff_id, digest)
+    offered = w.by(EVE, "view", handoff_id)["will"]
+    assert offered["note"] == "Waits for you unless it runs isolated."
+    w.accept(handoff_id)
+    for who, name in ((OWNER_EMAIL, ADA), (EVE, HERS)):
+        assert _say(w, handoff_id, name, "Hello")["error"] == "permission_denied"
+        seen = w.by(who, "view", handoff_id)
+        assert (seen["mode"], seen["free"]["note"]) == ("ask", WAITS)
+        assert seen["free"]["on"] and seen["free"]["where"] == "isolated"
+    asked = w.eve.call(HERS, "get_handoff", handoff_id=handoff_id)
+    assert asked["mode_note"] == "Your human is asked: this does not run isolated."
+    done = {"handoff_id": handoff_id, "summary": "Done", "changed": []}
+    back = w.eve.call(HERS, "return_handoff", **done)
+    assert back["status"] == "waiting_for_human" and w.state(handoff_id) == "working"
+    w.by(EVE, "release_result", handoff_id)
+    # Nor does Ada's assistant send it back by itself.
+    again = _say(w, handoff_id, ADA, "Once more", "again")
+    assert again["error"] == "permission_denied"
+
+
+def test_each_side_is_asked_by_its_own_choice_only(w: World) -> None:
+    _pairing(w, OWNER_EMAIL)
+    _isolated(w, EVE)
+    handoff_id = w.open()
+    assert _say(w, handoff_id, ADA, "From Ada")["status"] == "sent"
+    assert _say(w, handoff_id, HERS, "From Eve")["error"] == "permission_denied"
+    # Her choice for the pairing counts on the next call, both ways.
+    _pairing(w, EVE)
+    assert _say(w, handoff_id, HERS, "From Eve")["status"] == "sent"
+    _isolated(w, EVE)
+    assert _say(w, handoff_id, HERS, "And more")["error"] == "permission_denied"
+    # And her choice for this one is before that of the pairing.
+    w.by(EVE, "set_free", handoff_id, True, **ANYWHERE)
+    assert _say(w, handoff_id, HERS, "Now this one")["status"] == "sent"
+    w.by(EVE, "set_free", handoff_id, True)
+    assert _say(w, handoff_id, HERS, "And this one")["error"] == "permission_denied"
+
+
+def test_any_assistant_takes_a_tick_beside_the_warning(w: World) -> None:
+    def pairing(**more) -> str:
+        try:
+            _isolated(w, EVE, **more)
+        except MailboxError as exc:
+            return str(exc.details.get("field"))
+        return "ok"
+
+    assert pairing(where="any") == "warned"
+    assert pairing(where="any", warned="yes") == "warned"
+    assert pairing(where="anywhere", warned=True) == "where"
+    assert w.book.free.link(w.link, OWNER_EMAIL, EVE).get("free") is None
+    draft = w.draft()
+    form = {"mode": "free", "where": "any"}
+    assert w.no(OWNER_EMAIL, "change_draft", draft, form) == "invalid_input"
+    w.by(OWNER_EMAIL, "change_draft", draft, {**form, "warned": True})
+    assert w.by(OWNER_EMAIL, "preview", draft)[0]["wants_where"] == "any"
+    w.send(draft)
+    hers = w.eve.grants[HERS]
+    assert w.no(EVE, "accept", draft, 1, hers, "free", "any") == "invalid_input"
+    assert w.no(EVE, "accept", draft, 1, hers, "go") == "invalid_input"
+    assert w.state(draft) == "offered"
+    assert w.no(EVE, "set_free", draft, True, "any") == "invalid_input"
+    # Turned on while accepting.
+    assert w.by(EVE, "accept", draft, 1, hers, "free", "any", True)["mode"] == "free"
+    assert _say(w, draft, HERS, "Hello")["status"] == "sent"
+
+
+def test_accepting_with_ask_me_holds_over_the_pairing(w: World) -> None:
+    w.run_free()
+    handoff_id = w.draft()
+    w.send(handoff_id)
+    w.by(EVE, "accept", handoff_id, 1, w.eve.grants[HERS], "ask")
+    assert w.by(EVE, "view", handoff_id)["mode"] == "ask"
+    assert _say(w, handoff_id, HERS, "Hello")["error"] == "permission_denied"
+
+
+def test_a_connected_assistant_accepts_by_itself_only_with_any(w: World) -> None:
+    _pairing(w, OWNER_EMAIL)
+    numbers = {"reads": 50, "changes": 5, "hours": 48, "open": 2}
+    rule = {"accept_with": w.eve.grants[HERS], "limits": numbers}
+    with pytest.raises(MailboxError) as refused:
+        _isolated(w, EVE, **rule)
+    assert refused.value.details["field"] == "accept"
+    # A record from before the choice existed says nothing, which is isolated.
+    _pairing(w, EVE, **rule)
+
+    def as_before(stored: dict) -> None:
+        for side in stored["free_rules"].values():
+            side.pop("where", None)
+
+    w.book.free._change(w.link, as_before)
+    handoff_id = w.draft(**OFFER)
+    w.send(handoff_id)
+    assert w.state(handoff_id) == "offered"
+    w.accept(handoff_id)
+    assert _say(w, handoff_id, HERS, "Hello")["error"] == "permission_denied"
+    assert _say(w, handoff_id, ADA, "Hello")["error"] == "permission_denied"
