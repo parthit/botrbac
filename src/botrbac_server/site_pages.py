@@ -243,9 +243,9 @@ FAQ_ITEMS: list[FaqItem] = [
     FaqItem(
         "Can Bot RBAC’s server read my files?",
         "It can read what a service opens to it: in Google Drive the files you picked, in Notion "
-        "the pages you shared, in OneDrive, Gmail, Outlook, the calendars and X (no direct messages) the whole account. "
-        "It has the key to what it stores encrypted. Only sealed handoffs are closed to it. The "
-        "guide Exactly what Bot RBAC can read has a table.",
+        "the pages you shared, in OneDrive, Gmail, Outlook and the calendars the whole account, in "
+        "X all but direct messages. It has the key to what it stores encrypted, except sealed "
+        "handoffs. The guide Exactly what Bot RBAC can read has a table.",
         "server-read",
     ),
     FaqItem(
