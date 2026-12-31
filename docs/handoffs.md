@@ -224,6 +224,14 @@ end time came, you were unpaired (also when it began with an invite link), eithe
 the sender's Google Drive was disconnected. A file that you move out of what you allowed, put in the
 trash or take off your list closes at once as well.
 
+## How long it is kept
+
+A handoff ends at most 30 days after it was written. All that is kept of it goes 60 days after it was written, the messages with
+the next daily clean-up. Code and new files that came with it go as soon as it is over. An invite link lasts 7 days. The lines in Activity stay
+as long as Activity's others.
+
+A shared task list goes 30 days after it ended, when a new one starts or when you end the pairing. What each of you chose for it stays until you end the pairing.
+
 ## Keys and passwords
 
 Anything written for another person is checked for keys and passwords first. If something looks like

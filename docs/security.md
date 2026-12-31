@@ -142,7 +142,8 @@ allowed list, so Bot RBAC's list is the only limit there.
   each, not encrypted. Finished or not, a task goes once nobody changed it for 30 days, unless an unfinished task
   still needs it ([tasks.md](tasks.md)).
 - Handoffs (Experimental between people): the title, brief, file names, messages, questions and result, **encrypted**, and who it is from and to. Code that
-  is handed over is **encrypted** too; sealed code is closed to the server. Gone 60 days after the last change
+  is handed over is **encrypted** too; sealed code is closed to the server. All of it goes 60 days after it was written, the messages
+  with the next daily clean-up; code and new files go as soon as it is over
   ([handoffs.md](handoffs.md)).
 - A task list shared with another person (Experimental): the tasks, notes, results, both people's folder and limits, and what each
   task opened, **encrypted**. Our server can open it. Gone when you end the pairing, when a new list starts or 30 days after it ended
