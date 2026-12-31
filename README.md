@@ -97,7 +97,7 @@ account.
   maintainer. [Run your own copy](#run-your-own-copy)
   if you'd rather hold that token yourself.
 - **Only Drive has that first wall.** Notion limits the server to the pages you share on Notion's own
-  screen. OneDrive (personal accounts), X, Gmail, Google Calendar and Outlook give the server the whole account, so
+  screen. OneDrive (personal accounts), X, Gmail, Google Calendar and Outlook give the server the whole account (X without direct messages), so
   there Bot RBAC's list is the only check. See [docs/notion.md](docs/notion.md), [docs/onedrive.md](docs/onedrive.md),
   [docs/twitter.md](docs/twitter.md), [docs/gmail.md](docs/gmail.md),
   [docs/google-calendar.md](docs/google-calendar.md) and [docs/outlook.md](docs/outlook.md).
@@ -223,7 +223,7 @@ Extras, all built on the same check.
 | [Vault](docs/vault.md), [Keys](docs/keys.md) | Stored values an assistant reads by asking; API keys it uses and never sees | Experimental |
 | [Mailbox and plans](docs/mailbox.md#mailbox) | Your own assistants message each other | Experimental |
 | [Handoffs](docs/handoffs.md) | Give one task to another assistant or person, with its files, limits and end, and see what changed. Or share a task list with one person | Experimental |
-| [Events](docs/events.md) | An agent waits for your approval, a message or a task, and goes on by itself | Experimental |
+| [Events](docs/events.md) | An app that speaks MCP Events waits for your approval, a message or a task, and goes on by itself | Experimental |
 | [Shared tasks](docs/tasks.md) | A task list your assistants share: one holds a task, and another takes over if it stops | Experimental |
 | [Alarms and watches](docs/alarms.md) | An assistant is told at a time, or when a file or mailbox changes | Experimental |
 | [Limits](docs/limits.md) | An assistant or a person uses only so much, then stops or asks you | Experimental |

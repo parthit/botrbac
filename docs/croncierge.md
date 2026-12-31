@@ -22,6 +22,10 @@ Put it behind the gateway:
 botrbac servers add --template croncierge
 ```
 
+Before you put a role on the computer: an agent with nothing but one of the two Croncierge templates has no file or shell tools
+where the [hook](terminal-reference.md#an-agents-own-tools-hooks) is installed. If it needs them, add the template's patterns to its usual
+role instead.
+
 On the website, open **Terminal → Tool roles → New tool role**, pick a template, tick this computer under **Use on** and
 save. Then:
 
@@ -63,9 +67,6 @@ entry out, or it goes around the role.
 Neither can post, create tasks, delete a board or add a clock. To allow more, add a pattern, such as
 `croncierge/post`, `croncierge/create_task` or `event/croncierge/pings`. Avoid `croncierge/*`: it includes the
 tools that delete. Both name the server `croncierge`; under another name, change the patterns too.
-
-An agent with nothing but one of these roles has no file or shell tools where the
-[hook](terminal-reference.md#an-agents-own-tools-hooks) is installed. Add the patterns to its usual role instead.
 
 ## Names
 

@@ -2012,6 +2012,7 @@ def build_app(
             handoffs.emit = events.emit
             handoffs.on_waiting = events.runner.watch
             events.runner.register(handoffs)
+            events.runner.daily.append(handoffs.forget_old)
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
         assert settings.google_oauth_client_id is not None
@@ -2219,6 +2220,9 @@ def build_app(
         if events is not None:
             jobs["due"] = events.runner.tick
             routes.append(tick_route(cron_secret, events.runner.tick))
+        elif handoffs is not None:
+            # With events on, the first tick of a day does this (events/due.py).
+            jobs["old_handoffs"] = handoffs.forget_old
         routes.append(sweep_route(cron_secret, jobs, note=metrics.record_job))
     metrics_token = usable_metrics_token(
         settings.metrics_token.get_secret_value() if settings.metrics_token else None

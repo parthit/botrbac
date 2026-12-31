@@ -36,10 +36,13 @@ from ..events import EVERYONE
 from ..external import GUEST_WRITES_PER_HOUR, SharedAccessError, acting_as, normalize_email
 from ..jsontext import json_object
 from ..limits import (
+    ASK,
     BYTES,
     CHANGES,
+    COUNTED,
     MESSAGES,
     READS,
+    STOP,
     LimitError,
     Limits,
     Meter,
@@ -52,9 +55,9 @@ from ..limits import (
 from ..limits import used_text as limit_used_text
 from ..scope import ForbiddenError, InvalidInputError, validate_drive_id
 from ..store import read_many
-from ..store.change import KeepsChangingError, change_key
+from ..store.change import TRIES, KeepsChangingError, change_key
 from ..tasks import WORKED, Member, Task, TaskError, TaskList, Tasks, What, is_task_id, quote
-from ..untrusted import wrap
+from ..untrusted import quoted, wrap
 from . import proof, talk
 from .guard import Opening
 from .records import (
@@ -88,7 +91,13 @@ MAX_ASSISTANTS = 20
 PARTS = ("handoffs", "tasks")
 MAX_EDITS = 200
 MAX_NAMED = 2000
+# How often a task is claimed with no file opened, before a person has to say that it goes on.
+IN_VAIN = 5
 SIDES = ("a", "b")
+# What an assistant gives to a task tool: the words that are written down, and what stays
+# here, because it only says which task and which claim.
+_WORDS = ("title", "detail", "note", "result")
+_NOT_SENT = ("task_id", "claim")
 
 List = dict[str, Any]
 
@@ -177,7 +186,7 @@ class ListSpace:
         side, name = self.record["members"].get(member.id), one_line(member.name, 100)
         if side is None or side == self.mine:
             return name
-        return f"{name} ({self.record['sides'][side]['email']})"
+        return f"{quoted(name)} ({self.record['sides'][side]['email']})"
 
     def show_text(self, text: str, by: Member, title: bool = False) -> str:
         if self.agent is None:
@@ -196,8 +205,15 @@ class ListSpace:
         for side in SIDES:
             one = self.record["sides"][side]
             for grant in one["grants"]:
-                if to in (EVERYONE, grant):
-                    emit(one["email"], name, task_id, to=grant, once=f"{once}:{grant}")
+                if to in (EVERYONE, grant) and self._shared._may_work(one["email"], grant):
+                    emit(
+                        one["email"],
+                        name,
+                        task_id,
+                        to=grant,
+                        once=f"{once}:{grant}",
+                        with_person=True,
+                    )
 
     def waiting(self) -> None:
         if self._shared.service.on_waiting is not None:
@@ -206,8 +222,8 @@ class ListSpace:
 
 
 class ListTasks(TaskList):
-    """The task tools on a shared list. What is written counts as a message, and passes the
-    secrets check and the loop check first."""
+    """The task tools on a shared list. Each step counts as a message, and passes the secrets
+    check and the loop check first."""
 
     space: ListSpace
 
@@ -216,29 +232,30 @@ class ListTasks(TaskList):
         self.shared = shared
         # The person read it and let it go (`Shared.send_held`).
         self.checked = checked
+        # A task that comes back is told to everyone, though nothing was done on it.
+        self.announce = False
 
     def _said(
-        self,
-        what: str,
-        texts: dict[str, str | None],
-        args: dict[str, Any],
-        act: Callable[..., dict[str, Any]],
+        self, what: str, args: dict[str, Any], act: Callable[..., dict[str, Any]]
     ) -> dict[str, Any]:
-        """`act` with its text checked, counted and written down. Without a text it is only
-        a renewal or a release."""
-        said = {k: v for k, v in texts.items() if isinstance(v, str) and v.strip()}
-        if not said:
-            return act(**args)
+        """`act` with all that the assistant gave for it checked, counted and written down.
+        Every argument goes through here, so that a new one is looked at too."""
+        args = talk.seen(args)
+        said = [args[k] for k in _WORDS if isinstance(args.get(k), str) and args[k]]
+        if what == "update" and not said:
+            return act(**args)  # it only keeps the task
         self.space.allow("create" if what == "add" else "claim")
-        found = [] if self.checked else talk.secrets_in(**said)
+        crosses = {k: v for k, v in args.items() if k not in _NOT_SENT}
+        found = [] if self.checked else talk.secrets_in(**crosses)
         if found:
             return self.shared.hold(self.space, what, args, found)
-        text = "\n\n".join(said.values())
+        text = "\n\n".join(said)
 
         def step() -> dict[str, Any]:
             n = self.shared.step(self.space.record, text, loop=what != "finish")
             out = act(**args)
-            self.shared.write_down(self.space, n, what, text)
+            if text:
+                self.shared.write_down(self.space, n, what, text)
             return out
 
         return self.shared.spend(self.space.record, MESSAGES, len(text.encode()), step)
@@ -256,7 +273,7 @@ class ListTasks(TaskList):
         return [one for one, row in self._rows().items() if row["state"] == "held"]
 
     def _row(self, action: str) -> None:
-        self.shared.row(self.space.record, action, assistant=self.space.caller().name)
+        self.shared.row(self.space.record, action, agent=self.space.caller())
 
     def add(
         self,
@@ -267,7 +284,7 @@ class ListTasks(TaskList):
     ) -> dict[str, Any]:
         args: dict[str, Any] = {"title": title, "detail": detail, "needs": needs, "files": files}
         try:
-            out = self._said("add", {"title": title, "detail": detail}, args, super().add)
+            out = self._said("add", args, super().add)
         except TaskError as exc:
             if exc.code == "tasks_full":
                 self.shared.full(self.space.record, True)
@@ -288,8 +305,12 @@ class ListTasks(TaskList):
         return out
 
     def claim(self, task_id: str) -> dict[str, Any]:
-        view = super().claim(task_id)
+        self.space.allow("claim")
+        self.shared.no_more_in_vain(self, task_id)
+        act = super().claim
+        view = self.shared.spend(self.space.record, MESSAGES, 0, lambda: act(task_id))
         self.shared.started(self.space, view)
+        self.shared.tick(self.space.record)
         self._row("handoff_list_claimed")
         if view["files"]:
             view["access"] = self.shared.access(self.space, view["task_id"], view["files"])
@@ -306,7 +327,10 @@ class ListTasks(TaskList):
     ) -> dict[str, Any]:
         args: dict[str, Any] = {"task_id": task_id, "claim": claim, "note": note}
         args.update(blocked=blocked, renew=renew)
-        return self._said("update", {"note": note}, args, super().update)
+        out = self._said("update", args, super().update)
+        if "task_id" in out and self.announce:
+            self.shared.came_to_something(self.space, task_id)
+        return out
 
     def finish(
         self,
@@ -316,10 +340,8 @@ class ListTasks(TaskList):
         outcome: str | None = None,
         changed: list[str] | None = None,
     ) -> dict[str, Any]:
-        if changed is not None and (
-            not isinstance(changed, list) or not all(isinstance(one, str) for one in changed)
-        ):
-            raise invalid("changed must be a list of file ids.")
+        task = self.load([task_id]).get(task_id) if is_task_id(task_id) else None
+        changed = talk.claimed(changed, task["files"] if task is not None else [])
         args = {"task_id": task_id, "claim": claim, "result": result, "outcome": outcome}
         act = super().finish
 
@@ -329,11 +351,36 @@ class ListTasks(TaskList):
             self._row("handoff_list_done")
             return out
 
-        return self._said("finish", {"result": result}, {**args, "changed": changed}, end)
+        return self._said("finish", {**args, "changed": changed}, end)
 
     def release(self, task_id: str, claim: str, note: str | None = None) -> dict[str, Any]:
         args = {"task_id": task_id, "claim": claim, "note": note}
-        return self._said("release", {"note": note}, args, super().release)
+        return self._said("release", args, super().release)
+
+    def let_go(self, member_id: str) -> None:
+        self.announce = True
+        super().let_go(member_id)
+
+    def _note(self, task: Task, text: str) -> None:
+        super()._note(task, text)
+        self.announce = self.announce or bool(text)
+
+    def _available(self, task_id: str, why: str) -> None:
+        """Nobody is woken for a claim that brought nothing, or two assistants could wake
+        each other for ever with one task."""
+        new = why in ("new", "ready", "kept")
+        if new or self.announce or self.shared.brought(self.space.record, task_id):
+            super()._available(task_id, why)
+
+    def hold(self, task_id: str) -> None:
+        """An open task waits for a person."""
+
+        def edit(task: Task) -> None:
+            if task["state"] != "open":
+                raise TaskError("task_not_open", f"That task is {task['state']}.")
+            task["state"] = "held"
+
+        self._index(self._change(task_id, edit))
 
 
 class Shared:
@@ -563,6 +610,12 @@ class Shared:
             "tasks_a_day": tasks_a_day,
         }
         self._make(link_id, side, email, them)
+        ran = self.get(link_id)
+        if ran is not None and ran["id"] and not ran["stopped"] and not self._runs(ran):
+            # Its time was over and nothing had said so yet. The other half ended with it.
+            self._end(link_id, "ended")
+        elif ran is not None and self._runs(ran):
+            self._tighten(ran, side, amounts)
         old: str | None = None
         before: dict[str, Any] = {}
         began = False
@@ -574,7 +627,7 @@ class Shared:
             if not self._runs(found):
                 # Whatever ran before is over for good: the next one is another list.
                 old, found["id"] = found["id"], None
-                if found["stopped"] or theirs["on"] and now >= theirs["ends_at"]:
+                if old or found["stopped"] or theirs["on"] and now >= theirs["ends_at"]:
                     theirs["on"] = None
             on = before["on"] if found["id"] else None
             found["sides"][side] = {**wanted, "on": on or _id("on")}
@@ -594,9 +647,8 @@ class Shared:
         if began:
             for name in SIDES:
                 self.limits.begin(self._subject(record, name), _limit(record["sides"][name]))
-        elif record["id"] and before["limits"] != amounts:
-            with acting_as(email):
-                self.limits.set(self._subject(record, side), **amounts)
+        elif record["id"]:
+            self._put_in_force(link_id, side)
         if record["id"]:
             self._let_go(record, set(before["grants"]) - set(chosen))
         if self.service.used is not None:
@@ -611,6 +663,44 @@ class Shared:
             self._space(record, None).waiting()
         return self.setup(email, link_id)
 
+    def _tighten(self, record: List, side: str, amounts: dict[str, Any]) -> None:
+        """Before a change is saved: whatever is lower in it counts already, so what is shown
+        is never lower than what counts, also when one of the two could not be saved."""
+        now, new = self.limits.look(self._subject(record, side)), _limit({"limits": amounts})
+        if now is None or now.limit is None:
+            return
+        lower: dict[str, Any] = {}
+        for kind in COUNTED:
+            both = [n for n in (now.limit.allowance(kind), new.allowance(kind)) if n is not None]
+            lower[kind] = min(both, default=None)
+        lower["at_limit"] = STOP if STOP in (now.limit.at_limit, new.at_limit) else ASK
+        self._set(record, side, lower)
+
+    def _put_in_force(self, link_id: str, side: str) -> None:
+        """The limit that counts is the one the set-up shows. Looked at again after it was
+        set, since another tab may have saved another one in between."""
+        shown: tuple[str, dict[str, Any]] | None = None
+        for _ in range(TRIES):
+            record = self.get(link_id)
+            if record is None or not self._runs(record):
+                return
+            now = (record["id"], record["sides"][side]["limits"])
+            if now == shown:
+                return
+            self._set(record, side, now[1])
+            shown = now
+        raise HandoffError("retry", "This kept changing. Look at the limits and save again.")
+
+    def _set(self, record: List, side: str, amounts: dict[str, Any]) -> None:
+        """This person's own limit, unless it is that already: a new one counts from nothing."""
+        subject = self._subject(record, side)
+        now = self.limits.look(subject)
+        limit = now.limit if now is not None else None
+        if limit is not None and limit.allowances == _limit({"limits": amounts}).allowances:
+            return
+        with acting_as(subject.email):
+            self.limits.set(subject, **amounts)
+
     @staticmethod
     def _fresh(link_id: str) -> dict[str, Any]:
         """What a list starts with."""
@@ -618,7 +708,8 @@ class Shared:
             "id": f"{link_id}:{secrets.token_urlsafe(12)}",
             "members": {},
             "paused": None,
-            "round": 0,
+            # How often each person let more tasks in, and on which day.
+            "more": {},
             "said": 0,
             "recent": [],
             "quiet": 0,
@@ -710,12 +801,14 @@ class Shared:
         found = [self._live(one) for one in self.box._user_link_ids(agent.email)]
         return [r for r in found if r is not None and self._is_on(r, agent)]
 
-    def _may_work(self, email: str, grant: str) -> bool:
-        """This connection stands, and its person left Shared tasks and Handoffs on for it."""
+    def _may_work(self, email: str, grant: str, holds: bool = False) -> bool:
+        """This connection stands, and its person left Shared tasks and Handoffs on for it.
+        `holds`: and it may work on tasks without asking."""
         found = self.service.connection(grant)
         if found is None or found[0] != email or found[3] is not None:
             return False
-        return all(found[2].get(part) is True for part in PARTS)
+        switches = (*PARTS, *(["tasks_claim"] if holds else []))
+        return all(found[2].get(one) is True for one in switches)
 
     @staticmethod
     def _is_on(record: List, agent: "Agent") -> bool:
@@ -825,28 +918,50 @@ class Shared:
                 with acting_as(email):
                     self.limits.allow_more(subject, limit.period)
 
+        day, count = self._today(record)
+
         def edit(found: List) -> None:
-            if found["paused"] is None:
+            if found["paused"] is None or side not in found["paused"]["sides"]:
                 return
+            # What one person lifts is theirs alone; the other's cap stays where it was.
+            if found["paused"]["why"] == "tasks" and count >= self._cap(found, side, day):
+                before = found["more"].get(side, [day, 0])
+                found["more"][side] = [day, before[1] + 1 if before[0] == day else 1]
             left = [s for s in found["paused"]["sides"] if s != side]
             if left:
                 found["paused"]["sides"] = left
                 return
-            if found["paused"]["why"] == "tasks":
-                found["round"] += 1
+            if found["paused"]["why"] == "loop":  # both said so
+                talk.begin_again(found)
             found["paused"] = None
-            talk.begin_again(found)
 
         self.row(self._change_live(record, edit), "handoff_list_more", only=side)
         return self.setup(email, link_id)
 
+    @staticmethod
+    def _today_key(record: List, day: int) -> str:
+        return f"rl:handoffs:tasks:{record['id']}:{day}"
+
+    def _today(self, record: List) -> tuple[int, int]:
+        """The day it is, and how many tasks were added on it."""
+        day = int(self.service.clock() // DAY)
+        return day, int(self.store.get(self._today_key(record, day)) or 0)
+
+    @staticmethod
+    def _cap(record: List, side: str, day: int) -> int:
+        """How many tasks this person lets in on this day: their number, and as many again
+        each time they let the list go on."""
+        on, more = record["more"].get(side, [day, 0])
+        return int(record["sides"][side]["tasks_a_day"]) * (1 + (more if on == day else 0))
+
     def count_task(self, record: List) -> None:
         """One more task today. Over the lower of the two caps the list pauses and asks."""
         day = int(self.service.clock() // DAY)
-        key = f"rl:handoffs:tasks:{record['id']}:{day}:{record['round']}"
+        key = self._today_key(record, day)
         count = self.store.incr(key, ex=DAY + 60)
-        hit = [s for s in SIDES if count > record["sides"][s]["tasks_a_day"]]
+        hit = [s for s in SIDES if count > self._cap(record, s, day)]
         if hit:
+            self.store.incr(key, ex=DAY + 60, by=-1)  # it is not added
             raise paused(self._pause(record, "tasks", hit))
 
     def full(self, record: List, is_full: bool) -> None:
@@ -894,6 +1009,19 @@ class Shared:
         if stuck:
             raise paused(self._pause(record, "loop", list(SIDES)))
         return n
+
+    def tick(self, record: List) -> None:
+        """A step without words, such as a claim. It was done, so the pause is for the next."""
+        stuck = False
+
+        def edit(found: List) -> bool:
+            nonlocal stuck
+            stuck = talk.went_round(found, "")
+            return True
+
+        self._quietly(record, edit)
+        if stuck:
+            self._pause(record, "loop", list(SIDES))
 
     def write_down(self, space: ListSpace, n: int, what: str, text: str) -> None:
         name = space.caller().name
@@ -975,7 +1103,9 @@ class Shared:
     def _open_work(self, record: List, task_id: str, raw: str | None) -> dict[str, Any]:
         """What was opened and changed for one task, and what a person added to it."""
         new: dict[str, Any] = {"asked": {}, "extra": {}, "opened": {}, "ledger": [], "sent": []}
-        new["proof"] = None
+        # `in_vain`: claims since a file was last opened. `brought`: whether anything came of
+        # the last one. `stuck`: whose person decides about a task that gets nowhere.
+        new.update(proof=None, in_vain=0, brought=True, stuck=None)
         if raw is None:
             return new
         try:
@@ -1101,15 +1231,17 @@ class Shared:
         return self.service.files.marks(email, ids)
 
     def settle(self, email: str, link_id: str, task_id: str, keep: bool) -> dict[str, Any]:
-        """A task that names files nobody handed over. Yes adds this person's own files to
-        this one task, for reading; it starts once nobody else is asked. No cancels it."""
+        """A task that waits for this person. Yes to one that names files nobody handed over
+        adds this person's own to this one task, for reading; it starts once nobody else is
+        asked. Yes to one that got nowhere puts it back. No cancels it."""
         side, _them = self._mine(email, link_id)
         record = self._must_live(link_id)
         tasks = ListTasks(self, self._space(record, None))
         task = tasks.load([task_id]).get(task_id) if is_task_id(task_id) else None
-        asked = self._work(record, task_id)["asked"] if task is not None else {}
-        mine = [one for one, whose in asked.items() if whose == side]
-        if task is None or task["state"] != "held" or not mine:
+        work = self._work(record, task_id) if task is not None else None
+        mine = [one for one, whose in work["asked"].items() if whose == side] if work else []
+        stuck = work is not None and work["stuck"] == side
+        if task is None or task["state"] != "held" or not (mine or stuck):
             raise not_found()
         left: dict[str, str] = {}
         if keep:
@@ -1122,10 +1254,14 @@ class Shared:
             def edit(work: dict[str, Any]) -> None:
                 work["extra"].update({file_id: added for file_id in mine})
                 work["asked"] = {k: v for k, v in work["asked"].items() if v != side}
+                work.update(in_vain=0, stuck=None)
 
             left = self._change_work(record, task_id, edit)["asked"]
         if not left:
             tasks.settle(task_id, keep)
+        if stuck:
+            self.row(record, "handoff_list_kept" if keep else "handoff_list_dropped", only=side)
+            return self.overview(email, link_id)
         action = "handoff_list_files" if keep else "handoff_list_no"
         self.row(record, action, only=side, count=str(len(mine)))
         return self.overview(email, link_id)
@@ -1143,12 +1279,17 @@ class Shared:
         holder, record = task["holder"], tasks.space.record
         if task["state"] not in WORKED or holder is None or holder["id"] != agent.id:
             raise HandoffError("lease_lost", "You do not hold that task now. Claim it first.")
+        if not self._may_work(agent.email, agent.id, holds=True):
+            tasks.let_go(agent.id)
+            raise HandoffError(
+                "lease_lost", "Your human turned off working on tasks, so it was put back."
+            )
         found = None
         if file_id in task["files"]:
             by = record["members"].get(task["by"]["id"])
             found = self.opening(tasks.space, file_id, by, self._work(record, task_id))
         if found is None:
-            self.row(record, "handoff_list_refused", decision="deny", assistant=agent.name)
+            self.row(record, "handoff_list_refused", decision="deny", agent=agent)
             raise gone()
         opened, side = found
         if edit:
@@ -1162,7 +1303,7 @@ class Shared:
         try:
             return act()
         except (ForbiddenError, DriveNotFoundError):
-            self.row(record, "handoff_list_refused", decision="deny", assistant=agent.name)
+            self.row(record, "handoff_list_refused", decision="deny", agent=agent)
             raise gone() from None
         except InvalidInputError as exc:
             raise invalid(str(exc)) from None
@@ -1180,13 +1321,14 @@ class Shared:
 
         out = self.spend(record, READS, 0, act)
         self._used_file(record, task_id, file_id, "read")
-        self.row(record, "handoff_list_read", only=side, file_id=file_id, assistant=agent.name)
+        self.row(record, "handoff_list_read", only=side, agent=agent, file_id=file_id)
         return {"handoff_id": task_id, **out}
 
     def _used_file(self, record: List, task_id: str, file_id: str, how: str) -> None:
         def count(work: dict[str, Any]) -> None:
             row = work["opened"].setdefault(file_id, {"read": 0, "edit": 0})
             row[how] += 1
+            work.update(in_vain=0, brought=True)
 
         self._change_work(record, task_id, count)
 
@@ -1257,7 +1399,7 @@ class Shared:
             raise
         ends(mark)
         self._used_file(record, task_id, file_id, "edit")
-        self.row(record, "handoff_list_edit", only=side, file_id=file_id, assistant=agent.name)
+        self.row(record, "handoff_list_edit", only=side, agent=agent, file_id=file_id)
         return {"handoff_id": task_id, "file_id": file_id, "saved": True}
 
     # ---- the check at the end of a task --------------------------------------------------
@@ -1279,11 +1421,38 @@ class Shared:
         """Note which version of each file the work begins from. A task that was held before
         goes on from the first."""
         task_id, files = view["task_id"], view["files"]
-        if not files or self._work(space.record, task_id)["sent"]:
+        fresh = files and not self._work(space.record, task_id)["sent"]
+        sent = self._files_now(space, task_id, files) if fresh else []
+
+        def edit(work: dict[str, Any]) -> None:
+            work["sent"] = work["sent"] or sent
+            work.update(in_vain=work["in_vain"] + 1, brought=False)
+
+        self._change_work(space.record, task_id, edit)
+
+    def brought(self, record: List, task_id: str) -> bool:
+        return bool(self._work(record, task_id)["brought"])
+
+    def came_to_something(self, space: ListSpace, task_id: str) -> None:
+        """A note was left: worth telling, though it does not count as work done."""
+        self._change_work(space.record, task_id, lambda work: work.update(brought=True))
+
+    def no_more_in_vain(self, tasks: ListTasks, task_id: str) -> None:
+        """A task claimed again and again with nothing opened waits for the person whose side
+        added it."""
+        record = tasks.space.record
+        if self._work(record, task_id)["in_vain"] < IN_VAIN:
             return
-        sent = self._files_now(space, task_id, files)
-        self._change_work(
-            space.record, task_id, lambda work: work.update(sent=work["sent"] or sent)
+        side = self._side_of(tasks.space, task_id) or str(tasks.space.mine)
+        tasks.hold(task_id)
+        self._change_work(record, task_id, lambda work: work.update(stuck=side))
+        self.row(record, "handoff_list_stuck", only=side)
+        self._tell(record, (side,))
+        raise TaskError(
+            "task_not_open",
+            "That task was claimed several times and nothing came of it, so it waits for a "
+            "person now. Call find_tasks with state open for another one.",
+            state="held",
         )
 
     def finished(self, space: ListSpace, task_id: str, changed: list[str] | None) -> None:
@@ -1313,6 +1482,7 @@ class Shared:
             waits = task["state"] == "held"
             mine = [one for one, whose in work["asked"].items() if whose == side and waits]
             marks = self._marks(record, side, mine)
+            task["stuck"] = waits and work["stuck"] == side
             task["opened"], task["proof"] = work["opened"], work["proof"]
             task["file_names"] = {one["id"]: one["name"] for one in work["sent"]}
             # Only what this person is asked for, by the name it has in their own Drive. An
@@ -1324,18 +1494,34 @@ class Shared:
         return {
             **out,
             "tasks": tasks,
-            "held": [self._held_view(row) for row in record["held"] if row["side"] == side],
+            "held": [self._held_view(record, r) for r in record["held"] if r["side"] == side],
             "talk": self.service.talks.shown(record["id"], side),
         }
 
-    @staticmethod
-    def _held_view(row: dict[str, Any]) -> dict[str, Any]:
-        words = [row["args"].get(k) for k in ("title", "detail", "note", "result")]
+    def _held_view(self, record: List, row: dict[str, Any]) -> dict[str, Any]:
+        """All that goes when the person sends it. `files`, `changed` and `needs` are there if
+        the assistant named any; a file has the name it has in this person's own Drive."""
+        args = row["args"]
+        rest = {
+            k: v
+            for k, v in args.items()
+            if k not in (*_WORDS, *_NOT_SENT) and v is not None and v != [] and v is not False
+        }
+        ids = [one for k in ("files", "changed") for one in rest.get(k, [])]
+        marks = self._marks(record, row["side"], ids) if ids else {}
+        for k in ("files", "changed"):
+            if k in rest:
+                rest[k] = [
+                    {"id": one, "name": m["name"] if isinstance(m := marks[one], dict) else ""}
+                    for one in rest[k]
+                ]
         return {
+            **rest,
             "id": row["id"],
             "kind": {"add": "task", "finish": "result"}.get(row["what"], "note"),
+            "task_id": args.get("task_id"),
             "found": row["found"],
-            "text": "\n\n".join(one for one in words if one),
+            "text": "\n\n".join(args[k] for k in _WORDS if args.get(k)),
         }
 
     def glance(self, email: str) -> list[dict[str, Any]]:
@@ -1373,11 +1559,11 @@ class Shared:
         return out
 
     def _asked_of(self, record: List, side: str) -> int:
-        """How many tasks wait for this side to decide about a file."""
+        """How many tasks wait for this side: about a file, or because one got nowhere."""
         held = ListTasks(self, self._space(record, None)).on_hold()
         raws = read_many(self.store, [(self._work_key(record, one), None) for one in held])
         works = [self._open_work(record, one, raw) for one, raw in zip(held, raws, strict=True)]
-        return len([work for work in works if side in work["asked"].values()])
+        return len([w for w in works if side in w["asked"].values() or w["stuck"] == side])
 
     def lists_for(self, email: str) -> list[dict[str, Any]]:
         """Each pairing that has a set-up, for the pages, the Inbox and a copy of the data."""
@@ -1410,13 +1596,20 @@ class Shared:
         action: str,
         *,
         only: str | None = None,
+        agent: "Agent | Member | None" = None,
         decision: Any = "allow",
         **more: str | None,
     ) -> None:
-        """A row on each person's Activity: ids and names, never words."""
+        """A row on each person's Activity: ids and names, never words. `agent`: the
+        assistant that did it. The other person's row says that it is not theirs."""
+        name, by = None, None
+        if agent is not None:
+            name, by = agent.name, record["members"].get(agent.id)
         for side in [only] if only else SIDES:
             email, them = (record["sides"][s]["email"] for s in (side, other(side)))
-            self._row_for(email, them, action, record["link_id"], decision, **more)
+            whose = "them" if by not in (None, side) else None
+            who = {"assistant": name, "whose": whose}
+            self._row_for(email, them, action, record["link_id"], decision, **who, **more)
 
     @staticmethod
     def _row_for(
@@ -1459,6 +1652,22 @@ class Shared:
         self._change(record["link_id"], edit)
         self._clear(record["id"], tuple(record["sides"][s]["email"] for s in SIDES))
         return True
+
+    def forget_old(self) -> None:
+        """Once a day: what is left of a list that its pairing no longer names."""
+        ids = {
+            ":".join(key.split(":")[2:4])
+            for prefix in ("handoff:tasks:", "handoff:talk:")
+            for key in self.store.scan_keys(prefix)
+            if key.count(":") >= 3
+        }
+        for list_id in ids:
+            link_id = list_id.partition(":")[0]
+            record = self.get(link_id)
+            gone = record is None and self.store.get(self.key(link_id)) is None
+            if gone or record is not None and record["id"] != list_id:
+                sides = record["sides"].values() if record is not None else ()
+                self._clear(list_id, tuple(one["email"] for one in sides))
 
     def _let_go(self, record: List, grants: set[str]) -> None:
         for grant in grants:

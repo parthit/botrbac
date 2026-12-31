@@ -25,7 +25,7 @@ from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, login, post
 from tests.test_external_sharing import _error, _pair
 from tests.test_limits import _PerThread
-from tests.test_mcp_oauth import CLAUDE, GROK, connect
+from tests.test_mcp_oauth import CLAUDE, GROK, LIST, bearer, connect
 from tests.test_multi_user import CAROL, _app, _mcp
 from tests.test_store_backends import REDIS_URL
 
@@ -72,6 +72,12 @@ class Someone:
         out = self.raw(name, tool, **arguments)
         assert out["isError"] is False, out
         return out["structuredContent"]
+
+    def arguments(self, name: str, tool: str) -> dict[str, Any]:
+        """The arguments the tool takes, as tools/list says."""
+        listed = self.page.post("/mcp", json=LIST, headers=bearer(self.tokens[name]))
+        tools = {t["name"]: t["inputSchema"] for t in listed.json()["result"]["tools"]}
+        return dict(tools[tool]["properties"])
 
     def refused(self, name: str, tool: str, **arguments: Any) -> dict[str, Any]:
         return _error(self.raw(name, tool, **arguments))
