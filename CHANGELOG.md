@@ -70,6 +70,9 @@ Everyone:
 - The hook refuses a `botrbac` command that hides what it does, like `botrbac handoff $A`: the agent has to write it out.
 - A handoff is called **isolated** only while a run lasts that `botrbac` started in the sandbox and checked from outside. Build the
   sandbox's image again to get this ([docs/handoffs.md](docs/handoffs.md)).
+- `botrbac handoff return` without `--changed` shows a person the files and asks whether they are the ones; an agent has to name them.
+  `apply` still works for 7 days after **Accept result** on the website, and `accept` offers to put in a hook that is missing
+  ([docs/terminal-reference.md](docs/terminal-reference.md)).
 - The hook refuses a `botrbac` command that hides what it does, like one with a variable in place of the action: the agent has to write it out.
 - **Record commands** leaves out what is typed after `botrbac handoff`, because our server can open what it keeps.
 - The sandbox also keeps agents from writing more files that run by themselves: `.zed/`, `.devcontainer.json`, all of mise's and
