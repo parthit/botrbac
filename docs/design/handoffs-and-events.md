@@ -56,6 +56,7 @@ and sit beside `bridge:`; code that reads one checks that the caller is a party 
 | `tasks:index`, `tasks:item:<id>` | person | hash of light rows; string | yes | text | 30 days after the last change |
 | `clocks`, `monitors` | person | hash | yes | note | until deleted |
 | `limits` | person | hash, `<kind>:<id>` | yes | | with its subject |
+| `limits:any` | person | string, a hint for pages only | no | | |
 | `limits:n:<digest>` | person | counter | no | | past the limit's end |
 | `handoff:rec:<id>` | shared | string | yes | words | end time + 30 days |
 | `handoff:of:<email>` | shared | list, 200 kept | no: the record says who is a party | | |
@@ -194,12 +195,14 @@ depend on it. Access, mail, plan and handoff events are sent when they happen. T
 ## Limits
 
 `botrbac_server/limits.py`. A subject is an assistant (`app:<grant>`), a person paired with (`peer:<email>`), a handoff (`handoff:<id>`) or a shared list (`list:<id>`). A
-record: `{reads, changes, bytes, messages, ends_at, at_limit: "ask" | "stop", period, waiting}`; an absent number is no limit.
+record: `{reads, changes, messages, bytes, lasts, ends_at, at_limit: "ask" | "stop", period, started_at, out, out_at, waiting, stopped}`; an absent number is no limit.
 
-- `charge(subjects, kind, by)` runs after the access checks and before the action. `n = incr(by)`; allowed only when `n` is within the limit. If not, or if
+- `charge(subjects, kind, by)` runs after the role and hours checks and before the tool, which checks the item: a refusal there gives it back. `n = incr(by)`; allowed only when `n` is within the limit. If not, or if
   the action then fails, the same amount is given back. The number of allowed calls can never pass the limit, at any concurrency.
 - Bytes are charged once known and before they are handed over or written.
-- A counter or record that cannot be read refuses (`limit_unavailable`). No record means no limit was set.
+- A counter or record that cannot be read refuses (`limit_unavailable`). The signed grant, pairing, handoff or list says that a limit was
+  set (`Subject.marked`), so a record that has gone missing refuses. Removing a limit keeps an empty record.
+- Saving the same limit again changes nothing unless it was used up.
 - Several subjects can apply to one call. Each must allow it.
 - `ask`: the first refusal sets `waiting` with a compare-and-swap, which makes exactly one Inbox item. **Allow 20 more** starts a new `period`: the
   counter's key holds the period, so it starts at zero with the same allowance. **Stop here** keeps refusing.
