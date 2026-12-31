@@ -315,11 +315,13 @@ pairing is active. Its tasks are `TaskList` in a shared space; its limits are th
 
 - `create --to <address | assistant | computer> [--note] [--file] [--test] [--until] [--read-only] [--allow-secret PATH] [--include-prompts]`: shows the base commit, every file and the size, then asks. Without a terminal to ask at, it needs `--yes`.
 - The brief is built without a model: branch, base, changed files with counts, the last test command and exit code if known, the note.
-- `accept <id>`: a new worktree on a new branch under the state folder, at the base commit (which must be in this clone), then the patch. The agent runs under a role that is the lower of this computer's role and the handoff's.
-- `return`, `apply`: see [Proof](#proof). `apply` shows the diff, then asks, then `git apply --index` in a check first. It never runs anything.
+- `accept <id>`: a new worktree on a new branch beside the repository (agents may not write in botrbac's own folder), at the base commit (which must be in this clone), then the patch. The agent runs under a role that is the lower of this computer's role and the handoff's.
+- `return`, `apply`: see [Proof](#proof). `apply` shows the diff, then asks, then applies after a check. The index is left alone. It never runs anything.
+- The way back is a patch on top of what was **sent** (base, patch and untracked files together: `tree`), since the sender's folder still holds the half-finished work. A folder that is not
+  exactly that any more is said to have changed since, and nothing is applied.
 - Also `list`, `show`, `stop`, `keys`.
 
-**Bundle:** `{v, base, patch, untracked: [{path, mode, sha256, content}], brief, tests}`, 5 MB at most, in pieces. Before use on either side every path is refused if it is absolute, has `..`, a NUL or a Windows alias, passes through a symlink, is a symlink or a submodule, is under `.git`,
+**Bundle:** `{v, base, tree, over, patch, untracked: [{path, mode, sha256, content}], brief, tests, claimed, notes, may, salt}`, 5 MB at most, in pieces. Before use on either side every path is refused if it is absolute, has `..`, a NUL or a Windows alias, passes through a symlink, is a symlink or a submodule, is under `.git`,
 or matches `RUNS_LATER_GLOBS` or `SECRET_GLOBS`, unless that exact file was allowed on this computer. git runs with hooks, filters, external diff and system config off.
 
 **Out of tokens.** Where an agent documents a hook for its usage limit, the hook offers the command. It sends by itself only where the person turned that on for that one receiver.
@@ -377,19 +379,25 @@ without asking** for this receiver, on the dashboard, and the secrets check is c
 | `create` | `to` (address, assistant id or terminal id), `title`, `brief`, `kind: "code"`, `sealed`, `to_terminal?`, `parts`, `size`, `files: [{path, change}]`, `base`, `patch_sha256`, `limits?`, `ends_at?`, `check` | `id, turn, state, approve_url?` |
 | `part` | `id, turn, direction, seq, data` (512 KB of text at most) | `ok` |
 | `get_part` | `id, turn, direction, seq` | `data` |
-| `list` | | `handoffs: [view]` |
+| `list` | | `handoffs: [view], auto: {to, name} \| null` |
 | `show` | `id` | `view` |
 | `accept` | `id, turn` | `view` |
 | `decline`, `stop` | `id` | `view` |
 | `message` | `id, kind, text` (or a sealed box) | `view` |
 | `messages` | `id, after` | `messages, state` |
 | `return` | `id, turn, parts, size, summary, claimed: [path], tests?, patch_sha256` | `view` |
-| `again` | `id, note` (sent back) | `view` |
+| `again` | `id, note` (sent back; raises `turn` by one) | `view` |
 | `close` | `id, proof` | `view` |
 | `where` | `id, isolated, checks: {name: bool}` | `view` |
 | `keys` (exists), `key` (exists) | | |
 
 For a sealed handoff `title`, `brief`, `files`, `base`, `summary`, `claimed`, `tests` and `patch_sha256` are refused if sent: they are inside the boxes. `create` with `sealed` needs `to_terminal`.
+
+- `from` and `to` in a view also carry `terminal` (a computer's id or null), and `keys` answers for the two computers of one handoff.
+- `part.data` is a piece of at most 360 KB of the bundle's ASCII JSON, or one sealed box of such a piece. `size` is the sum of the lengths: 5 MB of bundle, so about 7 MB sealed.
+- `get_part` with direction `out` works for the chosen receiver already while `offered`, so that everything is checked before accepting. The approval page says that they can read it before they accept.
+- `auto` is the one receiver the person set **send by itself when an agent runs out of tokens** for. Missing means never.
+- A `code` view has `auto_accepted`: whether **accept by itself** took it. The hook lets an agent's `accept` through only for the person's own handoffs and those.
 
 **View:** the record as one side may see it: `id, state, turn, mode, kind, protection, title, brief, from {name, email}, to {name, email}, yours: "sent" | "received", items, limits_text, used_text, ends_at, accept_by, where, result?, proof?, parts, size, paused?, history`.
 Other parties' text is wrapped for tools, plain (and escaped by the template) for pages, plain for the CLI, which prints it with control characters removed.
