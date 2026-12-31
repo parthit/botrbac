@@ -58,7 +58,7 @@ def test_what_the_approval_page_says_about_running_freely_is_so(w: World) -> Non
 def test_accept_by_itself_keeps_to_its_numbers_after_the_accept(w: World) -> None:
     _pairing(w, OWNER_EMAIL)
     numbers = {"reads": 5, "changes": 1, "hours": 1, "open": 1}
-    _pairing(w, EVE, accept_with=w.eve.grants[HERS], limits=numbers)
+    _pairing(w, EVE, accept_with=w.eve.grants[HERS], limits=numbers, where="any", warned=True)
     handoff_id = w.draft("read", limits={"reads": 5}, hours=1)
     w.send(handoff_id)
     assert w.state(handoff_id) == "accepted"

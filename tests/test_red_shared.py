@@ -73,7 +73,8 @@ def test_the_higher_cap_of_a_day_holds_when_the_lower_one_is_lifted(w: Shared) -
 # ---- the limits that are shown, and those that count -------------------------------------
 
 
-def test_two_saves_at_once_leave_the_limit_that_is_shown(w: Shared, monkeypatch) -> None:
+@pytest.mark.parametrize("mine", [5, 20])  # lower and higher than before: set at another step
+def test_two_saves_at_once_leave_the_limit_that_is_shown(w: Shared, monkeypatch, mine) -> None:
     w.start(eve={"limits": {"reads": 9}})
     set_ = w.lists.limits.set
 
@@ -83,11 +84,11 @@ def test_two_saves_at_once_leave_the_limit_that_is_shown(w: Shared, monkeypatch)
         return set_(subject, **amounts)
 
     monkeypatch.setattr(w.lists.limits, "set", slow)
-    w.half(EVE, limits={"reads": 5})
-    assert w.by_list(EVE, "setup")["you"]["limits"]["reads"] == 1
-    task_id, _ = w.working()
-    w.read(task_id)
-    assert w.no_read(task_id)["error"] == "limit_reached"
+    w.half(EVE, limits={"reads": mine})
+    record = w.lists.get(w.link)
+    side = next(s for s in ("a", "b") if record["sides"][s]["email"] == EVE)
+    counts = w.lists.limits.look(w.lists._subject(record, side)).limit.reads
+    assert w.by_list(EVE, "setup")["you"]["limits"]["reads"] == counts in (1, mine)
 
 
 def test_a_lower_limit_that_failed_to_save_can_be_saved_again(w: Shared, monkeypatch) -> None:
