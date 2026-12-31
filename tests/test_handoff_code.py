@@ -4,12 +4,14 @@ refuse. The two people, their assistants and the stores are those of test_handof
 import contextlib
 import itertools
 import json
+import secrets
 import threading
 
 import pytest
 
 from botrbac_cli.handoffs import bundle, seal
 from botrbac_cli.handoffs.report import Difference, Report
+from botrbac_server.auth import current_actor
 from botrbac_server.handoffs.code import SEALED_FIELDS
 from botrbac_server.handoffs.records import MAX_TITLE, HandoffError
 from botrbac_server.humanize import describe
@@ -52,7 +54,8 @@ def _other() -> bundle.Bundle:
 
 
 def _rule(w, email: str, on: bool, **more) -> None:
-    from botrbac_server.auth import current_actor
+
+    more = {"where": "any", "warned": True, **more}
 
     token = current_actor.set(email)
     try:
@@ -407,7 +410,6 @@ def test_a_request_that_is_not_signed_by_that_computer_does_nothing(w) -> None:
 
 @pytest.mark.parametrize("ending", ["stop", "stop_there", "revoke", "revoke_there", "time", "pair"])
 def test_the_next_request_after_an_end_is_refused(w, ending) -> None:
-    from botrbac_server.auth import current_actor
 
     handoff_id = _working(w)
     ask = {"id": handoff_id, "turn": 1, "direction": "out", "seq": 1}
@@ -477,6 +479,100 @@ def test_it_is_isolated_only_when_every_check_held(w) -> None:
     assert w.eves.ask("show", id=handoff_id)["where"] == "not isolated"
 
 
+FULL = {"sandbox": True, "role": True, "network_limited": True}
+WAITS = "Waits for you: it does not run isolated."
+
+
+def _there(w, handoff_id: str, isolated: bool = True, checks: dict | None = None) -> str:
+    said = {"id": handoff_id, "isolated": isolated, "checks": FULL if checks is None else checks}
+    return str(w.eves.ask("where", **said)["where"])
+
+
+def _says(w, pc, handoff_id: str) -> str:
+    """How a free message of this computer ends: "sent", or the refusal."""
+    r = pc.send("message", id=handoff_id, kind="message", text=f"Hello {secrets.token_hex(4)}")
+    return str(r.json().get("said") or r.json()["error"])
+
+
+def _isolated_there(w) -> str:
+    """Both run freely: Ada's side anywhere, Eve's only isolated, which is what she gets
+    when her form says nothing about it."""
+    _rule(w, OWNER_EMAIL, True)
+    token = current_actor.set(EVE)
+    try:
+        w.book.free.set_pairing(EVE, w.link, True)
+    finally:
+        current_actor.reset(token)
+    return _working(w)
+
+
+def test_one_side_any_the_other_isolated(w) -> None:
+    handoff_id = _isolated_there(w)
+    # Ada's side goes on by itself. Eve's asks, and says why, on the page and in Terminal.
+    assert _says(w, w.laptop, handoff_id) == "sent"
+    assert _says(w, w.eves, handoff_id) == "permission_denied"
+    for seen in (w.by(EVE, "view", handoff_id), w.eves.ask("show", id=handoff_id)):
+        assert (seen["mode"], seen["free"]["note"]) == ("ask", WAITS)
+        assert (seen["free"]["where"], seen["free"]["on"]) == ("isolated", True)
+    assert w.by(OWNER_EMAIL, "view", handoff_id)["free"]["note"] == ""
+    assert _there(w, handoff_id) == "isolated"
+    assert _says(w, w.eves, handoff_id) == "sent"
+    seen = w.eves.ask("show", id=handoff_id)
+    assert (seen["mode"], seen["free"]["note"]) == ("free", "")
+    assert w.eves.give(handoff_id)["state"] == "returned"
+
+
+@pytest.mark.parametrize("lost", ["check", "said so", "silence", "clock back"])
+def test_a_run_that_stops_being_isolated_asks_again(w, lost: str) -> None:
+    handoff_id = _isolated_there(w)
+    _there(w, handoff_id)
+    assert _says(w, w.eves, handoff_id) == "sent"
+    if lost == "check":
+        assert _there(w, handoff_id, checks=FULL | {"network_limited": False}) == "not isolated"
+    elif lost == "said so":
+        assert _there(w, handoff_id, isolated=False) == "not isolated"
+    else:
+        w.later(120 if lost == "silence" else -5)
+    assert _says(w, w.eves, handoff_id) == "permission_denied"
+    assert w.eves.ask("show", id=handoff_id)["where"] == "not isolated"
+    # The result waits for Eve.
+    assert w.eves.give(handoff_id)["state"] == "working"
+    assert w.by(EVE, "view", handoff_id)["free"]["note"] == WAITS
+
+
+def test_isolated_lasts_while_it_is_said_again_and_is_one_row(w) -> None:
+    handoff_id = _isolated_there(w)
+    for _ in range(6):
+        assert _there(w, handoff_id) == "isolated"
+        w.later(100)
+    assert _says(w, w.eves, handoff_id) == "sent"
+
+    def rows() -> int:
+        return len([r for r in w.rows(EVE) if r.get("action") == "handoff_where"])
+
+    assert rows() == 1
+    w.later(121)
+    assert w.eves.ask("show", id=handoff_id)["where"] == "not isolated" and rows() == 1
+    assert _there(w, handoff_id) == "isolated" and rows() == 2
+    # What is back, or over, runs nowhere, whatever was said last.
+    w.eves.give(handoff_id)
+    assert w.laptop.ask("show", id=handoff_id)["where"] == "not isolated"
+    assert w.eves.no("where", id=handoff_id, isolated=False, checks=FULL) == "invalid_state"
+
+
+def test_the_sending_side_is_asked_unless_it_chose_any(w) -> None:
+    handoff_id = _isolated_there(w)
+    w.by(OWNER_EMAIL, "set_free", handoff_id, True)
+    _there(w, handoff_id)
+    assert _says(w, w.laptop, handoff_id) == "permission_denied"
+    assert w.laptop.ask("show", id=handoff_id)["free"]["note"] == WAITS
+    assert _says(w, w.eves, handoff_id) == "sent"
+    w.eves.give(handoff_id)
+    # Sending it back waits for Ada as well.
+    assert w.laptop.ask("again", id=handoff_id, note="Once more")["state"] == "returned"
+    assert len(w.by(OWNER_EMAIL, "view", handoff_id)["held"]) == 1
+
+
 # ---- sealed ------------------------------------------------------------------------------
 
 
@@ -534,7 +630,7 @@ def test_to_another_person_a_sealed_one_waits_too(w) -> None:
     assert w.eves.no("message", **said, box=box) == "permission_denied"
     assert w.eves.no("message", **said, text="plain") == "invalid_input"
     for email in (OWNER_EMAIL, EVE):
-        w.by(email, "set_free", handoff_id, True)
+        w.by(email, "set_free", handoff_id, True, where="any", warned=True)
     w.eves.ask("message", **said, box=box)
     rows = w.laptop.ask("messages", id=handoff_id, after=0)["messages"]
     assert rows[0]["box"] == box and "text" not in rows[0]
@@ -635,7 +731,7 @@ def test_a_note_back_for_a_sealed_one_is_sealed(w) -> None:
     ((note),) = w.desk.ask("show", **ask)["sent_back"]
     assert note["box"] == box and "note" not in note
     page = w.ada.page.get(f"/handoffs/{handoff_id}").text
-    assert box not in page and "Only the two computers can read this." in page
+    assert box not in page and "Only the two computers can open sealed messages." in page
     # And one that is not sealed takes no box.
     plain = w.laptop.create("desk")
     w.desk.ask("accept", id=plain, turn=1)

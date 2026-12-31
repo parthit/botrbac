@@ -1585,6 +1585,31 @@ class Shared:
         self._clear(record["id"], tuple(record["sides"][s]["email"] for s in SIDES))
         return True
 
+    def forget_old(self) -> None:
+        """Once a day: a list whose time is over, and what is left of one that its pairing no
+        longer names."""
+        for key in self.store.scan_keys("handoff:list:"):
+            found = self.get(key.removeprefix("handoff:list:"))
+            if found is None or found["id"] is None or self._runs(found):
+                continue
+            if not found["stopped"]:
+                self._end(found["link_id"], "ended")
+            else:
+                self._tidied(found)
+        ids = {
+            ":".join(key.split(":")[2:4])
+            for prefix in ("handoff:tasks:", "handoff:talk:")
+            for key in self.store.scan_keys(prefix)
+            if key.count(":") >= 3
+        }
+        for list_id in ids:
+            link_id = list_id.partition(":")[0]
+            record = self.get(link_id)
+            gone = record is None and self.store.get(self.key(link_id)) is None
+            if gone or record is not None and record["id"] != list_id:
+                sides = record["sides"].values() if record is not None else ()
+                self._clear(list_id, tuple(one["email"] for one in sides))
+
     def _let_go(self, record: List, grants: set[str]) -> None:
         for grant in grants:
             ListTasks(self, self._space(record, None)).let_go(grant)

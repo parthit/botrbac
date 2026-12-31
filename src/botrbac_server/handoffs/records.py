@@ -72,8 +72,13 @@ MOVES: dict[tuple[str, str], frozenset[str]] = {
     (RETURNED, EXPIRED): frozenset({SERVER}),
 }
 
+ISOLATED, NOT_ISOLATED = "isolated", "not isolated"
+# How long "isolated" counts after a computer said it. It says it again every 30 seconds.
+STILL_ISOLATED = 120
+
 DAY = 24 * 3600
-# The longest a handoff can run, from when it was written. Its record lives 30 days longer.
+# The longest a handoff can run, from when it was written. All that is kept of it goes at KEEP
+# after the same moment, so that is never sooner than 30 days after its end.
 LONGEST = 30 * DAY
 KEEP = 60 * DAY
 MAX_FILES = 20
@@ -97,6 +102,15 @@ HANDLING = (
 )
 
 _ID = re.compile(r"ho_[A-Za-z0-9_-]{10,60}")
+
+
+# As terminal/device.py makes them. The ids of apps are random and longer, and some of them
+# begin with "t_" as well.
+_COMPUTER_ID = re.compile(r"t_[0-9a-f]{16}")
+
+
+def is_computer_id(given: str) -> bool:
+    return _COMPUTER_ID.fullmatch(given) is not None
 
 
 class HandoffError(MailboxError):
@@ -275,6 +289,10 @@ class Book:
         assert now is not None
         return now
 
+    def left(self, record: Record) -> int:
+        """For how many seconds this handoff is still kept."""
+        return max(int(record["created_at"] + KEEP - self.clock()), 1)
+
     # ---- whose --------------------------------------------------------------------------
 
     def list_for(self, email: str, handoff_id: str) -> None:
@@ -335,10 +353,19 @@ def _said(report: dict[str, Any]) -> dict[str, Any]:
     return {"answer": report["answer"], "report": wrap(lines, HANDOFF_START, HANDOFF_END)}
 
 
+def place(record: Record, now: float) -> str:
+    """Where the receiving side runs at this moment: "isolated" only while its computer said
+    so a moment ago, and only while it is being worked on."""
+    fresh = 0 <= now - record.get("where_at", 0) < STILL_ISOLATED
+    runs = record["state"] in OPEN and record["to"].get("terminal")
+    return ISOLATED if record["where"] == ISOLATED and fresh and runs else NOT_ISOLATED
+
+
 def view(
     record: Record,
     side: str,
     *,
+    now: float,
     mode: str,
     tool: bool = False,
     used_text: str = "",
@@ -368,6 +395,7 @@ def view(
         return out
 
     title = SEALED_TITLE if sealed else record["title"]
+    where = place(record, now)
     out: dict[str, Any] = {
         "id": record["id"],
         "state": record["state"],
@@ -395,7 +423,7 @@ def view(
         "used_text": used_text,
         "ends_at": _iso(record["ends_at"]) if record["ends_at"] else None,
         "accept_by": _iso(record["accept_by"]) if record["accept_by"] else None,
-        "where": record["where"],
+        "where": where,
         "parts": record["bundle"].get("parts", 0),
         "size": record["bundle"].get("size", 0),
         "history": _history(record, side),
@@ -407,7 +435,7 @@ def view(
         out["brief"] = words(both, "from")
     if record["kind"] == "code":
         out["auto_accepted"] = record.get("by_rule") is True
-        out["where_checks"] = record["where_checks"]
+        out["where_checks"] = record["where_checks"] if where == record["where"] else {}
         for name in ("files", "base", "patch_sha256", "check", "ready"):
             if record["bundle"].get(name) is not None:
                 out[name] = record["bundle"][name]

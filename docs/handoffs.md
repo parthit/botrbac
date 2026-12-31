@@ -144,12 +144,13 @@ answer waits for the person whose assistant wrote it. The result does too.
 
 For code, the two sides talk with `botrbac handoff message ID "…"` and `botrbac handoff messages ID`
 ([Talking while it runs](terminal-reference.md#talking-while-it-runs)). In a sealed handoff the messages are sealed too. Nobody
-can look at one before it goes, so they work only between your own computers, or once both of you run freely.
+can look at one before it goes, so they work only between your own computers, or once both of you run freely and the side that writes [runs where its person allowed](#run-freely).
 
 ### Run freely
 
-If both of you turn on **Run freely**, for one handoff or for your pairing, the assistants message each
-other, return results and send them back without either of you. It takes away those taps and nothing
+If both of you turn on **Run freely**, for one handoff or for your pairing, the assistants can message each
+other, return results and send them back without asking. Each of you is left out only while your own side runs
+where you allowed it (below). It takes away those taps and nothing
 else: another file (what the assistant asked for is on the handoff's page and in your Inbox), more time and a higher limit still need you. At 200 messages, 24 hours (or the end you chose, if that comes first) or when the
 two go round in circles, it pauses and asks you. You can both read everything they say, and Stop
 ends it for both on the next call.
@@ -165,7 +166,20 @@ on one handoff can only be undone by the person who chose it.
 If you let an assistant accept by itself, a later end, more use or another file that goes beyond the
 numbers you set waits for you on the handoff's page.
 
-The other person's assistant may have other things connected, like email. Bot RBAC can't stop it
+**Where your side runs.** When you turn it on, you choose for your own side:
+
+- **Isolated** (the default): what your assistant writes goes without your OK only while it is a run that `botrbac` started in its
+  sandbox and checked. Otherwise its questions, answers and results wait for you. This is looked at on every call. A run that stops
+  being isolated has to ask again after two minutes at most.
+- **Any assistant**: it goes without your OK wherever it runs. You first tick this: "This assistant may have other
+  things connected, like email. Bot RBAC can’t stop it sharing those."
+
+Only the side that does the work can run isolated. So with **Isolated**, the side that sent the handoff is still asked. An
+assistant that is connected by signing in, like a chat app, never counts as isolated either, so letting one accept by
+itself needs **Any assistant**. No assistant, message or invite can choose this for you. The shared task list does not have
+this choice.
+
+Your choice says nothing about the other side: their assistant may have other things connected, and Bot RBAC can’t stop it
 sharing what it read.
 
 ### A shared task list
@@ -223,6 +237,10 @@ The files are closed on the very next call after the work was returned, either p
 end time came, you were unpaired (also when it began with an invite link), either assistant was disconnected, either account was deleted, or
 the sender's Google Drive was disconnected. A file that you move out of what you allowed, put in the
 trash or take off your list closes at once as well.
+
+These count on the next call or page, also on a server where nothing runs by itself. There, only two things come later: the
+notice that something ended, and an offer going to the next backup. They happen when one of you or an assistant looks, or with the
+daily clean-up. A backup with an invite link gets it by opening the link.
 
 ## How long it is kept
 
