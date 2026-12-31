@@ -182,8 +182,9 @@ def _list(
             gone = next(c for c in met if c.id == terminal_id)
             print(f"{terminal_id}  {gone.email}  no longer connected, or not shared with you")
             continue
-        name = f"  {names[terminal_id]}" if names.get(terminal_id) else ""
-        print(f"{terminal_id}  {them.email}{name}  {_standing(them, met)}")
+        print(f"{terminal_id}  {them.email}  {_standing(them, met)}")
+        if names.get(terminal_id):  # given when it was connected, so marked like anyone's words
+            print(f"  > {names[terminal_id]}")
     print("Words to compare: botrbac handoff keys show ID")
     return 0
 

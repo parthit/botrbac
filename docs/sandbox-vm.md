@@ -109,10 +109,14 @@ you use git, open the folder in an editor or agent, push, or `cd` into it:
 | `.git` itself | a `.git` *file* (`gitdir: elsewhere`) points git at a config the agent wrote. Inside a `.git` folder, ordinary git work (objects, refs, the index, commits) is allowed |
 | `.gitmodules`, `.gitattributes`, `.git/info/attributes` | submodule `update = !command`; filter and diff drivers |
 | `.claude/**`, `.mcp.json`, `.gemini/settings.json`, `.cursor/mcp.json`, `.cursor/hooks.json`, `.codex/config.toml`, `.codex/hooks.json` | agent settings, hooks and MCP servers (Claude Code, Gemini CLI, Cursor, Codex) |
-| `.vscode/**`, `.idea/**`, `.devcontainer/**` | editor tasks, launch and settings, dev containers |
+| `.vscode/**`, `*.code-workspace`, `.idea/**`, `.zed/**`, `.fleet/**`, `.vs/**`, `.devcontainer/**`, `.devcontainer.json` | editor tasks, launch and settings, dev containers |
+| `.vimrc`, `.gvimrc`, `.lvimrc`, `.nvimrc`, `.exrc`, `.nvim.lua`, `.dir-locals.el`, `.dir-locals-2.el` | settings that Vim, Neovim and Emacs read from the folder |
 | `.github/workflows/**`, `.gitlab-ci.yml`, `.circleci/**` | CI that runs when you push |
-| `.envrc`, `mise.toml`, `.mise.toml` | direnv and mise, which run commands when you `cd` in |
-| `.husky/**`, `.githooks/**`, `.pre-commit-config.yaml`, `lefthook.yml`, `.lefthook.yml`, `lefthook-local.yml`, `.lefthook-local.yml` | git hook managers, and the usual `core.hooksPath` folder |
+| `.envrc`, `.autoenv`, `.autoenv.zsh`, `mise.toml`, `.mise.toml`, `mise.*.toml`, `.mise.*.toml`, `.mise/**`, `.config/mise/**`, `mise/config*.toml`, `mise/conf.d/**` | direnv, autoenv and mise, which run commands when you `cd` in |
+| `.husky/**`, `.githooks/**`, `.pre-commit-config.yaml`, `lefthook.*`, `lefthook-local.*` (also with a dot before), `.lefthook/**`, `.lefthook-local/**`, `.huskyrc*`, `.cargo-husky/**`, `.rusty-hook.toml`, `.git-hooks/**`, `.overcommit.yml`, `captainhook.json`, `simple-git-hooks.*`, `.lintstagedrc*`, `lint-staged.config.*`, `grumphp.yml`, `hk.pkl`, `prek.toml` | git hook managers, and the usual `core.hooksPath` folder |
+
+A list like this can't be complete: any tool may start reading a file of its own. Read the diff before you use what an
+agent changed.
 
 A rename cannot get around this: moving a file onto one of these names, or moving a folder that
 holds one (or would hold one where it lands), is refused like any other move of a read-only
