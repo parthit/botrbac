@@ -480,3 +480,4 @@ Pages carry no stage tags (`tests/test_repo_guards.py`), so **Experimental** is 
 - After a person accepts a returned result on the website, its pieces stay 7 days for `apply`, and are deleted once it is applied.
 - The claim comes from `--changed`, or from a person's yes to the list they were shown. An agent has to name the files.
 - Proof: a ledger row is written before the edit with an empty revision and filled in after; `before` holds the revision it replaced. A test command that was not run again, or a claim that was not made, is a skipped check. A rename needs both paths claimed. A protected path counts as outside unless it was allowed. The server cannot tell the sender's own edit in Drive from someone else's, so it says that the file changed and not who did it.
+- The daily clean-up goes by the records; a person's list only says what to show. `handoffs_send` starts off. A shared list can be read for 30 days after it ends, or until a new one starts.
