@@ -96,6 +96,64 @@ def test_between_two_own_computers_and_back(w) -> None:
     assert [row["kind"] for row in said["messages"]] == ["result", "again", "result"]
 
 
+def _accepted_on_the_page(w) -> tuple[str, dict]:
+    handoff_id = _working(w)
+    w.eves.give(handoff_id)
+    w.by(EVE, "release_result", handoff_id)
+    shown = w.by(OWNER_EMAIL, "close", handoff_id)
+    assert shown["state"] == "closed" and shown["apply_until"]
+    return handoff_id, {"id": handoff_id, "turn": 1, "direction": "back", "seq": 1}
+
+
+def _kept(w, handoff_id: str) -> list[str]:
+    return [k.rpartition(":")[2] for k in w.store.scan_keys(f"handoff:part:{handoff_id}:")]
+
+
+def test_what_a_person_accepts_on_the_page_can_still_be_applied(w) -> None:
+    handoff_id, piece = _accepted_on_the_page(w)
+    assert _kept(w, handoff_id) == ["1.back.1"]
+    seen = w.laptop.ask("show", id=handoff_id)
+    assert seen["result"]["parts"] == 1 and seen["apply_until"]
+    got = w.laptop.ask("get_part", **piece)["data"]
+    assert bundle.load(got, back=True).notes == "Done."
+    # Nobody else gets it, nor anything else of it.
+    assert w.eves.no("get_part", **piece) == "not_found"
+    assert w.desk.no("get_part", **piece) == "not_found"
+    assert w.eves.no("get_part", **{**piece, "direction": "out"}) == "invalid_state"
+    assert "apply_until" not in w.eves.ask("show", id=handoff_id)
+    before = [len(w.rows(OWNER_EMAIL)), len(w.rows(EVE)), len(w.told)]
+    assert w.eves.no("close", id=handoff_id, proof=None) == "not_found"
+    closed = w.laptop.ask("close", id=handoff_id, proof=Report().as_dict())
+    assert closed["state"] == "closed" and closed["proof"]["return"]["answer"] == "matches"
+    assert "apply_until" not in closed and _kept(w, handoff_id) == []
+    assert before == [len(w.rows(OWNER_EMAIL)), len(w.rows(EVE)), len(w.told)]
+    assert w.laptop.no("get_part", **piece) == "not_found"
+    assert w.laptop.no("close", id=handoff_id, proof=None) == "invalid_state"
+
+
+def test_it_can_be_applied_for_seven_days(w) -> None:
+    handoff_id, piece = _accepted_on_the_page(w)
+    w.later(7 * 24 * HOUR - 60)
+    w.book.forget_old()
+    assert w.laptop.ask("get_part", **piece)["data"]
+    w.later(61)
+    assert w.laptop.no("get_part", **piece) == "not_found"
+    assert w.laptop.no("close", id=handoff_id, proof=None) == "invalid_state"
+    assert _kept(w, handoff_id)
+    w.book.forget_old()
+    assert _kept(w, handoff_id) == []
+
+
+@pytest.mark.parametrize("who", [OWNER_EMAIL, EVE])
+def test_a_stopped_result_is_not_kept(w, who: str) -> None:
+    handoff_id = _working(w)
+    w.eves.give(handoff_id)
+    w.by(EVE, "release_result", handoff_id)
+    w.by(who, "stop", handoff_id)
+    piece = {"id": handoff_id, "turn": 1, "direction": "back", "seq": 1}
+    assert w.laptop.no("get_part", **piece) == "not_found" and _kept(w, handoff_id) == []
+
+
 def test_a_check_that_cannot_be_read_is_not_a_match(w) -> None:
     handoff_id = w.laptop.create("desk")
     w.desk.ask("accept", id=handoff_id, turn=1)

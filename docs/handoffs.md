@@ -146,6 +146,9 @@ only later there: the notice that something ended, and passing an offer to the n
 when either of you or an assistant looks, or with the daily clean-up. A backup with an invite link gets it by
 opening the link.
 
+Code that you accept on the page can still be put in your folder for 7 days, with
+`botrbac handoff apply <id>` on the computer that sent it. After that, or once it is there, the server's copy is gone.
+
 ## Keys and passwords
 
 Anything written for another person is checked for keys and passwords first. If something looks like

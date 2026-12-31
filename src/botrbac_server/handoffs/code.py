@@ -24,6 +24,7 @@ from botrbac_cli.handoffs import bundle, paths
 from botrbac_cli.handoffs.report import Report
 from botrbac_cli.handoffs.seal import PREFIX
 
+from ..bridge.common import _iso
 from . import talk
 from .records import (
     AGENT,
@@ -175,6 +176,8 @@ class Code:
         waits = held or asks or side == "to" and result is not None and not result["sent"]
         if waits or side == "from" and record["state"] == DRAFT and record["bundle"].get("ready"):
             out["approve_url"] = service.link_to(record)
+        if side == "from" and (until := service.apply_until(record)):
+            out["apply_until"] = _iso(until)
         return out
 
     def show(self, computer: "Agent", handoff_id: object) -> dict[str, Any]:
@@ -503,7 +506,9 @@ class Code:
             if record["state"] != OFFERED:
                 self._service._must_run(record)
             place = 1
-        elif (side, direction) == ("from", "back") and record["state"] == RETURNED:
+        elif (side, direction) == ("from", "back") and (
+            record["state"] == RETURNED or self._service.apply_until(record)
+        ):
             place = turn
         else:
             raise HandoffError("not_found", "There is no such piece.")
