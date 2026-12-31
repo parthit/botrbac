@@ -401,6 +401,12 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   names the host. Moving it to another address later, also after clearing it, waits for your approval on
   the dashboard, and the old one stays until then. Neither `get_webhook` nor `set_webhook` shows an
   assistant the URL or the key's last characters.
+- **Events carry ids, and every step asks again.** An assistant hears only of events meant for it, of a kind
+  whose reading tool it may use now; a cursor works only for the assistant and event it was made for. Before each webhook
+  the server looks up the assistant's access again, and if that is gone it sends nothing and ends the subscription. A
+  webhook address must be https on a name whose addresses are all public. It is looked up and checked for every post, the
+  connection goes to exactly the address that was checked, and redirects are not followed. Its host is one this server
+  knows, once, or one you approved; until then its name is not even looked up ([how it works](mailbox.md#events-an-assistant-that-waits-by-itself)).
 - **No account, no answer.** Every person's records are read through the account of the request at hand. If
   code ever ran without one, the store refuses instead of falling back to the admin's records.
 - <a id="key-rotation"></a>**`ENCRYPTION_KEY` can be replaced.** `ENCRYPTION_KEY_PREVIOUS` holds the key it
