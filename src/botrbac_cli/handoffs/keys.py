@@ -120,7 +120,10 @@ def cmd_keys(args: argparse.Namespace) -> int:
 def _standing(them: Computer, met: dict[Computer, bool]) -> str:
     if them in met:
         return "compared" if met[them] else "not compared yet"
-    if any(c.id == them.id and c.email == them.email for c in met):
+    same = next((c for c in met if c.id == them.id), None)
+    if same and same.email != them.email:
+        return f"WAS {same.email}'s: nothing is sent to it"
+    if same:
         return "KEY CHANGED: nothing is sent to it"
     if any(c.email == them.email for c in met):
         return "new computer: nothing is sent to it until you accept it"
@@ -178,8 +181,8 @@ def _find(
 
 def _show(own: Computer, them: Computer, met: dict[Computer, bool]) -> int:
     print(f"{them.email}, computer {them.id}: {_standing(them, met)}")
-    stopped = them not in met and any(c.email == them.email for c in met)
-    before = next((c for c in met if c.email == them.email and c.id == them.id), None)
+    stopped = them not in met and any(c.email == them.email or c.id == them.id for c in met)
+    before = next((c for c in met if c.id == them.id), None)
     if stopped and before:
         print(f"Words before:\n{show(words(own, before))}\nWords now:")
     print(show(words(own, them)))

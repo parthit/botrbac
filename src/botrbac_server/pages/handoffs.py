@@ -204,17 +204,26 @@ def span(seconds: int) -> str:
     return words or (f"{hours // 24} days" if hours % 24 == 0 else f"{hours} hours")
 
 
+CHECK_CSS = {"matches": "ok", "differs": "bad", "unknown": "pending"}
+
+
 def proof_parts(proof: Mapping[str, Any]) -> list[dict[str, Any]]:
     """What was checked, in the words of the one renderer (botrbac_cli/handoffs/report.py)."""
-    out = []
+    out: list[dict[str, Any]] = []
     titles = (("accept", "When it was accepted"), ("return", "What came back"))
     for name, about in titles:
         if proof.get(name) is None:
             continue
+        if "differences" not in proof[name]:  # of a sealed one only the answer comes here
+            answer = report.Report.answer_in(proof[name])
+            title = report.TITLES[answer].replace("'", "’")
+            out.append({"about": about, "answer": title, "css": CHECK_CSS[answer],
+                        "parts": [], "elsewhere": report.ELSEWHERE})  # fmt: skip
+            continue
         found = report.Report.from_dict(proof[name])
         # The terminal writes a plain apostrophe and pages a curly one.
         parts = [(title.replace("'", "’"), lines) for title, lines in report.parts(found)]
-        css = {"matches": "ok", "differs": "bad", "unknown": "pending"}[found.answer]
+        css = CHECK_CSS[found.answer]
         out.append({"about": about, "answer": parts[0][0], "css": css, "parts": parts})
     return out
 
