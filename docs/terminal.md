@@ -308,7 +308,8 @@ botrbac handoff return ho_abc123 --note "Done, tests pass"                # Ben,
 botrbac handoff apply ho_abc123                                           # you
 ```
 
-Each step shows everything first and asks. Your files stay as they are until you say yes to `apply`. What is
+Each step shows everything first and asks. To another person, `create` and `return` also print a link: press **Send** or **Send result** there.
+Handing work to another person is Experimental. Your files stay as they are until you say yes to `apply`. What is
 sent, what is refused and what an agent may do by itself: [Handing work
 over](terminal-reference.md#handing-work-over).
 
@@ -354,7 +355,7 @@ missing program.
 | `botrbac handoff return [ID] [--note T] [--changed F] [--test C --exit N]` | Send it back |
 | `botrbac handoff apply ID [--run-tests]` | Show and check what came back, ask, and put it in your folder |
 | `botrbac handoff list` / `show ID` / `stop ID` / `decline ID` / `again ID --note T` | Your handoffs, one of them, ending it, saying no, and sending it back for more work |
-| `botrbac handoff keys` (`show ID`, `accept ID`) | The computers this one can seal a handoff to, the twelve words to compare with the other screen, and accepting a key after you compared them. `accept` needs a person at the keyboard ([Sealed handoffs](security-details.md#sealed-handoffs)) |
+| `botrbac handoff keys` (`show ID`, `accept ID`, `allow ID`, `ask ID`) | The computers this one can seal a handoff to, the twelve words to compare with the other screen, and accepting a key after you compared them. `allow` lets agents on this computer take that computer's sealed handoffs without you, and `ask` undoes it. `accept` and `allow` need a person at the keyboard ([Sealed handoffs](security-details.md#sealed-handoffs)) |
 | `botrbac sync [--retry-rejected]` | Send waiting rows and fetch the role now (`--retry-rejected` also resends rows the site refused). Exit code 1 when it could not: `Offline` means the site was not reached, `Not sent` that it answered but did not take the rows; it also says when nobody is logged in, the terminal was disconnected or the role could not be fetched |
 | `botrbac log [-n N] [--json]` | Show the last N rows (20) |
 | `botrbac verify [--offline]` | Check `audit.db`'s hash chain and the site's signed checkpoint |

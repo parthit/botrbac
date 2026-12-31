@@ -404,7 +404,7 @@ For a sealed handoff `title`, `brief`, `files`, `base`, `summary`, `claimed`, `t
 - `part.data` is a piece of at most 360 KB of the bundle's ASCII JSON, or one sealed box of such a piece. `size` is the sum of the lengths: 5 MB of bundle, so about 7 MB sealed.
 - `get_part` with direction `out` works for the chosen receiver already while `offered`, so that everything is checked before accepting. The approval page says that they can read it before they accept.
 - `auto` is the one receiver the person set **send by itself when an agent runs out of tokens** for. Missing means never.
-- A `code` view has `auto_accepted`: whether **accept by itself** took it. The hook lets an agent's `accept` through only for the person's own handoffs and those.
+- A `code` view has `auto_accepted`: whether **accept by itself** took it. That alone is never enough on a computer: an agent's `accept` with nobody there needs a sealed handoff from a computer whose words were compared and that a person allowed here with `botrbac handoff keys allow`.
 
 **Order and rules the parts agreed on while building:**
 

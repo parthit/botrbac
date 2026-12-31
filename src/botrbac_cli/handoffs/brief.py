@@ -37,6 +37,12 @@ def one_line(text: Any, most: int = 200) -> str:
     return clean(text).replace("\n", " ").replace("\t", " ")[:most]
 
 
+def theirs(text: Any) -> str:
+    """Words of the other side to print: each line is marked, so that none can pass for a line
+    of botrbac's own."""
+    return "\n".join(f"  > {line}" for line in clean(text).split("\n"))
+
+
 def change_line(change: Change) -> str:
     if change.binary:
         counts = "binary"

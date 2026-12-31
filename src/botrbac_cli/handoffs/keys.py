@@ -10,16 +10,24 @@ from . import known
 from .seal import Computer, Own, SealError
 from .words import show, words
 
+ACTIONS = ["list", "show", "accept", "allow", "ask"]
+HOW_TO_ALLOW = (
+    "To let agents here take sealed handoffs from a computer without you, compare the words with "
+    "it, then run: botrbac handoff keys allow ID"
+)
+
 
 def add_parser(parts: Any) -> None:
     k = parts.add_parser(
         "keys",
         help="list the computers you can seal to, show the words to compare, accept a key",
         epilog="Compare the words in person or on a call: all twelve must be the same on both "
-        "screens. Only a person at the keyboard can accept.",
+        "screens. allow: agents here may take sealed handoffs from that computer without you, "
+        "and out of tokens hand over to it. ask: they may not any more. Only a person at the "
+        "keyboard can accept and allow.",
     )
-    k.add_argument("action", nargs="?", choices=["list", "show", "accept"], default="list")
-    k.add_argument("who", nargs="?", help="show, accept: a computer's id, name or address")
+    k.add_argument("action", nargs="?", choices=ACTIONS, default="list")
+    k.add_argument("who", nargs="?", help="a computer's id, name or address")
     k.set_defaults(fn=cmd_keys)
 
 
@@ -89,10 +97,10 @@ def cmd_keys(args: argparse.Namespace) -> int:
     if args.action != "list" and not args.who:
         print(f"Say which computer: botrbac handoff keys {args.action} ID", file=sys.stderr)
         return 1
-    if args.action == "accept" and not main._interactive():
+    if args.action in ("accept", "allow") and not main._interactive():
         print(
-            "Accepting a key needs a person who compared the words: run it yourself in a\n"
-            "terminal, not through an agent.",
+            "This needs a person who compared the words: run it yourself in a terminal, not\n"
+            "through an agent.",
             file=sys.stderr,
         )
         return 1
@@ -103,6 +111,9 @@ def cmd_keys(args: argparse.Namespace) -> int:
         names = {str(row.get("id")): _clean(row.get("name")) for row in api.sealing_keys()}
         met = dict(known.remembered())
         now: dict[str, Computer | None] = {}
+        if args.action in ("allow", "ask"):  # about a key compared before, so only what is kept
+            them = _find(api, own, args.who, names, met, {c.id: c for c in met})
+            return _let(own, them, met, args.action == "allow") if them else 1
         for terminal_id in [*names, *(c.id for c in met)]:
             if terminal_id not in now:
                 now[terminal_id] = offered(api, own, terminal_id)
@@ -117,8 +128,33 @@ def cmd_keys(args: argparse.Namespace) -> int:
         return 1
 
 
+def _let(own: Computer, them: Computer, met: dict[Computer, bool], yes: bool) -> int:
+    if not met.get(them):
+        _show(own, them, met)
+        return 1
+    if yes:
+        print(
+            f"Agents on this computer may then accept sealed handoffs from {them.email}, computer\n"
+            f"{them.id}, with nobody here, and start on the work. From another person, only what\n"
+            "Accept by itself on the website takes. Out of tokens, work may go to it by itself,\n"
+            "where you turned that on there."
+        )
+        try:
+            answer = input("Type 'allow' to let them: ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() != "allow":
+            print("Not allowed. Nothing changed.")
+            return 1
+    known.let(them, yes)
+    print("Allowed. To undo it: botrbac handoff keys ask " + them.id if yes else "They ask again.")
+    return 0
+
+
 def _standing(them: Computer, met: dict[Computer, bool]) -> str:
     if them in met:
+        if them in known.let_in():
+            return "compared, agents may take its handoffs without you"
         return "compared" if met[them] else "not compared yet"
     same = next((c for c in met if c.id == them.id), None)
     if same and same.email != them.email:
@@ -146,8 +182,9 @@ def _list(
             gone = next(c for c in met if c.id == terminal_id)
             print(f"{terminal_id}  {gone.email}  no longer connected, or not shared with you")
             continue
-        name = f"  {names[terminal_id]}" if names.get(terminal_id) else ""
-        print(f"{terminal_id}  {them.email}{name}  {_standing(them, met)}")
+        print(f"{terminal_id}  {them.email}  {_standing(them, met)}")
+        if names.get(terminal_id):  # given when it was connected, so marked like anyone's words
+            print(f"  > {names[terminal_id]}")
     print("Words to compare: botrbac handoff keys show ID")
     return 0
 

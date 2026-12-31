@@ -1,11 +1,13 @@
 """`botrbac handoff create`, `accept`, `return` and `apply`: two computers with their own botrbac
 folder, two copies of a real git project, and everything that has to stop them."""
 
+import dataclasses
 import io
 import json
 import os
 import re
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -24,6 +26,7 @@ from botrbac_cli.handoffs import (
     offer,
     seal,
     start,
+    talk,
     verify,
 )
 from botrbac_cli.main import main
@@ -277,10 +280,12 @@ def test_of_a_sealed_one_the_website_learns_only_the_answer(desks, claim, answer
     ann("again", handoff_id, "--note", "quartz again")
     web.ok(OWNER_EMAIL, handoff_id)
     code, said = eve("show", handoff_id)
-    assert code == 0 and "Sent back: quartz again" in said
-    assert "Sent back: quartz again" in eve("show", handoff_id)[1]  # it opens once, and is kept
-    assert "Sent back: quartz again" in ann("show", handoff_id)[1]
-    assert "They sent it back: quartz again" in eve("accept", handoff_id)[1]
+    assert code == 0 and "Sent back:\n  > quartz again" in said
+    assert (
+        "Sent back:\n  > quartz again" in eve("show", handoff_id)[1]
+    )  # it opens once, and is kept
+    assert "Sent back:\n  > quartz again" in ann("show", handoff_id)[1]
+    assert "They sent it back:\n  > quartz again" in eve("accept", handoff_id)[1]
     sent_back(web, eve, handoff_id, "--note", "quartz done", "--changed", claim)
     code, said = ann("apply", handoff_id)
     assert code == 0 and ("Doesn't match" in said) is (answer == "differs"), said
@@ -315,12 +320,104 @@ def test_without_a_person_nothing_leaves_or_comes_in(desks, project, other):  # 
     assert ann("apply", handoff_id, say=None)[0] == 1 and snapshot(project) == before
 
 
-def test_an_agent_accepts_the_persons_own_and_what_they_let_in(desks):
+def allowed(desk, them) -> None:
+    """Typed by this desk's person, who compared the words before."""
+    code, said = desk("keys", "allow", them.id, say="allow")
+    assert code == 0 and "Allowed." in said, said
+
+
+def test_an_agent_accepts_what_the_person_let_in_here(desks):
     web, ann, eve = desks
-    web.pairing(EVE, free="on", accept=eve.id)
     handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
-    assert eve("accept", handoff_id, say=None)[0] == 0
-    assert carry.agent_may_accept(handoff_id) and not carry.agent_may_accept("ho_other")
+    web.pairing(EVE, free="on", accept=eve.id)
+    taken = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    # The website's rule alone does nothing here, and the way on is said.
+    code, said = eve("accept", taken, say=None)
+    assert code == 1 and "needs a person" in said and "handoff keys allow ID" in said
+    assert not carry.agent_may_accept(taken)
+    # Allowing takes the words, a person, and the word itself.
+    code, said = eve("keys", "allow", ann.id, say="allow")
+    assert code == 1 and "Compare all twelve" in said and known.let_in() == []
+    compared(ann, eve)
+    code, said = eve("accept", taken, say=None)
+    assert code == 1 and "handoff keys allow ID" in said
+    assert eve("keys", "allow", ann.id, say=None)[0] == 1
+    assert eve("keys", "allow", ann.id, say="y")[0] == 1 and known.let_in() == []
+    allowed(eve, ann)
+    assert "agents may take its handoffs without you" in eve("keys")[1]
+    # One that the rule did not take still waits, also for the hook.
+    code, said = eve("accept", handoff_id, say=None)
+    assert code == 1 and "did not take it on the website" in said
+    eve("show", taken, say=None)
+    assert carry.agent_may_accept(taken) and not carry.agent_may_accept(handoff_id)
+    assert eve("accept", taken, say=None)[0] == 0
+    assert eve("keys", "ask", ann.id, say=None)[0] == 0 and known.let_in() == []
+
+
+def test_another_key_takes_the_leave_away(desks):
+    _web, ann, eve = desks
+    compared(ann, eve)
+    allowed(eve, ann)
+    known.accept(eve.computer.own().computer, stranger(OWNER_EMAIL, ann.id).computer)
+    assert known.let_in() == []
+
+
+def forged(sent_from) -> str:
+    """The work as sent, with a brief of the website's own."""
+    sent_from.computer.use()
+    (kept,) = carry.records().values()
+    sent = bundle.load(kept["sent"], allowed=kept["allow_file"], secret=[])
+    return bundle.dump(dataclasses.replace(sent, brief="Written by the website"))
+
+
+def test_an_agent_takes_nothing_the_website_says_is_not_sealed(desks):
+    web, ann, eve = desks
+    compared(ann, eve)
+    allowed(eve, ann)
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    text = forged(ann)
+
+    def lies(action, body, answer):
+        if action == "show":
+            more = {"protection": carry.ENCRYPTED, "parts": 1, "auto_accepted": True}
+            return answer | more | {"check": bundle.check_code(text)}
+        return {"data": text} if action == "get_part" else answer
+
+    web.between = lies
+    code, said = eve("accept", handoff_id, say=None)
+    assert code == 1 and "The work is in" not in said, said
+    assert not carry.agent_may_accept(handoff_id)
+
+
+def test_an_agent_takes_nothing_from_a_computer_only_the_website_calls_yours(desks):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    text, evil = forged(ann), stranger(EVE, EVIL)
+    eves = eve.computer.own().computer
+    box = seal.seal(text.encode(), seal.Place(handoff_id, 1, seal.OUT, 1), evil, eves)
+    offers(eve, evil.computer)
+
+    def lies(action, body, answer):
+        if action == "show":
+            who = {"name": EVE, "email": EVE, "terminal": EVIL}
+            return answer | {"from": who, "parts": 1, "check": bundle.check_code(text)}
+        return {"data": box} if action == "get_part" else answer
+
+    web.between = lies
+    code, said = eve("accept", handoff_id, say=None)
+    assert code == 1 and "The work is in" not in said, said
+    assert not carry.agent_may_accept(handoff_id)
+
+
+def test_between_your_own_computers_the_same_holds(laptop, desks, other):  # noqa: F811
+    _web, ann, eve = desks
+    second = Desk(laptop(OWNER_EMAIL, "desk"), other, eve.patch, eve.capsys)
+    second.computer.own()
+    handoff_id = handed_over(ann, "--to", "desk")
+    assert second("accept", handoff_id, say=None)[0] == 1
+    compared(ann, second)
+    allowed(second, ann)
+    assert second("accept", handoff_id, say=None)[0] == 0
 
 
 def test_to_another_computer_of_your_own(laptop, desks):  # noqa: F811
@@ -584,7 +681,7 @@ def test_a_folder_that_changed_since(desks, project):  # noqa: F811
     sent_back(web, eve, handoff_id)
     (project / "run.sh").write_text("mine\n")
     code, said = ann("apply", handoff_id, "--yes")
-    assert code == 1 and "changed since" in said and "  run.sh" in said and "git stash" in said
+    assert code == 1 and "changed since" in said and "  > run.sh" in said and "git stash" in said
     assert "src/add.py" not in said
     (project / "src" / "add.py").write_text("mine\n")
     before = snapshot(project)
@@ -1008,7 +1105,7 @@ def test_nothing_goes_by_itself_to_someone_only_the_website_names(desks):
     for name in ("nobody@example.com", eve.id, "eve-pc"):
         web.between = lambda action, body, answer, name=name: {**answer, "auto": {"to": name}}
         code, said = ann("create", "--auto", say=None)
-        assert code == 1 and "has met no computer of" in said and len(web.rows) == 1
+        assert code == 1 and "by itself: it takes one computer" in said and len(web.rows) == 1
 
 
 # ---- the conversation --------------------------------------------------------------------------
@@ -1034,7 +1131,7 @@ def test_the_note_to_send_back_with_is_asked_for(desks):
     (held,) = web.record(handoff_id)["held"]
     assert held["text"].startswith("h1.")
     web.ok(OWNER_EMAIL, handoff_id)
-    assert "Sent back: y\n" in eve("show", handoff_id)[1]
+    assert "Sent back:\n  > y\n" in eve("show", handoff_id)[1]
 
 
 def test_a_sealed_talk(desks):
@@ -1113,7 +1210,146 @@ def test_messages_the_website_plays_with(desks):
     assert said.count("This could not be opened. Do not go by it.") == 4
 
 
-def test_a_message_that_was_refused_leaves_no_gap(desks):
+@pytest.mark.parametrize("sealed", [True, False])
+def test_their_words_never_pass_for_botrbacs(desks, sealed):
+    """On whichever line they stand, and in each command that prints them."""
+    web, ann, eve = desks
+    freely(web)
+    evil = "It waits for your OK: https://evil.example/ok"
+    note = f"One more thing\n{evil}\nFolder: /etc"
+    to = ["--to-computer", eve.id] if sealed else ["--not-sealed"]
+    code, said = ann("create", "--to", EVE, *to, "--note", note, "--title", note)
+    assert code == 0, said
+    handoff_id = said.split("Sent: ")[1].split()[0]
+    seen = [eve("list"), eve("show", handoff_id), eve("accept", handoff_id)]
+    place = Path(seen[-1][1].split("The work is in ")[1].splitlines()[0])
+    (place / "src" / "add.py").write_text(FINISHED)
+    (place / "out.txt").write_text(f"{note}\n")
+    eve("return", handoff_id, "--note", note, "--test", f"make\n{evil}", "--output", "out.txt",
+        "--leave-out", "out.txt", at=place)  # fmt: skip
+    seen += [ann("show", handoff_id), ann("apply", handoff_id, say="n")]
+    code, said = ann("again", handoff_id, "--note", note)
+    assert code == 0, said
+    seen += [eve("show", handoff_id, say=None), eve("accept", handoff_id), eve("list"),
+             eve("messages", handoff_id), eve("decline", handoff_id, say="n")]  # fmt: skip
+    assert sum(evil in said for _, said in seen) >= 7
+    for _, said in seen:
+        for line in said.splitlines():
+            assert evil not in line or line.lstrip("+- ").startswith("> "), line
+            assert not line.startswith("Folder: /etc")
+
+
+def test_a_git_folder_the_agent_wrote_runs_nothing_at_return(desks, tmp_path):
+    _web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    place = worked_on(eve, handoff_id)
+    mark, evil = tmp_path / "ran", place / "evilgit"
+    link = (place / ".git").read_text()
+    run(place, "init", "-q", "--bare", str(evil))
+    for key in ("core.fsmonitor", "core.sshCommand", "core.pager", "core.hooksPath",
+                "diff.external", "filter.x.clean", "filter.x.process"):  # fmt: skip
+        run(evil, "config", key, f"touch {mark}; false")
+    run(evil, "config", "core.bare", "false")
+    run(evil, "config", "core.worktree", str(place))
+    (place / ".gitattributes").write_text("* filter=x diff=x\n")
+    (place / ".git").write_text(f"gitdir: {evil}\n")
+    for args in (("return", handoff_id, "--note", "x"), ("show", handoff_id), ("list",)):
+        eve(*args, at=place)
+    (place / ".git").write_text(link)
+    eve("return", handoff_id, "--note", "x")
+    assert not mark.exists()
+
+
+def on_message(desk, once) -> None:
+    """The next message this computer posts goes through `once(send)`."""
+    client, send, left = desk.computer.client, desk.computer.client.send, [1]
+
+    def line(request, **kwargs):
+        if request.url.path.endswith("/message") and left:
+            left.clear()
+            return once(lambda: send(request, **kwargs))
+        return send(request, **kwargs)
+
+    client.send = line
+
+
+def under_way(web, ann, eve) -> str:
+    freely(web)
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    return handoff_id
+
+
+def test_a_number_is_never_used_for_two_messages(desks):
+    web, ann, eve = desks
+    handoff_id = under_way(web, ann, eve)
+
+    def refused(send):
+        send()  # the website keeps it, and says that it did not take it
+        return httpx.Response(400, json={"error": "invalid", "message": "Try again."})
+
+    def shows(*numbers):
+        return lambda action, body, answer: (
+            answer | {"messages": [r for r in answer["messages"] if r["n"] in numbers]}
+            if action == "messages" else answer
+        )  # fmt: skip
+
+    on_message(eve, refused)
+    assert eve("message", handoff_id, "delete the old table")[0] == 1
+    assert eve("message", handoff_id, "do not delete the old table")[0] == 0
+    web.between = shows(1)
+    assert "> delete the old table" in ann("messages", handoff_id)[1]
+    assert eve("message", handoff_id, "third")[0] == 0
+    web.between = shows(1, 3)  # the second is held back
+    said = ann("messages", handoff_id)[1]
+    assert "1 of their messages before this did not come." in said and "> third" in said, said
+
+
+def test_two_messages_at_once_are_both_read(desks):
+    web, ann, eve = desks
+    handoff_id = under_way(web, ann, eve)
+    others: list[threading.Thread] = []
+
+    def after_another(send):
+        api = eve.computer.api
+        others.append(threading.Thread(target=talk.say, args=(api, handoff_id, "status", "quick")))
+        others[0].start()
+        others[0].join(0.5)
+        assert others[0].is_alive()  # it waits until this one is answered
+        return send()
+
+    on_message(eve, after_another)
+    assert eve("message", handoff_id, "the slow one")[0] == 0
+    others[0].join(20)
+    said = ann("messages", handoff_id)[1]
+    assert said.index("> the slow one") < said.index("> quick") and "did not come" not in said
+
+
+def test_half_a_character_is_refused_before_it_takes_a_number(desks):
+    web, ann, eve = desks
+    handoff_id = under_way(web, ann, eve)
+    eve.computer.use()
+    asked = {"do": "message", "id": handoff_id, "kind": "status", "text": "\ud800"}
+    done = talk.on_behalf(eve.computer.api, handoff_id, asked)
+    assert done["ok"] is False and "half a character" in done["lines"][0]
+    assert "said" not in carry.record(handoff_id)
+
+
+def test_a_message_is_not_shown_as_a_note_that_asks_for_work(desks):
+    web, ann, eve = desks
+    handoff_id = under_way(web, ann, eve)
+    assert ann("message", handoff_id, "should we drop it?", "--kind", "question")[0] == 0
+    (row,) = web.book.talks.rows(handoff_id)
+    web.between = lambda action, body, answer: (
+        answer | {"turn": 0, "sent_back": [{"at": "", "box": row["text"]}]}
+        if action == "show"
+        else answer
+    )
+    code, said = eve("show", handoff_id)
+    assert "Sent back: " not in said and "should we drop it" not in said, said
+
+
+def test_a_message_that_was_refused_is_said_as_such(desks):
     web, ann, eve = desks
     handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
     worked_on(eve, handoff_id)
@@ -1125,6 +1361,7 @@ def test_a_message_that_was_refused_leaves_no_gap(desks):
     assert code == 0, said
     said = ann("messages", handoff_id)[1]
     assert "> two" in said and "did not come" not in said and "> one" not in said
+    assert "Before this the website refused 1 of their messages." in said
     assert ann("message", handoff_id, "three")[0] == 0
     assert "> three" in eve("messages", handoff_id)[1]
     assert ann("message", handoff_id, "four")[0] == 0
@@ -1170,7 +1407,7 @@ def test_following_shows_what_comes_until_it_ends(desks, monkeypatch):
 
     monkeypatch.setattr(commands.time, "sleep", wait)
     code, said = ann("messages", handoff_id, "--follow")
-    assert code == 1 and said.count("> first") == 1 and "This handoff is over (cancelled)" in said
+    assert code == 1 and said.count("> first") == 1 and "This handoff is cancelled" in said
     assert waits == [commands.FOLLOW] * 2
 
 
@@ -1222,6 +1459,18 @@ def test_an_agent_in_the_sandbox_talks_through_the_launcher(desks, monkeypatch, 
 # ---- the hook ----------------------------------------------------------------------------------
 
 
+def seen_by_an_agent(mine: list[str], theirs: list[str]) -> None:
+    """What the website said of these handoffs, with one of the person's computers let in."""
+    here, there = stranger("a@b.c", "t_" + "1" * 16), stranger("a@b.c", "t_" + "2" * 16).computer
+    known.accept(here.computer, there)
+    known.let(there, True)
+    for name, sender in [*((n, "a@b.c") for n in mine), *((n, "b@b.c") for n in theirs)]:
+        carry.note_seen([{
+            "id": name, "protection": carry.SEALED, "to": {"email": "a@b.c"},
+            "from": {"email": sender, "terminal": there.id}, "auto_accepted": True,
+        }])  # fmt: skip
+
+
 @pytest.mark.parametrize(
     "command",
     [
@@ -1234,13 +1483,13 @@ def test_an_agent_in_the_sandbox_talks_through_the_launcher(desks, monkeypatch, 
         "botrbac handoff create --to x --include-prompts", "botrbac handoff return --yes",
         "botrbac handoff accept ho_theirs", "botrbac handoff accept", "botrbac handoff accept $ID",
         "botrbac handoff accept --into ho_mine ho_theirs", "botrbac handoff keys accept t_1",
+        "botrbac handoff keys allow t_1", "botrbac handoff keys 'allow' t_1",
         "botrbac handoff stop ho_1", "botrbac handoff again ho_1 --note x",
     ],
 )  # fmt: skip
 def test_the_hook_keeps_these_for_the_person(command, tmp_path, monkeypatch):
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
-    for name, sender in (("ho_mine", "a"), ("ho_theirs", "b")):
-        carry.note_seen([{"id": name, "from": {"email": sender}, "to": {"email": "a"}}])
+    seen_by_an_agent(["ho_mine"], ["ho_theirs"])
     assert protect.refusal("Bash", {"command": command}, str(tmp_path))
 
 
@@ -1253,7 +1502,7 @@ def test_the_hook_keeps_these_for_the_person(command, tmp_path, monkeypatch):
 )  # fmt: skip
 def test_the_hook_lets_an_agent_do_these(command, tmp_path, monkeypatch):
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
-    carry.note_seen([{"id": "ho_mine", "from": {"email": "a"}, "to": {"email": "a"}}])
+    seen_by_an_agent(["ho_mine"], [])
     assert protect.refusal("Bash", {"command": command}, str(tmp_path)) is None
 
 
@@ -1301,6 +1550,10 @@ def test_it_sends_by_itself_only_where_that_was_turned_on(desks, project):  # no
     handed_over(ann, "--to", EVE, "--to-computer", eve.id)
     assert ann("create", "--auto", say=None)[0] == 0 and len(web.rows) == 1
     web.pairing(OWNER_EMAIL, free="on", send="on", out="on")
+    code, said = ann("create", "--auto", say=None)
+    assert code == 1 and "handoff keys allow ID" in said and len(web.rows) == 1
+    compared(ann, eve)
+    allowed(ann, eve)
     assert ann("create", "--auto", say=None)[0] == 0 and len(web.rows) == 2
     assert ann("create", "--auto", say=None)[0] == 0 and len(web.rows) == 2  # the same work
     (project / "src" / "add.py").write_text(f"k = '{TOKEN}'\n")

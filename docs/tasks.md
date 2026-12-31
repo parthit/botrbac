@@ -59,7 +59,7 @@ ordinary access request, and you decide it as always.
 
 ### With another person
 
-You can also share a list with one person you are paired with
+Experimental. You can also share a list with one person you are paired with
 ([a shared task list](handoffs.md#a-shared-task-list)). `find_tasks` then answers `shared_with`, and with
 `with_person` it and `add_task` work on that list. The other calls find the list by the task's id. There,
 holding a task does open the files it names, inside the folders the two of you chose. Text from the other side
