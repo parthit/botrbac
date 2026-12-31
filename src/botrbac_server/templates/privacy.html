@@ -190,8 +190,9 @@
         file being uploaded in parts waits in private storage, not encrypted by us, until the upload
         is finished or cancelled, or for 15 minutes. File names and sizes are
         not encrypted. Your activity log keeps the name and size of a file your assistant sent.</li>
-    <li><b>Terminal.</b> Each computer you add: its name, system and coding agents. What those agents
-        did: time, tool name, whether it was allowed, how it ended, the working folder, and the git
+    <li><b>Terminal.</b> Each computer you add: its name, system and coding agents, and the public
+        keys it signs with and that others seal handoffs to. What those agents did: time, tool name,
+        whether it was allowed, how it ended, the working folder, and the git
         repository, branch and commit. None of this is encrypted by us. Commands and prompts are
         kept only if you turn on <b>Record commands</b>; they can hold secrets and file text, and are
         encrypted. Kept for {{ terminal_days }} days or {{ "{:,}".format(terminal_rows) }} rows, whichever comes first.</li>

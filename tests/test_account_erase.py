@@ -300,6 +300,7 @@ def shared(email: str, n: str) -> Rows:
             (f"term:terminal:{term}:rt", s, _digest("trt" + n)),
             (f"term:terminal:{term}:pubkey", s, "key"),
         ],
+        "handoff:key:*": [(f"handoff:key:{term}", s, json.dumps({"terminal_id": term}))],
         "term:device:*": [
             (f"term:device:{device}", s, json.dumps({"user_code": f"CODE-{n}"})),
             (f"term:device:{device}:decision", s, json.dumps({"terminal_id": term})),

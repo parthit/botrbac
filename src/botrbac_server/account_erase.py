@@ -54,6 +54,7 @@ SHARED_PREFIXES = (
     "oauth:",
     "bridge:",
     "term:",
+    "handoff:",
     "session:",
     "sessions:of:",
     "acct:sub:",
@@ -181,7 +182,16 @@ def _owners_in(key: str) -> set[str]:
         # `bridge:rate:{digest}:{link}:{hour}`
         named = parts[2:4]
     elif key.startswith(
-        ("bridge:", "term:", "oauth:", "acct:", "sessions:", "upload:open:", "upload:starts:")
+        (
+            "bridge:",
+            "term:",
+            "handoff:",
+            "oauth:",
+            "acct:",
+            "sessions:",
+            "upload:open:",
+            "upload:starts:",
+        )
     ):
         named = parts[2:3]
     else:
