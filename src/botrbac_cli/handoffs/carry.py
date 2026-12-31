@@ -192,10 +192,18 @@ def travels(text: str, sealed: bool) -> int:
 
 
 def send(
-    api: Api, handoff_id: str, turn: int, direction: str, text: str, to: Peer | None
+    api: Api,
+    handoff_id: str,
+    turn: int,
+    direction: str,
+    text: str,
+    to: Peer | None,
+    upload: str = "",
 ) -> dict[str, Any]:
-    """The answer to the last piece: with all of it there, the website says if it went out."""
+    """The answer to the last piece: with all of it there, the website says if it went out.
+    `upload` names this try to send a result back, so that it replaces one that broke off."""
     answer: dict[str, Any] = {}
+    named = {"upload": upload} if upload else {}
     for seq, piece in enumerate(pieces(text), 1):
         data = piece
         if to is not None:
@@ -203,7 +211,7 @@ def send(
             place = Place(handoff_id, turn, direction, seq)
             data = seal(piece.encode(), place, to.own, to.them)
         answer = api.handoff(
-            "part", id=handoff_id, turn=turn, direction=direction, seq=seq, data=data
+            "part", id=handoff_id, turn=turn, direction=direction, seq=seq, data=data, **named
         )
     return answer
 

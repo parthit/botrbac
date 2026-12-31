@@ -326,6 +326,12 @@ class Book:
 # ---- as one side sees it -----------------------------------------------------------------
 
 
+def upload_of(record: Record, there: str) -> str:
+    """The try that the pieces of this turn and direction ("1.back") are from. "" for one
+    that has no name."""
+    return str((record.get("uploads") or {}).get(there, {}).get("name", ""))
+
+
 def side_of(record: Record, email: str) -> str | None:
     """ "from" or "to" for a person, or None when it is not theirs to see: a draft is only its
     sender's, and an offer by invite link nobody's until the link was used."""

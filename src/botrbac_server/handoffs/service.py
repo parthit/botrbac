@@ -108,6 +108,7 @@ from .records import (
     own,
     side_of,
     stands,
+    upload_of,
     view,
 )
 
@@ -805,6 +806,8 @@ class Handoffs:
             "where_runs": {},
             # Code: how long each piece is that came, by its place.
             "pieces": {},
+            # A result that is on its way: which try it is, by turn, and the ones it replaced.
+            "uploads": {},
             "said": 0,
             # Up to where each side's assistant has read what was said (_wake).
             "read": {"from": 0, "to": 0},
@@ -2462,6 +2465,7 @@ class Handoffs:
         result: dict[str, Any],
         keep: Callable[[Record], None] | None = None,
         run: str = "",
+        upload: str = "",
     ) -> Record:
         """The receiving side is done. Its result goes to the other side where the two deal
         with each other directly and nothing in it looks like a secret; else it waits for its
@@ -2476,6 +2480,8 @@ class Handoffs:
                     "You already returned this. Nothing more is needed from you.",
                     action=TELL_HUMAN,
                 )
+            if upload != upload_of(one, f"{one['turn']}.back"):
+                raise HandoffError("retry", "It was sent again meanwhile, and that one counts.")
             if one["state"] == ACCEPTED:
                 move(one, WORKING, AGENT, now)
             one["result"] = result
@@ -2487,7 +2493,17 @@ class Handoffs:
         if result["found"] or not self._direct(record, "to", run):
             self._holds(record, "to")
             return record
-        return self._hand_in(record, AGENT, run)
+        try:
+            return self._hand_in(record, AGENT, run)
+        except HandoffError:
+            # It stopped running by itself between the two writes. The result is saved, so
+            # its person is asked, like for any other that waits.
+            record = self._current(record["id"])
+            waits = record["result"] is not None and not record["result"]["sent"]
+            if record["state"] not in OPEN or not waits:
+                raise
+            self._holds(record, "to")
+            return record
 
     def _result_files(
         self, record: Record, files: object
@@ -2591,25 +2607,39 @@ class Handoffs:
     # ---- pieces --------------------------------------------------------------------------
 
     @staticmethod
-    def _part_key(handoff_id: str, turn: int, direction: str, seq: int) -> str:
-        return f"handoff:part:{handoff_id}:{turn}.{direction}.{seq}"
+    def _kept_at(place: str, upload: str) -> str:
+        """Where a piece is kept. Each try to send a result back has places of its own, so a
+        late piece of one never lands in another."""
+        return f"{place}.{upload}" if upload else place
 
-    def put_part(self, record: Record, turn: int, direction: str, seq: int, data: str) -> None:
+    def _upload_at(self, handoff_id: str, place: str) -> str:
+        return upload_of(self.book.get(handoff_id) or {}, place.rpartition(".")[0])
+
+    def put_part(
+        self, record: Record, turn: int, direction: str, seq: int, data: str, upload: str = ""
+    ) -> None:
         """One piece, encrypted and tied to its place. A piece is written once."""
         handoff_id = record["id"]
-        place = f"{turn}.{direction}.{seq}"
+        place = self._kept_at(f"{turn}.{direction}.{seq}", upload)
         sealed = self.book.seal(handoff_id, place, data)
         row = json.dumps({"id": handoff_id, "place": place, "data": sealed})
-        key = self._part_key(handoff_id, turn, direction, seq)
+        key = f"handoff:part:{handoff_id}:{place}"
         new = self.store.set_if_absent(key, row, ex=self.book.left(record))
-        if not new and self.get_part(handoff_id, turn, direction, seq) != data:
+        if not new and self.get_part(handoff_id, turn, direction, seq, upload) != data:
             raise HandoffError("invalid_state", "That piece was sent already.")
 
-    def get_part(self, handoff_id: str, turn: int, direction: str, seq: int) -> str:
-        raw = self.store.get(self._part_key(handoff_id, turn, direction, seq))
+    def get_part(
+        self, handoff_id: str, turn: int, direction: str, seq: int, upload: str | None = None
+    ) -> str:
+        """`upload`: the try it came with, when the caller has read the record already."""
+        place = f"{turn}.{direction}.{seq}"
+        if upload is None:
+            upload = self._upload_at(handoff_id, place)
+        place = self._kept_at(place, upload)
+        raw = self.store.get(f"handoff:part:{handoff_id}:{place}")
         try:
             row = json_object(raw or "null")
-            return str(self.book.unseal(handoff_id, f"{turn}.{direction}.{seq}", row["data"]))
+            return str(self.book.unseal(handoff_id, place, row["data"]))
         except (ValueError, KeyError, TypeError):
             raise HandoffError("not_found", "There is no such piece.") from None
 
@@ -2620,17 +2650,19 @@ class Handoffs:
             stays = f"{record['turn']}.back." if self.apply_until(record) else None
             for place in record["pieces"]:
                 if stays is None or not place.startswith(stays):
-                    self.drop_part(record["id"], place)
+                    self.drop_part(record["id"], place, upload_of(record, place.rpartition(".")[0]))
         if record["kind"] != "files":
             return
         result = record["result"] or {}
         most = max([f["n"] for f in result.get("files", [])], default=0) or MAX_RESULT_FILES
         for turn in range(1, record["turn"] + 1):
             for seq in range(1, most + 1):
-                self.drop_part(record["id"], f"{turn}.file.{seq}")
+                self.drop_part(record["id"], f"{turn}.file.{seq}", "")
 
-    def drop_part(self, handoff_id: str, place: str) -> None:
-        self.store.delete(f"handoff:part:{handoff_id}:{place}")
+    def drop_part(self, handoff_id: str, place: str, upload: str | None = None) -> None:
+        if upload is None:
+            upload = self._upload_at(handoff_id, place)
+        self.store.delete(f"handoff:part:{handoff_id}:{self._kept_at(place, upload)}")
 
     def forget_old(self) -> None:
         """Once a day: what is left of handoffs whose record is gone. The record and the
