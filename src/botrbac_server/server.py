@@ -1,7 +1,7 @@
-"""FastMCP server, tool registration and the ASGI app.
+"""The MCP server, tool registration and the ASGI app.
 
 The MCP endpoint creates a fresh stateless `StreamableHTTPSessionManager` per
-request and runs it inside that request. FastMCP's own `streamable_http_app()`
+request and runs it inside that request. The SDK's own `streamable_http_app()`
 needs its session manager started by the ASGI lifespan; that works under uvicorn,
 but on serverless runtimes the lifespan may be skipped or may not have finished
 before the first request arrives. In stateless JSON mode no state is shared
@@ -16,17 +16,19 @@ import json
 import logging
 import os
 import re
-from collections.abc import Callable, Mapping
-from contextvars import ContextVar
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
 import anyio.to_thread
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
+from mcp.server.extension import Extension
+from mcp.server.lowlevel import Server
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, InputRequiredResult, TextContent
 from mcp.types import Tool as MCPTool
 from pydantic import ValidationError
 from starlette.applications import Starlette
@@ -34,7 +36,7 @@ from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
-from starlette.types import Message, Receive, Scope, Send
+from starlette.types import Receive, Scope, Send
 
 from botrbac_cli import __version__
 
@@ -87,6 +89,7 @@ from .gmail.client import GmailApi, GmailOAuth, HttpGmailApi
 from .gmail.service import GmailService
 from .google_calendar.client import CalendarApi, CalendarOAuth, HttpCalendarApi
 from .google_calendar.service import CalendarService
+from .half_characters import replace_halves
 from .item_vault import ItemVault
 from .key_rotation import KeyRotation
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
@@ -277,15 +280,15 @@ def lean_tool(tool: MCPTool) -> MCPTool:
     Left out: the `title` annotations, `null` defaults and "or null" in the argument schema, and an
     output schema that only says "an object" (what every tool here returns). What a tool
     accepts, requires and returns is unchanged; a tool with a real output schema keeps it."""
-    update: dict[str, Any] = {"inputSchema": _plain_optionals(_without_titles(tool.inputSchema))}
-    output = tool.outputSchema
+    update: dict[str, Any] = {"input_schema": _plain_optionals(_without_titles(tool.input_schema))}
+    output = tool.output_schema
     if (
         output is not None
         and set(output) <= {"type", "title", "additionalProperties"}
         and output.get("type") == "object"
         and output.get("additionalProperties") is True
     ):
-        update["outputSchema"] = None
+        update["output_schema"] = None
     return tool.model_copy(update=update)
 
 
@@ -298,14 +301,13 @@ def _description(fn: Callable[..., Any], given: str | None) -> str | None:
     return "\n\n".join(" ".join(part.split()) for part in inspect.cleandoc(text).split("\n\n"))
 
 
-# What this person has not set up (tool_listing.py), read before an `initialize` is
-# answered: the instructions are put together in synchronous SDK code on the event loop,
-# where a store read would hold up every other request.
-_missing_now: ContextVar[frozenset[str]] = ContextVar("missing_now", default=frozenset())
+# The requests a client may open with: up to 2025-11-25, and from 2026-07-28. The answer to
+# each carries the instructions.
+_OPENINGS = frozenset({"initialize", "server/discover"})
 
 
-class ScopedFastMCP(FastMCP):
-    """FastMCP that only lists the tools the caller's role may use and this person has
+class ScopedMCP(MCPServer[Any]):
+    """An MCPServer that only lists the tools the caller's role may use and this person has
     set up, and only registers tools that check that role.
 
     What is listed is about size, not safety: a tool left out because its service is not
@@ -330,17 +332,29 @@ class ScopedFastMCP(FastMCP):
         self.listing: ToolListing | None = None
         # (email, grant id) -> that app's unread mail, or None (Mailbox.waiting_mail).
         self.waiting_mail: Callable[[str, str], dict[str, Any] | None] | None = None
-        # `initialize` answers with the instructions for the connection that asked.
-        # `create_initialization_options` is the SDK's, called once per request with the
-        # caller already signed in; tests/test_instructions.py fails if that changes.
-        options = self._mcp_server.create_initialization_options
+        self.middleware.append(self._opening_for_caller)
 
-        def for_caller(*args: Any, **kwargs: Any) -> Any:
-            made = options(*args, **kwargs)
-            text = self.instructions_for(current_principal.get(), _missing_now.get())
-            return made if text is None else made.model_copy(update={"instructions": text})
+    @property
+    def lowlevel(self) -> Server[Any]:
+        """The SDK's server underneath. It has no public name there, and a session manager
+        for one request can only be made from it; every `/mcp` test fails if it moves."""
+        return self._lowlevel_server
 
-        self._mcp_server.create_initialization_options = for_caller  # type: ignore[method-assign]
+    async def _opening_for_caller(
+        self, ctx: ServerRequestContext[Any, Any], call_next: CallNext
+    ) -> HandlerResult:
+        """Puts the instructions for the connection that asked into the answer to its first
+        request. The caller is already signed in (BearerAuthMiddleware). What this person
+        has not set up is a store read, so it is made in a thread."""
+        answer = await call_next(ctx)
+        if ctx.method not in _OPENINGS or not isinstance(answer, dict):
+            return answer
+        principal = current_principal.get()
+        missing: frozenset[str] = frozenset()
+        if self.listing is not None:
+            missing = await anyio.to_thread.run_sync(self.missing_for, principal)
+        text = self.instructions_for(principal, missing)
+        return answer if text is None else {**answer, "instructions": text}
 
     def instructions_for(
         self, principal: Principal | None, missing: frozenset[str] = frozenset()
@@ -370,7 +384,7 @@ class ScopedFastMCP(FastMCP):
             return []
         return not_set_up(principal, self.missing_for(principal), self._guarded)
 
-    # The rest of FastMCP.add_tool's keywords pass through as they are.
+    # The rest of MCPServer.add_tool's keywords pass through as they are.
     def add_tool(  # type: ignore[override]
         self, fn: Callable[..., Any], name: str | None = None, **kwargs: Any
     ) -> None:
@@ -430,13 +444,38 @@ class ScopedFastMCP(FastMCP):
         with (tool_families.py), worked out once for each combination."""
         key = (tool.name, frozenset(also or ()), without)
         lean = self._lean.get(key)
-        if lean is None or lean[0] is not tool.inputSchema:
+        if lean is None or lean[0] is not tool.input_schema:
             full = merged(tool, also or {}, without) if also or without else tool
-            lean = (tool.inputSchema, lean_tool(full))
+            lean = (tool.input_schema, lean_tool(full))
             self._lean[key] = lean
         return lean[1]
 
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        """A call from a client comes with a `context`, and a refusal is then an answer with
+        a code. Code that calls a tool directly has none, and gets the exception."""
+        if context is None:
+            return await self._call(name, arguments, None)
+        try:
+            return await self._with_mail_notice(name, await self._call(name, arguments, context))
+        except CodedToolError as exc:
+            return coded_error_result(f"Error executing tool {name}: {exc}", exc)
+        except ToolError as exc:
+            # The SDK wraps what a tool raised in "Error executing tool <name>: ..." and keeps
+            # the original as `exc.__cause__`. Keep that text and add the stable code for
+            # clients that read structuredContent. tests/test_instructions.py fails if an
+            # SDK upgrade changes this.
+            cause = exc.__cause__
+            if not isinstance(cause, CodedToolError):
+                known = self._tool_manager.get_tool(name) is not None
+                code = "tool_error" if known else "unknown_tool"
+                cause = CodedToolError(code, str(exc))
+            return coded_error_result(str(exc), cause)
+
+    async def _call(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None
+    ) -> CallToolResult | InputRequiredResult:
         # Observed only (observability.py): the call's result and errors pass through.
         with tool_call(name, known=self._tool_manager.get_tool(name) is not None) as seen:
             if self._tool_manager.get_tool(name) is not None and not self._guarded(name):
@@ -454,7 +493,7 @@ class ScopedFastMCP(FastMCP):
                 await record_bad_arguments(tool)
                 raise unknown
             try:
-                result: Any = await super().call_tool(tool, arguments)
+                result = await super().call_tool(tool, arguments, context)
             except ToolError as exc:
                 cause = exc.__cause__
                 if isinstance(cause, ValidationError):
@@ -466,9 +505,10 @@ class ScopedFastMCP(FastMCP):
                     said = as_called(str(cause), tool, name)
                     cause = CodedToolError(cause.code, said, retryable=cause.retryable)
                 raise ToolError(as_called(str(exc), tool, name)) from cause
-            if tool != name and isinstance(result, CallToolResult) and result.isError:
+            if tool != name and isinstance(result, CallToolResult) and result.is_error:
                 result = _refused_as(result, tool, name)
-            return seen.done(result)
+            seen.done(result)
+            return result
 
     def _unknown_arguments(
         self, called: str, name: str, arguments: dict[str, Any]
@@ -526,45 +566,9 @@ class ScopedFastMCP(FastMCP):
         known = [asked_as(name, called, arg) for arg in takes]
         return CodedToolError("invalid_input", f"{text} It takes: {', '.join(known)}.")
 
-    def _setup_handlers(self) -> None:
-        super()._setup_handlers()
-        # What an MCP client's tools/call reaches. `call_tool` itself still raises, for
-        # code that calls it directly.
-        # This leans on two FastMCP internals: `_setup_handlers` registering tools/call on
-        # `self._mcp_server` (registered again here, which replaces it), and `Tool.run`
-        # wrapping what a tool raised with `raise ToolError(...) from e`, so the original
-        # is on `exc.__cause__`. If an SDK upgrade changes either, refusals lose their
-        # structuredContent; tests/test_instructions.py fails when that happens.
-        self._mcp_server.call_tool(validate_input=False)(self._call_tool_for_client)
-        # Before each call the SDK looks the tool up in the last list it sent, and builds
-        # a new list when the tool is not in it: store reads on every call of a tool that
-        # is not listed. It wants only the output schema, which `_listed` has at hand.
-        self._mcp_server._get_cached_tool_definition = self._definition  # type: ignore[method-assign]
-
-    async def _definition(self, tool_name: str) -> MCPTool | None:
-        tool = self._tool_manager.get_tool(tool_name)
-        if tool is None:
-            return None
-        return self._listed(
-            MCPTool(name=tool.name, inputSchema=tool.parameters, outputSchema=tool.output_schema)
-        )
-
-    async def _call_tool_for_client(self, name: str, arguments: dict[str, Any]) -> Any:
-        try:
-            return await self._with_mail_notice(name, await self.call_tool(name, arguments))
-        except CodedToolError as exc:
-            return coded_error_result(f"Error executing tool {name}: {exc}", exc)
-        except ToolError as exc:
-            # FastMCP wraps what a tool raised ("Error executing tool <name>: ..."). Keep
-            # that text and add the stable code for clients that read structuredContent.
-            cause = exc.__cause__
-            if not isinstance(cause, CodedToolError):
-                known = self._tool_manager.get_tool(name) is not None
-                code = "tool_error" if known else "unknown_tool"
-                cause = CodedToolError(code, str(exc))
-            return coded_error_result(str(exc), cause)
-
-    async def _with_mail_notice(self, name: str, result: Any) -> Any:
+    async def _with_mail_notice(
+        self, name: str, result: CallToolResult | InputRequiredResult
+    ) -> CallToolResult | InputRequiredResult:
         """`result` with `unread_mail` added when the calling app has mail waiting, so it
         learns of it without a wake-up. Only the number and the senders' names, only to an
         app that may read its mailbox, and never a reason to fail or change the call."""
@@ -576,9 +580,9 @@ class ScopedFastMCP(FastMCP):
             or not principal.email
             or not principal.grant_id
             or not may_call_now(principal, "check_messages")
-            or not isinstance(result, tuple)
-            or len(result) != 2
-            or not isinstance(result[1], dict)
+            or not isinstance(result, CallToolResult)
+            or result.is_error
+            or not isinstance(result.structured_content, dict)
         ):
             return result
         try:
@@ -591,11 +595,15 @@ class ScopedFastMCP(FastMCP):
         if mail is None:
             return result
         notice = {"unread_mail": {**mail, "next": MAIL_NOTICE}}
-        content, data = result
         # In both forms: some clients read only the text, others only structuredContent.
         # The first text stays as it was, for a client that parses it.
         text = TextContent(type="text", text=json.dumps(notice, ensure_ascii=False))
-        return [*content, text], {**data, **notice}
+        return result.model_copy(
+            update={
+                "content": [*result.content, text],
+                "structured_content": {**result.structured_content, **notice},
+            }
+        )
 
 
 # Tools whose own answer is about the mailbox: no notice on top.
@@ -615,10 +623,10 @@ def _refused_as(result: CallToolResult, tool: str, called: str) -> CallToolResul
         else c
         for c in result.content
     ]
-    data = result.structuredContent
+    data = result.structured_content
     if isinstance(data, dict) and isinstance(data.get("message"), str):
         data = {**data, "message": as_called(data["message"], tool, called)}
-    return result.model_copy(update={"content": content, "structuredContent": data})
+    return result.model_copy(update={"content": content, "structured_content": data})
 
 
 # What an argument of the wrong type must be, by the start of Pydantic's error type. Its own
@@ -689,9 +697,13 @@ def create_mcp(
     asks: Asks | None = None,
     base_url: str = "",
     google_calendar: CalendarService | None = None,
-) -> ScopedFastMCP:
+    extensions: Sequence[Extension] = (),
+) -> ScopedMCP:
+    """The server with its tools. A tool that comes with an extension passes the same role
+    check at registration (`ScopedMCP.add_tool`). A request method of its own does not: its
+    handler checks `current_principal` itself."""
     # Each optional part of the instructions, with the tools it is about: a connection is
-    # told about a part only when it may call one of them (ScopedFastMCP.instructions_for).
+    # told about a part only when it may call one of them (ScopedMCP.instructions_for).
     parts: list[tuple[frozenset[str], str]] = [
         (frozenset(), INSTRUCTIONS),
         (frozenset({"request_link"}), PAIRING_INSTRUCTIONS),
@@ -719,21 +731,16 @@ def create_mcp(
         parts.append((frozenset({"outlook_calendar_list_allowed"}), OUTLOOK_CALENDAR_INSTRUCTIONS))
     if keys is not None:
         parts.append((frozenset({"keys_list"}), KEYS_INSTRUCTIONS))
-    mcp = ScopedFastMCP(
+    mcp = ScopedMCP(
         "bot-rbac",
         instructions="".join(text for _, text in parts),
-        stateless_http=True,
-        json_response=True,
-        streamable_http_path=MCP_PATH,
+        version=__version__,
+        extensions=extensions,
         log_level="WARNING",
-        # Requests are authenticated with bearer tokens and the server is reached through
-        # a public hostname, so the localhost-only Host check would just reject them.
-        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+        # A stream of changes to the tool list would hold a request open until the hosting
+        # platform's time limit, and nothing here announces a change.
+        subscriptions=False,
     )
-    # FastMCP takes no version, so `initialize` would report the MCP SDK's own: say ours.
-    # `_mcp_server` is the SDK's private attribute; test_app.py's `_initialize` checks
-    # serverInfo.version, so an SDK upgrade that moves it fails there, not silently.
-    mcp._mcp_server.version = __version__
     mcp.instruction_parts = tuple(parts)
     mcp.listing = listing
 
@@ -770,37 +777,20 @@ def create_mcp(
     return mcp
 
 
-# How far into a request `initialize` is looked for: it comes first in a small body.
-_INITIALIZE_BYTES = 16 * 1024
+# Requests are authenticated with bearer tokens and the server is reached through a public
+# hostname, so the localhost-only Host check would just reject them.
+_ANY_HOST = TransportSecuritySettings(enable_dns_rebinding_protection=False)
 
 
 class StatelessMCPEndpoint:
-    """ASGI endpoint that runs a one-shot stateless session manager per request."""
+    """ASGI endpoint that runs a one-shot stateless session manager per request.
 
-    def __init__(self, mcp: ScopedFastMCP):
+    `max_body` is the largest request the SDK reads. It is the limit BodyLimitMiddleware
+    already applied to this path: the SDK's own default is smaller than an upload may be."""
+
+    def __init__(self, mcp: ScopedMCP, max_body: int):
         self.mcp = mcp
-
-    async def _before_initialize(self, receive: Receive) -> Receive:
-        """Read the body, note what this person has not set up when it is an `initialize`
-        (see `_missing_now`), and hand the same body on. The transport would read the
-        whole of it before answering anyway."""
-        messages = []
-        while True:
-            message = await receive()
-            messages.append(message)
-            if message["type"] != "http.request" or not message.get("more_body"):
-                break
-        head = b"".join(m.get("body", b"") for m in messages[:4])[:_INITIALIZE_BYTES]
-        missing: frozenset[str] = frozenset()
-        if b'"initialize"' in head and self.mcp.listing is not None:
-            missing = await anyio.to_thread.run_sync(self.mcp.missing_for, current_principal.get())
-        _missing_now.set(missing)
-        waiting = iter(messages)
-
-        async def replay() -> Message:
-            return next(waiting, None) or await receive()
-
-        return replay
+        self.max_body = max_body
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         # A stateless server has no stream to resume (GET) or session to end (DELETE); a
@@ -813,13 +803,14 @@ class StatelessMCPEndpoint:
             )
             await response(scope, receive, send)
             return
-        receive = await self._before_initialize(receive)
         manager = StreamableHTTPSessionManager(
-            app=self.mcp._mcp_server,
+            app=self.mcp.lowlevel,
             json_response=True,
             stateless=True,
-            security_settings=self.mcp.settings.transport_security,
+            security_settings=_ANY_HOST,
+            max_request_body_size=self.max_body,
         )
+        receive = await replace_halves(receive)
         async with manager.run():
             await manager.handle_request(scope, receive, send)
 
@@ -1275,13 +1266,14 @@ def _onedrive_service(
 
 
 def _mcp_endpoint(
-    mcp: ScopedFastMCP,
+    mcp: ScopedMCP,
     settings: Settings,
     kv: KeyValueStore,
     agent_roles: AgentRoles,
     mcp_oauth: McpOAuth | None,
     base_url: str | None,
 ) -> AuthFailureLimitApp:
+    endpoint = StatelessMCPEndpoint(mcp, max_body=body_limit_for(settings.max_bytes)(MCP_PATH))
     resource_metadata: str | None = None
     if mcp_oauth is not None:
         assert base_url is not None  # create_app builds McpOAuth only with a base URL
@@ -1293,7 +1285,7 @@ def _mcp_endpoint(
     return AuthFailureLimitApp(
         BearerAuthMiddleware(
             RateLimitApp(
-                AgentRoleMiddleware(StatelessMCPEndpoint(mcp), agent_roles),
+                AgentRoleMiddleware(endpoint, agent_roles),
                 kv,
                 name="mcp",
                 limit=settings.mcp_rate_limit,

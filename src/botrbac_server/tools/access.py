@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, Literal
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..access import AccessService
@@ -17,7 +17,7 @@ def _not_configured() -> CodedToolError:
     )
 
 
-def register(mcp: FastMCP, access: AccessService | None) -> None:
+def register(mcp: MCPServer, access: AccessService | None) -> None:
     @mcp.tool(title="Access: ask for an item", annotations=WRITE)
     @require("request_access")
     async def request_access(

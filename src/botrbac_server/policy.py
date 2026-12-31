@@ -3,13 +3,12 @@
 import functools
 import json
 import logging
-import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, ParamSpec, TypeVar
 
 import anyio
 import anyio.to_thread
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
 from .audit import Decision, app_tag, audit
@@ -25,6 +24,7 @@ from .drive_client import (
 )
 from .gmail.client import GmailApiError
 from .google_calendar.client import CalendarApiError
+from .half_characters import arguments_were_cut, has_half
 from .hours import ALL as ALL_HOURS
 from .hours import Closed
 from .notion.client import NotionApiError
@@ -951,7 +951,7 @@ class PayloadToolError(ToolError):
     """A tool error with a machine-readable payload (`{"error": code, "message": ...}`).
 
     `require` turns it into an error result that carries the payload as structuredContent,
-    and keeps the text FastMCP always used (`Error executing tool <name>: <json>`), so
+    and keeps the text the MCP SDK always used (`Error executing tool <name>: <json>`), so
     clients that parse the text keep working.
     """
 
@@ -986,8 +986,8 @@ def coded_error_result(text: str, exc: CodedToolError) -> CallToolResult:
     machine-readable payload."""
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
-        structuredContent=exc.payload(),
-        isError=True,
+        structured_content=exc.payload(),
+        is_error=True,
     )
 
 
@@ -997,8 +997,8 @@ def payload_error_result(tool: str, payload: dict[str, Any]) -> CallToolResult:
         content=[
             TextContent(type="text", text=f"Error executing tool {tool}: {json.dumps(payload)}")
         ],
-        structuredContent=payload,
-        isError=True,
+        structured_content=payload,
+        is_error=True,
     )
 
 
@@ -1006,19 +1006,16 @@ def access_required_result(payload: dict[str, Any]) -> CallToolResult:
     payload = complete_error(safe_labels(payload))
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(payload))],
-        structuredContent=payload,
-        isError=True,
+        structured_content=payload,
+        is_error=True,
     )
-
-
-_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def _unencodable(value: Any, depth: int = 0) -> bool:
     """Whether any string in a tool's arguments holds a lone surrogate. Arguments nested
     deeper than any tool takes are not searched further: they count as holding one."""
     if isinstance(value, str):
-        return _SURROGATE.search(value) is not None
+        return has_half(value)
     if depth > 8:
         return isinstance(value, dict | list | tuple)
     if isinstance(value, dict):
@@ -1080,7 +1077,7 @@ def require(
     Role denials are plain errors. Scope denials (OutOfScopeError) become an
     `access_required` tool error with an approval link when `on_scope_denied` is set, and
     so do OneDrive refusals (`onedrive_not_allowed`) when `on_onedrive_denied` is set.
-    The wrapper keeps the original signature (via functools.wraps) so FastMCP still
+    The wrapper keeps the original signature (via functools.wraps) so the MCP SDK still
     generates the right input schema.
     """
     if tool not in ALL_TOOLS and tool not in _OPT_IN_NAMES:
@@ -1108,7 +1105,7 @@ def require(
                 await _record(tool=tool, decision="deny", reason=str(exc), **who, **ids)
                 raise CodedToolError("permission_denied", f"Permission denied: {exc}") from None
 
-            if _unencodable((args, kwargs)):
+            if arguments_were_cut.get() or _unencodable((args, kwargs)):
                 # Half of a surrogate pair cannot be written as UTF-8: stored, it broke
                 # every page and tool answer that later showed it, the other person's too.
                 await _record(tool=tool, decision="deny", reason="invalid_input", **who, **ids)

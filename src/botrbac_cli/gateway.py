@@ -13,15 +13,16 @@ import logging
 import os
 import re
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from mcp import ClientSession, types
+from mcp import Client, MCPError, types
 from mcp.client.stdio import StdioServerParameters, stdio_client
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
@@ -67,7 +68,7 @@ def servers_to_run() -> dict[str, Any]:
 @dataclass
 class Upstream:
     name: str
-    session: ClientSession
+    session: Client
     tools: list[types.Tool] = field(default_factory=list)
 
 
@@ -88,7 +89,7 @@ _VAULT_TOOLS = (
             "List the items in your human's Bot RBAC Vault that this computer may read: "
             "id, name and description. Never a value."
         ),
-        inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
+        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
     ),
     types.Tool(
         name="vault_read",
@@ -97,7 +98,7 @@ _VAULT_TOOLS = (
             "words: your human sees it, and every read is logged. Use the value only for "
             "the task you were given; do not print it or write it to a file."
         ),
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "item_id": {"type": "string", "description": "The item's id from vault_list."},
@@ -169,7 +170,7 @@ class Gateway:
             types.Tool(
                 name=exposed,
                 description=f"[{OWN}] {tool.description}",
-                inputSchema=tool.inputSchema,
+                input_schema=tool.input_schema,
             )
             for exposed, tool in sorted(self.own.items())
             if self.enforcer.decide(f"{OWN}/{tool.name}").allowed
@@ -183,8 +184,8 @@ class Gateway:
                     name=exposed,
                     title=tool.title,
                     description=f"[{route.upstream.name}] {tool.description or ''}".strip(),
-                    inputSchema=tool.inputSchema,
-                    outputSchema=tool.outputSchema,
+                    input_schema=tool.input_schema,
+                    output_schema=tool.output_schema,
                     annotations=tool.annotations,
                 )
             )
@@ -238,7 +239,12 @@ class Gateway:
         except Exception as exc:  # noqa: BLE001 - report to the agent, keep the gateway up
             self._record(decision="error", reason=type(exc).__name__, **row)
             return _error(f"{route.upstream.name} failed: {type(exc).__name__}")
-        self._record(decision="allow", reason="error" if result.isError else "ok", **row)
+        self._record(decision="allow", reason="error" if result.is_error else "ok", **row)
+        # A server on the new protocol signs each answer with its name. To the agent this
+        # answer is the gateway's, and the SDK signs it so when the name is not there.
+        if result.meta and types.SERVER_INFO_META_KEY in result.meta:
+            del result.meta[types.SERVER_INFO_META_KEY]
+            result.meta = result.meta or None
         return result
 
     def _record(self, **row: Any) -> None:
@@ -286,8 +292,8 @@ class Gateway:
         self._record(decision="allow", reason="error" if refused else "ok", **row)
         return types.CallToolResult(
             content=[types.TextContent(type="text", text=json.dumps(body))],
-            structuredContent=body,
-            isError=refused,
+            structured_content=body,
+            is_error=refused,
         )
 
     # ---- background sync -------------------------------------------------------
@@ -301,27 +307,29 @@ class Gateway:
                     await asyncio.to_thread(sync, self.api, self.queue)
             await asyncio.sleep(SYNC_EVERY)
 
-    def server(self) -> Server:
-        app: Server = Server("botrbac", version=__version__)
+    def server(self) -> Server[Any]:
+        """Serves both kinds of agent: one that opens with `initialize` (up to 2025-11-25) and
+        one that names its protocol in every request (from 2026-07-28)."""
 
-        @app.list_tools()
-        async def list_tools() -> list[types.Tool]:
-            self._note_agent(app)
-            return self.visible_tools()
+        async def list_tools(
+            ctx: ServerRequestContext[Any], params: types.PaginatedRequestParams | None
+        ) -> types.ListToolsResult:
+            self._note_agent(ctx)
+            return types.ListToolsResult(tools=self.visible_tools())
 
-        @app.call_tool(validate_input=False)
-        async def call_tool(name: str, arguments: dict[str, Any]) -> types.CallToolResult:
-            self._note_agent(app)
-            return await self.call(name, arguments, _tool_use_id(app))
+        async def call_tool(
+            ctx: ServerRequestContext[Any], params: types.CallToolRequestParams
+        ) -> types.CallToolResult:
+            self._note_agent(ctx)
+            return await self.call(params.name, params.arguments or {}, _tool_use_id(params.meta))
 
-        return app
+        return Server(OWN, version=__version__, on_list_tools=list_tools, on_call_tool=call_tool)
 
-    def _note_agent(self, app: Server) -> None:
-        if self.agent:
+    def _note_agent(self, ctx: ServerRequestContext[Any]) -> None:
+        client = ctx.session.client_params
+        if self.agent or client is None:
             return
-        with contextlib.suppress(Exception):  # noqa: BLE001 - a name for the log only
-            info = app.request_context.session.client_params.clientInfo  # type: ignore[union-attr]
-            self.agent = re.sub(r"[^A-Za-z0-9_.-]", "-", info.name)[:40] or None
+        self.agent = re.sub(r"[^A-Za-z0-9_.-]", "-", client.client_info.name)[:40] or None
 
 
 # Keys under which an MCP client may send the agent's own call id in a request's
@@ -329,13 +337,11 @@ class Gateway:
 _META_CALL_IDS = ("claudecode/toolUseId", "toolUseId", "tool_use_id")
 
 
-def _tool_use_id(app: Server) -> str | None:
-    with contextlib.suppress(Exception):  # noqa: BLE001 - an id for the log only
-        meta = app.request_context.meta
-        extra = meta.model_dump() if meta is not None else {}
-        for key in _META_CALL_IDS:
-            if isinstance(extra.get(key), str):
-                return str(extra[key])
+def _tool_use_id(meta: Mapping[str, Any] | None) -> str | None:
+    for key in _META_CALL_IDS:
+        found = (meta or {}).get(key)
+        if isinstance(found, str):
+            return found
     return None
 
 
@@ -350,47 +356,61 @@ def _vault_trouble(exc: BaseException) -> str:
 
 def _error(message: str) -> types.CallToolResult:
     return types.CallToolResult(
-        content=[types.TextContent(type="text", text=message)], isError=True
+        content=[types.TextContent(type="text", text=message)], is_error=True
     )
 
 
-async def _all_tools(session: ClientSession) -> list[types.Tool]:
+async def _all_tools(session: Client) -> list[types.Tool]:
     tools: list[types.Tool] = []
     cursor = None
     for _ in range(50):
-        page = await session.list_tools(cursor) if cursor else await session.list_tools()
+        page = await session.list_tools(cursor=cursor)
         tools.extend(page.tools)
-        cursor = page.nextCursor
+        cursor = page.next_cursor
         if not cursor:
             break
     return tools
 
 
 @contextlib.asynccontextmanager
-async def _open(spec: dict[str, Any]) -> AsyncIterator[ClientSession]:
-    """A client session to one upstream: {command, args, env} or {url, headers}."""
-    if spec.get("url"):
-        async with (
-            streamablehttp_client(str(spec["url"]), headers=dict(spec.get("headers") or {})) as (
-                read,
-                write,
-                _,
-            ),
-            ClientSession(read, write) as session,
-        ):
-            yield session
-        return
-    params = StdioServerParameters(
-        command=str(spec["command"]),
-        args=[str(a) for a in spec.get("args") or []],
-        env={**os.environ, **{str(k): str(v) for k, v in (spec.get("env") or {}).items()}},
-        cwd=spec.get("cwd"),
-    )
+async def _web(url: str, headers: dict[str, str]) -> AsyncIterator[Any]:
     async with (
-        stdio_client(params, errlog=sys.stderr) as (read, write),
-        ClientSession(read, write) as session,
+        create_mcp_http_client(headers=headers) as http,
+        streamable_http_client(url, http_client=http) as streams,
     ):
-        yield session
+        yield streams
+
+
+def _client(spec: dict[str, Any], mode: Literal["auto", "legacy"]) -> Client:
+    if spec.get("url"):
+        transport: Any = _web(str(spec["url"]), dict(spec.get("headers") or {}))
+    else:
+        params = StdioServerParameters(
+            command=str(spec["command"]),
+            args=[str(a) for a in spec.get("args") or []],
+            env={**os.environ, **{str(k): str(v) for k, v in (spec.get("env") or {}).items()}},
+            cwd=spec.get("cwd"),
+        )
+        transport = stdio_client(params, errlog=sys.stderr)
+    # No cache: the tools are listed once, here, and a list must come from the server itself.
+    return Client(transport, mode=mode, cache=None)
+
+
+@contextlib.asynccontextmanager
+async def _open(spec: dict[str, Any]) -> AsyncIterator[Client]:
+    """A connection to one upstream: {command, args, env} or {url, headers}.
+
+    It asks for the newest protocol first (`server/discover`) and goes back to `initialize`
+    when the server does not know that. A program that stops at a request it does not know is
+    started once more and opened the old way."""
+    async with AsyncExitStack() as stack:
+        try:
+            client = await stack.enter_async_context(_client(spec, "auto"))
+        except (MCPError, ExceptionGroup):  # the closed connection, alone or in a group
+            if spec.get("url"):
+                raise
+            client = await stack.enter_async_context(_client(spec, "legacy"))
+        yield client
 
 
 def _reason(exc: BaseException) -> str:
@@ -415,7 +435,6 @@ async def _start(stack: AsyncExitStack, name: str, spec: dict[str, Any]) -> Upst
     async def run() -> None:
         try:
             async with _open(spec) as session:
-                await session.initialize()
                 upstream = Upstream(name, session, await _all_tools(session))
                 if not ready.done():
                     ready.set_result(upstream)

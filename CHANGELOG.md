@@ -13,6 +13,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Upgrading
 
+- The server and the `botrbac` command now need the `mcp` package 2.4 (it was 1.30). `uv sync`, `pip install -U` and a
+  deployment get it on their own. Own code in the same Python environment that uses `mcp` 1.x needs an environment of its own.
 - If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).
   The same goes for your own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
 
@@ -42,6 +44,10 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - **Easier to use without a mouse, on a small screen or with a screen reader.** Search boxes and links to copy have labels you
   can see, fields have darker borders, and tap targets are 44px. An error about one field is shown under it and focus moves
   there. Error messages stay until you close them. Pages fit 320px, and nothing moves with reduced motion on.
+- **The newest MCP protocol, 2026-07-28**, next to every older one. An assistant that already uses it connects without the
+  opening handshake; for all others nothing changes. On your computer, `botrbac gateway` speaks it with your agent and with
+  each server behind it, and goes back to the old way for a server that does not know it. A tool's answer as text is now
+  on one line, which costs an assistant less to read.
 - A request, a question or a pairing is now always **denied**, never "declined". The words assistants get are unchanged.
 - The server's Python package is named `botrbac_server` (it was `scoped_drive_mcp`, the project's first name). Stored
   data, settings, addresses and the `botrbac` command are unchanged.

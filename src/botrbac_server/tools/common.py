@@ -80,15 +80,15 @@ EXPORT_FORMAT_AGAIN = Field(description="As in export_file, e.g. pdf, docx, xlsx
 Guarded = Callable[[str], Callable[[Callable[..., Any]], Callable[..., Any]]]
 
 READ_ONLY = ToolAnnotations(
-    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
+    read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
 )
-WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
-DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
+WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 # The same three for a tool that reaches other people or the public: a post, a mail draft,
 # a file handed to someone, another person's folder, an outside address or API.
-OPEN_READ = READ_ONLY.model_copy(update={"openWorldHint": True})
-OPEN_WRITE = WRITE.model_copy(update={"openWorldHint": True})
-OPEN_DESTRUCTIVE = DESTRUCTIVE.model_copy(update={"openWorldHint": True})
+OPEN_READ = READ_ONLY.model_copy(update={"open_world_hint": True})
+OPEN_WRITE = WRITE.model_copy(update={"open_world_hint": True})
+OPEN_DESTRUCTIVE = DESTRUCTIVE.model_copy(update={"open_world_hint": True})
 
 
 async def _run[T](fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:

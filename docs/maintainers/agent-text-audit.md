@@ -62,7 +62,7 @@ line" and "security unchanged" are J.
 ### `docs/development.md`
 The layout block (≈80 lines) is R: each line repeats a module's docstring. Until it is deleted,
 `test_development_md_layout_paths_exist` keeps it from naming files that do not exist. The
-"Implementation notes" (FastMCP pin, stateless per-request session manager) are J for humans.
+"Implementation notes" (MCP SDK pin, stateless per-request session manager) are J for humans.
 
 ### `docs/architecture.md`
 - "Where the code is" diagram: R.

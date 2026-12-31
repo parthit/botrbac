@@ -40,7 +40,7 @@ _CHANGES = (
     (re.compile(r"\b[0-9a-f]{8}\b"), "<tag>"),
     (re.compile(r"(?=[\w-]*[A-Z])(?=[\w-]*[a-z])(?=[\w-]*\d)[\w-]{16,}"), "<secret>"),
     (re.compile(r"\b[a-z]+_(?=[\w-]*\d)[\w-]{20,}\b"), "<ref>"),
-    (re.compile(r"\"(epoch|expires_at|ts|seen_seconds_ago)\": ?[\d.]+"), r"\"\1\": 0"),
+    (re.compile(r"\"(epoch|expires_at|ts|seen_seconds_ago)\": ?[\d.]+"), r'"\1": 0'),
 )
 # Protocol revisions are dates too, and are what this is about.
 _VERSION = re.compile(r"(2024-11-05|2025-03-26|2025-06-18|2025-11-25|2026-07-28|1999-01-01)(?!T)")

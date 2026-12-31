@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 
 from botrbac_server.audit import audit
 from botrbac_server.auth import Principal, current_principal
@@ -319,7 +319,7 @@ async def test_list_tools_filtered_by_role(service) -> None:
     for role in Role:
         token = current_principal.set(Principal(token_name="t", role=role))
         try:
-            names = offered([t.model_dump() for t in await mcp.list_tools()])
+            names = offered([t.model_dump(by_alias=True) for t in await mcp.list_tools()])
         finally:
             current_principal.reset(token)
         assert names == EXPECTED[role] - OPTIONAL_TOOLS - ATTACHMENT_TOOLS - ASK_TOOLS

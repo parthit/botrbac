@@ -29,7 +29,7 @@ dependencies = [
     # What the `botrbac` command needs, and nothing else: `pip install botrbac` puts the CLI
     # (gateway, hooks, doctor, sandbox) on a computer. The server's packages are the `server`
     # extra below. tests/test_packaging_split.py fails when an import crosses this line.
-    "mcp>=1.30,<2",
+    "mcp>=2.4,<2.5",
     "httpx>=0.27",
     "cryptography>=50.0.2",
 ]

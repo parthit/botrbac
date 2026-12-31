@@ -7,7 +7,7 @@ changes or deletes an event."""
 
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..google_calendar.service import (
@@ -24,7 +24,7 @@ from .common import OFFSET, OPEN_WRITE, READ_ONLY, _run, limits, up_to
 CALENDAR_ID = Field(description="A calendar's id, from google_calendar_list_allowed.")
 
 
-def register(mcp: FastMCP, calendar: CalendarService | None) -> None:
+def register(mcp: MCPServer, calendar: CalendarService | None) -> None:
     if calendar is None:
         return
     service = calendar
