@@ -80,6 +80,9 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   added by `ui.js` (`activityDays`, `fileFilter`), in the reader's time zone and on the rows of the page
   shown. Without JavaScript Activity stays one list with full dates and Files shows every row. The filter
   is set up again after a live search swaps the results in.
+- The public home page alone is white and dark blue: `body.home` in `app.css` gives the shared tokens other values, for light
+  and dark. States in its picture are always a word beside the colour, and yellow (`--asked`) is only ever a dot, since
+  yellow words are not readable on white.
 - Connections → Services names the services this server could offer but doesn't (their keys are not set)
   in one **Not on this server** card, from `DashboardContext.unoffered_connections()`.
 - The menu is on every signed-in page, `/connect` included.

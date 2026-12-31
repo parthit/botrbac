@@ -33,6 +33,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Changed
 
+- The home page has a new look, white and dark blue. It opens on the activity log and a waiting request, says which three
+  checks a Drive request passes, lists what each access level can and never can do, and links the code, the self-hosting
+  guide and the threat model.
 - **Easier to start.** Each page says what it is for, and setup says what comes next: after Google Drive is connected,
   after the first file is allowed (Files now points to connecting an assistant), and in every empty list. Overview has the
   link for an assistant inside its setup step. "File list", "issuer" and "terminal" are explained where they first appear.

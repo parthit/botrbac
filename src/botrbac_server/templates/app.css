@@ -1030,13 +1030,65 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
   .bar .brand { margin-right: 0; }
 }
 
-/* Home. Pitch on the left, a picture of the dashboard on the right; below it, plain
-   sections under a hairline. */
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px 64px; align-items: center; padding: 40px 0 72px; }
-.hero h1 { font-size: clamp(38px, 4.2vw, 53px); line-height: 1.04; letter-spacing: -0.04em; margin: 0 0 20px; }
-.hero .sub { margin: 0 0 24px; }
-.disclosure { max-width: 34em; margin: 0 0 14px; color: var(--ink3); font-size: 14px; }
-.cost-note { margin: 16px 0 0; color: var(--ink2); font-size: 14px; }
+/* Home. Its own colours, white and dark blue, on the same tokens as every other page. Bands run
+   the full width of the window; .wrap lines their content up with the header. */
+body.home {
+  --paper: #ffffff;
+  --card: #ffffff;
+  --ink: #0e1230;
+  --ink2: #4a4f68;
+  --ink3: #5b6080;
+  --line: #d9dce8;
+  --line2: #868ca8;
+  --wash: #f3f4f9;
+  --accent: #1a2a86;
+  --accent-hover: #111a57;
+  --on-accent: #ffffff;
+  --ok: #0c6b3f;
+  --bad: #9a2c1c;
+  --deep: #111a57;
+  --on-deep: #ffffff;
+  --on-deep2: #c5cae8;
+  /* A dot, never text: yellow words are not readable on white. */
+  --asked: #f5b700;
+}
+@media (prefers-color-scheme: dark) {
+  body.home {
+    --paper: #0b0e1f;
+    --card: #151a33;
+    --ink: #f1f2f8;
+    --ink2: #b9bed6;
+    --ink3: #9ca2c0;
+    --line: #2a3052;
+    --line2: #5c648c;
+    --wash: #12162c;
+    --accent: #a9b5ff;
+    --accent-hover: #c7cfff;
+    --on-accent: #0b0e1f;
+    --ok: #7fcf9f;
+    --bad: #f19a7a;
+  }
+}
+.home main { max-width: none; padding: 64px 0 0; }
+.home footer { max-width: 1180px; }
+.home .btn { border-radius: 4px; }
+.home .pub-nav { flex: 1; margin-left: 12px; }
+.home .nav-signin { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.home .nav-signin:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+@media (max-width: 720px) {
+  .home .nav-wide { display: none; }
+  .home .pub-nav { justify-content: flex-end; }
+}
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+.hero { padding: 80px 0; background: var(--deep); color: var(--on-deep); }
+.hero :focus-visible, .deep :focus-visible { outline-color: var(--on-deep); }
+.hero-text { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 32px 64px; align-items: end; margin-bottom: 56px; }
+.hero h1 { font-size: clamp(36px, 4.9vw, 66px); line-height: 1.03; letter-spacing: -0.045em; margin: 0; }
+.hero .sub { margin: 0 0 16px; font-size: 19px; color: var(--on-deep2); text-wrap: pretty; }
+.disclosure { max-width: 34em; margin: 0 0 16px; color: var(--ink3); font-size: 14px; }
+.hero .disclosure { color: var(--on-deep2); }
+.hero-more { display: inline-flex; align-items: center; min-height: 44px; margin-left: 12px; font-weight: 500; text-underline-offset: 4px; }
+.hero-more, .hero-more:hover { color: var(--on-deep); }
 .ctas { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 /* Signing in is the main action: Google's dark button theme (allowed by its branding rules)
    reads as primary. On a dark page the light theme does the same job. */
@@ -1049,72 +1101,99 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
   .ctas .gsi-button:hover { background: #f8f9fa; color: #1f1f1f; }
   .ctas .gsi-icon { background: transparent; padding: 0; width: 18px; height: 18px; }
 }
-/* The dashboard picture: markup and CSS only, mirroring Allowed files and a request. */
-.mock { margin: 0; padding: 14px 20px 20px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--menu-shadow); }
-.mock-tabs { display: flex; gap: 18px; margin: 0; font-size: 14px; color: var(--ink2); border-bottom: 1px solid var(--line); }
-.mock-tabs > span { padding: 6px 0 9px; display: inline-flex; align-items: center; gap: 6px; }
-.mock-tabs .on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
-.mock-list { list-style: none; margin: 0 0 16px; padding: 0; }
-.mock-list li { display: grid; grid-template-columns: minmax(0, 1fr) 6.5em 8em auto; gap: 4px 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
-.mock-name { font-weight: 500; }
-.mock-type, .mock-how { color: var(--ink2); font-size: 13px; }
-.mock-list .mock-btn { padding: 6px 12px; font-size: 13px; }
-.mock-request { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: var(--paper); }
-.mock-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 0 0 6px; font-size: 13px; color: var(--ink2); }
-.mock-head { margin: 0 0 12px; font-size: 17px; }
-.mock-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
-.mock-btn { font: 600 14px/1 var(--font); border-radius: 999px; padding: 9px 16px; border: 1px solid var(--line2); color: var(--ink); }
+.home .gsi-button { border-radius: 4px; }
+/* The dashboard picture: markup and CSS only, mirroring Activity and a waiting request. */
+.mock { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) 350px; background: var(--card); color: var(--ink); border-radius: 6px; overflow: hidden; font-size: 15px; }
+.mock p { margin: 0; }
+.mock .mock-title { font-size: 17px; font-weight: 600; }
+.mock-log { padding: 20px 12px 8px; }
+.mock-log .mock-title { padding: 0 12px 14px; }
+.mock-log ul { list-style: none; margin: 0; padding: 0; }
+.mock-log li { display: grid; grid-template-columns: 5em 6em minmax(0, 1fr) 7em; gap: 0 12px; padding: 15px 12px; border-top: 1px solid var(--line); }
+.mock-time, .mock-what { color: var(--ink2); }
+.mock-who, .mock-state { font-weight: 500; }
+.mock-state { display: inline-flex; align-items: center; align-self: start; gap: 8px; white-space: nowrap; }
+.mock-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.mock-state.allowed, .mock-state.approved { color: var(--ok); }
+.mock-state.blocked { color: var(--bad); }
+.mock-state.blocked::before { border-radius: 0; }
+.mock-state.asked::before { background: var(--asked); }
+.mock-request { display: flex; flex-direction: column; gap: 18px; padding: 20px 24px 28px; background: var(--wash); border-left: 1px solid var(--line); }
+.mock-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
+.mock-meta .mock-state { color: var(--ink2); }
+.mock-head { font-size: 24px; font-weight: 500; line-height: 1.25; letter-spacing: -0.02em; }
+.mock-request dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 20px; margin: 0; }
+.mock-request dt { font: inherit; color: var(--ink2); }
+.mock-request dd { margin: 0; color: var(--ink); }
+.mock-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto !important; }
+.mock-btn { font: 500 15px/1 var(--font); border-radius: 4px; padding: 14px 20px; border: 1px solid var(--line2); }
 .mock-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
-.band { border-top: 1px solid var(--line); padding: 48px 0 56px; }
-section.band > h2 { margin: 0 0 20px; font-size: clamp(26px, 3vw, 34px); }
-.band > .lead { margin: 0 0 24px; color: var(--ink2); }
-.band h3 { margin: 0 0 6px; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
-.how-steps { list-style: none; counter-reset: how; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 32px; }
-.how-steps li { counter-increment: how; }
-.how-steps li::before { content: counter(how); display: block; margin: 0 0 8px; color: var(--accent); font-weight: 600; }
-.how-steps p, .covers p { margin: 0; color: var(--ink2); font-size: 16px; }
-.covers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 40px; }
+.band { padding: 88px 0; }
+.band.ruled { border-top: 1px solid var(--line); }
+.band.tint { background: var(--wash); }
+.band.deep { background: var(--deep); color: var(--on-deep); }
+.band h2 { max-width: 18em; margin: 0; font-size: clamp(30px, 3.4vw, 44px); line-height: 1.1; text-wrap: balance; }
+.band h3 { margin: 0 0 8px; font-size: 21px; font-weight: 600; letter-spacing: -0.015em; }
+.band .lead { max-width: 40em; margin: 16px 0 0; color: var(--ink2); }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); gap: 32px 64px; }
+.checks, .covers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 40px; margin: 44px 0 0; }
+.checks { list-style: none; padding: 0; }
+.checks li { border-top: 3px solid var(--accent); padding-top: 18px; }
+.checks p, .covers p { margin: 0; color: var(--ink2); }
 .covers article { display: flex; flex-direction: column; align-items: flex-start; }
-.covers p { flex: 1; }
-.covers a { margin-top: 12px; font-size: 15px; }
-.level-table { width: 100%; border-collapse: collapse; }
-.level-table th, .level-table td { text-align: left; vertical-align: top; padding: 14px 24px 14px 0; border-top: 1px solid var(--line); }
-.level-table thead th { border-top: 0; padding-top: 0; font-size: 14px; color: var(--ink2); }
-.level-table tbody th { width: 10em; font-weight: 600; white-space: nowrap; }
-.level-table td { color: var(--ink2); }
+.covers a { margin-top: 12px; font-weight: 500; text-underline-offset: 4px; }
+.deep .covers p { color: var(--on-deep2); }
+.deep .covers a { color: var(--on-deep); }
+.level-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 16px; }
+.level-table th, .level-table td { text-align: left; vertical-align: top; padding: 16px 16px 16px 0; border-top: 1px solid var(--line); overflow-wrap: normal; }
+.level-table thead th { width: 16%; border-top: 0; padding-top: 0; font-weight: 600; }
+.level-table thead th:first-child { width: 52%; }
+.level-table tbody th { font-weight: 400; }
+.level-table tbody th, .level-table td { color: var(--ink2); }
+.level-table .yes, .level-table .never { font-weight: 600; }
+.level-table .yes { color: var(--ok); }
+.level-table .never { color: var(--bad); }
 .data-list { display: block; margin: 0; }
-.data-list > div { display: grid; grid-template-columns: 13em minmax(0, 40em); gap: 4px 24px; padding: 14px 0; border-top: 1px solid var(--line); }
-.data-list dt { font: 600 16px/1.5 var(--font); color: var(--ink); }
+.data-list > div { display: grid; grid-template-columns: 13em minmax(0, 1fr); gap: 4px 24px; padding: 16px 0; border-top: 1px solid var(--line); }
+.data-list dt { font: 600 17px/1.5 var(--font); color: var(--ink); }
 .data-list dd { color: var(--ink2); }
-.closing-links { margin: 24px 0 0; color: var(--ink2); }
+.start { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 24px 48px; }
+.start .disclosure { margin: 12px 0 0; }
+/* Touch screens of any width: links that stand alone are as tall as a button. */
+@media (max-width: 1100px), (pointer: coarse) {
+  .covers a { min-height: 44px; margin-top: 4px; display: inline-flex; align-items: center; }
+}
 @media (max-width: 1000px) {
-  .hero { grid-template-columns: minmax(0, 1fr); padding-top: 24px; }
-  .mock { max-width: 640px; }
-  .how-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero-text, .split { grid-template-columns: minmax(0, 1fr); }
+  .mock { grid-template-columns: minmax(0, 1fr); }
+  .mock-request { border-left: 0; border-top: 1px solid var(--line); }
 }
 @media (max-width: 720px) {
-  .hero { gap: 32px; padding: 8px 0 44px; }
-  .hero h1 { font-size: clamp(28px, 9.4vw, 52px); margin-bottom: 14px; }
-  .hero .sub { font-size: 17px; margin-bottom: 18px; }
-  .ctas > a { flex: 1 1 auto; justify-content: center; }
-  .band { padding: 36px 0 40px; }
-  .covers { grid-template-columns: minmax(0, 1fr); }
-  .covers a { min-height: 44px; margin: 0; display: inline-flex; align-items: center; }
-  .mock { padding: 8px 14px 14px; }
-  .mock-list li { grid-template-columns: minmax(0, 1fr) auto; font-size: 14px; }
-  .mock-type, .mock-how { display: none; }
-  .level-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .level-table, .level-table tbody, .level-table tr, .level-table th, .level-table td { display: block; width: auto; }
-  .level-table tbody th { width: auto; padding: 14px 0 2px; }
-  .level-table td { border-top: 0; padding: 0 0 14px; }
+  .hero { padding: 48px 0 56px; }
+  .hero-text { margin-bottom: 40px; }
+  .hero h1 { font-size: clamp(26px, 8.4vw, 52px); }
+  .hero .sub { font-size: 17px; }
+  .hero-more { margin-left: 0; }
+  .band { padding: 56px 0; }
+  .checks, .covers { grid-template-columns: minmax(0, 1fr); margin-top: 32px; }
+  .mock { font-size: 14px; }
+  .mock-time { display: none; }
+  .mock-log li { grid-template-columns: 4.5em minmax(0, 1fr) 6em; gap: 0 8px; padding: 13px 8px; }
+  .mock-log .mock-title { padding: 0 8px 14px; }
+  .level-table { font-size: 14px; }
+  .level-table th, .level-table td { padding-right: 8px; }
+  .level-table thead th { width: 19%; }
+  .level-table thead th:first-child { width: 43%; }
   .data-list > div { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 480px) {
-  .how-steps { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .how-steps li { display: grid; grid-template-columns: 28px minmax(0, 1fr); }
-  .how-steps li::before { grid-row: 1 / span 2; }
-  .mock-btn { padding: 8px 13px; font-size: 13px; }
+/* The narrowest phones, and any screen zoomed to 400%: each line of Activity stacks, and the
+   header keeps Sign in (Guides and FAQ are in the footer). */
+@media (max-width: 380px) {
+  .home .pub-nav { display: none; }
+  .home .nav-signin { margin-left: auto; }
+  .mock-log li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .mock-what { grid-row: 2; grid-column: 1 / -1; }
 }
 
 /* Sign in, and the page a server shows before its settings are complete. */
