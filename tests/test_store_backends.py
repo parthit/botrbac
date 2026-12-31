@@ -585,6 +585,19 @@ def test_postgres_sweeps_expired_rows_nobody_reads_again(pg_store) -> None:
     assert pg_store.get(f"{ns}kept") == "x" and pg_store.get(f"{ns}forever") == "x"
 
 
+def test_a_sweep_takes_no_more_than_its_batch_however_postgres_plans_it(pg_store) -> None:
+    """The rows to take are picked once. Picked again for each row, every pick finds others."""
+    ns = f"t{uuid.uuid4().hex[:12]}:"
+    for n in range(8):
+        pg_store.set(f"{ns}gone{n}", "x", ex=1)
+    time.sleep(1.3)
+    ways = ("hashjoin", "mergejoin", "hashagg", "sort", "material", "indexscan", "bitmapscan")
+    # The next call uses this same idle connection.
+    for way in ways:
+        pg_store._run(lambda conn, way=way: conn.execute(f"SET enable_{way} = off"))
+    assert pg_store.sweep_expired(batch=2) <= 2
+
+
 def test_a_sweep_leaves_a_row_someone_is_changing_instead_of_waiting(pg_store) -> None:
     """Two that wait for each other's rows end in a deadlock, and one of them may be a
     person's request."""

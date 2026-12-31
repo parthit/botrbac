@@ -193,7 +193,7 @@ button:disabled { opacity: .5; cursor: default; }
     if (!message.method) {
       var then = asked.get(message.id);
       asked.delete(message.id);
-      if (then) then(message.result, message.error);
+      if (typeof then === "function") then(message.result, message.error);
     } else if (message.method === "ui/notifications/tool-result") {
       show(message.params);
     } else if (message.method === "ui/notifications/host-context-changed") {

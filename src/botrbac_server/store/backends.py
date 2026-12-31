@@ -449,17 +449,18 @@ class PostgresStore:
 
     def sweep_expired(self, batch: int = PG_SWEEP_BATCH) -> int:
         """Delete up to `batch` expired rows; returns how many went. A row that someone else
-        is changing is left for the next time: waiting for it could end in a deadlock."""
+        is changing is left for the next time: waiting for it could end in a deadlock.
+        ARRAY, so that the rows are picked once: Postgres may run a plain IN again and again."""
 
         def sweep(conn: Any) -> int:
             done = conn.execute(
                 """
-                DELETE FROM sdm_kv WHERE key IN (
+                DELETE FROM sdm_kv WHERE key = ANY(ARRAY(
                     SELECT key FROM sdm_kv
                     WHERE expires_at IS NOT NULL AND expires_at <= NOW()
                     LIMIT %s
                     FOR UPDATE SKIP LOCKED
-                )
+                ))
                 AND expires_at IS NOT NULL AND expires_at <= NOW()
                 """,
                 (batch,),
