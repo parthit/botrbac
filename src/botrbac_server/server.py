@@ -1912,6 +1912,7 @@ def build_app(
         else None
     )
     if handoffs is not None:
+        handoffs.files.held_by_others = checkout_tools.write_gate(mailbox, guard.is_in_scope)
         handoffs.used = lambda email: directory.store_for(email).set(HANDOFFS_USED_KEY, "1")
 
     def pairing_ended(link_id: str, people: tuple[str, str]) -> None:

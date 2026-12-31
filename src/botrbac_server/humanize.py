@@ -768,6 +768,10 @@ _ENDED = {
 }
 
 
+def _files(count: object) -> str:
+    return "1 file" if str(count) == "1" else f"{count or 'some'} files"
+
+
 def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
     """What happened to a handoff (handoffs/service.py `_row`), for the person on one side of
     it. Names, addresses and ids are all the record has: never a title or anything written."""
@@ -789,7 +793,12 @@ def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
             if person and record.get("state") == "rule"
             else f"You sent {person} a handoff"
             + (
-                f", with {record['count']} files that look like they hold a key or a password."
+                (
+                    ", with 1 file that looks like it holds a key or a password."
+                    if str(record["count"]) == "1"
+                    else f", with {record['count']} files that look like they hold a key "
+                    "or a password."
+                )
                 if record.get("count")
                 else "."
             )
@@ -831,8 +840,15 @@ def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
         ),
         "handoff_held_sent": (f"You sent what was waiting for {it}.", _DONE),
         "handoff_paused": (f"{this} is paused: {_PAUSED.get(reason, 'it needs you')}.", asks),
+        "handoff_more_asked": (
+            f"{person or 'Someone'} asks for more than you let your assistant accept by itself.",
+            asks,
+        ),
         "handoff_more": (f"You allowed more time or use for {it}.", _ALLOWED),
-        "handoff_files": (f"You added {record.get('count') or 'some'} files to {it}.", _ALLOWED),
+        "handoff_files": (
+            f"You added {_files(record.get('count'))} to {it}.",
+            _ALLOWED,
+        ),
         "handoff_free": (
             f"You turned Run freely {'on' if on else 'off'} for {it}.",
             _DONE,
