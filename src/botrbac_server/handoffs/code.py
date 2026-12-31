@@ -44,6 +44,7 @@ from .records import (
     move,
     not_found,
     own,
+    stands,
     view,
 )
 
@@ -297,7 +298,10 @@ class Code:
             most = MAX_PARTS * BOX if record["sealed"] else bundle.MAX_BYTES
             last = MAX_PARTS
             if turn != record["turn"] or record["result"] is not None:
-                raise HandoffError("invalid_state", "Nothing can be sent back for that turn now.")
+                raise HandoffError(
+                    "invalid_state",
+                    "Nothing can be sent back for that turn now. Look again: `turn` says which.",
+                )
         else:
             raise not_found()
         if seq in came:
@@ -403,15 +407,21 @@ class Code:
             if not same:
                 raise invalid("What is in it is not what was said about it.")
         record["found"] = [] if own(record) else found
+        sent = False
         now, goes = service._now(), self._goes_by_itself(record)
         if goes:
             service.begin_limits(record)
 
         def edit(one: Record) -> bool:
+            nonlocal sent
+            sent = False
             if one["state"] != DRAFT or one["bundle"]["ready"]:
                 return False
-            one["found"], one["bundle"]["ready"] = record["found"], True
-            if goes:
+            # Asked again of what is stored: the person may have changed who it is for, or the
+            # rule, since this call began. Then it waits for them.
+            one["found"], one["bundle"]["ready"] = [] if own(one) else found, True
+            sent = goes and self._goes_by_itself(one)
+            if sent:
                 # The person's own rule, made beforehand on the dashboard.
                 move(one, OFFERED, SERVER, now)
                 if not own(one):
@@ -422,7 +432,7 @@ class Code:
             return True
 
         record = self.book.change(record["id"], edit)
-        if goes:
+        if sent:
             service._row(record, "handoff_sent", only="from", state="rule")
             service._offered(record)
         else:
@@ -439,7 +449,10 @@ class Code:
         record = self._service._stands(record)
         direction = said.get("direction")
         if turn != record["turn"]:
-            raise HandoffError("invalid_state", "That is not the turn it is at.")
+            raise HandoffError(
+                "invalid_state",
+                "That is not the turn it is at. Look again: `turn` says which one it is.",
+            )
         if (side, direction) == ("to", "out"):
             if record["state"] != OFFERED:
                 self._service._must_run(record)
@@ -554,7 +567,10 @@ class Code:
         turn, sealed = said.get("turn"), record["sealed"]
         _inside(sealed, said)
         if type(turn) is not int or turn != record["turn"]:
-            raise HandoffError("invalid_state", "That is not the turn it is at.")
+            raise HandoffError(
+                "invalid_state",
+                "That is not the turn it is at. Look again: `turn` says which one it is.",
+            )
         most = MAX_PARTS * BOX if sealed else bundle.MAX_BYTES
         parts = _whole_number(said.get("parts"), MAX_PARTS, "parts")
         size = _whole_number(said.get("size"), most, "size")
@@ -614,8 +630,10 @@ class Code:
             return self.show(computer, record["id"])
         record = service._stands(record)
         said = talk.clean(text, what="note")
-        if record["state"] != RETURNED or record["again"]:
-            raise HandoffError("invalid_state", "It cannot be sent back now.")
+        if record["state"] != RETURNED:
+            raise stands(record, "from")
+        if record["again"]:
+            raise HandoffError("invalid_state", "It was already sent back once.")
         if not any(one["kind"] == "again" for one in record["held"]):
             found = talk.secrets_in(text=said)
             service._hold(record, "from", computer.name, "again", said, found)

@@ -177,6 +177,9 @@ class _Marked:
         )
 
 
+Gate = Callable[[Callable[[], tuple[list[str], bool]], str | None], None]
+
+
 class HandedFiles:
     """The two things that can be done with a handed file."""
 
@@ -195,6 +198,16 @@ class HandedFiles:
             settings,
             writer=lambda: current_guest.get(),
         )
+        self.service.write_gate = self._gate
+        # Refuses a write to what another of the person's own assistants has checked out
+        # (tools/checkouts.py). server.py sets it.
+        self.held_by_others: Gate | None = None
+
+    def _gate(self, ids: Callable[[], tuple[list[str], bool]], inside: str | None) -> None:
+        one = _opening.get()
+        # A checkout is between one person's own assistants, as for any other write.
+        if self.held_by_others is not None and one is not None and one.guest is None:
+            self.held_by_others(ids, inside)
 
     def reaches(self, one: Opening, file_id: str) -> bool:
         """Whether the sender may hand this file over now."""
