@@ -28,7 +28,7 @@ import json
 import logging
 import secrets
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
 
@@ -465,27 +465,32 @@ class Handoffs:
         needed = record["mode"] == "free" and record["link_id"]
         return self.free.mode(record, self._link_of(record) if needed else None)
 
-    def _direct(self, record: Record, side: str) -> bool:
-        """Whether what this side's assistant writes goes to the other side without a person."""
+    def _direct(self, record: Record, side: str, run: str | None = "") -> bool:
+        """Whether what this side's assistant writes goes to the other side without a person.
+        `run`: as in `Free.lifted`."""
         if own(record):
             return True
         needed = record["mode"] == "free" and record["link_id"]
         link = self._link_of(record) if needed else None
-        return self.free.lifted(record, side, link, self._now())
+        return self.free.lifted(record, side, link, self._now(), run)
 
-    def seen(self, record: Record, side: str) -> dict[str, Any]:
+    def seen(self, record: Record, side: str, run: str | None = None) -> dict[str, Any]:
         """What Run freely comes to for one side at this moment: `mode` is "free" only while
-        nobody is asked about what this side does, and `free` says who turned it on, where
-        their own side may run, and why they are asked all the same."""
+        nobody is asked about what this side does (`run`: about what that run does), and `free`
+        says who turned it on, where their own side may run, and why they are asked all the
+        same."""
         noted, now = record["free"], self._now()
-        needed = record["link_id"] and (record["mode"] == "free" or any(noted.values()))
+        # While it is only offered nothing is noted yet, and the pairing says what will count.
+        noted_or_soon = any(noted.values()) or record["state"] == OFFERED
+        needed = record["link_id"] and (record["mode"] == "free" or noted_or_soon)
         link = self._link_of(record) if needed else None
         on = self.free.mode(record, link) == "free"
-        lifted = self.free.lifted(record, side, link, now)
+        lifted = self.free.lifted(record, side, link, now, None)
+        goes = lifted if run is None else self.free.lifted(record, side, link, now, run)
         busy = OPEN if side == "to" else (*OPEN, RETURNED)
         them = "to" if side == "from" else "from"
         return {
-            "mode": "free" if lifted else "ask",
+            "mode": "free" if goes else "ask",
             "free": {
                 "you": self.free._stands(record, side, link),
                 "them": self.free._stands(record, them, link),
@@ -711,7 +716,7 @@ class Handoffs:
             record = self._settled(found)
             side = side_of(record, email)
             if side is not None:
-                mode = "free" if not own(record) and self._direct(record, side) else "ask"
+                mode = "free" if not own(record) and self._direct(record, side, None) else "ask"
                 row = view(record, side, mode=mode, now=self._now())
                 # How many of this person's own messages wait for them, for the Inbox.
                 row["held"] = len([1 for h in record["held"] if h["by"] == side or own(record)])
@@ -795,6 +800,9 @@ class Handoffs:
             "proof": {"accept": None, "return": None},
             "where": NOT_ISOLATED,
             "where_checks": {},
+            # The run that is called isolated, and all that were ever started (code.py).
+            "where_run": "",
+            "where_runs": {},
             # Code: how long each piece is that came, by its place.
             "pieces": {},
             "said": 0,
@@ -1523,8 +1531,9 @@ class Handoffs:
             found["turn"] += 1
             found["result"] = None
             found["proof"]["return"] = None
-            # Whoever starts an agent for this turn says again where it runs.
-            found["where"], found["where_checks"] = NOT_ISOLATED, {}
+            if not found.get("where_run"):
+                # A run that has a name goes on into this turn, and is still where it was.
+                found["where"], found["where_checks"] = NOT_ISOLATED, {}
             found["pieces"] = {p: s for p, s in found["pieces"].items() if p not in old}
             found["said"] += 1
             n = found["said"]
@@ -2217,13 +2226,15 @@ class Handoffs:
 
     # ---- talking -------------------------------------------------------------------------
 
-    def message(self, agent: Agent, handoff_id: str, kind: str, text: str) -> dict[str, Any]:
-        """An assistant says something to the other side."""
+    def message(
+        self, agent: Agent, handoff_id: str, kind: str, text: str, run: str = ""
+    ) -> dict[str, Any]:
+        """An assistant says something to the other side. `run`: as in `Free.lifted`."""
         record, side = self._find(agent, handoff_id)
         if kind not in KINDS:
             raise invalid(f"kind must be one of {', '.join(KINDS)}.")
         record = self._stands(record)
-        direct = self._direct(record, side)
+        direct = self._direct(record, side, run)
         self._must_run(record, side, returned=kind == "again")
         said = code.sealed_text(text) if record["sealed"] else talk.clean(text)
         if kind == "again":
@@ -2262,11 +2273,19 @@ class Handoffs:
                 lambda: self._send_back(record["id"], said, SENDING_AGENT, agent.name),
             )
         else:
-            record = self._say(record, side, agent.name, kind, said)
+            record = self._say(record, side, agent.name, kind, said, run=run)
         return {"handoff_id": record["id"], "status": "sent", "state": record["state"]}
 
     def _say(
-        self, record: Record, side: str, name: str, kind: str, text: str, *, person: bool = False
+        self,
+        record: Record,
+        side: str,
+        name: str,
+        kind: str,
+        text: str,
+        *,
+        person: bool = False,
+        run: str = "",
     ) -> Record:
         """Put it in the conversation and wake the other side."""
         direct_kind, n, now, stuck = kind != "status", 0, self._now(), False
@@ -2274,7 +2293,7 @@ class Handoffs:
         def edit(found: Record) -> None:
             nonlocal n, stuck
             self._must_run(found, counted=True)
-            if direct_kind and not person and not self._direct(found, side):
+            if direct_kind and not person and not self._direct(found, side, run):
                 raise HandoffError(
                     "permission_denied", "It no longer runs freely. Use status or question."
                 )
@@ -2442,6 +2461,7 @@ class Handoffs:
         record: Record,
         result: dict[str, Any],
         keep: Callable[[Record], None] | None = None,
+        run: str = "",
     ) -> Record:
         """The receiving side is done. Its result goes to the other side where the two deal
         with each other directly and nothing in it looks like a secret; else it waits for its
@@ -2464,10 +2484,10 @@ class Handoffs:
         record = self.book.change(record["id"], edit)
         if keep is not None:
             keep(record)
-        if result["found"] or not self._direct(record, "to"):
+        if result["found"] or not self._direct(record, "to", run):
             self._holds(record, "to")
             return record
-        return self._hand_in(record, AGENT)
+        return self._hand_in(record, AGENT, run)
 
     def _result_files(
         self, record: Record, files: object
@@ -2499,7 +2519,7 @@ class Handoffs:
             texts[f"file {n}"] = f"{name}\n{mime}\n{data.decode('utf-8', 'replace')}"
         return kept, texts
 
-    def _hand_in(self, record: Record, who: str) -> Record:
+    def _hand_in(self, record: Record, who: str, run: str = "") -> Record:
         """The result goes to the other side, checked against what Drive says now."""
         now, n, report = self._now(), 0, self._report_return(record)
 
@@ -2508,7 +2528,7 @@ class Handoffs:
             self._must_run(found)
             if found["result"] is None or found["result"]["sent"]:
                 raise HandoffError("invalid_state", "There is no result waiting.")
-            if who == AGENT and not self._direct(found, "to"):
+            if who == AGENT and not self._direct(found, "to", run):
                 raise HandoffError(
                     "invalid_state",
                     "Your human has to send this, on their dashboard.",
@@ -2615,25 +2635,32 @@ class Handoffs:
     def forget_old(self) -> None:
         """Once a day: what is left of handoffs whose record is gone. The record and the
         pieces run out by themselves; a list in the store cannot. And what came due that
-        nobody has looked at since: without a tick nothing else does that."""
-        for key in self.store.scan_keys("handoff:of:"):
-            email = key.removeprefix("handoff:of:")
-            for handoff_id in self.store.lrange(key, 0, -1):
-                if self.store.get(self.book.key(handoff_id)) is None:
-                    self.store.lrem(key, handoff_id)
-                    self.limits.forget(Subject(email, "handoff", handoff_id))
-            with acting_as(email):
-                self._do_due(email)
-            for record in self.book.of(email):
-                if record.get("apply_until") and not self.apply_until(record):
-                    self._drop_parts(record)
+        nobody has looked at since: without a tick nothing else does that. It goes by the
+        records and not by a person's list, which holds only their newest."""
+        for key in self.store.scan_keys("handoff:rec:"):
+            record = self.book.get(key.removeprefix("handoff:rec:"))
+            if record is None:
+                continue
+            with acting_as(record["from"]["email"]):
+                self._settle(record)
+            if record.get("apply_until") and not self.apply_until(record):
+                self._drop_parts(record)
+                with suppress(HandoffError):  # it went meanwhile, or changes at the moment
                     self.book.change(record["id"], lambda r: r.update(apply_until=None))
+        for key in self.store.scan_keys("handoff:of:"):
+            for handoff_id in self.store.lrange(key, 0, -1):
+                if self._gone(handoff_id):
+                    self.store.lrem(key, handoff_id)
+        self.limits.forget_gone("handoff", self._gone)
         for key in self.store.scan_keys("handoff:talk:"):
             subject = key.removeprefix("handoff:talk:")
-            if looks_like_id(subject) and self.store.get(self.book.key(subject)) is None:
+            if looks_like_id(subject) and self._gone(subject):
                 self.talks.forget(subject)
         if self.shared is not None:
             self.shared.forget_old()
+
+    def _gone(self, handoff_id: str) -> bool:
+        return self.store.get(self.book.key(handoff_id)) is None
 
     # ---- things that end -----------------------------------------------------------------
 
@@ -2687,14 +2714,18 @@ class Handoffs:
         for record in self.book.of(email):
             if deadline is not None and self.clock() >= deadline:
                 return True
-            if record["from"]["email"] != email or record["state"] in FINAL:
-                continue
-            try:
-                record = self._settled(record)
-            except HandoffError:
-                continue
-            waiting = waiting or record["state"] not in FINAL
+            if record["from"]["email"] == email:
+                waiting = self._settle(record) or waiting
         return waiting
+
+    def _settle(self, record: Record) -> bool:
+        """Do what came due in this one. Says whether it is not over."""
+        if record["state"] in FINAL:
+            return False
+        try:
+            return self._settled(record)["state"] not in FINAL
+        except HandoffError:
+            return False
 
 
 _ASKED = ("asked", "answered")

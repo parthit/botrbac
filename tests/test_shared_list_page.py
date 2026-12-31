@@ -5,7 +5,9 @@ import re
 
 import pytest
 
+from botrbac_server.auth import current_actor
 from botrbac_server.handoffs.shared import IN_VAIN
+from botrbac_server.pages.shared_list import list_waits
 from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import post
@@ -53,6 +55,14 @@ def both_on(w, **more):
 
 def act(w, who, action, **form):
     return post(who.page, f"{at(w)}/act", action=action, **form)
+
+
+def glance(w):
+    token = current_actor.set(OWNER_EMAIL)
+    try:
+        return w.lists.glance(OWNER_EMAIL)
+    finally:
+        current_actor.reset(token)
 
 
 def on(who, name, part):
@@ -209,6 +219,37 @@ def test_either_person_stops_it(w, who):
         page = read(w, one)
         assert "Stopped. Both of you have to turn it on again." in page
         assert "Look at it" not in page and ">Cancel<" not in page and ">Stop<" not in page
+
+
+def test_the_other_person_hears_that_it_was_stopped(w):
+    both_on(w)
+    act(w, w.eve, "stop")
+    assert f"{EVE} stopped the shared task list" in w.ada.page.get("/inbox").text
+    assert "stopped the shared task list" not in w.eve.page.get("/inbox").text
+    # It is a notice: nothing waits, so the menu does not count it. A new set-up ends it.
+    assert not any(map(list_waits, glance(w)))
+    save(w, w.ada)
+    assert "stopped the shared task list" not in w.ada.page.get("/inbox").text
+
+
+def test_a_stopped_list_asks_nothing(w):
+    both_on(w)
+    w.add(PAYROLL)
+    assert "A task asks for a file" in read(w, w.ada)
+    act(w, w.ada, "stop")
+    page = read(w, w.ada)
+    assert "A task asks for" not in page and ">Add<" not in page and ">Deny<" not in page
+
+
+def test_it_says_what_to_tell_an_assistant(w):
+    """Only the address of the other person: nothing they typed gets into it."""
+    said = f"Add a task to my shared list with {EVE}: "
+    assert said not in read(w, w.ada)
+    both_on(w)
+    page = read(w, w.ada)
+    assert f'data-copy="{said}"' in page and "Your assistant " in page
+    act(w, w.ada, "stop")
+    assert said not in read(w, w.ada)
 
 
 def test_either_person_takes_a_task_off(w):

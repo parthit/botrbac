@@ -24,7 +24,7 @@ from .. import policy, state
 from ..api import Api, ApiError
 from ..queue import AuditQueue
 from ..secretfiles import secret_file
-from . import brief, bundle, carry, keys, known, launcher, start, talk, verify, worktree
+from . import brief, bundle, carry, giveback, keys, known, launcher, start, talk, verify, worktree
 from .bundle import EDIT, MAX_OUTPUT, READ, BadBundle, Bundle, Untracked
 from .carry import ENCRYPTED, SEALED, Peer, Stopped
 from .report import Report
@@ -108,17 +108,6 @@ def _size(count: int) -> str:
 
 def _files(count: int) -> str:
     return "1 file" if count == 1 else f"{count} files"
-
-
-def _no_secrets(found: Bundle, allowed: list[str]) -> None:
-    secret = bundle.find(found, allowed)
-    if not secret:
-        return
-    lines = "\n".join(f"  {finding}" for finding in secret[:40])
-    raise Stopped(
-        f"This looks like a key or token, so nothing was sent:\n{lines}\n"
-        "Take it out. If a file is fine as it is, add --allow-secret with its exact name."
-    )
 
 
 # ---- create ------------------------------------------------------------------------------
@@ -305,7 +294,7 @@ def cmd_create(args: argparse.Namespace) -> int:
     )
     title = args.title or f"Unfinished work on {branch or made.base[:12]}"
     made = dataclasses.replace(made, title=title, brief=words, tests=tests)
-    _no_secrets(made, args.allow_secret)
+    giveback.no_secrets(made, args.allow_secret)
     text = bundle.dump(made)
     api = _api(args)
     to = _receiver(args, api)
@@ -604,7 +593,7 @@ def _start(args: argparse.Namespace, api: Api, handoff_id: str, kept: dict[str, 
     asked = talk.notes(api, carry.view(api, handoff_id))
     # Without a shell, which "look only" does not give outside the sandbox, it cannot type them.
     talks = inside or sent.may != READ
-    prompt = brief.for_agent(sent, str(kept["from"]), handoff_id, asked, talks)
+    prompt = brief.for_agent(sent, str(kept["from"]), handoff_id, asked, talks, inside)
     command = start.with_prompt(agent, command, prompt)
     code = start.start(handoff_id, sent.may, place, command, api, inside, main.main)
     if inside and code == 127:  # what the sandbox ends with when there is no such program
@@ -634,8 +623,25 @@ def _here(args: argparse.Namespace) -> tuple[str, dict[str, Any]]:
     raise Stopped("This folder is not a handoff's. Name one: botrbac handoff return ID")
 
 
+def _return_from_inside(args: argparse.Namespace, folder: Path) -> int:
+    """In the sandbox: the program outside packs and sends it (giveback.py). It is told only
+    what an agent may say, so what a person decides is refused here in plain words."""
+    persons = ("yes", "allow_file", "allow_secret", "leave_out", "output")
+    decided = [f"--{name.replace('_', '-')}" for name in persons if getattr(args, name)]
+    if args.id or decided:
+        raise Stopped(f"In this sandbox return goes back with this handoff only and takes no "
+                      f"{', '.join(decided) or 'id'}: leave it out. {giveback.HERE}")  # fmt: skip
+    done = launcher.ask(folder, launcher.WAIT_RETURN, do="return", note=args.note,
+                        changed=args.changed, test=args.test, exit=args.exit)  # fmt: skip
+    print("\n".join(done["lines"]))
+    return 0
+
+
 @_guarded
 def cmd_return(args: argparse.Namespace) -> int:
+    inside = launcher.outside()
+    if inside is not None:
+        return _return_from_inside(args, inside)
     handoff_id, kept = _here(args)
     place = Path(str(kept["place"]))
     if not place.is_dir():
@@ -643,29 +649,13 @@ def cmd_return(args: argparse.Namespace) -> int:
     sent = bundle.load(str(kept["sent"]), allowed=kept["allow_file"], secret=kept["allow_secret"])
     allowed = [*kept["allow_file"], *args.allow_file]
     secret = [*kept["allow_secret"], *args.allow_secret]
-    repo = Repo.at(place)
-    with Scratch(repo) as scratch:
-        scratch.tree_of(sent)
-        tree, nested = scratch.folder(place, sent.tree, args.leave_out)
-        if nested:
-            raise Stopped(f"{brief.one_line(nested[0])} is a git project of its own, which cannot "
-                          "go back. Take it out, or name it in .gitignore")  # fmt: skip
-        patch = scratch.patch(sent.tree, tree)
-    back = Bundle(
-        sent.base, tree, patch, title=sent.title, notes=args.note or "",
-        tests=_tests(args, place), may=sent.may, over=sent.tree,
-        claimed=tuple(dict.fromkeys(args.changed)) if args.changed else None,
-    )  # fmt: skip
+    with Scratch(Repo.at(place)) as scratch:
+        back = giveback.pack(
+            scratch, sent, place, allowed=allowed, secret=secret, leave=args.leave_out,
+            note=args.note or "", tests=_tests(args, place),
+            claimed=tuple(dict.fromkeys(args.changed)) or None,
+        )  # fmt: skip
     changes = back.changes()
-    problems = bundle.refusals(changes, allowed, secret)
-    if problems:
-        raise BadBundle(*problems)
-    if sent.may == READ and changes:
-        raise Stopped("This handoff is to look only, and files were changed. Undo that, or keep "
-                      "them out with --leave-out. Notes go back with --note.")  # fmt: skip
-    if not changes and not back.notes:
-        raise Stopped("Nothing was changed. To send only words: --note TEXT.")
-    _no_secrets(back, secret)
     if back.claimed is None and changes and (args.yes or not _person()):
         # Not what git found: compared with itself it would prove nothing.
         raise Stopped("Say which files you changed, each with its own --changed: botrbac handoff "
@@ -691,24 +681,9 @@ def cmd_return(args: argparse.Namespace) -> int:
     if not (by_itself and not _person()) and not _ask(args, "Send it back?"):
         print("Not sent.")
         return 1
-    turn = view.get("turn")
-    if type(turn) is not int:
-        raise Stopped("The website did not say which turn it is.")
-    carry.send(api, handoff_id, turn, BACK, text, to)
-    body: dict[str, Any] = {
-        "id": handoff_id, "turn": turn, "parts": len(carry.pieces(text)),
-        "size": carry.travels(text, to is not None),
-    }  # fmt: skip
-    if to is None:
-        body |= {
-            "summary": back.notes,
-            "patch_sha256": back.patch_sha256,
-        }  # fmt: skip
-        if back.claimed is not None:  # left out: they did not say. [] would say "nothing"
-            body["claimed"] = list(back.claimed)
-        if back.tests:
-            body["tests"] = brief.clean(back.tests["command"])
-    if not _waits(api.handoff("return", **body)):
+    with state.file_lock(f".return-{handoff_id}.lock"):  # the agent in the sandbox may, too
+        answer = giveback.give(api, handoff_id, view.get("turn"), back, to)
+    if giveback.went(answer) or not _waits(answer):
         print("Sent back.")
     print(f"The folder stays: {place}")
     return 0

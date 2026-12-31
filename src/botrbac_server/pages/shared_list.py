@@ -61,11 +61,13 @@ def list_waits(one: Mapping[str, Any]) -> bool:
 
 
 def list_items(lists: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
-    """Shared lists in the Inbox: one where something waits, and one that the other person
-    began."""
+    """Shared lists in the Inbox: one where something waits, one that the other person began,
+    and one that they stopped."""
     out = []
     for one in lists:
         if not list_waits(one):
+            if one["stopped_at"]:
+                out.append(_stopped(one))
             continue
         reasons = [
             ("A task to decide", one["asked"]),
@@ -93,6 +95,20 @@ def list_items(lists: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
             )
         )
     return out
+
+
+def _stopped(one: Mapping[str, Any]) -> InboxItem:
+    return InboxItem(
+        key=f"list:{one['link_id']}",
+        kind="handoff",
+        title=f"{one['person']} stopped the shared task list",
+        kind_label="Shared task list",
+        at=one["stopped_at"],
+        href=f"/handoffs/list/{one['link_id']}",
+        href_label="Open",
+        fresh=True,
+        version=f"Stopped:{one['stopped_at']}",
+    )
 
 
 def opened(task: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -189,6 +205,7 @@ def shared_list_pages(kit: Kit) -> SharedListPages:
             named = {chosen: form.get(f"name:{chosen}") or "The folder you chose"}
         found, missing = folders((form.get("q") or "").strip(), named)
         mine = assistants(email)
+        on = view["state"] == "on"
         tasks = task_rows([{**one, "files": []} for one in view["tasks"]], {})
         opens = {one["task_id"]: opened(one) for one in view["tasks"]}
         for one in tasks:
@@ -203,10 +220,10 @@ def shared_list_pages(kit: Kit) -> SharedListPages:
             "missing": missing,
             "mine": mine,
             "working": [one for one in mine if one["id"] in (you.get("grants") or ())],
-            "asked": [one for one in tasks if one["asked_files"]],
-            "stuck": [one for one in tasks if one["stuck"] and not one["asked_files"]],
-            # A list that does not run has no open work, only what was done.
-            "open": [one for one in tasks if not one["over"] and view["state"] == "on"],
+            # A list that does not run has nothing to decide and no open work, only what was done.
+            "asked": [one for one in tasks if on and one["asked_files"]],
+            "stuck": [one for one in tasks if on and one["stuck"] and not one["asked_files"]],
+            "open": [one for one in tasks if on and not one["over"]],
             "over": [one for one in tasks if one["over"]],
         }
 

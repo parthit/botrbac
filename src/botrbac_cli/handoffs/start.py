@@ -12,14 +12,16 @@ Without it, `WITHOUT_SANDBOX` says what that means, before anything is accepted.
 
 import os
 import shlex
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from .. import agents, coverage, policy, session, state
-from . import isolated, launcher, talk, verify
+from . import brief, giveback, isolated, launcher, talk, verify
 from .bundle import EDIT, READ
 from .carry import Stopped
+from .worktree import Repo
 
 OWN_TOOLS = ["claude-code/*", "codex/*", "gemini/*", "cursor/*"]
 LOOKS = ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS",
@@ -134,13 +136,43 @@ def start(
     """`command` ends with the prompt (with_prompt)."""
     agent = agent_of(command)
     if sandboxed:
-        with launcher.serving(lambda asked: talk.on_behalf(api, handoff_id, asked)) as shared:
-            args = [*sandbox_args(handoff_id, agent, may, folder), "--talk", str(shared)]
-            with isolated.watched(api, handoff_id, folder, shared) as ready:
-                return cli([*args, "--ready", str(ready), "--", *command])
-    isolated.say(api, handoff_id, False)
+        return _in_sandbox(handoff_id, may, folder, command, api, agent, cli)
     role = ROLES[may]
     recorded = [*command[:-1], NOT_RECORDED]
-    return session.run(
-        str(role["name"]), command, agent, api, role=role, cwd=folder, recorded=recorded
-    )
+    with isolated.outside(api, handoff_id):
+        return session.run(
+            str(role["name"]), command, agent, api, role=role, cwd=folder, recorded=recorded
+        )
+
+
+def _in_sandbox(
+    handoff_id: str,
+    may: str,
+    folder: Path,
+    command: list[str],
+    api: Any,
+    agent: str,
+    cli: Callable[[list[str]], int],
+) -> int:
+    run, repo = isolated.name(), Repo.at(folder)  # before an agent can change the folder
+    stopped: list[str] = []
+
+    def give_back(asked: dict[str, Any]) -> str:
+        stopped.clear()
+        try:
+            return giveback.for_agent(api, handoff_id, run, repo, folder, asked)
+        except Exception as exc:
+            stopped.append(str(exc))  # the agent has the screen: said when it is done
+            raise
+
+    def answer(asked: dict[str, Any]) -> dict[str, Any]:
+        return talk.on_behalf(api, handoff_id, asked, run, give_back)
+
+    with launcher.serving(answer) as shared:
+        args = [*sandbox_args(handoff_id, agent, may, folder), "--talk", str(shared)]
+        with isolated.watched(api, handoff_id, folder, shared, run) as ready:
+            code = cli([*args, "--ready", str(ready), "--", *command])
+    for why in stopped:
+        print(f"The agent asked to send the work back. Nothing was sent:\n{brief.theirs(why)}",
+              file=sys.stderr)  # fmt: skip
+    return code

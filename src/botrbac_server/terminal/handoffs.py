@@ -35,7 +35,9 @@ _CREATE = frozenset(
     {"to", "title", "brief", "kind", "sealed", "to_terminal", "parts", "size", "files", "base"}
     | {"patch_sha256", "limits", "ends_at", "check"}
 )
-_RETURN = frozenset(["id", "turn", "parts", "size", "summary", "claimed", "tests", "patch_sha256"])
+_RETURN = frozenset(
+    ["id", "turn", "parts", "size", "summary", "claimed", "tests", "patch_sha256", "run"]
+)
 ACTIONS: dict[str, tuple[frozenset[str], Callable[[Code, Agent, Said], Said]]] = {
     "create": (_CREATE, lambda code, me, said: code.create(me, said)),
     "part": (
@@ -47,7 +49,7 @@ ACTIONS: dict[str, tuple[frozenset[str], Callable[[Code, Agent, Said], Said]]] =
         lambda code, me, said: code.fetch(me, said),
     ),
     "list": (frozenset(), lambda code, me, said: code.all(me)),
-    "show": (frozenset({"id"}), lambda code, me, said: code.show(me, said.get("id"))),
+    "show": (frozenset({"id", "run"}), lambda code, me, said: code.show(me, said)),
     "accept": (
         frozenset({"id", "turn"}),
         lambda code, me, said: code.accept(me, said.get("id"), said.get("turn")),
@@ -55,7 +57,7 @@ ACTIONS: dict[str, tuple[frozenset[str], Callable[[Code, Agent, Said], Said]]] =
     "decline": (frozenset({"id"}), lambda code, me, said: code.decline(me, said.get("id"))),
     "stop": (frozenset({"id"}), lambda code, me, said: code.stop(me, said.get("id"))),
     "message": (
-        frozenset({"id", "kind", "text", "box"}),
+        frozenset({"id", "kind", "text", "box", "run"}),
         lambda code, me, said: code.message(me, said),
     ),
     "messages": (
@@ -72,8 +74,8 @@ ACTIONS: dict[str, tuple[frozenset[str], Callable[[Code, Agent, Said], Said]]] =
         lambda code, me, said: code.close(me, said.get("id"), said.get("proof")),
     ),
     "where": (
-        frozenset({"id", "isolated", "checks"}),
-        lambda code, me, said: code.where(me, said),
+        frozenset({"id", "isolated", "checks", "run", "over"}),
+        lambda code, me, said: code.where(me, said, said.pop("signed_at", 0)),
     ),
 }
 
@@ -82,8 +84,10 @@ def agent(terminal: Terminal) -> Agent:
     return Agent(terminal.email, terminal.id, one_line(terminal.name, 100))
 
 
-def answer(code: Code, terminal: Terminal, action: str, said: Said) -> tuple[int, Said]:
-    """(status, JSON) for one request of this computer."""
+def answer(
+    code: Code, terminal: Terminal, action: str, said: Said, signed_at: int = 0
+) -> tuple[int, Said]:
+    """(status, JSON) for one request of this computer, which signed it at that time."""
     known = ACTIONS.get(action)
     if known is None:
         return 404, {"error": "not_found", "message": "There is no such request."}
@@ -93,7 +97,10 @@ def answer(code: Code, terminal: Terminal, action: str, said: Said) -> tuple[int
         return 400, {"error": "invalid_input", "message": f"{action} does not take {name}."}
     try:
         me = agent(terminal)
-        return 200, run(code, me, code.sealed_only(me, action, said))
+        said = code.sealed_only(me, action, said)
+        if action == "where":  # the one that has to know which of two is the newer
+            said = said | {"signed_at": signed_at}
+        return 200, run(code, me, said)
     except HandoffError as exc:
         status = STATUS.get(exc.code, 409)
         return status, {**exc.details, "error": exc.code, "message": exc.message}

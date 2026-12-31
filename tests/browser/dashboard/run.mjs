@@ -342,7 +342,8 @@ try {
           const run = await page.goto(`${base}/handoffs`).then(() => handoff(page, "Finish the launch checklist"));
           await look(page, `${base}${run}/files`);
           await page.goto(`${base}/sharing?tab=people`);
-          await look(page, base + (await page.locator('a[href^="/handoffs/with/"]').getAttribute("href")));
+          const pages = ["with", "list"].map((one) => page.locator(`a[href^="/handoffs/${one}/"]`).getAttribute("href"));
+          for (const at of await Promise.all(pages)) await look(page, base + at);
         });
         // What a tap opens is on the screen, wherever the page puts it.
         await step(`an Inbox item opens in view (${name})`, async () => {
@@ -550,7 +551,7 @@ try {
     await sam.getByLabel(/^Meeting notes/).waitFor();
     assert.equal(await sam.getByLabel("Title").inputValue(), "Count the lines");
     await sam.getByLabel(/^Meeting notes/).selectOption("Read");
-    await sam.getByRole("button", { name: "Continue" }).press("Enter");
+    await sam.getByRole("button", { name: "Continue" }).first().press("Enter");
     await sam.waitForURL(/\/handoffs\/ho_/);
     const shown = await sam.locator("main").innerText();
     for (const part of ["maya@example.com", "Meeting notes.txt", "Read", "Encrypted: our server can open it"]) assert.ok(shown.includes(part), part);
@@ -565,6 +566,37 @@ try {
     await sam.locator(".pill", { hasText: "In progress" }).waitFor({ timeout: 40000 });
     await sam.getByRole("button", { name: "Stop", exact: true }).click();
     await sam.locator(".pill", { hasText: "Stopped" }).waitFor();
+    await Promise.all([sam.context().close(), maya.context().close()]);
+  });
+
+  await click("A shared list: a file is added, words typed stay, and either of the two stops it", async () => {
+    const phone = { ...SIZES[3][1], hasTouch: true };
+    const [sam, maya] = [await signedIn(base, phone), await asMaya(base, phone)];
+    await sam.goto(`${base}/sharing?tab=people`);
+    const at = base + (await sam.locator('a[href^="/handoffs/list/"]').getAttribute("href"));
+    await Promise.all([sam.goto(at), maya.goto(at)]);
+    const asks = (page) => page.getByRole("heading", { name: "A task asks for a file" });
+    await asks(sam).waitFor();
+    assert.equal(await asks(maya).count(), 0, "she sees what only he decides");
+    await sam.getByRole("button", { name: /^Add/ }).press("Enter");
+    await sam.getByText("Added for this task.").first().waitFor();
+    assert.equal(await asks(sam).count(), 0);
+
+    // Without the tick nothing is saved, and what was typed is still there.
+    await sam.getByLabel("Reads").fill("7");
+    await sam.getByRole("button", { name: "Save" }).click();
+    assert.ok(await sam.getByLabel(/Only put things in it/).evaluate((el) => el.validity.valueMissing));
+    assert.equal(await sam.getByLabel("Reads").inputValue(), "7");
+    await sam.getByLabel(/Only put things in it/).check();
+    await sam.getByRole("button", { name: "Save" }).click();
+    await sam.getByText("0 of 7 reads").waitFor();
+
+    await maya.getByRole("button", { name: /^Stop/ }).press("Enter");
+    await maya.getByText("Both of you have to turn it on again.").waitFor();
+    await sam.reload();
+    await sam.getByText("Both of you have to turn it on again.").waitFor();
+    assert.equal(await sam.getByRole("button", { name: /^(Stop|Cancel)/ }).count(), 0);
+    assert.deepEqual([...sam.problems, ...maya.problems], []);
     await Promise.all([sam.context().close(), maya.context().close()]);
   });
 

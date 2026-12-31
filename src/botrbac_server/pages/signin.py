@@ -54,6 +54,7 @@ _REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{22,64}")
 # (pages/handoffs.py). It is of use only to the address it was made for.
 INVITE = "handoff_invite"
 INVITE_PAGE = "/handoff/i"
+INVITED = "handoff_invited"  # the handoff that a link opened in this browser
 FULLPAGE_FAILED = "pick_fullpage_failed"
 
 

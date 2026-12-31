@@ -21,7 +21,7 @@ Handing work to **another person**, **Run freely** and [a task list shared with 
    and send to her assistant, in a new chat:
 
    ```text
-   Work on the handoff “Launch checklist” in Bot RBAC.
+   Work on handoff ho_… in Bot RBAC.
    ```
 
 6. Her assistant works, and she sends you the result.
@@ -92,6 +92,8 @@ An API token and an assistant on a [file list](roles.md) never get these tools.
 **Handoffs** in the menu lists what waits for you, what is in progress and what is done. Your
 Inbox lists what waits as well.
 
+<p align="center"><img src="images/handoff-send.png" width="320" alt="A handoff on a phone before it is sent: who it is for, the two files with Edit and Read, the limits, when it ends, and Send, Change and Delete"></p>
+
 - **New handoff**: who it is for, what to do, which files with Read or Edit, how long, the limits, and up to
   three backups. **Continue** shows everything that will leave. **Send** sends exactly that.
 - **While it runs**, its page shows how much of the limits is used, the time left and what the two
@@ -102,8 +104,8 @@ Inbox lists what waits as well.
 - **When the work is back**, the page shows the result and what was checked: **Matches**, **Doesn’t match**
   or **Couldn’t check**.
 - **Isolated** is said only of a run that `botrbac` starts in its sandbox. The agent in there cannot reach that person's
-  other connections, files, shell or logins. It still reaches its own model's service, and the other side through messages, so
-  text can leave those two ways. It is that person's computer that says it. We cannot check it.
+  other connections, files, shell or logins. It still reaches its own model's service, and the other side through messages and
+  the work it sends back, so what is in the folder can leave those ways. It is that person's computer that says it. We cannot check it.
   `botrbac` says it only after the sandbox reported that all is in place and `botrbac` checked that from outside. It takes it
   back when the run ends, and it runs out after two minutes when that computer is silent. A sandbox image from before this
   cannot report it: build it again ([sandbox-vm.md](sandbox-vm.md)).
@@ -151,6 +153,8 @@ can look at one before it goes, so they work only between your own computers, or
 
 ### Run freely
 
+<p align="center"><img src="images/handoff-free-run.png" width="640" alt="A free run: what was used of the limits, the time left, Stop, and what the two assistants said"></p>
+
 If both of you turn on **Run freely**, for one handoff or for your pairing, the assistants can message each
 other, return results and send them back without asking. Each of you is left out only while your own side runs
 where you allowed it (below). It takes away those taps and nothing
@@ -173,7 +177,10 @@ numbers you set waits for you on the handoff's page.
 
 - **Isolated** (the default): what your assistant writes goes without your OK only while it is a run that `botrbac` started in its
   sandbox and checked. Otherwise its questions, answers and results wait for you. This is looked at on every call. A run that stops
-  being isolated has to ask again after two minutes at most.
+  being isolated has to ask again after two minutes at most. It counts for that one run: another agent on the same computer
+  still asks. If one is started outside the sandbox on the same handoff, neither run is isolated any more.
+  An isolated agent sends its work back itself, with `botrbac handoff return` in the sandbox. Files that look secret or run by
+  themselves stop it, and then you send it, or not.
 - **Any assistant**: it goes without your OK wherever it runs. You first tick this: "This assistant may have other
   things connected, like email. Bot RBAC can’t stop it sharing those."
 
@@ -186,6 +193,8 @@ Your choice says nothing about the other side: their assistant may have other th
 sharing what it read.
 
 ### A shared task list
+
+<p align="center"><img src="images/shared-list.png" width="640" alt="A shared task list: both halves on, a task that asks for a file with Add and Deny, and the tasks with who did them"></p>
 
 Experimental. You and one other person can let your assistants give each other work without a tap for each piece. Open
 **Sharing**, **Shared task list** next to their name. Each of you sets up your own half and turns it on, and
@@ -222,8 +231,8 @@ moment, or their own person added them for this one task, for reading. When the 
 - What waits for you is on the page and in your Inbox: a file to decide, words held back, a limit that is used up.
   Either of you can press **Stop** or cancel a task there. Assistants on a shared list are never isolated, and the
   page says so next to each.
-- **Stop**, unpairing or the end of either half ends all of it on the next call. A list that starts again
-  starts empty.
+- **Stop**, unpairing or the end of either half ends all of it on the next call. If the other person
+  pressed it, your Inbox says so. A list that starts again starts empty.
 
 ## Proof
 

@@ -618,6 +618,113 @@ def test_isolated_lasts_while_it_is_said_again_and_is_one_row(w) -> None:
     assert w.eves.no("where", id=handoff_id, isolated=False, checks=FULL) == "invalid_state"
 
 
+ONE, TWO, THREE = "1" * 32, "2" * 32, "3" * 32
+
+
+def _run(w, handoff_id: str, run: str, isolated: bool = True, **more) -> str:
+    """What a run says of itself, and where the website says that it runs."""
+    said = {"id": handoff_id, "isolated": isolated, "checks": FULL, "run": run, **more}
+    r = w.eves.send("where", **said)
+    return str(r.json()["where"] if r.status_code == 200 else r.json()["error"])
+
+
+def _run_says(w, handoff_id: str, run: str = "") -> str:
+    text = f"Hello {secrets.token_hex(4)}"
+    more = {"run": run} if run else {}
+    r = w.eves.send("message", id=handoff_id, kind="message", text=text, **more)
+    return str(r.json().get("said") or r.json()["error"])
+
+
+def test_only_the_isolated_run_itself_goes_without_a_person(w) -> None:
+    handoff_id = _isolated_there(w)
+    assert _run(w, handoff_id, ONE) == "isolated"
+    assert _run_says(w, handoff_id, ONE) == "sent"
+    for other in ("", TWO):  # an agent beside it on the same computer
+        assert _run_says(w, handoff_id, other) == "permission_denied"
+        named = {"run": other} if other else {}
+        assert w.eves.ask("show", id=handoff_id, **named)["mode"] == "ask"
+    assert w.eves.ask("show", id=handoff_id, run=ONE)["mode"] == "free"
+    # The person's page shows what the isolated run may do, so it does not say that it waits.
+    assert w.by(EVE, "view", handoff_id)["free"]["note"] == ""
+    for bad in ("x", "1" * 31, "A" * 32, 5, None, ["1" * 32]):
+        assert w.eves.no("message", id=handoff_id, kind="message", text="x", run=bad) == (
+            "invalid_input"
+        )
+    # A result from beside it waits for Eve.
+    assert w.eves.give(handoff_id)["state"] == "working"
+
+
+def test_a_run_that_is_not_isolated_ends_the_label_of_another(w) -> None:
+    handoff_id = _isolated_there(w)
+    _run(w, handoff_id, ONE)
+    assert _run(w, handoff_id, TWO, isolated=False) == "not isolated"
+    assert _run_says(w, handoff_id, ONE) == "permission_denied"
+    # The older one cannot take it back, now or when the other is over.
+    assert _run(w, handoff_id, ONE) == "invalid_state"
+    # A newer one has to wait for the end of the one outside, or for its silence.
+    assert _run(w, handoff_id, THREE) == "not isolated"
+    assert _run(w, handoff_id, TWO, isolated=False) == "not isolated"
+    assert _run(w, handoff_id, TWO, isolated=False, over=True) == "not isolated"
+    assert _run(w, handoff_id, ONE) == "invalid_state"
+    assert _run(w, handoff_id, THREE) == "isolated"
+    assert _run_says(w, handoff_id, THREE) == "sent"
+    assert _run(w, handoff_id, THREE, isolated=False, over=True) == "not isolated"
+    assert _run(w, handoff_id, THREE) == "invalid_state"
+    assert _run_says(w, handoff_id, THREE) == "permission_denied"
+
+
+def test_a_run_outside_that_is_silent_counts_for_two_minutes(w) -> None:
+    handoff_id = _isolated_there(w)
+    _run(w, handoff_id, ONE, isolated=False)
+    w.later(119)
+    assert _run(w, handoff_id, TWO) == "not isolated"
+    w.later(1)
+    assert _run(w, handoff_id, TWO) == "isolated"
+    assert _run(w, handoff_id, ONE, isolated=False) == "invalid_state"
+
+
+def test_what_was_signed_earlier_does_not_undo_what_is_newer(w) -> None:
+    handoff_id = _isolated_there(w)
+    code, me = w.book.code, w.book.code._agent(w.eves.id)
+
+    def signed(at: int, run: str, isolated: bool, **more) -> str:
+        said = {"id": handoff_id, "isolated": isolated, "checks": FULL, "run": run, **more}
+        return str(code.where(me, said, at)["where"])
+
+    assert signed(10, ONE, True) == "isolated"
+    assert signed(12, "", False) == "not isolated"
+    assert signed(11, "", True) == "not isolated"
+    assert signed(13, "", True) == "isolated"
+    # One that starts outside always counts, however late it is heard of.
+    assert signed(12, TWO, False) == "not isolated"
+    assert signed(12, THREE, True) == "not isolated"
+
+
+def test_a_named_run_is_still_isolated_in_the_next_round(w) -> None:
+    handoff_id = _isolated_there(w)
+    _run(w, handoff_id, ONE)
+    w.eves.give(handoff_id, run=ONE)
+    assert w.book._current(handoff_id)["state"] == "returned"
+    assert _run(w, handoff_id, ONE) == "not isolated"  # nobody works now, but it goes on
+    w.later(100)
+    _run(w, handoff_id, ONE)
+    w.by(OWNER_EMAIL, "send_back", handoff_id, "Once more, please")
+    assert _run_says(w, handoff_id, ONE) == "sent"
+    w.by(OWNER_EMAIL, "stop", handoff_id)
+    assert _run(w, handoff_id, ONE) == "invalid_state"
+    assert _run_says(w, handoff_id, ONE) == "invalid_state"
+
+
+def test_too_many_runs_and_none_is_isolated(w, monkeypatch) -> None:
+    monkeypatch.setattr("botrbac_server.handoffs.code.MAX_RUNS", 3)
+    handoff_id = _isolated_there(w)
+    for n in "456":
+        assert _run(w, handoff_id, n * 32) == "isolated"
+    assert _run(w, handoff_id, ONE) == "not isolated"
+    assert _run(w, handoff_id, "6" * 32) == "invalid_state"
+    assert _run_says(w, handoff_id, "6" * 32) == "permission_denied"
+
+
 def test_the_sending_side_is_asked_unless_it_chose_any(w) -> None:
     handoff_id = _isolated_there(w)
     w.by(OWNER_EMAIL, "set_free", handoff_id, True)
@@ -789,7 +896,7 @@ def test_a_note_back_for_a_sealed_one_is_sealed(w) -> None:
     ((note),) = w.desk.ask("show", **ask)["sent_back"]
     assert note["box"] == box and "note" not in note
     page = w.ada.page.get(f"/handoffs/{handoff_id}").text
-    assert box not in page and "Only the two computers can open sealed messages." in page
+    assert box not in page and "Only the two computers can read this." in page
     # And one that is not sealed takes no box.
     plain = w.laptop.create("desk")
     w.desk.ask("accept", id=plain, turn=1)

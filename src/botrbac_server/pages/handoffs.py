@@ -29,7 +29,7 @@ from ..scope import clean_search_text
 from .common import OwnerNotConnectedError, describe_mime
 from .kit import FormHandler, Handler, Kit
 from .settings import is_own_pairing
-from .signin import INVITE, INVITE_PAGE
+from .signin import INVITE, INVITE_PAGE, INVITED
 
 HOME = "/handoffs"
 FINAL = frozenset({"closed", "declined", "expired", "cancelled"})
@@ -546,7 +546,9 @@ def handoff_pages(kit: Kit) -> HandoffPages:
         if view["state"] == "accepted" and view["kind"] == "files":
             grant = view["to"].get("assistant")  # of this person's own assistant only
             if grant and not hears(email, grant):
-                page["tell_it"] = f"Work on the handoff “{view['title']}” in Bot RBAC."
+                # By its id: a person pastes this as words of their own, and the title is
+                # the sender's.
+                page["tell_it"] = f"Work on handoff {view['id']} in Bot RBAC."
         limits = ctx.limits_of(email) if view.get("paused") == "limit" and ctx.limits else {}
         return {"h": view, "row": handoff_row(view, limits), **page}
 
@@ -757,6 +759,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
         if one is None:
             return invited(request, signed_in=True, tried=True)
         request.session.pop(INVITE, None)
+        request.session[INVITED] = one
         return RedirectResponse(at(one), status_code=303)
 
     return HandoffPages(

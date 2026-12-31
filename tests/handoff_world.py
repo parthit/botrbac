@@ -302,7 +302,9 @@ class Computer:
         self.upload(handoff_id, 1, "out", cut(text))
         return str(handoff_id)
 
-    def give(self, handoff_id: str, turn: int = 1, notes: str = "Done.") -> dict[str, Any]:
+    def give(
+        self, handoff_id: str, turn: int = 1, notes: str = "Done.", **more: Any
+    ) -> dict[str, Any]:
         back = bundle.Bundle(
             "a" * 40, "c" * 40, PATCH, title="Fix add", notes=notes, over="b" * 40,
             claimed=("src/add.py",),
@@ -311,7 +313,7 @@ class Computer:
         self.upload(handoff_id, turn, "back", cut(text))
         return self.ask(
             "return", id=handoff_id, turn=turn, parts=len(cut(text)), size=len(text),
-            summary=notes, claimed=["src/add.py"], patch_sha256=back.patch_sha256,
+            summary=notes, claimed=["src/add.py"], patch_sha256=back.patch_sha256, **more,
         )  # fmt: skip
 
     def own(self) -> seal.Own:

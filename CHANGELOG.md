@@ -35,6 +35,7 @@ Everyone:
 4. There, run `botrbac hooks install claude-code --user --allow-unguarded` again, or with your agent's name. Leave out
    `--allow-unguarded` only if you did before: the site's installer uses it, and without it MCP tools that go around the gateway are blocked.
 5. If you use the sandbox, build its image again ([docs/sandbox-vm.md](docs/sandbox-vm.md#try-it)).
+6. Restart your agents. A running one keeps the old gateway.
 
 ### Added
 
@@ -56,6 +57,9 @@ Everyone:
   you, within the files, limits and end you set. Another file, more time or a higher limit still needs you. Each person chooses for
   their own side: only while it runs isolated (the default), or any assistant.
 - Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
+- **Proof of what changed.** When work comes back, the server or your computer compares what the other side says with what
+  really changed, and answers **Matches**, **Doesn't match** with each difference, or **Couldn't check** with the reason
+  ([docs/handoffs.md](docs/handoffs.md)).
 - `botrbac handoff create`, `accept`, `return` and `apply`: when your coding agent runs out of tokens, someone else's finishes
   the work and sends it back. You see everything before it leaves, and nothing changes in your folder until you say yes
   ([docs/terminal.md](docs/terminal.md#out-of-tokens-hand-the-work-over)). Install the hook again (**Upgrading**) to be
@@ -68,6 +72,9 @@ Everyone:
   accepting a key takes a person at the keyboard ([docs/security-details.md](docs/security-details.md#sealed-handoffs)).
 - `botrbac handoff keys allow ID` lets agents on this computer take sealed handoffs from a computer you compared the words with,
   without you. Until you run it, `accept` waits for a person, also where **Accept by itself** is on.
+- An agent in the sandbox can send its work back itself with `botrbac handoff return`, without you only while both of you run the
+  handoff freely and that run is isolated. An agent started beside it, outside the sandbox, ends the label
+  ([docs/security-details.md](docs/security-details.md#work-an-agent-in-the-sandbox-sends-back)). Build the sandbox's image again.
 - A handoff is called **isolated** only while a run lasts that `botrbac` started in the sandbox and checked from outside. Build the
   sandbox's image again to get this ([docs/handoffs.md](docs/handoffs.md)).
 - `botrbac handoff return` without `--changed` shows a person the files and asks whether they are the ones; an agent has to name them.
@@ -86,8 +93,8 @@ Everyone:
   events without guests. Nothing sends, changes or deletes. Both need a Microsoft app registration of their own,
   `OUTLOOK_OAUTH_CLIENT_ID` and `OUTLOOK_OAUTH_CLIENT_SECRET` ([docs/outlook.md](docs/outlook.md)).
 - **Events.** An app that speaks MCP Events can wait for your approval, a message or its turn in a
-  plan, and carry on by itself. Claude Code has it as a beta that we
-  have not tested signed in. An event is an id and a time, never a name or text. An app may have events sent to a web
+  plan, and carry on by itself. Claude Code has it as a beta;
+  we tested its sign-in, not its waiting. An event is an id and a time, never a name or text. An app may have events sent to a web
   address; one this server does not know waits in your Inbox first. If you run your own copy: a once-a-minute call to
   `/internal/tick` with `CRON_SECRET` keeps retries on time (`botrbac serve` does it by itself), and `EVENTS_ENABLED=0`
   turns events off ([docs/events.md](docs/events.md)).

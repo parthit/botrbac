@@ -762,13 +762,13 @@ class Shared:
     def stop(self, email: str, link_id: str) -> dict[str, Any]:
         """Either person ends it, for both, from the next call on. What was done stays there
         to read until another list starts."""
-        self._mine(email, link_id)
+        side, _them = self._mine(email, link_id)
         if self.get(link_id) is not None:
-            self._end(link_id, "stopped")
+            self._end(link_id, "stopped", side)
         return self.setup(email, link_id)
 
-    def _end(self, link_id: str, how: str) -> None:
-        """It is over: turned off on both sides, and said once."""
+    def _end(self, link_id: str, how: str, by: str = "") -> None:
+        """It is over: turned off on both sides, and said once. `by`: the side that ended it."""
         ran = False
 
         def edit(found: List) -> bool:
@@ -781,7 +781,7 @@ class Shared:
             for name in SIDES:
                 found["sides"][name]["on"] = None
             found["stopped"], found["held"], found["paused"] = how if ran else "", [], None
-            found["over_at"] = int(self.service.clock())
+            found["over_by"], found["over_at"] = by, int(self.service.clock())
             return ran or on
 
         record = self._change(link_id, edit)
@@ -1526,8 +1526,9 @@ class Shared:
 
     def glance(self, email: str) -> list[dict[str, Any]]:
         """What of each shared list waits for this person, from as few reads as every page
-        may cost: `paused` (why, or ""), `held` and `asked` (how many), and `invited`: the
-        other one turned their half on and this person did not."""
+        may cost: `paused` (why, or ""), `held` and `asked` (how many), `invited`: the other
+        one turned their half on and this person did not, and `stopped_at`: when the other one
+        stopped it, or ""."""
         person_only()
         links = list(self.box._user_link_ids(email))
         raws = read_many(self.store, [(self.key(one), None) for one in links])
@@ -1540,6 +1541,9 @@ class Shared:
                 continue
             runs, them = self._runs(record), sides[other(side)]
             stopped = record["paused"] if runs else None
+            over_at = record.get("over_at", 0)
+            by_them = record["stopped"] == "stopped" and record.get("over_by") == other(side)
+            recent = self.service.clock() < over_at + READABLE
             out.append(
                 {
                     "link_id": link_id,
@@ -1554,6 +1558,7 @@ class Shared:
                         and not sides[side]["on"]
                         and self.service.clock() < them["ends_at"]
                     ),
+                    "stopped_at": _iso(over_at) if by_them and recent else "",
                 }
             )
         return out
@@ -1711,7 +1716,9 @@ class Shared:
                 continue
             self._let_go(record, {grant})
             if not all(record["sides"][s]["grants"] for s in SIDES):
-                self._end(link_id, "stopped")  # nobody is left to work on one side
+                # Nobody is left to work on this side.
+                whose = next((s for s in SIDES if record["sides"][s]["email"] == email), "")
+                self._end(link_id, "stopped", whose)
 
     def run(self, email: str, now: float, *, grant: str | None, deadline: float) -> bool:
         """What time does: claims that end, and a list whose end came."""
