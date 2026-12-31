@@ -31,7 +31,7 @@ botrbac handoff return --changed calc.py --note "Done, tests pass"
 # you
 botrbac handoff apply ID</code></pre>
 <ul class="pts">
-  <li><b><code>--changed</code></b> says which files Maya says she changed, once for each file. <code>apply</code> compares that with what came back. Without it the answer is <b>Couldn’t check</b>.</li>
+  <li><b><code>--changed</code></b> says which files Maya says she changed, once for each file. <code>apply</code> compares that with what came back. Without it she is shown the list and asked whether it is right.</li>
   <li><b>Each command shows everything and asks first.</b> <code>create</code> and <code>return</code> also print a link: you press <b>Send</b> there, and Maya <b>Send result</b>.</li>
   <li><b>Her own folder is not touched.</b> The work goes into a new folder on a new branch. Add <code>-- claude</code> to <code>accept</code> to start Claude Code in it. That needs the hook: <code>botrbac hooks install claude-code --user --allow-unguarded</code>.</li>
   <li><b>A new computer is Look only.</b> You can run all of these commands yourself. An agent there can read the work, but not change it or send it back, until you give the computer a wider role under <b>Terminal, Terminals</b>.</li>

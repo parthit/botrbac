@@ -311,8 +311,8 @@ botrbac handoff return ho_abc123 --changed calc.py --note "Done, tests pass"   #
 botrbac handoff apply ho_abc123                                           # you
 ```
 
-`--changed` names a file Ben says he changed, once for each file. `apply` compares that with what came back; without it the answer is
-**Couldn't check**. `accept … -- claude` needs [the hook](terminal-reference.md#an-agents-own-tools-hooks), and a role that may edit
+`--changed` names a file Ben says he changed, once for each file. `apply` compares that with what came back. Without it
+Ben is shown the list and asked whether it is right, and his agent is told to say it. `accept … -- claude` needs [the hook](terminal-reference.md#an-agents-own-tools-hooks), and a role that may edit
 and run commands: on a **Look only** computer Ben can run every command himself, but his agent can only read.
 
 Each step shows everything first and asks. To another person, `create` and `return` also print a link: press **Send** or **Send result** there.

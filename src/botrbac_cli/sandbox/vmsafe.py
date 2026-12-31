@@ -56,7 +56,7 @@ _HOST_NAMESPACES = ("--network", "--net", "--pid", "--ipc", "--uts", "--userns",
 # Options whose value is the next argument, so it is not read as an option itself.
 _TAKES_VALUE = {
     "-v", "--volume", "--mount", "-e", "--env", "--device", "--cap-add", "--cap-drop",
-    "--security-opt", "-w", "--workdir", "--name", "-u", "--user", "--entrypoint",
+    "--security-opt", "-w", "--workdir", "--name", "--cidfile", "-u", "--user", "--entrypoint",
     "--tmpfs", "--add-host", "--dns", "-p", "--publish", "-l", "--label", "--memory",
     "--cpus", "--pids-limit", "--ulimit", "--hostname", "--platform", "--sysctl",
     *_HOST_NAMESPACES,
