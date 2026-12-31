@@ -9,7 +9,7 @@ import pytest
 
 from botrbac_server.audit import app_tag
 from botrbac_server.auth import current_actor
-from botrbac_server.events.log import EVENTS
+from botrbac_server.events.log import EVENTS, Kind
 from botrbac_server.server import build_app
 from tests.conftest import OWNER_EMAIL, TOKENS, FakeClock, make_settings
 from tests.dash import client, login, post
@@ -21,6 +21,10 @@ from tests.wire_record import Wire, prepared
 
 ID = "io.modelcontextprotocol/events"
 APPROVED, MAIL = "access.approved", "mail.received"
+
+
+# An event whose tool this server does not have.
+MISSING = Kind("no_such_tool", "Missing", "Nothing here.", "An id")
 
 
 @pytest.fixture
@@ -146,7 +150,8 @@ def test_an_approval_reaches_the_web_address_of_the_app_that_asked(me) -> None:
 # ---- the list ----
 
 
-def test_the_list_shows_what_this_caller_can_read_here(me) -> None:
+def test_the_list_shows_what_this_caller_can_read_here(me, monkeypatch) -> None:
+    monkeypatch.setitem(EVENTS, "tool.missing", MISSING)
     listed = {e["name"]: e for e in ok(me.ask("events/list"))["events"]}
     assert {APPROVED, "access.denied", MAIL, "plan.your_turn", "plan.finished"} <= set(listed)
     for event in listed.values():
@@ -161,7 +166,7 @@ def test_the_list_shows_what_this_caller_can_read_here(me) -> None:
     listed = {event["name"] for event in ok(me.ask("events/list"))["events"]}
     assert listed == {n for n, kind in EVENTS.items() if me.app.state.mcp.offers(kind.tool)}
     assert {"task.available", "clock.due", "file.changed", "message.arrived"} <= listed
-    assert "handoff.offered" not in listed
+    assert "tool.missing" not in listed and "handoff.offered" in listed
     assert code(me.ask("events/list", cursor="more")) == -32602
 
 
@@ -238,14 +243,15 @@ def test_an_api_token_polls_for_its_own_and_cannot_subscribe(me) -> None:
         ({"name": "made.up"}, -32023),
         ({"name": "access.asked"}, -32023),
         ({"name": "file.changed"}, -32024),
-        ({"name": "handoff.offered"}, -32023),
+        ({"name": "tool.missing"}, -32023),
         ({"name": APPROVED, "arguments": {"who": "eve"}}, -32602),
         ({"name": APPROVED, "maxEvents": 0}, -32602),
         ({"name": APPROVED, "maxAgeMs": -1}, -32602),
         ({"name": APPROVED, "cursor": 7}, -32602),
     ],
 )
-def test_a_poll_that_makes_no_sense(me, params, expected) -> None:
+def test_a_poll_that_makes_no_sense(me, params, expected, monkeypatch) -> None:
+    monkeypatch.setitem(EVENTS, "tool.missing", MISSING)
     assert code(me.ask("events/poll", **params)) == expected
 
 
@@ -293,7 +299,7 @@ def test_without_the_events_nothing_is_there(world, memstore, oauth) -> None:
         oauth=oauth,
     )
     me = Person(app)
-    assert "extensions" not in ok(me.ask("server/discover"))["capabilities"]
+    assert ID not in ok(me.ask("server/discover"))["capabilities"].get("extensions", {})
     assert code(me.ask("events/poll", name=APPROVED)) == -32601
     me.request()
     assert not [key for key in memstore.scan_keys("", "list") if "events:" in key]

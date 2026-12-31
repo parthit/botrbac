@@ -845,6 +845,7 @@ def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
             f"An assistant asked for a file that {it} does not open. It was refused.",
             _BLOCKED,
         ),
+        "handoff_file_no": (f"You did not add {item} to {it}.", _DONE),
         "handoff_file_lost": (f"A file that came with {it} could not be delivered.", _FAILED),
     }
     text, badge = texts.get(action, (f"{this} changed.", _DONE))
