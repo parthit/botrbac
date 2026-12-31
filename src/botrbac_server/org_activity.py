@@ -17,8 +17,9 @@ left out. People's own Activity pages are separate and do not change.
 Storage, in lists of their own so that much of one does not push out another:
 `org:log:<org>:<member>` (reads), `org:kept:...` (changes, and what people did in the
 organization), `org:denied:...`, `org:computer:...` (what a computer sent);
-`org:views:...` and `org:exports:...` (who looked at this member); `org:seen:<org>` (when
-each was last active). Newest first, RETENTION_DAYS and MAX_ROWS at most.
+`org:views:...` and `org:exports:...` (who looked at this member); `org:seen:<org>` (when each was
+last active); `org:dropped:<org>` (which lists were too long, and up to when their rows are
+gone). Newest first, RETENTION_DAYS and MAX_ROWS at most.
 
 Who may read any of it is decided in orgs.py `access`: the functions here take the
 people it allowed."""
@@ -69,6 +70,13 @@ LISTS = {
     "computer": MAX_ROWS,
     "views": MAX_VIEWS,
     "exports": MAX_VIEWS,
+}
+# What a list of activity holds, for the notice that its oldest rows are gone.
+HOLDS = {
+    "log": "reads",
+    "kept": "changes",
+    "denied": "refusals and failures",
+    "computer": "computer activity",
 }
 PERSON = "-"  # in place of a connection, for what the person did themselves
 
@@ -253,14 +261,34 @@ class OrgActivity:
         """Now and then, while rows arrive: a few of these lists back to their size. What a
         list holds beyond it is never read, and the daily `trim` takes the rest."""
         for key in random.sample(sorted(keys), min(CAP_AT_ONCE, len(set(keys)))):
-            self.store.ltrim(key, 0, most - 1)
+            self._cut(key, most)
+
+    def _cut(self, key: str, most: int) -> None:
+        """A list back to its size. Written down first if that drops activity, so that the
+        feed can say so: someone could fill their own list to push a row out."""
+        _, kind, org_id, mid = key.split(":")
+        if kind in HOLDS and (over := self.store.lrange(key, most, most)):
+            upto = json_object(over[0]).get("received", 0)
+            self.store.hset(f"org:dropped:{org_id}", f"{mid}:{kind}", str(upto))
+        self.store.ltrim(key, 0, most - 1)
+
+    def dropped(self, org_id: str, wanted: Filter) -> list[tuple[str, str, float]]:
+        """(member, kind of list, when the newest dropped row was recorded), for what these
+        people's lists lost and the filter's days would still have shown."""
+        since = max(self.clock() - RETENTION_DAYS * 24 * 3600, wanted.start)
+        out = []
+        for name, value in self.store.hgetall(f"org:dropped:{org_id}").items():
+            mid, _, kind = name.partition(":")
+            if mid in wanted.people and kind in HOLDS and float(value) >= since:
+                out.append((mid, kind, float(value)))
+        return sorted(out, key=lambda d: d[2], reverse=True)
 
     def trim(self, org_id: str, mid: str) -> None:
         """Daily: what is too old, or too much, goes."""
         cutoff = self.clock() - RETENTION_DAYS * 24 * 3600
         for kind, most in LISTS.items():
             key = f"org:{kind}:{org_id}:{mid}"
-            self.store.ltrim(key, 0, most - 1)
+            self._cut(key, most)
             oldest = self.store.lrange(key, -1, -1)
             if oldest and json_object(oldest[0]).get("received", 0) < cutoff:
                 trim_by_age(self.store, key, cutoff, most)
@@ -508,9 +536,11 @@ class OrgActivity:
     def erase(self, org_id: str, mid: str) -> None:
         for kind in LISTS:
             self.store.delete(f"org:{kind}:{org_id}:{mid}")
-        for name in self.store.hgetall(f"org:seen:{org_id}"):
-            if name.partition(":")[0] == mid:
-                self.store.hdel(f"org:seen:{org_id}", name)
+        for key in (f"org:seen:{org_id}", f"org:dropped:{org_id}"):
+            for name in self.store.hgetall(key):
+                if name.partition(":")[0] == mid:
+                    self.store.hdel(key, name)
 
     def erase_org(self, org_id: str) -> None:
         self.store.delete(f"org:seen:{org_id}")
+        self.store.delete(f"org:dropped:{org_id}")

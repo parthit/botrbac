@@ -316,6 +316,7 @@ def shared(email: str, n: str) -> Rows:
             for kind in ("log", "kept", "denied", "computer", "views", "exports")
         },
         "org:seen:*": [(f"org:seen:{org}", "hash", f"{mem}:-=1")],
+        "org:dropped:*": [(f"org:dropped:{org}", "hash", f"{mem}:log=1")],
         "term:terminals:*": [(f"term:terminals:{email}", "hash", f"{term}=1")],
         "term:terminal:*": [
             (f"term:terminal:{term}", s, box),

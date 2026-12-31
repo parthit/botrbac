@@ -82,7 +82,8 @@ This is not the same as running one copy for a team: who may sign in is [teams.m
 - 250 people, 25 waiting invites per admin (250 in all), 50 assigned connections per person, 10 organizations per person, 40 invites a day.
 - A computer reports its own activity. Its owner can hold rows back or change them before they are sent, so treat Terminal
   rows as the person's own account of what happened. Assistants' rows are written by the server.
-- Beyond those numbers the oldest rows go first, and the feed does not say so. Reads, changes, refusals and computers are
+- Beyond those numbers the oldest rows go first. The feed and the CSV then say whose, of which kind, and up to when; the notice can
+  come a little after the first row goes, a day at most. Reads, changes, refusals and computers are
   kept apart, so many of one do not push out another.
 - Whoever runs the server can read what it stores ([threat model](security.md#threat-model-in-one-page)).
 

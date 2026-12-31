@@ -626,8 +626,8 @@ What people see: [organizations.md](organizations.md). The code: `orgs.py`, `org
 - **Bounded reads.** One page reads at most 20,000 rows, matching or not, an export 250,000, and exports are limited per minute.
 - **Text in rows is untrusted**: cleaned of invisible characters, escaped on pages, and prefixed in CSV where a spreadsheet
   would run it.
-- **Not covered.** A computer's owner can withhold or alter its rows. An organization can lose its oldest rows of one kind when
-  there are more than 5,000. Whoever runs the server can read all of it.
+- **Not covered.** A computer's owner can withhold or alter its rows. A person's oldest rows of one kind go when
+  there are more than 5,000; the feed and the export then say so. Whoever runs the server can read all of it.
 
 ## How the restriction works
 

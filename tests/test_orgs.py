@@ -758,3 +758,38 @@ def test_a_no_is_not_asked_again_and_nobody_takes_all_the_places(two, clock) -> 
         ask("dir", f"p{n}@example.com")
     refused("refused", ask, "dir", "more@example.com")
     ask("root", "more@example.com")
+
+
+def test_dropped_rows_are_said_to_those_above_and_nobody_else(two, monkeypatch, clock) -> None:
+    monkeypatch.setattr("botrbac_server.org_activity.MAX_ROWS", 20)
+    monkeypatch.setattr("botrbac_server.org_activity.CAP_CHANCE", 1)
+    activity, org = two.orgs.activity, two.org["Acme"]
+
+    def said(viewer: str, **wanted) -> list[tuple[str, str]]:
+        scope = two.orgs.access(mail(viewer), org).scope
+        return [(m, kind) for m, kind, _ in activity.dropped(org, Filter(scope, **wanted))]
+
+    for _ in range(20):
+        two.call("dev", "read_file", "deny")
+        clock.advance(1)
+    assert said("root") == []  # full, and nothing is gone
+    two.call("dev", "read_file", "deny")
+    lost = [(two.mid["dev"], "denied")]
+    assert said("root") == said("lead") == said("dev") == lost
+    assert said("junior") == said("dir2") == []
+    assert said("root", start=clock.now) == []  # complete for these days
+    clock.advance(RETENTION_DAYS * DAY)
+    assert said("root") == []  # too old to be here anyway
+    two.orgs.forget(mail("dev"))
+    assert two.store.hgetall(f"org:dropped:{org}") == {}
+
+
+def test_the_daily_clean_up_says_what_it_dropped_too(two, monkeypatch) -> None:
+    monkeypatch.setattr("botrbac_server.org_activity.CAP_CHANCE", 0)
+    monkeypatch.setitem(LISTS, "log", 5)
+    for _ in range(9):
+        two.call("dev")
+    two.orgs.sweep(two.store.scan_keys("org:"))
+    scope = frozenset({two.mid["dev"]})
+    found = two.orgs.activity.dropped(two.org["Acme"], Filter(scope))
+    assert [kind for _, kind, _ in found] == ["log"]

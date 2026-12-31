@@ -939,7 +939,7 @@ class Orgs:
         for key in keys:
             kind, _, rest = key.removeprefix("org:").partition(":")
             org_id, _, mid = rest.partition(":")
-            if kind not in LISTS and kind != "seen":
+            if kind not in LISTS and kind not in ("seen", "dropped"):
                 continue
             if org_id not in known:
                 org = self._raw(org_id)

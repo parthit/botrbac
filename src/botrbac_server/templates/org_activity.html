@@ -27,6 +27,15 @@
   <button type="submit">Filter</button>
   {% if filtered %}<a class="lone-link" href="/orgs/{{ org.id }}/activity">Clear</a>{% endif %}
 </form>
+{% if dropped %}
+<div class="card" id="dropped">
+  <h2>Some older activity is gone</h2>
+  <p class="muted">There was too much to keep.</p>
+  <ul class="plain-list">
+    {% for d in dropped %}<li><b>{{ d.person }}</b> {{ d.what }} <span class="muted">up to {{ d.upto | when(date_only=True) }}</span></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
 {% if rows %}
 <table class="cards" id="org-feed">
   <thead><tr><th>Person</th><th>Did</th><th>On</th><th>Outcome</th><th>When</th></tr></thead>

@@ -273,6 +273,7 @@ LASTING = {
     "oauth:rolechosen:*": "MAX_GRANTS_PER_ACCOUNT",
     "oauth:rolepinned:*": "MAX_GRANTS_PER_ACCOUNT",
     "oauth:wagtenant:*": ONE,
+    "org:dropped:*": "one for each member and kind of list",
     "org:of:*": "MAX_ORGS, and invites end after INVITE_TTL and are INVITES_PER_DAY",
     "org:rec:*": "MAX_ORGS for each person",
     "org:term:*": "MAX_TERMINALS",

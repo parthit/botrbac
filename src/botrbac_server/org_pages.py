@@ -19,7 +19,15 @@ from starlette.responses import PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from .audit import audit_owner
-from .org_activity import EXPORT_ROWS, FORMER_DAYS, PERSON, RETENTION_DAYS, Filter, action_label
+from .org_activity import (
+    EXPORT_ROWS,
+    FORMER_DAYS,
+    HOLDS,
+    PERSON,
+    RETENTION_DAYS,
+    Filter,
+    action_label,
+)
 from .orgs import NAME_CHARS, Access, OrgError, Orgs, below, chain, node
 from .rendering import is_prefetch
 from .terminal.feature import epoch_iso
@@ -161,6 +169,17 @@ class _View:
             }
             for invite_id, v in self.org["invites"].items()
             if v["manager"] in self.scope and v["expires"] > self.orgs.clock()
+        ]
+
+    def dropped(self, want: Filter) -> list[dict[str, str]]:
+        """Whose oldest activity did not fit, of the people asked for."""
+        return [
+            {
+                "person": (node(self.org, mid) or {})["email"],
+                "what": HOLDS[kind],
+                "upto": epoch_iso(upto),
+            }
+            for mid, kind, upto in self.orgs.activity.dropped(self.org["id"], want)
         ]
 
     # ---- one row of the feed ---------------------------------------------------------------
@@ -451,6 +470,7 @@ def org_routes(orgs: Orgs, kit: OrgKit) -> list[Route]:
             return {
                 "org": seen.tabs(),
                 "rows": [seen.row(r) for r in rows],
+                "dropped": seen.dropped(want),
                 "people": sorted(
                     (n["email"] + (" (left)" if "left" in n else ""), m) for m, n in nodes.items()
                 ),
@@ -484,6 +504,9 @@ def org_routes(orgs: Orgs, kit: OrgKit) -> list[Route]:
                 r = seen.row(raw)
                 cells = (r["at"], r["person"], r["agent"], r["action"], r["what"], r["outcome"][0])
                 writer.writerow([_cell(c) for c in cells])
+            for d in seen.dropped(want):
+                said = f"Too many to keep: {d['what']} up to {d['upto']} are not all here."
+                writer.writerow([said, _cell(d["person"])])
             return out.getvalue()
 
         text = await _run(build)

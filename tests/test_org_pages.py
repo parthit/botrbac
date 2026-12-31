@@ -465,3 +465,19 @@ def test_after_being_removed_one_page_is_left(make) -> None:
     assert f"/orgs/{org}/you" in site.get("lead", "/orgs").text
     for path in ("", "/activity", "/activity/export", "/settings", f"/people/{lead}"):
         assert site.get("lead", f"/orgs/{org}{path}").status_code == 404
+
+
+def test_the_feed_and_the_export_say_when_rows_were_dropped(make, monkeypatch) -> None:
+    site = make("root", "dir", "lead", "dir2")
+    assert "Some older activity is gone" not in site.feed("root").text
+    monkeypatch.setattr("botrbac_server.org_activity.MAX_ROWS", 3)
+    monkeypatch.setattr("botrbac_server.org_activity.CAP_CHANCE", 1)
+    for _ in range(6):
+        site.act("lead")
+    notice = r'(?s)id="dropped".*?<b>' + re.escape(mail("lead"))
+    assert re.search(notice, site.feed("root").text)
+    assert re.search(notice, site.feed("dir").text)
+    assert "Some older activity is gone" not in site.feed("dir2").text
+    path = f"/orgs/{site.org['Acme']}/activity/export"
+    assert "Too many to keep" in site.get("root", path).text
+    assert "Too many to keep" not in site.get("dir2", path).text
