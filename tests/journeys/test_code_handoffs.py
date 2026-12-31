@@ -233,9 +233,12 @@ def test_the_search_sees_through_base64() -> None:
         assert _found_in(text) == ["marmalade"]
 
 
-def _act(who: Person, handoff: str, action: str) -> None:
+# Ben's agent was not started by `botrbac` in its sandbox, so it does not run isolated.
+ANY = {"where": "any", "warned": "on"}
+
+
+def _act(who: Person, handoff: str, action: str, **filled: str) -> None:
     page = f"/handoffs/{handoff}"
-    filled = {"where": "any", "warned": "on"} if action == "free" else {}
     who.press(page, f"{page}/act", having={"action": action}, **filled)
 
 
@@ -250,7 +253,7 @@ def test_run_7_sealed(w: World, saw: Saw, tmp_path: Path) -> None:
     place = _take(his, other, handoff)
     for action in ("free", "ask"):  # messages go only while both let it run freely
         for who in (ann, ben):
-            _act(who, handoff, action)
+            _act(who, handoff, action, **(ANY if action == "free" else {}))
         if action == "free":
             said = his.run("handoff", "message", handoff, "The quokka is asleep")
             assert "Sent." in said

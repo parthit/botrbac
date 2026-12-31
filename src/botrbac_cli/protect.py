@@ -1214,7 +1214,8 @@ def _without_heredocs(command: str) -> str:
 
 
 # Text in a word that only the shell can fill in: a variable, a command, a file name pattern.
-_FILLED_IN = re.compile(rf"[$`*?\[{_ANY}{_UNPLACED}]")
+_IN_QUOTES = "\ue002"  # _ANY inside double quotes: it stays one word
+_FILLED_IN = re.compile(rf"[$`*?\[{_ANY}{_UNPLACED}{_IN_QUOTES}]")
 _BOTRBAC = re.compile(r"botrbac(?:_cli)?(?:\.exe)?")
 # Programs that run the one named after them (`uv run botrbac`, `python -m botrbac_cli`).
 _RUNNERS = re.compile(r"-.*|uvx?|pipx|poetry|xargs|timeout|setsid|stdbuf|ionice|python[\d.]*|py")
@@ -1234,7 +1235,7 @@ def _unreadable(command: str, depth: int = 0) -> bool:
     # Every variable counts as unknown, also one that botrbac's own environment has.
     known = _Known({}, {}, frozenset(re.findall(r"\$\{?(\w+)", command)))
     segments: list[list[str]] = [[]]
-    for tok in _operators_apart(_lex(_expanded(command, known)[0])):
+    for tok in _operators_apart(_lex(_quotes_marked(_expanded(command, known)[0]))):
         if tok and set(tok) <= set(";&|()"):
             segments.append([])
         else:
@@ -1256,6 +1257,48 @@ def _unreadable(command: str, depth: int = 0) -> bool:
         said = _botrbac_words(args)
         if said is not None and _hides_what(said):
             return True
+    return False
+
+
+def _quotes_marked(text: str) -> str:
+    """What the shell fills in inside double quotes as _IN_QUOTES, outside any as _ANY."""
+    out: list[str] = []
+    quote, at = "", 0
+    while at < len(text):
+        char = text[at]
+        if char == "\\" and quote != "'" and at + 1 < len(text):
+            out.append(text[at : at + 2])
+            at += 2
+            continue
+        if char == quote:
+            quote = ""
+        elif not quote and char in "'\"":
+            quote = char
+        elif not quote and char in f"$`*?[{_IN_QUOTES}":
+            char = _ANY
+        elif quote == '"' and char == _ANY:
+            char = _IN_QUOTES
+        out.append(char)
+        at += 1
+    return "".join(out)
+
+
+def _splits(word: str) -> bool:
+    """Whether the shell can make several words of it, so an option can come out of it."""
+    if not word.startswith(_UNPLACED):
+        return _ANY in word
+    # As it was written, with its quotes (_expanded).
+    quoted, at = False, 1
+    while at < len(word):
+        if word[at] == '"':
+            quoted = not quoted
+        elif word[at] in "$`":
+            end, _ = _runtime(word, at)
+            if not quoted:
+                return True
+            at = max(end, at + 1)
+            continue
+        at += 1
     return False
 
 
@@ -1283,6 +1326,7 @@ def _hides_what(words: list[str]) -> bool:
     """Whether the shell fills in one of the words that say what botrbac does."""
     said: list[str] = []  # the subcommand, then the handoff action
     skip = False  # the word before takes this one: `--note TEXT`, `> FILE`
+    after_redirect = False
     for word in words:
         redirect = bool(word) and set(word) <= set("<>")
         action = said[1] if len(said) > 1 else ""
@@ -1300,6 +1344,9 @@ def _hides_what(words: list[str]) -> bool:
         may_be_option = not skip and (option or action in _HANDOFF_SENDS)
         if may_be_option and _FILLED_IN.search(word.partition("=")[0]):
             return True
+        if action in _HANDOFF_SENDS and not after_redirect and _splits(word):
+            return True  # `--note $X` can become `--note a --yes`; `--note "$X"` cannot
+        after_redirect = redirect
         skip = redirect or (option and "=" not in word and word not in _HANDOFF_FLAGS)
     return False
 

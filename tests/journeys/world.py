@@ -214,7 +214,7 @@ class _Forms(html.parser.HTMLParser):
             if given.get("type") in ("checkbox", "radio"):
                 self._open["ticks"].add(name)
                 if "checked" in given:
-                    self._open["fields"][name] = value if "value" in given else "on"
+                    self._open["fields"][name] = "on" if given.get("value") is None else value
             else:
                 self._open["fields"][name] = value
         elif tag == "textarea" and name:

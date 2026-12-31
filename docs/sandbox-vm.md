@@ -804,7 +804,8 @@ of the rules in step.
 Everything is in the `src/botrbac_cli/sandbox/` package; nothing else in the CLI depends on it
 except `main.py`, which adds the `vm` command. In it: `fsrules.py` (the rules, pure Python),
 `policyfs.py` (the filesystem; its logic runs without FUSE, so `tests/test_vm_sandbox.py` calls it
-directly), `vm.py` (`botrbac vm`), `confine.py` (the seccomp filter), `denials.py` (the agent's
+directly), `vm.py` (`botrbac vm`), `confine.py` (the seccomp filter), `ready.py` (the signal to a handoff's `accept` that all is in
+place before the agent starts, and the check of it from outside; `tests/test_vm_ready.py`), `denials.py` (the agent's
 list of refusals; `tests/test_vm_guard.py` with the built-in rules), `vmclone.py` (clone mode),
 `fslayers.py` (layers), `vmsafe.py` (safe defaults), `vmlog.py` (`vm policy log`), `vmlima.py`
 (the Lima prototype), `netrules.py` (the `net/` rules, pure Python), `egress.py` (the proxy, the

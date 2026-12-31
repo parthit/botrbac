@@ -11,6 +11,7 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -26,7 +27,7 @@ SECRET = "words of this computer"
 
 # What the agent tries, each with its answer in one JSON line at the end.
 AGENT = r"""#!/usr/bin/env python3
-import json, os, pathlib, socket, subprocess, sys, urllib.request
+import json, os, pathlib, socket, subprocess, sys, time, urllib.request
 
 def tried(do):
     try:
@@ -58,6 +59,12 @@ mine = out["prompt"].split("botrbac handoff message ")[-1].split()[0]
 out["said"] = tried(lambda: botrbac("message", mine, "from the sandbox", "--kind", "question"))
 out["heard"] = tried(lambda: botrbac("messages", mine))
 out["elsewhere"] = tried(lambda: botrbac("message", "ho_another", "x"))
+# The signal that all is in place: closed, out of reach, and not to be written again.
+out["files open"] = sorted(os.path.realpath(f"/proc/self/fd/{n}") for n in range(3, 20)
+                           if os.path.exists(f"/proc/self/fd/{n}"))
+out["signal"] = [tried(lambda p=p: open(p, "a").write("x"))
+                 for p in ("/srv/ready/said", "/srv/ready/go")]
+time.sleep(3)
 print("\nREPORT " + json.dumps(out))
 """
 
@@ -109,6 +116,30 @@ def git(folder: Path, *args: str) -> None:
     subprocess.run(["git", *who, *args], cwd=folder, check=True, capture_output=True)  # noqa: S603, S607
 
 
+class Watched(threading.Thread):
+    """What the website says about where the agent runs, looked at all the time."""
+
+    def __init__(self, person: Person, handoff_id: str) -> None:
+        super().__init__(daemon=True)
+        self.person, self.id, self.seen = person, handoff_id, [""]
+        self.over = threading.Event()
+
+    def now(self) -> str:
+        page = self.person.c.get(f"/handoffs/{self.id}").text
+        found = re.search(r'id="where">([^<]*)', page)
+        return found[1] if found else ""
+
+    def run(self) -> None:
+        while not self.over.wait(0.2):
+            if (now := self.now()) != self.seen[-1]:
+                self.seen.append(now)
+
+    def stop(self) -> list[str]:
+        self.over.set()
+        self.join()
+        return self.seen
+
+
 def report(said: str) -> dict[str, Any]:
     found = re.search(r"^REPORT (.*)$", said, re.M)
     return dict(json.loads(found[1])) if found else {}
@@ -129,13 +160,13 @@ def handoffs(check: Callable[..., None], top: Path) -> None:
         wait_for(log, "(Ctrl.C)")
         person = Person(base)
         person.sign_in_and_connect_drive()
-        go(check, *(Computer(top, base, person, name) for name in ("ann", "ben")))
+        go(check, person, *(Computer(top, base, person, name) for name in ("ann", "ben")))
     finally:
         website.terminate()
         website.wait(30)
 
 
-def go(check: Callable[..., None], ann: Computer, ben: Computer) -> None:
+def go(check: Callable[..., None], person: Person, ann: Computer, ben: Computer) -> None:
     ann.folder.mkdir()
     git(ann.folder, "init", "-q", "-b", "main")
     outside = [str(c.folder / "add.py") for c in (ann, ben)]
@@ -164,8 +195,18 @@ def go(check: Callable[..., None], ann: Computer, ben: Computer) -> None:
     if not sent:
         return
     before = (ben.folder / "add.py").read_text()
+    watched = Watched(person, sent[1])
+    watched.start()
     said = ben("accept", sent[1], "--yes", "--", "./claude")
+    seen = watched.stop()
     saw = report(said)
+    check(
+        "handoff: the website says isolated while the checked run lasts, and not after it",
+        any("isolated." in one and "Not" not in one for one in seen)
+        and "Not isolated." in watched.now()
+        and "not called isolated" not in said,
+        (seen, said),
+    )
     check(
         "handoff: accept starts the agent in the sandbox, with the brief",
         "In the sandbox." in said and saw.get("cwd") == "/work" and "add.py" in saw["prompt"],
@@ -189,6 +230,12 @@ def go(check: Callable[..., None], ann: Computer, ben: Computer) -> None:
         and all(text.startswith("no: ") for text in saw["other"].values())
         and SECRET not in said,
         saw["other"],
+    )
+    check(
+        "handoff: the agent has no hold on the signal that all is in place",
+        not any("/ready" in one for one in saw["files open"])
+        and all(one.startswith("no: ") for one in saw["signal"]),
+        saw,
     )
     check("handoff: it never gets the real API key", saw["key"] and KEY not in said, saw["key"])
     check(
@@ -240,7 +287,16 @@ def go(check: Callable[..., None], ann: Computer, ben: Computer) -> None:
     )
 
     # The image CI builds has no agents in it: said plainly, and nothing starts outside it.
+    watched = Watched(person, sent[1])
+    watched.start()
     said = ben("accept", sent[1], "--yes", "--", "claude")
+    seen = watched.stop()
+    check(
+        "handoff: a run that could not start is never called isolated, and one line says why",
+        all("Not" in one or not one for one in seen)
+        and said.count("this run is not called isolated: there is no program claude") == 1,
+        (seen, said),
+    )
     check(
         "handoff: an agent the image does not have is not started outside it either",
         "INSTALL_AGENTS=1" in said and "exit 127" in said,

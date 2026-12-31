@@ -283,7 +283,7 @@ sign-in the address must be the one typed, else the same page. Use is `getdel`, 
 accepting late is refused. Only the person whose turn it is sees anything.
 
 **Tools:** `create_handoff`, `list_handoffs`, `get_handoff`, `read_handoff_file(id, file_id)`, `edit_handoff_file(id, file_id, content)`, `message_handoff(id, kind, text)`, `return_handoff(id, summary, changed[], tests?)`. In the two file tools `id`
-is a handoff or a claimed task of a shared list. Feature `handoffs`, on by default only for reading what was handed to that very assistant; listed once the person has one.
+is a handoff or a claimed task of a shared list. Feature `handoffs`, off until the person turns it on or chooses that assistant for a handoff or a shared list; listed once the person has one.
 
 Result files use the held files people already send each other (`drops.py`), with the handoff in place of the pairing check.
 
@@ -473,3 +473,10 @@ The CLI's `verify.check(bundle_sent, bundle_back, claimed, repo, run_tests) -> R
 | Interface | `pages/{handoffs,tasks}.py`, templates, `apps.py` | `dashboard.py`, `inbox.py`, `ui.js`, `app.css` |
 
 Pages carry no stage tags (`tests/test_repo_guards.py`), so **Experimental** is said in the README, the guides and the site, not on the dashboard.
+
+## Settled while testing
+
+- Where it runs: `isolated` is said only after the sandbox signalled that everything is in place and `botrbac` checked it from outside. It is repeated every 30 seconds, holds 120 seconds from the last report, and is taken back when the run ends.
+- After a person accepts a returned result on the website, its pieces stay 7 days for `apply`, and are deleted once it is applied.
+- The claim comes from `--changed`, or from a person's yes to the list they were shown. An agent has to name the files.
+- Proof: a ledger row is written before the edit with an empty revision and filled in after; `before` holds the revision it replaced. A test command that was not run again, or a claim that was not made, is a skipped check. A rename needs both paths claimed. A protected path counts as outside unless it was allowed. The server cannot tell the sender's own edit in Drive from someone else's, so it says that the file changed and not who did it.

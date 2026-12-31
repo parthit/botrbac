@@ -11,12 +11,13 @@ Without it, `WITHOUT_SANDBOX` says what that means, before anything is accepted.
 """
 
 import os
+import shlex
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .. import agents, coverage, session, state
-from . import launcher, talk, verify
+from .. import agents, coverage, policy, session, state
+from . import isolated, launcher, talk, verify
 from .bundle import EDIT, READ
 from .carry import Stopped
 
@@ -29,6 +30,13 @@ ROLES: dict[str, dict[str, Any]] = {
     READ: {"id": "handoff-read", "name": "Handoff, look only", "patterns": LOOKS},
 }
 PROGRAMS = {"claude": "claude-code", "codex": "codex", "gemini": "gemini", "cursor-agent": "cursor"}
+# The tools with which each agent changes a file, as its hook names them.
+_CHANGES = {
+    "claude-code": ("Edit", "Write"),
+    "codex": ("apply_patch",),
+    "gemini": ("replace", "write_file"),
+    "cursor": ("Write",),
+}
 # In the sandbox: the one key each agent's model takes, and the one host it goes to.
 _MODEL = {
     "claude-code": ("ANTHROPIC_API_KEY", "api.anthropic.com"),
@@ -65,13 +73,34 @@ def without_sandbox(agent: str) -> str:
     return ""
 
 
-def needs_hook(agent: str, folder: Path) -> None:
-    """Stopped unless this agent asks botrbac before each tool: the role needs that."""
-    if agents.any_hook_status(agent, folder) != "installed":
+def needs_hook(agent: str, folder: Path, may_add: Callable[[str], bool]) -> None:
+    """Stopped unless this agent asks botrbac before each tool: the role needs that.
+    `may_add` asks the person, if there is one, whether to put the hook in now."""
+    status = agents.any_hook_status(agent, folder)
+    if status == "disabled":
         raise Stopped(
-            f"botrbac's hook is not in {agent}, so the handoff's role would not hold. Run: "
-            f"botrbac hooks install {agent} --user"
+            f"hooks are switched off in {agent}, so the handoff's role would not hold. Take "
+            "disableAllHooks out of its settings, then accept again"
         )
+    if status == "installed":
+        return
+    # MCP tools outside the gateway are checked against the role too, not all blocked.
+    line = ["hooks", "install", agent, "--user", "--allow-unguarded"]
+    said = shlex.join(["botrbac", *line])
+    missing = f"botrbac's hook is not in {agent}, so the handoff's role would not hold"
+    if may_add(f"{missing}.\nThis puts it in, for every project of yours: {said}"):
+        from .. import main
+
+        main.main(line)
+        if agents.any_hook_status(agent, folder) == "installed":
+            return
+    raise Stopped(f"{missing}. Run: {said}\nThen accept again")
+
+
+def only_looks(agent: str) -> bool:
+    """Whether the role of this computer (or session) keeps the agent from changing any file."""
+    decide = policy.Enforcer().decide
+    return not any(decide(f"{agent}/{tool}").allowed for tool in _CHANGES[agent])
 
 
 def with_prompt(agent: str, command: list[str], prompt: str) -> list[str]:
@@ -107,7 +136,9 @@ def start(
     if sandboxed:
         with launcher.serving(lambda asked: talk.on_behalf(api, handoff_id, asked)) as shared:
             args = [*sandbox_args(handoff_id, agent, may, folder), "--talk", str(shared)]
-            return cli([*args, "--", *command])
+            with isolated.watched(api, handoff_id, folder, shared) as ready:
+                return cli([*args, "--ready", str(ready), "--", *command])
+    isolated.say(api, handoff_id, False)
     role = ROLES[may]
     recorded = [*command[:-1], NOT_RECORDED]
     return session.run(
