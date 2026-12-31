@@ -14,6 +14,7 @@ import shlex
 import sys
 import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -794,7 +795,10 @@ def cmd_show(args: argparse.Namespace) -> int:
     print(f"State: {brief.one_line(view.get('state'))}")
     print(brief.one_line(view.get("protection")))
     if view.get("ends_at"):
-        print(f"Ends: {brief.one_line(view['ends_at'])}")
+        with contextlib.suppress(ValueError, TypeError, OverflowError, OSError):
+            end = datetime.fromtimestamp(float(view["ends_at"])).astimezone()
+            print(f"Ends: {end.strftime('%Y-%m-%d %H:%M')}")
+    _waits(view)
     if view.get("paused"):
         print("Paused.")
     for row in view.get("sent_back") or []:
