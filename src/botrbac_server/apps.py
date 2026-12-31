@@ -27,7 +27,7 @@ from .static_assets import TEMPLATES_DIR
 
 WORK = "ui://bot-rbac/work.html"
 # The tools whose answer the page can show, and the page.
-SHOWN_BY = {"find_tasks": WORK}
+SHOWN_BY = {"find_tasks": WORK, "list_handoffs": WORK, "get_handoff": WORK}
 NOTHING = ResourceCsp(
     connect_domains=[], resource_domains=[], frame_domains=[], base_uri_domains=[]
 )
@@ -41,8 +41,14 @@ def can_show(ctx: ServerRequestContext[Any, Any]) -> bool:
 
 
 def pages_for(principal: Principal | None) -> frozenset[str]:
-    """The pages that belong to a tool this caller may use."""
-    return frozenset(uri for tool, uri in SHOWN_BY.items() if may_call(principal, tool))
+    """The pages that belong to a tool this caller may use and is told of. The handoff tools
+    are listed from its person's first handoff on (tool_listing.py)."""
+    handed = principal is not None and (principal.handoffs or may_call(principal, "create_handoff"))
+    return frozenset(
+        uri
+        for tool, uri in SHOWN_BY.items()
+        if may_call(principal, tool) and (handed or tool == "find_tasks")
+    )
 
 
 def with_page(tool: MCPTool) -> MCPTool:
@@ -77,6 +83,11 @@ def work_apps() -> Apps:
     behind `guarded`; `ScopedMCP.list_tools` names the page on those that have one."""
     apps = Apps()
     apps.add_html_resource(
-        WORK, page("work.html"), name="work", title="Tasks", csp=NOTHING, prefers_border=True
+        WORK,
+        page("work.html"),
+        name="work",
+        title="Tasks and handoffs",
+        csp=NOTHING,
+        prefers_border=True,
     )
     return apps

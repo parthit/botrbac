@@ -99,5 +99,16 @@ def test_nobody_reads_it_without_the_tool(c, token) -> None:
     assert set(SHOWN_BY.values()) == {WORK}
 
 
+def test_handoffs_have_the_page_once_the_person_uses_them(c) -> None:
+    """From a client that can show it, and only in the answers that already hold the data."""
+    on = {"features_shown": "handoffs,handoffs_send", "feature_handoffs": "on"}
+    writes = connect(c, name="Grok", **on, feature_handoffs_send="on")[1]["access_token"]
+    shown = ask(c, writes, "tools/list", UI)["result"]["tools"]
+    named = {t["name"] for t in shown if "ui://" in str(t)}
+    assert named == {"list_handoffs", "get_handoff"}
+    assert text_of(c, writes) == page("work.html")
+    assert "ui://" not in str(ask(c, writes, "tools/list")["result"]["tools"])
+
+
 def text_of(c, token: str) -> str:
     return ask(c, token, "resources/read", UI, uri=WORK)["result"]["contents"][0]["text"]

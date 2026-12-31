@@ -38,7 +38,7 @@ An API token and an assistant on a [file list](roles.md) never get these tools.
 ### In the chat
 
 A chat app that shows MCP Apps, and says so with each request (protocol 2026-07-28), shows the answer of
-`find_tasks` as a list to look through. It shows only what that tool answers this assistant, loads nothing and
+`find_tasks` as a list to look through, and [handoffs](handoffs.md) the same way. It shows only what the tool answers this assistant, loads nothing and
 connects to nothing. Every other app gets the answer as text, as before.
 
 ### When an assistant stops

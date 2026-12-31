@@ -25,6 +25,17 @@ const LIST = [
 ];
 const ONE = { ...LIST[1], detail: START + BAD + END, notes: [{ author: BAD, at: "2026-12-30T09:30:00Z", text: START + "Halfway" + END }] };
 
+const HANDOFFS = [
+  { handoff_id: "ho_1", state: "working", yours: "sent", kind: "files", from: "sam@example.com", to: "maya@example.com", files: 1, title: BAD },
+  { handoff_id: "ho_2", state: "offered", yours: "received", kind: "files", from: "Claude", to: "ChatGPT", files: 0 },
+];
+const HANDOFF = {
+  ...HANDOFFS[0], from: { name: "sam@example.com", email: "sam@example.com" }, to: { name: "Claude", email: "maya@example.com" },
+  protection: "Encrypted: our server can open it", brief: "Mark what is missing.", items: [{ id: "f", name: BAD, may: "edit" }],
+  used_text: "1 of 40 reads", ends_at: "2026-12-31T09:00:00Z",
+  messages: [{ n: 1, at: "2026-12-30T09:30:00Z", yours: false, name: "Claude", kind: "message", text: START + BAD + END }],
+};
+
 const browser = await chromium.launch(
   process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {},
 );
@@ -40,7 +51,7 @@ try {
     const around = `<!doctype html><title>host</title><body style="margin:16px"><iframe sandbox="allow-scripts" title="app" style="border:0;width:${width}px;height:640px"></iframe>`;
     await page.route(HOST, (route) => route.fulfill({ contentType: "text/html", body: around }));
     await page.goto(HOST);
-    await page.evaluate(([html, list, one]) => {
+    await page.evaluate(([html, list, one, handoffs, handoff]) => {
       const frame = document.querySelector("iframe");
       window.calls = [];
       window.addEventListener("message", ({ data, source }) => {
@@ -51,11 +62,13 @@ try {
         if (data.method === "ui/notifications/initialized") say({ method: "ui/notifications/tool-result", params: { structuredContent: { tasks: list } } });
         if (data.method === "tools/call") {
           const refused = { isError: true, structuredContent: { error: "outside_hours", message: "Closed <b>now</b>." } };
-          say({ id: data.id, result: window.refuse ? refused : { structuredContent: data.params.arguments.task_id ? { task: one } : { tasks: list } } });
+          const answers = { list_handoffs: { handoffs }, get_handoff: handoff };
+          const known = answers[data.params.name];
+          say({ id: data.id, result: window.refuse ? refused : known ? { structuredContent: known } : { structuredContent: data.params.arguments.task_id ? { task: one } : { tasks: list } } });
         }
       });
       frame.srcdoc = html;
-    }, [html, LIST, ONE]);
+    }, [html, LIST, ONE, HANDOFFS, HANDOFF]);
     const app = page.frameLocator("iframe");
     await app.getByRole("button", { name: "Check the launch copy" }).waitFor();
     assert.equal(await app.locator("li").count(), 4);
@@ -86,6 +99,20 @@ try {
     for (const button of await app.locator("button:visible").all()) {
       assert.ok((await button.boundingBox()).height >= 44, "a button under 44 px");
     }
+
+    // Handoffs, when a tool of theirs was called. An offer is not a button: reading it accepts it.
+    await page.evaluate((handoffs) => frames[0].postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { structuredContent: { handoffs } } }, "*"), HANDOFFS);
+    await app.getByText("Handoff from Claude").waitFor();
+    assert.equal(await app.locator("li button").count(), 1);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/app-handoffs-${name}.png` });
+    await app.locator("li button").click();
+    await app.getByRole("heading", { level: 1 }).waitFor();
+    const run = await app.locator("main").innerText();
+    for (const part of [`${BAD} (edit)`, "1 of 40 reads", "maya@example.com, ", "Mark what is missing."]) assert.ok(run.includes(part), run);
+    assert.ok(!run.includes("<<<") && await wide() <= 0);
+    assert.equal(await app.locator("main img, main b").count(), 0);
+    await app.getByRole("button", { name: "All handoffs" }).click();
+    await app.locator("li button").waitFor();
 
     // Its own policy stops what a mistake in it could have started.
     const blocked = await frame.evaluate(async () => {
