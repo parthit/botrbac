@@ -80,6 +80,13 @@ ACTS: dict[str, tuple[str, str, Callable[[Mapping[str, str]], tuple[Any, ...]]]]
     "more": ("It goes on.", "allow_more", _nothing),
     "extend": ("The end was moved.", "extend", lambda form: (number(form, "hours") or 0,)),
     "answer": ("Answer sent.", "answer", lambda form: (*_one(form), form.get("text") or "")),
+    # A file the other side asked for. Read or edit is what was asked, and the page said so.
+    "file_add": (
+        "Added.",
+        "add_items",
+        lambda form: ([{"id": form.get("id") or "", "may": form.get("may") or ""}],),
+    ),
+    "file_deny": ("Not added.", "refuse_file", _one),
     "question_send": ("Question sent.", "send_question", _one),
     "question_drop": ("Not sent.", "drop_question", _one),
     "held_send": ("Sent.", "send_held", _one),
@@ -124,6 +131,7 @@ def waits(view: Mapping[str, Any]) -> bool:
         or view.get("result_waits")
         or view.get("result_draft")
         or view.get("held")
+        or view.get("asked_files")
         or any(
             question["state"] == ("held" if question["yours"] else "asked")
             for question in view["questions"]

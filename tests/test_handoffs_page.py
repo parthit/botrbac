@@ -10,7 +10,7 @@ from botrbac_cli.handoffs import bundle
 from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, post, sign_in
-from tests.handoff_world import NOTES, PATCH, SECRET, Computer, World
+from tests.handoff_world import BESIDE, NOTES, PATCH, SECRET, Computer, World
 from tests.test_multi_user import CAROL
 
 HOSTILE = '<img src=x onerror="alert(1)">'
@@ -398,3 +398,23 @@ def test_send_without_asking_stands_on_its_own(both):
     assert "Sealed handoffs are checked for keys and passwords only on your computer" in page
     post(both.eve.page, path, free="on", accept=computer.id, **numbers)
     assert f'value="{computer.id}" selected' in read(both.eve.page, path)
+
+
+def test_a_file_the_other_side_asks_for(both):
+    """It waits for the sender alone, who adds it as it was asked for or does not."""
+    ada, eve, one = both.ada, both.eve, both.open()
+    path, madeup = f"/handoffs/{one}", "madeUpFileId0000001"
+    for wanted in (BESIDE, madeup):
+        eve.refused("Eve Claude", "read_handoff_file", handoff_id=one, file_id=wanted)
+    page = read(ada.page, path)
+    assert page.count("They ask for a file") == 2 and "beside.txt" in page
+    assert page.count("No such file in your Drive") == 1
+    assert page.count('value="file_add"') == 1 and page.count('value="file_deny"') == 2
+    assert "They ask for a file" not in read(eve.page, path)
+    assert "Waiting for you" in read(ada.page, "/inbox")
+    do(eve, one, "file_add", id=BESIDE, may="read")  # not hers to add
+    eve.refused("Eve Claude", "read_handoff_file", handoff_id=one, file_id=BESIDE)
+    do(ada, one, "file_deny", id=madeup)
+    do(ada, one, "file_add", id=BESIDE, may="read")
+    assert "They ask for a file" not in read(ada.page, path)
+    eve.call("Eve Claude", "read_handoff_file", handoff_id=one, file_id=BESIDE)

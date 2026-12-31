@@ -21,6 +21,7 @@ Inbox lists what waits as well.
 - **While it runs**, its page shows how much of the limits is used, the time left and what the two
   assistants said. The page looks for news every 5 seconds in a free run and every 15 seconds otherwise. **Stop** stays in
   view as you scroll. You can move the end, and add files.
+- **When they ask for another file**, choose **Add** or **Deny**. Nothing opens before you add it.
 - **When a limit is used up**, choose **Allow 20 more** (or whatever the limit was) or **Stop here**.
 - **When the work is back**, the page shows the result and what was checked: **Matches**, **Doesn’t match**
   or **Couldn’t check**.
