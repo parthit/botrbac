@@ -92,6 +92,8 @@ class Terminals:
     # Whether this email may still use the app (ALLOWED_EMAILS, account not deleted).
     signed_in: Callable[[str], bool] = lambda _email: True
     clock: Callable[[], float] = field(default=time.time)
+    # Told of each computer that was disconnected, once it is: (its person, its id).
+    on_revoked: Callable[[str, str], None] = lambda _email, _terminal: None
 
     # ---- device flow -----------------------------------------------------------
 
@@ -476,4 +478,5 @@ class Terminals:
         self.store.delete(SEALING_KEY.format(terminal_id=terminal_id))
         self.store.delete(f"term:terminal:{terminal_id}:seen")
         self.store.delete(f"term:terminal:{terminal_id}")
+        self.on_revoked(email, terminal_id)
         return True
