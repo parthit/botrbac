@@ -1,11 +1,9 @@
 """Red team: things that happen at the same moment, on the three stores. Each test here says
 what must hold; see the report for the ones that did not."""
 
-import json
 import threading
 import uuid
 
-import psycopg
 import pytest
 
 from botrbac_server.auth import current_actor
@@ -133,23 +131,27 @@ def test_the_last_piece_twice_at_once_keeps_the_place_taken(w: World, monkeypatc
 
 
 @pytest.mark.skipif(not DATABASE_URL, reason="needs Postgres")
-def test_an_event_saved_a_moment_late_is_still_heard(pg_store) -> None:  # noqa: F811
-    """Postgres numbers a row before it is there for others to see, so rows can become
-    visible out of order. A listener that polls in between must still get both."""
-    space = f"t{uuid.uuid4().hex[:12]}:"
-    log = EventLog(lambda _email: PrefixedStore(pg_store, prefix=space), "k" * 44)
-    who, name = "a@example.com", "mail.received"
-    log.add(who, name, "msg_0", tag="*", once="0")
-    start = log.read(who, name, "x", None)
-    with psycopg.connect(DATABASE_URL) as slow:
-        # The insert that `emit` makes, by a server that is a moment slower to finish.
-        row = json.dumps(["e" * 32, name, "msg_late", "*", log.clock(), ""])
-        slow.execute(
-            "INSERT INTO sdm_list (key, value) VALUES (%s, %s)", (f"{space}events:log", row)
-        )
-        log.add(who, name, "msg_1", tag="*", once="1")
-        one = log.read(who, name, "x", Place(start.last, log.clock()))
-        slow.commit()
-    two = log.read(who, name, "x", Place(one.last, log.clock()))
-    heard = {r.id for r in [*one.events, *two.events]}
-    assert two.truncated or heard == {"msg_1", "msg_late"}, heard
+def test_every_event_is_heard_while_many_are_saved(pg_store) -> None:  # noqa: F811
+    """Postgres numbers a row before it is there for others to see. A listener that polls
+    while several servers write must still get every one."""
+    kept = PrefixedStore(pg_store, prefix=f"t{uuid.uuid4().hex[:12]}:")
+    log, who, name = EventLog(lambda _email: kept, "k" * 44), "a@example.com", "mail.received"
+    log.add(who, name, "first", tag="*", once="first")
+    last = log.read(who, name, "x", None).last
+
+    def write(k: int) -> None:
+        for i in range(50):
+            log.add(who, name, f"msg_{k}_{i}", tag="*", once=f"{k}_{i}")
+
+    writers = [threading.Thread(target=write, args=(k,)) for k in range(4)]
+    for one in writers:
+        one.start()
+    heard: list[str] = []
+    while True:
+        over = not any(one.is_alive() for one in writers)
+        batch = log.read(who, name, "x", Place(last, log.clock()), limit=1000)
+        last = batch.last
+        heard += [row.id for row in batch.events]
+        if over and not batch.events:
+            break
+    assert sorted(heard) == sorted(f"msg_{k}_{i}" for k in range(4) for i in range(50))

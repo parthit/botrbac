@@ -2,6 +2,8 @@
 
 import contextlib
 import dataclasses
+import threading
+import time
 
 import httpx
 import pytest
@@ -73,12 +75,20 @@ def test_two_messages_that_cross_are_both_read(desks):  # noqa: F811
     web, ann, eve = desks
     handoff_id = under_way(web, ann, eve)
 
+    others = []
+
     def after_another(_request, send):
-        talk.say(eve.computer.api, handoff_id, "status", "the quick one")
+        # The second one starts while the first is on its way.
+        quick = (eve.computer.api, handoff_id, "status", "the quick one")
+        others.append(threading.Thread(target=talk.say, args=quick))
+        others[0].start()
+        time.sleep(0.5)
         return send()
 
     on_message(eve, after_another)
     assert eve("message", handoff_id, "the slow one")[0] == 0
+    others[0].join(20)
+    assert not others[0].is_alive()
     said = ann("messages", handoff_id)[1]
     assert "> the quick one" in said and "> the slow one" in said, said
 
