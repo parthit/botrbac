@@ -34,6 +34,7 @@ botrbac handoff apply ID</code></pre>
   <li><b>Her own folder is not touched.</b> The work goes into a new folder on a new branch. Add <code>-- claude</code> to <code>accept</code> to start Claude Code in it.</li>
   <li><b>Your folder changes only after your yes to <code>apply</code>.</b> It runs nothing and commits nothing. With <code>--run-tests</code> it runs your own test command on a copy, after asking.</li>
   <li><b>The newest commit both of you have</b> has to be on the remote, and in her copy.</li>
+  <li><b>Talk while it runs.</b> <code>botrbac handoff message ID "…"</code> sends a line, <code>botrbac handoff messages ID</code> shows the conversation. A question or an answer waits for your OK on the website, unless you both run freely. In a sealed handoff to another person, messages work only then.</li>
 </ul>
 
 <h2 id="stays">What the other agent gets</h2>
@@ -68,6 +69,19 @@ botrbac handoff keys show t_…</code></pre>
   <li><b>Both of you read along</b>, and either can press <b>Stop</b>.</li>
 </ul>
 
+<h2 id="shared-list">A task list for two people</h2>
+<p class="answer">Your assistants and one other person’s can give each other work from one list. Each of you chooses one folder, the assistants, the limits and an end. It starts when both have turned it on.</p>
+<ul class="pts">
+  <li><b>A file opens only if its own side named it.</b> It has to be in that person’s folder too. If the other side names one of your files first, the task waits for you.</li>
+  <li><b>Limits count for the whole list.</b> Many small tasks get no further than one big one. When a limit is used up, the list pauses and asks.</li>
+  <li><b>Stop</b>, by either of you, ends all of it on the next call.</li>
+</ul>
+
+<h2 id="isolated">What “isolated” means</h2>
+<p class="answer">With <code>-- claude</code>, Docker or Podman set up and the agent’s API key, <code>botrbac</code> starts the agent in a sandbox. It cannot reach the person’s other connections, files, shell or logins.</p>
+<p>Text can still leave in two ways: to the agent’s own model service, and in messages to the other side. It is the other person’s computer that says “isolated”, and we cannot check it.</p>
+<p>An agent may accept code with nobody at the keyboard only if the handoff is sealed, you compared the words with that computer, and you allowed it on yours.</p>
+
 <h2 id="status">How far along this is</h2>
-<p class="answer">Handing work to another person and Run freely are <b>Experimental</b>: new, and they may change. {% if on_github %}The rest of the details are in the <a href="{{ site.repo_url }}/blob/main/docs/handoffs.md" rel="noopener">handoff documentation</a>.{% endif %}</p>
+<p class="answer">Handing work to another person, Run freely and the list for two people are <b>Experimental</b>: new, and they may change. {% if on_github %}The rest of the details are in the <a href="{{ site.repo_url }}/blob/main/docs/handoffs.md" rel="noopener">handoff documentation</a>.{% endif %}</p>
 {% endblock %}

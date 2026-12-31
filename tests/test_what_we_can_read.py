@@ -72,3 +72,23 @@ def test_every_kind_of_handoff_has_a_row_with_its_label(page: str) -> None:
         assert label == records.protection({"sealed": name.endswith("-sealed")}), name
     labels = {v for v in vars(records).values() if isinstance(v, str) and "can open it" in v}
     assert set(said.values()) == labels
+
+
+# Everything the handoff code keeps, by the name in its key, and the row that speaks of it.
+KEPT = {
+    "rec": "handoff-files",
+    "of": "handoff-files",
+    "talk": "handoff-files",
+    "invite": "handoff-files",
+    "part": "handoff-code",
+    "list": "shared-list",
+    "tasks": "shared-list",
+}
+
+
+def test_all_that_handoffs_keep_has_a_row(page: str) -> None:
+    folder = Path(service.__file__).parent
+    source = "".join(one.read_text(encoding="utf-8") for one in sorted(folder.glob("*.py")))
+    kept = set(re.findall(r'"handoff:(\w+):', source)) - {"key"}  # public keys: nothing to read
+    assert kept == set(KEPT), f"say on {PATH} what the server can read of: {kept ^ set(KEPT)}"
+    assert set(KEPT.values()) <= set(_rows(page))

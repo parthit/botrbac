@@ -452,7 +452,7 @@ uncommitted changes. Your own folder is not touched. With `-- claude` (or `codex
 agent there with the brief. The agent has this computer's role, and no more than its own tools: no MCP servers, and
 only reading with `--read-only`. That role needs [the hook](#an-agents-own-tools-hooks), so without the hook it does not start.
 With Docker or Podman, the [sandbox's](sandbox-vm.md) image and the agent's API key in the environment, it runs in the
-sandbox: that folder, its model's host and nothing else. Git does not work in there. Otherwise it says what is not protected: whatever the agent
+sandbox: that folder, its model's host and [the talk](#talking-while-it-runs) of this handoff, nothing else. Git does not work in there. Otherwise it says what is not protected: whatever the agent
 runs, runs as you.
 
 **`return`** sends back everything that changed since, and new files git does not ignore (`--leave-out` keeps one).
@@ -460,7 +460,10 @@ runs, runs as you.
 **`apply`** shows their note and the whole diff, and [checks](security-details.md#handoffs-of-code) it against what you sent.
 If your folder is no longer as it was, it names the files and stops. Changes you committed since, in other files, are fine. Then
 it asks and writes all of the files, or none. It runs nothing, commits nothing and leaves git's index alone. `--run-tests`
-also runs your own test command on a copy, after asking.
+also runs your own test command on a copy, after asking. Of a sealed handoff the website is told only the answer: matches,
+doesn't match or couldn't check. The details stay on your computer, and `show` prints them again.
+**`again`** sends it back with a note (`--note`, or you are asked for it). In a sealed handoff the note is sealed too.
+They see it with `show` or `accept`, and an agent that `accept` starts again gets it with the brief.
 
 **What is refused**, by both computers: names outside the project, in `.git`, or that mean something else on another
 system; links and submodules; more than 5 MB or 1,000 files. Files that run by themselves or steer agents and CI
@@ -474,6 +477,27 @@ took. The rest asks for a person when there is one to ask, and stops when there 
 only between your own computers or while both of you **run freely**. The hook reads the command's text, so an agent whose
 role lets it run any program can get past it.
 
+### Talking while it runs
+
+```
+botrbac handoff message ID TEXT [--kind status|question|answer|message]
+botrbac handoff messages ID [--follow]
+```
+
+`messages` shows the whole conversation; `--follow` stays and shows what comes next, looking every five seconds.
+What the other side says is marked as their words, with control characters written out. It gives no permission for anything.
+
+- **Neither asks at the keyboard,** so an agent may use them. With **Ask me**, the website decides as it does for an
+  assistant's messages: a `status` goes at once, a `question` or an `answer` waits for a person's OK there, and a `message` is refused.
+- **Sealed.** Each message is sealed on the computer that sends it and opened on the other. Nobody could look at one before it
+  goes, so they work between your own computers or once both of you **run freely**, and are refused otherwise.
+- **Secrets.** Text that looks like a key or token is not sent.
+- **In the sandbox** there is no login and no way to our server. Both commands work there all the same, for this handoff only:
+  they ask the `accept` outside the sandbox through a shared folder that holds nothing else, and it makes the same checks.
+  So text can leave the sandbox this way, to the other side of the handoff.
+- **Look only, outside the sandbox:** the agent has no shell, so it cannot type them. You can.
+- **After Stop** both are refused on the next call. What was read before stays on the computer that read it.
+
 ### Out of tokens
 
 | Agent | A documented hook for the usage limit | So |
@@ -486,7 +510,7 @@ role lets it run any program can get past it.
 Terminals differ in which notifications they show, and Claude Code's `rate_limit` can also be a short "too many
 requests". Nothing is sent by itself, unless you turned on **Send without asking** for one receiver on the website. Then the
 work goes to them when the error speaks of a usage limit, once for the same state, without new files, and not
-at all when there is a secret in it.
+at all when there is a secret in it. Nobody looks at it first, so it only goes sealed, to a computer of theirs that yours has met.
 
 ## Browser extensions: `site/<host>`
 
@@ -871,6 +895,9 @@ already write any row. The recorded command is what the computer reported.
 Turning it off stops new commands at once on the site (a computer stops sealing them at its next
 check-in). Commands already recorded stay, and keep showing to you, until their rows age out of the log
 (see [retention](#record-integrity-and-retention)).
+
+What is typed after `botrbac handoff` is not recorded: a [sealed handoff](security-details.md#sealed-handoffs) is one our server
+can't read. The record says which handoff command it was, and which other programs ran in the same line.
 
 ### A call that keeps failing
 

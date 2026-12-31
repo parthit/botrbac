@@ -81,6 +81,18 @@ def test_sessions_only_narrow(monkeypatch) -> None:
     assert not decision.allowed and "revoked" in decision.reason
 
 
+@pytest.mark.parametrize(
+    "damage", ["{}", "[]", "", '{"chain": []}', '{"id": "other", "chain": [["*"]]}']
+)
+def test_a_damaged_session_file_blocks_instead_of_widening(home, monkeypatch, damage) -> None:
+    _cache()
+    started = session.start("reviewer", "true")
+    monkeypatch.setenv(policy.SESSION_ENV, started["id"])
+    (state.home() / "sessions" / f"{started['id']}.json").write_text(damage)
+    assert policy.Enforcer().decide("Read").reason == "unknown session"
+    assert not _allowed("Read")
+
+
 def test_session_errors(monkeypatch) -> None:
     with pytest.raises(session.SessionError):
         session.start("reviewer", "claude")  # no policy yet

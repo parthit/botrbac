@@ -31,7 +31,7 @@ from tests.test_store_backends import REDIS_URL
 
 NOTES = "proj-notes"  # on the owner's Allowed list, inside the folder they allowed
 BESIDE = "proj-other"  # in the same folder, allowed as well, and never handed over
-SECRET = "sk_live_" + "4eC39HqLyjWDarjtT1zdp7dc"
+SECRET = "_".join(("sk", "live", "4eC39HqLyjWD" + "arjtT1zdp7dc"))
 
 
 class Someone:

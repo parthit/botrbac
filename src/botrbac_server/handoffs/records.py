@@ -15,13 +15,14 @@ import secrets
 from collections.abc import Callable
 from typing import Any
 
-from botrbac_cli.handoffs.report import Report
+from botrbac_cli.handoffs.report import ELSEWHERE, Report
 from botrbac_cli.handoffs.report import text as report_text
 
 from ..bridge.common import MailboxError, _iso, one_line
 from ..jsontext import json_object
 from ..limits import Limit
 from ..limits import text as limit_text
+from ..policy import TELL_HUMAN
 from ..store import purpose_fernet, read_many
 from ..store.change import KeepsChangingError, change_key
 from ..untrusted import register, wrap
@@ -133,14 +134,37 @@ def own(record: Record) -> bool:
     return bool(record["from"]["email"] == record["to"].get("email"))
 
 
+def stands(record: Record, side: str | None = None) -> HandoffError:
+    """Why something cannot be done in the state it is in, and what comes next. `side`: who
+    is asking, when that is known."""
+    state, tell = record["state"], True
+    if state == DRAFT:
+        said = "It was not sent yet. The person who sends it has to approve it first."
+    elif state == OFFERED and own(record) and side != "from":
+        said = "Call get_handoff first: it starts the work and shows the brief."
+        tell = False
+    elif state == OFFERED and own(record):
+        said = "The other assistant has not started it yet. It begins when that one opens it."
+    elif state == OFFERED:
+        said = "It waits for the person it was sent to. Nothing can be done until they accept it."
+    elif state == RETURNED and side == "to":
+        said = "You returned it. It is open to you again only if it is sent back."
+    elif state == RETURNED:
+        said = "It came back with a result. Read that with get_handoff."
+        tell = False
+    elif state in FINAL:
+        said = f"This handoff is over ({state}). Nothing more can be done with it."
+    else:
+        said = "The work is under way, so that cannot be done now. get_handoff shows it."
+        tell = False
+    more = {"action": TELL_HUMAN} if tell else {}
+    return HandoffError("invalid_state", said, state=state, **more)
+
+
 def move(record: Record, to: str, who: str, now: float, why: str = "") -> None:
     """Put the record in state `to`, or refuse. The only code that sets a state."""
     if who not in MOVES.get((record["state"], to), frozenset()):
-        raise HandoffError(
-            "invalid_state",
-            f"This handoff is {record['state']}, so that cannot be done now.",
-            state=record["state"],
-        )
+        raise stands(record)
     record["state"] = to
     note(record, to, who, now, why)
 
@@ -148,6 +172,17 @@ def move(record: Record, to: str, who: str, now: float, why: str = "") -> None:
 def note(record: Record, what: str, who: str, now: float, why: str = "") -> None:
     row = {"at": int(now), "what": what, "by": who, **({"why": why} if why else {})}
     record["history"] = [*record["history"], row][-MAX_HISTORY:]
+
+
+def _history(record: Record, side: str) -> list[dict[str, Any]]:
+    """What happened, as one side may know it. A receiver is not told that it was with somebody
+    else before them."""
+    rows = record["history"]
+    offers = [n for n, row in enumerate(rows) if row["what"] == OFFERED]
+    if side == "to" and not own(record) and offers:
+        first = {"at": rows[offers[-1]]["at"], "what": OFFERED, "by": SENDER}
+        rows = [first, *rows[offers[-1] + 1 :]]
+    return [{**row, "at": _iso(row["at"])} for row in rows]
 
 
 class Book:
@@ -295,7 +330,8 @@ def _limit(record: Record) -> Limit:
 
 def _said(report: dict[str, Any]) -> dict[str, Any]:
     """A check for an assistant. It repeats names that the other side typed."""
-    lines = report_text(Report.from_dict(report))
+    sealed = "differences" not in report
+    lines = ELSEWHERE if sealed else report_text(Report.from_dict(report))
     return {"answer": report["answer"], "report": wrap(lines, HANDOFF_START, HANDOFF_END)}
 
 
@@ -338,6 +374,7 @@ def view(
         "turn": record["turn"],
         "mode": mode,
         "kind": record["kind"],
+        "sealed": sealed,
         "protection": protection(record),
         "title": title,
         "brief": words(record["brief"], "from"),
@@ -361,7 +398,7 @@ def view(
         "where": record["where"],
         "parts": record["bundle"].get("parts", 0),
         "size": record["bundle"].get("size", 0),
-        "history": [{**row, "at": _iso(row["at"])} for row in record["history"]],
+        "history": _history(record, side),
     }
     if tool and side == "to" and not sealed:
         # The title is their text too. It stands in front of the brief, inside the markers.
@@ -400,7 +437,9 @@ def view(
         out["result_waits"] = True
     if record["again"]:
         out["sent_back"] = [
-            {"at": _iso(row["at"]), "note": words(row["note"], "from")} for row in record["again"]
+            {"at": _iso(row["at"])}
+            | ({"box": row["note"]} if sealed else {"note": words(row["note"], "from")})
+            for row in record["again"]
         ]
     proof = {k: v for k, v in record["proof"].items() if v is not None}
     if proof and (side == "from" or "accept" in proof):

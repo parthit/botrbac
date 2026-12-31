@@ -57,6 +57,14 @@ A task can name up to 10 Drive files by id. **Naming a file gives no access to i
 claims the task, Bot RBAC checks each file for that assistant. For one it cannot open, it files an
 ordinary access request, and you decide it as always.
 
+### With another person
+
+Experimental. You can also share a list with one person you are paired with
+([a shared task list](handoffs.md#a-shared-task-list)). `find_tasks` then answers `shared_with`, and with
+`with_person` it and `add_task` work on that list. The other calls find the list by the task's id. There,
+holding a task does open the files it names, inside the folders the two of you chose. Text from the other side
+comes between markers, a task's title as `their_title`.
+
 ## When a call is refused
 
 | `error` | Meaning |

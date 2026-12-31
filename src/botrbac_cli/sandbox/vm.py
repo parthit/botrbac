@@ -317,6 +317,11 @@ def cmd_run(args: argparse.Namespace) -> int:
     run_id = secrets_module.token_hex(8)
     extra: list[str] = ["-e", f"BOTRBAC_RUN={run_id}"]
     env = list(args.env or [])
+    if args.talk:
+        from ..handoffs import launcher  # with its keys and seals, which few runs need
+
+        extra += [*bind(Path(args.talk), launcher.IN_SANDBOX),
+                  "-e", f"{launcher.VARIABLE}={launcher.IN_SANDBOX}"]  # fmt: skip
     if mode in ("rules", "learn"):
         # Root in the sandbox brings up loopback in the agent's own network namespace;
         # the agent never holds this capability.
@@ -1051,6 +1056,7 @@ def _add_layer_options(p: Any) -> None:
     p.add_argument(
         "--role", help="also apply the fs/ rules of this role and of the computer's signed role"
     )
+    p.add_argument("--talk", metavar="FOLDER", help=argparse.SUPPRESS)  # handoffs/launcher.py
     p.add_argument(
         "--use-role",
         action="store_true",

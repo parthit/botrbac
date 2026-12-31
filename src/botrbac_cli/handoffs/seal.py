@@ -158,7 +158,8 @@ class Own:
 
 @dataclass(frozen=True)
 class Place:
-    """Where a box belongs. `seq` counts the boxes of one handoff, turn and direction, from 1."""
+    """Where a box belongs. `seq` counts the boxes of one handoff, turn and direction, from 1.
+    Turn 0 is what the two say to each other (talk.py); work starts at turn 1."""
 
     handoff_id: str
     turn: int

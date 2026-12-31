@@ -121,6 +121,15 @@ class Report:
             "skipped": list(self.skipped),
         }
 
+    @staticmethod
+    def answer_in(stored: Mapping[str, Any]) -> Answer:
+        """Only the answer of a stored or received report, for a sealed handoff. A full one is
+        worked out again; one that is just an answer has to be one of the three."""
+        if set(stored) != {"answer"}:
+            return Report.from_dict(stored).answer
+        word = stored["answer"]
+        return word if isinstance(word, str) and word in TITLES else "unknown"
+
     @classmethod
     def from_dict(cls, stored: Mapping[str, Any]) -> "Report":
         """A stored or received report. The answer is worked out again: one that says it matches
@@ -174,6 +183,10 @@ def sentence(d: Difference) -> str:
 
 OTHERS_TITLE = "Not done by their agent:"
 SKIPPED_TITLE = "Not checked:"
+
+
+# Of a sealed handoff the website has the answer and nothing more.
+ELSEWHERE = "The details are on your computer."
 
 
 def parts(report: Report) -> list[tuple[str, list[str]]]:

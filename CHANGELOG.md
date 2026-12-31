@@ -39,11 +39,19 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - **Handoffs** (experimental to another person): give a task and its files to someone else's assistant, or another of yours. You see everything that leaves
   before you send it. The other person picks the assistant and accepts. Both of you can stop it at any time
   ([docs/handoffs.md](docs/handoffs.md)).
+- **A shared task list with another person** (experimental): your assistants and theirs give each other work without a tap for each
+  piece, inside one folder of yours and one of theirs. It starts only when both of you turned on your half, and either of
+  you can stop it ([docs/handoffs.md](docs/handoffs.md#a-shared-task-list)).
+- **Run freely** (experimental) for a handoff or a pairing: the assistants message each other and send work back and forth without
+  you, within the files, limits and end you set. Another file, more time or a higher limit still needs you.
 - Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - `botrbac handoff create`, `accept`, `return` and `apply`: when your coding agent runs out of tokens, someone else's finishes
   the work and sends it back. You see everything before it leaves, and nothing changes in your folder until you say yes
   ([docs/terminal.md](docs/terminal.md#out-of-tokens-hand-the-work-over)). Run `botrbac hooks install claude-code --user` again to be
   offered the command when Claude Code reaches its usage limit.
+- `botrbac handoff message` and `messages`: the two sides of a handoff of code talk while it runs, people and agents. In a sealed
+  handoff the messages are sealed too. An agent in the sandbox can use them for its own handoff once you build the sandbox's image again
+  ([docs/terminal-reference.md](docs/terminal-reference.md#talking-while-it-runs)).
 - `botrbac login` makes a second key, the one others will seal handoffs to so that our server cannot read them. A computer
   that is logged in already gets it at its next sync. `botrbac handoff keys` shows the twelve words two people compare, and
   accepting a key takes a person at the keyboard ([docs/security-details.md](docs/security-details.md#sealed-handoffs)).
@@ -83,6 +91,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 - Plans: a step an assistant is working on goes back to ready when the assistant stops for 30 minutes, so the plan no
   longer waits for it ([docs/mailbox.md](docs/mailbox.md#plans-work-in-several-steps)).
+- Every page is now white and dark blue, like the new home page: the dashboard, sign-in, the guides, the app icon and the
+  picture shown when a link is shared. Buttons and cards have squarer corners, and a yellow dot marks what waits for you.
 - The home page has a new look, white and dark blue. It opens on the activity log and a waiting request, says which three
   checks a Drive request passes, lists what each access level can and never can do, and links the code, the self-hosting
   guide and the threat model.
@@ -119,6 +129,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- `botrbac run --role`: a role made narrower on the website now also counts for runs that are under way, and a damaged
+  session file blocks the run instead of giving it the computer's own role.
 - On a server with several instances, a file you just approved could still be refused for about two seconds. It now opens
   on the next call. Removing one takes effect as fast as before.
 - Connections, Assistants: the **Keys** box always showed as ticked, and the card saves all its boxes at once, so changing

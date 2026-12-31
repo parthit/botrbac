@@ -222,7 +222,7 @@ Extras, all built on the same check.
 | [Google Calendar](docs/google-calendar.md) | Read the calendars you allow, and add events if you let it | Experimental |
 | [Vault](docs/vault.md), [Keys](docs/keys.md) | Stored values an assistant reads by asking; API keys it uses and never sees | Experimental |
 | [Mailbox and plans](docs/mailbox.md#mailbox) | Your own assistants message each other | Experimental |
-| [Handoffs](docs/handoffs.md) | Give one task to another assistant or person, with its files, limits and end, and see what changed | Experimental |
+| [Handoffs](docs/handoffs.md) | Give one task to another assistant or person, with its files, limits and end, and see what changed. Or share a task list with one person | Experimental |
 | [Events](docs/events.md) | An agent waits for your approval, a message or a task, and goes on by itself | Experimental |
 | [Shared tasks](docs/tasks.md) | A task list your assistants share: one holds a task, and another takes over if it stops | Experimental |
 | [Alarms and watches](docs/alarms.md) | An assistant is told at a time, or when a file or mailbox changes | Experimental |

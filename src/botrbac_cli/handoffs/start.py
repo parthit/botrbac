@@ -5,7 +5,8 @@ and the handoff's, "edit" or "read". The second is a session like `botrbac run`'
 only narrow. It holds for agents whose hook asks botrbac; another program is not started.
 
 With the sandbox set up (Docker or Podman, and its image) the agent runs in there: it sees the
-new folder and nothing else of this computer, and reaches its own model and no other host.
+new folder and nothing else of this computer, and reaches its own model and no other host. What
+it says to the other side goes through this program (launcher.py).
 Without it, `WITHOUT_SANDBOX` says what that means, before anything is accepted.
 """
 
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import agents, coverage, session, state
-from . import verify
+from . import launcher, talk, verify
 from .bundle import EDIT, READ
 from .carry import Stopped
 
@@ -77,6 +78,10 @@ def with_prompt(agent: str, command: list[str], prompt: str) -> list[str]:
     return [*command, *(["--prompt-interactive"] if agent == "gemini" else []), prompt]
 
 
+# In the record, where the prompt was: our server can open what "Record commands" keeps.
+NOT_RECORDED = "[the brief is not recorded]"
+
+
 def sandbox_args(handoff_id: str, agent: str, may: str, folder: Path) -> list[str]:
     """`botrbac vm run …` for this handoff. Its rules are written to botrbac's own folder."""
     key, host = _MODEL[agent]
@@ -97,8 +102,14 @@ def start(
     sandboxed: bool,
     cli: Callable[[list[str]], int],
 ) -> int:
+    """`command` ends with the prompt (with_prompt)."""
     agent = agent_of(command)
     if sandboxed:
-        return cli([*sandbox_args(handoff_id, agent, may, folder), "--", *command])
+        with launcher.serving(lambda asked: talk.on_behalf(api, handoff_id, asked)) as shared:
+            args = [*sandbox_args(handoff_id, agent, may, folder), "--talk", str(shared)]
+            return cli([*args, "--", *command])
     role = ROLES[may]
-    return session.run(str(role["name"]), command, agent, api, role=role, cwd=folder)
+    recorded = [*command[:-1], NOT_RECORDED]
+    return session.run(
+        str(role["name"]), command, agent, api, role=role, cwd=folder, recorded=recorded
+    )

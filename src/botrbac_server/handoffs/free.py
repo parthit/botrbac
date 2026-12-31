@@ -19,6 +19,7 @@ asking (`send`), or by itself when an agent ran out (`auto`). Records:
 """
 
 import json
+import secrets
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -77,7 +78,7 @@ class Free:
                 return found
         return None
 
-    def _mine(self, email: str, link_id: str) -> tuple[dict[str, Any], str, str]:
+    def mine(self, email: str, link_id: str) -> tuple[dict[str, Any], str, str]:
         """The pairing, which side of it this person is, and who the other person is."""
         link = self.box._link(link_id) if isinstance(link_id, str) else None
         if link is None or link.get("same_account") or self.box._status(link) != "active":
@@ -105,7 +106,7 @@ class Free:
     def side(link: dict[str, Any], email: str) -> str:
         return "a" if link["email_a"] == email else "b"
 
-    def id_for(self, link: dict[str, Any] | None, email: str) -> str | None:
+    def id_for(self, link: dict[str, Any] | None, email: Any) -> str | None:
         """This person's id for running freely with the other one, while it is on."""
         value = _sides(link, "free").get(self.side(link, email)) if link else None
         return value if isinstance(value, str) and value else None
@@ -119,7 +120,7 @@ class Free:
     def pairing(self, email: str, link_id: str) -> dict[str, Any]:
         """Both people's setting for this pairing, as this one may see it."""
         person_only()
-        link, _side, them = self._mine(email, link_id)
+        link, _side, them = self.mine(email, link_id)
         rules = self.rules(link, email)
         yours, theirs = self.id_for(link, email), self.id_for(link, them)
         return {
@@ -148,7 +149,7 @@ class Free:
         """This person's half. `accept_with`: the assistant (or computer) that new handoffs
         from the other person go to, up to `limits` {reads, changes, hours, open}."""
         person_only()
-        _link, side, them = self._mine(email, link_id)
+        _link, side, them = self.mine(email, link_id)
         rule: dict[str, Any] | None = None
         if on and accept_with:
             agent = self._service.agent_for(email, accept_with)
@@ -206,7 +207,7 @@ class Free:
                 continue
             rules = self.rules(link, email)
             if rules.get("auto") is True and rules.get("send") is True:
-                found.append(self._mine(email, link_id)[2])
+                found.append(self.mine(email, link_id)[2])
         return {"to": found[0], "name": found[0]} if len(found) == 1 else None
 
     def forget_agent(self, email: str, agent_id: str) -> None:
@@ -232,17 +233,37 @@ class Free:
 
     def start(self, record: Record, link: dict[str, Any] | None, now: float) -> None:
         """Note the ids it runs under, when both sides have one. Called where it is accepted
-        and where a person turns it on, inside the change of the record."""
+        and where a person turns it on, inside the change of the record. The shorter end wins:
+        the one that was chosen, or a day from now."""
         for name in ("from", "to"):
-            noted = record["free"][name]
-            if noted is None or noted["by"] == "pairing" and not self._stands(record, name, link):
-                found = self.id_for(link, record[name]["email"])
-                record["free"][name] = {"by": "pairing", "id": found} if found else None
+            record["free"][name] = self._noted(record, name, link)
         begun = record["state"] in (*OPEN, RETURNED)
         if begun and record["mode"] != "free" and self._both(record, link):
             record["mode"] = "free"
-            if record["lasts"] is None:
-                record["ends_at"] = min(record["ends_at"], int(now) + LASTS)
+            record["ends_at"] = min(record["ends_at"], int(now) + LASTS)
+
+    def _noted(
+        self, record: Record, name: str, link: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """One side's choice as it would start now. What was chosen for this handoff stays,
+        off too; only where nobody chose does the setting of the pairing count."""
+        noted: dict[str, Any] | None = record["free"][name]
+        if noted is None or noted["by"] == "pairing" and not self._stands(record, name, link):
+            found = self.id_for(link, record[name].get("email"))
+            return {"by": "pairing", "id": found} if found else None
+        return noted
+
+    def will_run(self, record: Record, link: dict[str, Any] | None) -> bool:
+        """Whether it would run freely if it were accepted now."""
+        if own(record):
+            return False
+        return all((self._noted(record, name, link) or {}).get("id") for name in ("from", "to"))
+
+    @staticmethod
+    def chosen(on: bool) -> dict[str, Any]:
+        """One person's choice for one handoff. Off has no id, and nothing but another choice
+        of the same person replaces it."""
+        return {"by": "handoff", "id": secrets.token_urlsafe(9) if on else None}
 
     def _stands(self, record: Record, name: str, link: dict[str, Any] | None) -> bool:
         noted = record["free"][name]
@@ -273,21 +294,35 @@ class Free:
         rule = self.rules(link, email).get("accept")
         if not isinstance(rule, dict):
             return None
+        wanted, to = record["to"].get("terminal"), str(rule.get("to"))
+        if wanted and wanted != to or not self._fits(record, rule, now, 1):
+            return None
+        return to if self._service.can_receive(email, to, record["kind"]) else None
+
+    @staticmethod
+    def _fits(record: Record, rule: dict[str, Any], since: float, times: int) -> bool:
+        """Whether all of it stays within the numbers of the receiving person. `since`: when it
+        was accepted. `times`: how often its limits were given."""
         try:
             asked = record["limits"]
-            wanted = record["to"].get("terminal")
-            if wanted and wanted != rule["to"]:
-                return None
             # Code brings its files along: nothing is read or changed in the sender's Drive.
             fits = record["kind"] == "code" or (
-                (asked.get("reads") or 10**9) <= rule["reads"]
-                and (asked.get("changes") or (10**9 if _edits(record) else 0)) <= rule["changes"]
+                (asked.get("reads") or 10**9) * times <= rule["reads"]
+                and (asked.get("changes") or (10**9 if _edits(record) else 0)) * times
+                <= rule["changes"]
             )
-            fits = fits and record["ends_at"] - now <= rule["hours"] * 3600
-            to = str(rule["to"])
+            return bool(fits and record["ends_at"] - since <= rule["hours"] * 3600)
         except (KeyError, TypeError):
-            return None
-        return to if fits and self._service.can_receive(email, to, record["kind"]) else None
+            return False
+
+    def within(self, record: Record, link: dict[str, Any] | None, more: int = 0) -> bool:
+        """Whether a handoff that was accepted by a rule, as it would be after a change, is
+        still something that rule accepts. One a person accepted is theirs to have taken."""
+        if not record["by_rule"]:
+            return True
+        rule = self.rules(link, record["to"]["email"]).get("accept")
+        times = record["given"] + more
+        return isinstance(rule, dict) and self._fits(record, rule, record["accepted_at"], times)
 
     def take_place(self, record: Record, link_id: str) -> bool:
         """Count this handoff against how many the rule lets be open, in one step, so that

@@ -87,9 +87,9 @@ def confirm_script(request: Request) -> Response:
 def favicon(_: Request) -> Response:
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img">'
-        '<rect width="64" height="64" rx="14" fill="#f6f2ea"/>'
+        '<rect width="64" height="64" rx="14" fill="#111a57"/>'
         '<g transform="translate(3.8 4.975) scale(2.35)">'
-        '<path id="scoped-mark" fill="#1e1915" fill-rule="evenodd" '
+        '<path id="scoped-mark" fill="#ffffff" fill-rule="evenodd" '
         'd="M5 20V10a7 7 0 0 1 14 0v10h-3.2V10a3.8 3.8 0 0 0-7.6 0v10H5z"/>'
         "</g></svg>"
     )
@@ -165,8 +165,8 @@ MANIFEST = json.dumps(
         "start_url": "/inbox",
         "scope": "/",
         "display": "standalone",
-        "background_color": "#f6f2ea",
-        "theme_color": "#f6f2ea",
+        "background_color": "#ffffff",
+        "theme_color": "#ffffff",
         "icons": [
             {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
             {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},

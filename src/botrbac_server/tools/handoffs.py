@@ -21,6 +21,10 @@ from .common import CONTENT_TEXT, OFFSET, OPEN_WRITE, READ_ONLY, Guarded, _run, 
 
 HANDOFF_ID = Field(description="The handoff's id, from list_handoffs or an event.")
 HANDED_FILE = Field(description="The id of one of its files, from get_handoff.")
+HANDED_WORK = Field(
+    description="The handoff's id, or the task_id of a task you hold on a list shared with "
+    "another person."
+)
 
 
 def register(mcp: MCPServer, guarded: Guarded, handoffs: Handoffs) -> None:
@@ -105,7 +109,7 @@ def register(mcp: MCPServer, guarded: Guarded, handoffs: Handoffs) -> None:
     @mcp.tool(title="Handoffs: read a file", annotations=READ_ONLY)
     @require("read_handoff_file")
     async def read_handoff_file(
-        handoff_id: Annotated[str, HANDOFF_ID],
+        handoff_id: Annotated[str, HANDED_WORK],
         file_id: Annotated[str, HANDED_FILE],
         offset: Annotated[int, OFFSET] = 0,
     ) -> dict[str, Any]:
@@ -116,7 +120,7 @@ def register(mcp: MCPServer, guarded: Guarded, handoffs: Handoffs) -> None:
     @mcp.tool(title="Handoffs: change a file", annotations=OPEN_WRITE)
     @require("edit_handoff_file")
     async def edit_handoff_file(
-        handoff_id: Annotated[str, HANDOFF_ID],
+        handoff_id: Annotated[str, HANDED_WORK],
         file_id: Annotated[str, HANDED_FILE],
         content: Annotated[str, CONTENT_TEXT],
     ) -> dict[str, Any]:

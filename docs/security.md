@@ -87,7 +87,9 @@ them. An assistant should get the items its person allowed, at the level they ch
   ([where it applies](terminal.md#secret-files)).
 - **What another person's agent does with what it read.** A [handoff](handoffs.md) (Experimental) opens the named files to one
   assistant until it ends. What was read cannot be taken back, and that assistant may have other things connected, like
-  email. **Isolated** is the word of the other person's computer, not something we checked.
+  email. **Isolated** keeps that
+  person's other connections, files, shell and logins out of the run. Text can still leave through the agent's own model service
+  and through messages. It is the word of the other person's computer, not something we checked.
 - **A key hidden on purpose.** What goes to another person is checked for known kinds of keys and passwords. The check is for
   accidents ([what it finds](security-details.md#secrets-in-what-is-handed-over)).
 - **What an agent on your computer reaches around the gateway.** A server at a local address answers any program there
@@ -141,6 +143,9 @@ allowed list, so Bot RBAC's list is the only limit there.
 - Handoffs: the title, brief, file names, messages, questions and result, **encrypted**, and who it is from and to. Code that
   is handed over is **encrypted** too; sealed code is closed to the server. Gone 60 days after the last change
   ([handoffs.md](handoffs.md)).
+- A task list shared with another person (Experimental): the tasks, notes, results, both people's folder and limits, and what each
+  task opened, **encrypted**. Our server can open it. Gone when you end the pairing, when a new list starts or 30 days after it ended
+  ([handoffs.md](handoffs.md#a-shared-task-list)).
 - Alarms and watches your assistants set: the note, **encrypted**, and the time or the id of the watched item, not
   encrypted ([alarms.md](alarms.md)).
 - Events an assistant may wait for: which kind, an id and the time, for 7 days, never a name or text. If an app has them

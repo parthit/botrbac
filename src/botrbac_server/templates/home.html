@@ -11,9 +11,7 @@
 {{ ld.software_app() }}
 {{ ld.speakable([".hero h1", ".hero .sub"]) }}
 {% endblock %}
-{#- The home page has its own colours: body.home in app.css. -#}
 {% block body_attrs %} class="home"{% endblock %}
-{% block theme_color %}#ffffff{% endblock %}
 {% block nav_more %}
 
       <a class="nav-wide" href="/docs/security">Security</a>
