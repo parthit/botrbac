@@ -235,7 +235,8 @@ def test_the_search_sees_through_base64() -> None:
 
 def _act(who: Person, handoff: str, action: str) -> None:
     page = f"/handoffs/{handoff}"
-    who.press(page, f"{page}/act", having={"action": action})
+    filled = {"where": "any", "warned": "on"} if action == "free" else {}
+    who.press(page, f"{page}/act", having={"action": action}, **filled)
 
 
 def test_run_7_sealed(w: World, saw: Saw, tmp_path: Path) -> None:

@@ -10,6 +10,8 @@ from tests.journeys.world import Assistant, Person, World
 
 pytestmark = pytest.mark.anyio
 Saw = Callable[[str], None]
+# These assistants are connected by signing in, so they never run isolated.
+ANY = {"where": "any", "warned": "on"}
 
 
 def _free(who: Person, link: str, on: bool = True, **more: str) -> None:
@@ -17,7 +19,7 @@ def _free(who: Person, link: str, on: bool = True, **more: str) -> None:
     page = f"/handoffs/with/{link}"
     action, fields = who.form(page, page)
     fields.pop("free", None)
-    who.send(page, action, {**fields, **({"free": "on"} if on else {}), **more})
+    who.send(page, action, {**fields, **({"free": "on", **ANY} if on else {}), **more})
 
 
 async def test_run_13_run_freely(w: World, saw: Saw) -> None:
@@ -34,7 +36,7 @@ async def test_run_13_run_freely(w: World, saw: Saw) -> None:
         for agent in (a, b):
             for name in ("handoff.offered", "handoff.message", "handoff.returned", "handoff.ended"):
                 await agent.poll(name)
-        handoff = hand_over(ann, "ben", {"ann-budget": "edit"}, mode="free", reads="50",
+        handoff = hand_over(ann, "ben", {"ann-budget": "edit"}, mode="free", **ANY, reads="50",
                              changes="10", assistant=anns.grant)  # fmt: skip
         # From here to the result nobody taps anything.
         await b.until("handoff.offered", handoff)
@@ -72,7 +74,7 @@ async def test_run_13_run_freely_needs_both_sides(w: World, saw: Saw) -> None:
         for who in (ann, ben):
             _free(who, link, who in halves, accept=bens.grant if who is ben else "")
         mode = "free" if ann in halves else "ask"
-        handoff = hand_over(ann, "ben", {"ann-budget": "read"}, mode=mode, reads="5",
+        handoff = hand_over(ann, "ben", {"ann-budget": "read"}, mode=mode, **ANY, reads="5",
                              assistant=anns.grant)  # fmt: skip
         async with bens.session() as b:
             if not both:
@@ -94,7 +96,8 @@ async def _running_free(w: World, **more: str) -> tuple[Person, Person, Assistan
     anns, bens = ann.connect("Anns", role="editor"), ben.connect("Bens", role="editor")
     _free(ann, link)
     _free(ben, link, accept=bens.grant)
-    handoff = hand_over(ann, "ben", {"ann-budget": "edit"}, mode="free", assistant=anns.grant,
+    handoff = hand_over(ann, "ben", {"ann-budget": "edit"}, mode="free", **ANY, 
+                         assistant=anns.grant,
                          **{"reads": "50", "changes": "10", **more})  # fmt: skip
     return ann, ben, anns, bens, handoff
 
