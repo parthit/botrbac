@@ -652,6 +652,19 @@ class Limits:
         self.store.hdel(self.key(subject.email), subject.name)
         self._close(subject, old)  # its counters go within a day, instead of staying on
 
+    def forget_gone(self, kind: str, gone: Callable[[str], bool]) -> None:
+        """Once a day, for everyone: delete the limits of this kind whose subject is gone."""
+        keys = [(self.admin_email, LIMITS_KEY)] if self.admin_email else []
+        for key in self.store.scan_keys("u:", "hash"):
+            email = key.removeprefix("u:").removesuffix(f":{LIMITS_KEY}")
+            if key == f"u:{email}:{LIMITS_KEY}" and email:
+                keys.append((email, key))
+        for email, key in keys:
+            for name in self.store.hgetall(key):
+                found, _, subject_id = name.partition(":")
+                if found == kind and gone(subject_id):
+                    self.forget(Subject(email, kind, subject_id))
+
     # ---- inside ----------------------------------------------------------------------
 
     def _counter(self, subject: Subject, limit: Limit, kind: str) -> str:
