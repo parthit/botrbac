@@ -77,6 +77,8 @@ def item(item_id: str) -> str:
 
 @lru_cache(maxsize=64)
 def _zone(name: str) -> ZoneInfo:
+    """An IANA time zone by name. The names are data that the `tzdata` package brings, so
+    they are there on a server image without its own."""
     if len(name) > 64 or _ZONE.fullmatch(name) is None:
         raise ValueError("not a time zone")
     try:

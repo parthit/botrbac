@@ -5,6 +5,7 @@ import pytest
 
 from botrbac_server.bridge import Mailbox, MailboxError, as_assistant
 from botrbac_server.bridge.common import PER_LINK_PER_HOUR, PLAN_MAX_STEPS
+from botrbac_server.bridge.plans import StepLeases
 from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login
@@ -529,3 +530,109 @@ def test_a_pairing_s_message_index_drops_expired_ids_as_new_mail_is_sent() -> No
         more = [box.send_message(ME, link_id, f"more {n}")["msg_id"] for n in range(3)]
         assert box.store.lrange(key, 0, -1) == [*more[::-1], new]
     assert LINK_INDEX_TRIM >= 3
+
+
+# ---- leases on steps ---------------------------------------------------------------------
+
+
+class Heard(list):
+    """The events reported about plans, each `once` counted once, as the real log does.
+    The mail that hands a step over is an event of its own (tests/test_events.py)."""
+
+    def __call__(self, email: str, name: str, id: str, *, to: str, once: str) -> None:
+        if name.startswith("plan.") and (email, name, id, to, once) not in self:
+            self.append((email, name, id, to, once))
+
+    def names(self) -> list[tuple[str, str]]:
+        return [(name, to) for _, name, _, to, _ in self]
+
+
+HALF_HOUR = 30 * 60
+
+
+def _leased() -> tuple[Mailbox, Heard, str]:
+    box = _box()
+    self_pair(box)
+    box.emit = heard = Heard()
+    return box, heard, _start(box)["plan_id"]
+
+
+def test_a_step_whose_owner_went_quiet_is_ready_again_for_the_same_owner() -> None:
+    box, heard, plan_id = _leased()
+    assert heard.names() == [("plan.your_turn", CLAUDE.grant_id)]
+    due = StepLeases(box)
+    with as_assistant(CLAUDE):
+        taken = box.update_step(ME, plan_id, 1, "working")
+    assert "lease_until" in taken["steps"][0]
+    now = box.clock.now
+    assert due.run(ME, now, grant=None, deadline=now + 50) is True and len(heard) == 1
+    box.clock.now += HALF_HOUR
+    # Every reader sees it at once, without anything having run.
+    with as_assistant(GROK):
+        assert _states(box.get_plan(ME, plan_id)) == ["ready", "waiting", "waiting"]
+    for _ in range(2):  # twice does it once
+        now = box.clock.now
+        assert due.run(ME, now, grant=None, deadline=now + 50) is False
+    assert heard.names()[1:] == [("plan.your_turn", CLAUDE.grant_id)]
+    # Still its own step: the other assistant may not take it, the owner may still finish.
+    with as_assistant(GROK), pytest.raises(MailboxError) as exc:
+        box.update_step(ME, plan_id, 1, "working")
+    assert exc.value.code == "not_your_step"
+    with as_assistant(CLAUDE):
+        done = box.update_step(ME, plan_id, 1, "done", result="late, but done")
+    assert _states(done) == ["done", "ready", "waiting"]
+    assert heard.names()[2:] == [("plan.your_turn", GROK.grant_id)]
+
+
+def test_saying_working_again_renews_a_step_s_lease() -> None:
+    box, heard, plan_id = _leased()
+    box.lease_minutes = lambda _email: 10
+    with as_assistant(CLAUDE):
+        box.update_step(ME, plan_id, 1, "working")
+        box.clock.now += 9 * 60
+        renewed = box.update_step(ME, plan_id, 1, "working")
+        assert renewed["notified"] is False
+        box.clock.now += 9 * 60
+        assert _states(box.get_plan(ME, plan_id))[0] == "working"
+    now = box.clock.now
+    assert StepLeases(box).run(ME, now, grant=None, deadline=now + 50) is True
+    assert len(heard) == 1
+
+
+def test_a_step_taken_up_before_there_were_leases_never_times_out() -> None:
+    box, heard, plan_id = _leased()
+    with as_assistant(CLAUDE):
+        box.update_step(ME, plan_id, 1, "working")
+        link_id = box.get_plan(ME, plan_id)["link_id"]
+    plan = box._plan(link_id, plan_id)
+    del plan["steps"][0]["lease_until"]
+    box._save_plan(plan)
+    box.clock.now += 5 * 24 * 3600
+    with as_assistant(CLAUDE):
+        assert _states(box.get_plan(ME, plan_id))[0] == "working"
+    now = box.clock.now
+    assert StepLeases(box).run(ME, now, grant=None, deadline=now + 50) is False
+    assert len(heard) == 1
+
+
+def test_a_plan_that_keeps_changing_is_refused_and_nothing_is_written() -> None:
+    box, _, plan_id = _leased()
+    box.store.swap = lambda key, old, new: False  # type: ignore[method-assign]
+    with as_assistant(CLAUDE), pytest.raises(MailboxError) as exc:
+        box.update_step(ME, plan_id, 1, "working")
+    assert exc.value.code == "busy"
+    with as_assistant(CLAUDE):
+        assert _states(box.get_plan(ME, plan_id))[0] == "ready"
+
+
+def test_a_finished_plan_is_told_to_both() -> None:
+    box = _box()
+    self_pair(box)
+    box.emit = heard = Heard()
+    plan_id = _start(box, [{"title": "One thing", "owner": "them"}])["plan_id"]
+    with as_assistant(CLAUDE):
+        box.update_step(ME, plan_id, 1, "done", result="ok")
+    assert sorted(heard.names()[1:]) == [
+        ("plan.finished", CLAUDE.grant_id),
+        ("plan.finished", GROK.grant_id),
+    ]

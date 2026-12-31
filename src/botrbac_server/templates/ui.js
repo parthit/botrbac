@@ -131,13 +131,15 @@
     var shellOpen = editor.querySelector("#shell-open");
     var anything = editor.querySelector("#shell-anything");
     var anyNames = anything ? anything.getAttribute("data-names").split(" ") : [];
-    var toolBoxes = editor.querySelectorAll("input[data-tool]");
     var lines = function (text) {
       return (text || "").split(/\n/).map(function (l) { return l.trim(); }).filter(Boolean);
     };
     // The same rule as botrbac_cli/patterns.py `matches`.
     var matches = function (pattern, tool) {
       if (pattern === "*") return true;
+      var isEvent = pattern.indexOf("event/") === 0;
+      if (isEvent !== (tool.indexOf("event/") === 0)) return false;
+      if (isEvent) { pattern = pattern.slice(6); tool = tool.slice(6); }
       var cut = pattern.indexOf("/"), at = tool.indexOf("/");
       if (cut < 0 || at < 0) return false;
       var pServer = pattern.slice(0, cut), pTool = pattern.slice(cut + 1);
@@ -150,7 +152,7 @@
     var refresh = function () {
       var wide = lines(area && area.value).filter(function (p) { return p.slice(-1) === "*"; });
       each(editor.querySelectorAll("input[data-all]:checked"), function (b) { wide.push(b.value); });
-      var allowed = 0, shell = false;
+      var allowed = 0, tools = 0, shell = false;
       each(editor.querySelectorAll("[data-group]"), function (group) {
         var mine = group.querySelectorAll("input[data-tool]"), on = 0;
         each(mine, function (box) {
@@ -162,7 +164,7 @@
           if (note) note.textContent = covered ? "allowed by " + via : "";
           if (box.checked || via) { on++; if (box.hasAttribute("data-shell")) shell = true; }
         });
-        allowed += on;
+        if (!mine.length || mine[0].value.indexOf("event/") !== 0) { allowed += on; tools += mine.length; }
         var count = group.querySelector("[data-count]");
         if (count) count.textContent = on + " of " + mine.length + " allowed";
       });
@@ -182,7 +184,7 @@
       }
       if (sum) {
         var everything = lines(area && area.value).indexOf("*") !== -1;
-        var text = everything ? "Allows every tool." : "Allows " + allowed + " of the " + toolBoxes.length + " tools listed.";
+        var text = everything ? "Allows every tool." : "Allows " + allowed + " of the " + tools + " tools listed.";
         if (everything || shell) {
           text += names.length ? " The shell may run only: " + names.join(", ") + "." : " The shell may run any program.";
         } else {

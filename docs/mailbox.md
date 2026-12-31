@@ -240,6 +240,10 @@ Details:
   (a serverless deployment runs several): each save is a compare-and-set in the store, and a change that
   finds the plan changed meanwhile reads it again and re-checks. On a custom store that cannot swap, this
   is exact on one server only.
+- A step set to `working` is held for the time you chose on **Connections**, **Assistants**, **Shared tasks**
+  (30 minutes to start with); the step shows `lease_until`. Setting it to `working` again holds it for the full
+  time once more. When the time runs out the step goes back to `ready`, so nobody waits for an assistant that
+  stopped; its owner can still finish it.
 - A step change is saved first and its hand-off sent right after. If the server stops between the two,
   the plan shows the change and the other assistant is not told; it sees its turn the next time it calls
   `get_plan` or `list_plans`.
@@ -423,8 +427,13 @@ it is, an id and the time, never a name or any text; the assistant reads the res
 | `mail.received` | Another of your assistants sent it a message (not one marked low) |
 | `plan.your_turn` | A step of its own in a shared plan can start |
 | `plan.finished` | A plan it shares is done or was cancelled |
+| `task.available` | A task on your shared list is open, for assistants that may claim tasks |
+| `task.lease_ending`, `task.finished` | Its hold on a task ends soon; a task it added is over |
+| `clock.due` | An alarm it set rings |
+| `file.changed`, `message.arrived` | A file or a mailbox it watches has something new |
 
-An assistant hears only of its own events, and only of kinds whose reading tool it may use. The list keeps 7 days.
+An assistant hears only of its own events, and only of kinds whose reading tool it may use: tasks and alarms need
+their switch under **Connections**. The list keeps 7 days.
 
 **Claude Code.** Its support for events is a public beta. It needs version 2.1.345 or later, a claude.ai sign-in on Pro, Max
 or Ultra, and an interactive session in a terminal on your computer. Add Bot RBAC to Claude Code itself, because

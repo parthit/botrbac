@@ -2,6 +2,8 @@
 see them, and what each is refused."""
 
 import json
+import time
+from datetime import UTC, datetime
 
 import pytest
 
@@ -9,7 +11,7 @@ from botrbac_server.audit import app_tag
 from botrbac_server.auth import current_actor
 from botrbac_server.events.log import EVENTS
 from botrbac_server.server import build_app
-from tests.conftest import OWNER_EMAIL, TOKENS, make_settings
+from tests.conftest import OWNER_EMAIL, TOKENS, FakeClock, make_settings
 from tests.dash import client, login, post
 from tests.event_receiver import SECRET, URL, Receiver
 from tests.mail import SENDER, self_pair
@@ -151,9 +153,15 @@ def test_the_list_shows_what_this_caller_can_read_here(me) -> None:
         assert event["delivery"] == ["poll", "webhook"]
         assert event["inputSchema"]["additionalProperties"] is False
         assert set(event["payloadSchema"]["properties"]) == {"type", "id", "at"}
-    # A tool this server does not have: its events are not there.
-    for name in EVENTS:
-        assert (name in listed) == me.app.state.mcp.offers(EVENTS[name].tool)
+    # Tasks, alarms and watches are off for an app until its human turns them on, and a tool
+    # this server does not have has no events here either.
+    assert not {name for name in listed if name.startswith(("task.", "clock.", "file."))}
+    on = {"tasks": True, "tasks_claim": True, "alarms": True}
+    assert me.oauth.set_features(me.grant, OWNER_EMAIL, on)
+    listed = {event["name"] for event in ok(me.ask("events/list"))["events"]}
+    assert listed == {n for n, kind in EVENTS.items() if me.app.state.mcp.offers(kind.tool)}
+    assert {"task.available", "clock.due", "file.changed", "message.arrived"} <= listed
+    assert "handoff.offered" not in listed
     assert code(me.ask("events/list", cursor="more")) == -32602
 
 
@@ -229,7 +237,8 @@ def test_an_api_token_polls_for_its_own_and_cannot_subscribe(me) -> None:
     [
         ({"name": "made.up"}, -32023),
         ({"name": "access.asked"}, -32023),
-        ({"name": "file.changed"}, -32023),
+        ({"name": "file.changed"}, -32024),
+        ({"name": "handoff.offered"}, -32023),
         ({"name": APPROVED, "arguments": {"who": "eve"}}, -32602),
         ({"name": APPROVED, "maxEvents": 0}, -32602),
         ({"name": APPROVED, "maxAgeMs": -1}, -32602),
@@ -372,8 +381,8 @@ def test_a_message_and_a_plan_are_told_to_the_right_side(p2_app) -> None:
             )["plan_id"]
         assert heard(MAIL, reader)[0] == sent["msg_id"] and heard(MAIL, writer) == []
         assert len(heard(MAIL, reader)) <= 2  # the low one is no reason to start
-        assert heard("plan.your_turn", writer) == [plan]
-        assert heard("plan.your_turn", reader) == []
+        # Its own first step is no news to the one that made the plan.
+        assert heard("plan.your_turn", writer) == heard("plan.your_turn", reader) == []
         with as_assistant(SENDER):
             box.update_step(OWNER_EMAIL, plan, 1, "done", "made it")
         assert heard("plan.your_turn", reader) == [plan]
@@ -464,3 +473,103 @@ def test_a_copy_of_the_persons_data_names_the_host_only(me) -> None:
 
     data = json.dumps(account_data(me.app.state.dashboard, OWNER_EMAIL))
     assert "hooks.example.com" in data and "/agent/one" not in data and SECRET not in data
+
+
+# ---- tasks and alarms, in the real app ----
+
+
+@pytest.fixture
+def timed(me) -> FakeClock:
+    """The app's own parts, on a clock the test moves. Both apps have the switches on."""
+    clock = FakeClock()
+    clock.now = time.time()
+    ctx = me.app.state.dashboard
+    for part in (ctx.tasks, ctx.clocks, ctx.monitors, me.events.log, me.events.runner):
+        part.clock = clock
+    on = {"tasks": True, "tasks_create": True, "tasks_claim": True, "alarms": True}
+    for grant in me.oauth.list_grants(OWNER_EMAIL):
+        assert me.oauth.set_role(grant.id, OWNER_EMAIL, "editor")
+        assert me.oauth.set_features(grant.id, OWNER_EMAIL, on)
+    return clock
+
+
+def tool(me, token: str, name: str, **arguments) -> dict:
+    said = call_tool(me.browser, token, name, **arguments)
+    assert not said.get("isError"), said
+    return said["structuredContent"]
+
+
+def test_a_task_whose_holder_went_quiet_wakes_another_assistant_once(me, timed) -> None:
+    ok(me.subscribe("task.available", me.other))
+    task = tool(me, me.token, "add_task", title="Sort the notes")["task_id"]
+    assert me.receiver.ids() == [task]  # it is open for the other one
+    start = me.poll("task.available", me.other)
+    tool(me, me.token, "claim_task", task_id=task)
+    timed.advance(29 * 60)
+    me.events.runner.tick()
+    assert me.receiver.ids() == [task]
+    timed.advance(2 * 60)
+    for _ in range(3):
+        me.events.runner.tick()
+    assert me.receiver.ids() == [task, task]
+    assert len({body["eventId"] for body in me.receiver.got}) == 2
+    # The same through a poll, and it can take the task now.
+    [event] = me.poll("task.available", me.other, cursor=start["cursor"])["events"]
+    assert event["eventId"] == me.receiver.got[1]["eventId"] and event["data"]["id"] == task
+    tool(me, me.other, "claim_task", task_id=task)
+    assert "Sort" not in json.dumps(me.receiver.got)
+
+
+def test_a_poll_alone_finds_a_lease_that_ended(me, timed) -> None:
+    task = tool(me, me.token, "add_task", title="Sort the notes")["task_id"]
+    tool(me, me.token, "claim_task", task_id=task)
+    start = me.poll("task.available", me.other)
+    timed.advance(31 * 60)
+    heard = me.poll("task.available", me.other, cursor=start["cursor"])
+    assert [event["data"]["id"] for event in heard["events"]] == [task]
+    again = me.poll("task.available", me.other, cursor=heard["cursor"])
+    assert again["events"] == []
+
+
+def test_an_available_task_is_only_told_to_who_may_claim(me, timed) -> None:
+    ok(me.subscribe("task.available", me.other))
+    [other] = [g for g in me.oauth.list_grants(OWNER_EMAIL) if g.id != me.grant]
+    only_look = {"tasks": True, "tasks_create": True, "tasks_claim": False, "alarms": True}
+    me.oauth.set_features(other.id, OWNER_EMAIL, only_look)
+    before = len(me.receiver.sent)
+    tool(me, me.token, "add_task", title="Sort the notes")
+    assert len(me.receiver.sent) == before
+    refused = me.ask("events/poll", me.other, name="task.available")
+    assert code(refused) == -32024 and "claim_task" in refused["error"]["message"]
+
+
+@pytest.mark.parametrize("first", ["poll", "tick"])
+def test_an_alarm_rings_once_through_a_poll_and_the_tick(me, timed, first) -> None:
+    ok(me.subscribe("clock.due"))
+    start, others = me.poll("clock.due"), me.poll("clock.due", me.other)
+    at = datetime.fromtimestamp(timed.now + 600, UTC).strftime("%Y-%m-%dT%H:%M")
+    alarm = tool(me, me.token, "set_alarm", note="Stretch", zone="UTC", when=at)["alarm_id"]
+    assert me.poll("clock.due", cursor=start["cursor"])["events"] == []
+    timed.advance(661)
+    if first == "tick":
+        me.events.runner.tick()
+        assert me.receiver.ids() == [alarm]
+    [event] = me.poll("clock.due", cursor=start["cursor"])["events"]
+    for _ in range(2):
+        me.events.runner.tick()
+        assert me.poll("clock.due", cursor=start["cursor"])["events"] == [event]
+    assert event["data"]["id"] == alarm and me.receiver.ids() == [alarm]
+    assert "Stretch" not in json.dumps(me.receiver.got)
+    # It is the alarm of the one that set it.
+    assert me.poll("clock.due", me.other, cursor=others["cursor"])["events"] == []
+
+
+def test_an_alarm_of_an_app_that_was_disconnected_rings_for_nobody(me, timed) -> None:
+    ok(me.subscribe("clock.due"))
+    at = datetime.fromtimestamp(timed.now + 600, UTC).strftime("%Y-%m-%dT%H:%M")
+    tool(me, me.token, "set_alarm", note="Stretch", zone="UTC", when=at)
+    before = len(me.receiver.sent)
+    me.oauth.revoke(me.grant, OWNER_EMAIL)
+    timed.advance(661)
+    me.events.runner.tick()
+    assert len(me.receiver.sent) == before

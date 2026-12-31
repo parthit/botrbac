@@ -42,16 +42,6 @@
 </section>
 {% endif %}
 <p class="muted lead">Tick what agents may use. Everything else is blocked. <a href="{{ site.repo_url }}/blob/main/docs/terminal.md#roles">Guide</a></p>
-{% set starters = [
-  ("Reviewer", "Reads code. No edits, no shell.",
-   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "*/read*", "*/get*", "*/list*", "*/search*"]),
-  ("Coding", "Reads, edits and runs any command.",
-   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "*/read*", "*/get*", "*/list*", "*/search*"]),
-  ("Coding, limited shell", "Runs only listed programs. Some of them, such as npm, can run any code.",
-   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "cmd/git", "cmd/gh", "cmd/ls", "cmd/cat", "cmd/grep", "cmd/cd", "cmd/pwd", "cmd/echo", "cmd/head", "cmd/tail", "cmd/wc", "cmd/true", "cmd/test", "cmd/npm", "cmd/node", "cmd/python3", "cmd/uv", "*/read*", "*/get*", "*/list*", "*/search*"]),
-  ("Coding, strict shell", "Runs git, gh and programs that only look. No tests or builds.",
-   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "cmd/git", "cmd/gh", "cmd/ls", "cmd/cat", "cmd/grep", "cmd/cd", "cmd/pwd", "cmd/echo", "cmd/head", "cmd/tail", "cmd/wc", "cmd/true", "cmd/test", "*/read*", "*/get*", "*/list*", "*/search*"]),
-] %}
 {% if not role %}
 <section class="card term-starters" id="starters" aria-labelledby="starters-title">
   <h2 id="starters-title">Start from a template</h2>

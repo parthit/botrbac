@@ -90,6 +90,11 @@ class Mailbox(
         # Called with (link_id, the two people) whenever a pairing of two people ends: its
         # questions (asks.py) go with it.
         self.on_link_ended: Callable[[str, tuple[str, str]], None] | None = None
+        # How long the leases of a person's assistants last, in minutes (tasks.py). None:
+        # leases.LEASE_MINUTES.
+        self.lease_minutes: Callable[[str], int] | None = None
+        # Told that something of this person's will come due (a step's lease).
+        self.on_waiting: Callable[[str], None] | None = None
 
     def _now(self) -> float:
         return float(self.clock())

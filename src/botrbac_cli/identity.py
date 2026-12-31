@@ -21,6 +21,7 @@ verifies on the server (botrbac_server.terminal.identity).
 import base64
 import contextlib
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -108,6 +109,14 @@ def _load(name: str) -> tuple[Ed25519PrivateKey, dict[str, Any]] | None:
     except (KeyError, TypeError, ValueError):
         return None
     return key, {**data, "public_key": public_text(key), "key_id": key_id(public_text(key))}
+
+
+def derived_key(purpose: str) -> bytes | None:
+    """A key for one local use, made from this computer's own. None before it has one."""
+    loaded = _load(KEY_FILE)
+    if loaded is None:
+        return None
+    return hmac.new(loaded[0].private_bytes_raw(), f"botrbac {purpose}".encode(), "sha256").digest()
 
 
 def _write_new(name: str, *, replace: bool) -> None:

@@ -56,6 +56,7 @@ and sit beside `bridge:`; code that reads one checks that the caller is a party 
 | `tasks:index`, `tasks:item:<id>` | person | hash of light rows; string | yes | text | 30 days after the last change |
 | `clocks`, `monitors` | person | hash | yes | note | until deleted |
 | `limits` | person | hash, `<kind>:<id>` | yes | | with its subject |
+| `limits:any` | person | string, a hint for pages only | no | | |
 | `limits:n:<digest>` | person | counter | no | | past the limit's end |
 | `handoff:rec:<id>` | shared | string | yes | words | end time + 30 days |
 | `handoff:of:<email>` | shared | list, 200 kept | no: the record says who is a party | | |
@@ -144,14 +145,14 @@ working, blocked --release, or the lease ends--> open
 any unfinished --cancel--> cancelled                     (the creator, or the person)
 ```
 
-`done`, `failed` and `cancelled` are final. A task whose need failed or was cancelled stays `waiting` and says why.
+`done`, `failed` and `cancelled` are final. A task whose need failed or was cancelled stays `waiting` and says why; a new one may not need such a task.
 
 **Record:** `{id, title, detail, needs[], files[], state, by, holder, claim, lease_until, notes[≤20], result, outcome, created_at, updated_at}`.
 `files` holds Drive ids. Title 120 characters, detail and result 2 000 each, a note 500, 200 open tasks a person.
 
 **Lease.** 30 minutes, 5 to 1440 by the person's choice. `claim` is a random id, new at each claim, returned to the holder. Renew, update,
 block, release and finish need the caller to be the holder **and** to send the current `claim`; otherwise `lease_lost`, and nothing
-is written. An ended lease is worked out when the record is read, so it needs no worker. Whoever claims next gets the last note.
+is written. An ended lease is worked out when the record is read, so it needs no worker, and is `lease_lost` even when nobody has claimed the task since. Whoever claims next gets the last note.
 
 **Files.** Naming a file gives nothing. `claim_task` checks each named file against the caller's own reach and files one ordinary access
 request for each it lacks (the existing 24-hour rule for refused ones holds).
@@ -177,7 +178,9 @@ Tools: `set_alarm`, `list_alarms`, `delete_alarm`.
 **Monitor:** `{id, grant, service, item, seen, next_check, paused}`. `service` is `drive`, `onedrive`, `notion` (`file.changed`), `gmail` or `outlook` (`message.arrived`).
 Every check asks that service's own allowlist check first, as that assistant (its level, switches and file list). Not allowed any more: the
 monitor is stopped and says so. Nothing is fetched but a revision marker or the newest message id. Checked at most every 5 minutes.
-20 a person. Tools: `watch_item`, `list_watches`, `stop_watch`.
+20 a person. A stopped watch does not start again; the assistant sets a new one. Tools: `watch_item`, `list_watches`, `stop_watch`.
+
+Alarms and watches need the switch `alarms`, off for every assistant until ticked. Tasks and alarms are each a part for Hours.
 
 **The tick.** `events.due` holds the parts that can have something due (`Due` in `events/__init__.py`) and finds what is due for one person: clocks, monitors, ending leases, handoff ends and backups, webhook retries,
 late wake-ups. Each thing it does is claimed first (`events:once`, or a compare-and-swap on `next`), so running twice does it once.
@@ -194,12 +197,14 @@ depend on it. Access, mail, plan and handoff events are sent when they happen. T
 ## Limits
 
 `botrbac_server/limits.py`. A subject is an assistant (`app:<grant>`), a person paired with (`peer:<email>`), a handoff (`handoff:<id>`) or a shared list (`list:<id>`). A
-record: `{reads, changes, bytes, messages, ends_at, at_limit: "ask" | "stop", period, waiting}`; an absent number is no limit.
+record: `{reads, changes, messages, bytes, lasts, ends_at, at_limit: "ask" | "stop", period, started_at, out, out_at, waiting, stopped}`; an absent number is no limit.
 
-- `charge(subjects, kind, by)` runs after the access checks and before the action. `n = incr(by)`; allowed only when `n` is within the limit. If not, or if
+- `charge(subjects, kind, by)` runs after the role and hours checks and before the tool, which checks the item: a refusal there gives it back. `n = incr(by)`; allowed only when `n` is within the limit. If not, or if
   the action then fails, the same amount is given back. The number of allowed calls can never pass the limit, at any concurrency.
 - Bytes are charged once known and before they are handed over or written.
-- A counter or record that cannot be read refuses (`limit_unavailable`). No record means no limit was set.
+- A counter or record that cannot be read refuses (`limit_unavailable`). The signed grant, pairing, handoff or list says that a limit was
+  set (`Subject.marked`), so a record that has gone missing refuses. Removing a limit keeps an empty record.
+- Saving the same limit again changes nothing unless it was used up.
 - Several subjects can apply to one call. Each must allow it.
 - `ask`: the first refusal sets `waiting` with a compare-and-swap, which makes exactly one Inbox item. **Allow 20 more** starts a new `period`: the
   counter's key holds the period, so it starts at zero with the same allowance. **Stop here** keeps refusing.
@@ -339,10 +344,11 @@ against the ledger; the ledger's last revision against the file now. A revision 
 
 - Pattern `event/<server>/<name>`, wildcards as for tools. The Look only role holds none and gets none: `*/read*` and the like never match an id that starts `event/`. `*` (No limits) matches all. Not listed: hidden, refused, logged, with the "To allow it" link.
 - Names: `<server>__<event>`. The gateway serves `events/list`, `events/poll` and `events/stream` over stdio on 2026-07-28 and asks each upstream in the era it speaks.
-- The role is read again for each event. Changed since: dropped, and a stream gets `terminated`.
+- The role is read again for each event. When it no longer allows the event: dropped, and a stream gets `terminated`. Other changes to a role do not end a stream.
+- Cursors are tied to server, event and arguments. A new login makes old ones invalid.
 - `--role` and subagent narrowing apply through `Enforcer`, as for tools.
-- `botrbac listen [--server] [--event]` prints one JSON line an event.
-- **Sender names.** `sender_fields` in a server's entry names tool arguments and event arguments to overwrite with this agent's name and computer; `add-server --template croncierge` sets `from`, `agent` and `unread_by`. `all: true` is refused where a sender field applies.
+- `botrbac listen [--server] [--event] [--arguments] [--agent]` prints one JSON line an event.
+- **Sender names.** `sender_fields` in a server's entry names tool arguments and event arguments to overwrite with this agent's name and computer; `botrbac servers add --template croncierge` sets `from`, `agent` and `unread_by`. `all: true` is refused where a sender field applies. Without a computer name from the website, a call that needs a sender is refused.
 - Role templates: *Croncierge worker* (read, claim, update, finish, its own events) and *Croncierge viewer* (read tools only).
 
 ## Who may do what

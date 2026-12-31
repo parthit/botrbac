@@ -367,7 +367,7 @@ def test_the_gateway_checks_geminis_calls_too(allowed) -> None:
             return gateway._error("reached the server")
 
     class Upstream:
-        name, session = "files", Session()
+        name, session, sender_fields = "files", Session(), ()
 
     def call(agent: str, content: str) -> str:
         made = gateway.Gateway(policy.Enforcer(), AuditQueue(), agent=agent)

@@ -102,6 +102,7 @@
   <a href="#services">Services</a>
   <a href="#assistants">Assistants</a>
   <a href="#hours">Hours</a>
+  {% if limits_on %}<a href="#limits">Limits</a>{% endif %}
   {% if roles_on %}<a href="#roles">File lists</a>{% endif %}
   {% if wake_on and account_hook and account_hook.configured %}<a href="#other-people">Old wake-up</a>{% endif %}
 </nav>
@@ -172,7 +173,7 @@
   </dl>
   {% endif %}
   <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %} on its file list <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View<span class="sr-only"> what {{ a.name }} can open</span></a>{% else %} · <a href="/files?tab=allowed">View<span class="sr-only"> what {{ a.name }} can open</span></a>{% endif %}</p>
-  {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature or google_calendar_feature or outlook_feature or vault_feature or keys_feature) %}
+  {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature or google_calendar_feature or outlook_feature or vault_feature or keys_feature or tasks_feature or alarms_feature) %}
   {#- One form, one Save: the level ("Can") and the extras go together. The features
       endpoint checks the role the same way /oauth/grants/role does. -#}
   <form class="role-form" method="post" action="{{ '/oauth/grants/features' if with_features else '/oauth/grants/role' }}" id="role-{{ a.id }}">
@@ -208,12 +209,17 @@
       {% if keys_feature %}<label class="check"><input type="checkbox" name="feature_keys" value="on"{% if a.features["keys"] %} checked{% endif %}> <span>Keys</span></label>{% endif %}
       {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault" value="on"{% if a.features.vault %} checked{% endif %}> <span>Vault</span></label>{% endif %}
       {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault_save" value="on"{% if a.features.vault_save %} checked{% endif %}> <span>Save to Vault{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if tasks_feature %}<label class="check"><input type="checkbox" name="feature_tasks" value="on"{% if a.features.tasks %} checked{% endif %}> <span>Shared tasks</span></label>{% endif %}
+      {% if tasks_feature %}<label class="check"><input type="checkbox" name="feature_tasks_create" value="on"{% if a.features.tasks and a.features.tasks_create %} checked{% endif %}> <span>Add tasks</span></label>{% endif %}
+      {% if tasks_feature %}<label class="check"><input type="checkbox" name="feature_tasks_claim" value="on"{% if a.features.tasks and a.features.tasks_claim %} checked{% endif %}> <span>Work on tasks without asking you at each step</span></label>{% endif %}
+      {% if alarms_feature %}<label class="check"><input type="checkbox" name="feature_alarms" value="on"{% if a.features.alarms %} checked{% endif %}> <span>Alarms and watches</span></label>{% endif %}
     </fieldset>
     {% endif %}
     <div class="actions"><button class="soft" type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>
   </form>
   {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Works only at the address of <b>{{ a.agent_role }}</b>.</p>{% endif %}
   {% if a.hours.windows or a.hours.unreadable %}<p class="muted small" id="hours-of-{{ a.id }}"><a href="#hours">Only at set hours</a></p>{% endif %}
+  {% if limits_on %}{% set lim = limit_of.get("app:" ~ a.id) %}<p class="muted small" id="limit-of-{{ a.id }}"><a href="#limits">{% if lim %}{{ lim.text or "Its limit can’t be read" }}{% else %}Set a limit{% endif %}</a></p>{% endif %}
   {% if a.legacy_full %}<p class="muted small">{{ a.name }} has Full access because it was connected before you could choose. Lower it if it only needs to read.</p>{% endif %}
   {% if wake_on %}
   <dl class="talks-to">
@@ -298,6 +304,17 @@
 {% else %}
 <p class="muted" id="no-assistants">No assistants connected yet.</p>
 {% endfor %}
+{% if lease_minutes %}
+<div class="card" id="lease">
+  <h3>Shared tasks</h3>
+  <form class="feature-form" method="post" action="/tasks/lease">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Minutes an assistant holds a task before another may take it
+      <input type="number" name="minutes" value="{{ lease_minutes }}" min="{{ lease_least }}" max="{{ lease_most }}" required></label>
+    <button type="submit">Save<span class="sr-only"> how long a task is held</span></button>
+  </form>
+</div>
+{% endif %}
 {% if assistants %}
 <div class="card" id="disconnect-all">
   <h3>Disconnect everything</h3>
@@ -419,6 +436,81 @@
   {% endif %}
 </article>
 </section>
+
+{% if limits_on %}
+<section id="limits">
+<h2 class="sr-only">Limits</h2>
+<p class="muted lead">Let an assistant or a person use only so much, then ask you.</p>
+{% if limit_rows %}
+<table class="cards" id="limits-list">
+  <thead><tr><th>Who</th><th>Limit</th><th>Used</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for r in limit_rows %}
+  <tr>
+    <td data-label="Who"><b>{{ r.who }}</b></td>
+    <td data-label="Limit">{% if r.limit %}{{ r.text }}{% if r.limit.ends_at %}<div class="muted small">until {{ r.limit.ends_at | epoch | when }}</div>{% endif %}{% else %}Can’t be read, so {{ r.who }} can use nothing.{% endif %}</td>
+    <td data-label="Used">{{ r.used or "–" }}{% if r.out %} <span class="pill{{ ' pending' if r.limit.waiting }}">{{ "Waiting for you" if r.limit.waiting else "Stopped" }}</span>{% endif %}</td>
+    <td data-label="Action">
+      <div class="actions">
+      {% if r.out %}
+      <form class="inline" method="post" action="/limits/more">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="subject" value="{{ r.subject }}">
+        <input type="hidden" name="period" value="{{ r.limit.period }}">
+        <button class="soft" type="submit">{{ r.more }}<span class="sr-only"> for {{ r.who }}</span></button>
+      </form>
+      {% if r.limit.waiting %}
+      <form class="inline" method="post" action="/limits/stop">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="subject" value="{{ r.subject }}">
+        <input type="hidden" name="period" value="{{ r.limit.period }}">
+        <button type="submit">Stop here<span class="sr-only"> for {{ r.who }}</span></button>
+      </form>
+      {% endif %}
+      {% endif %}
+      <form class="inline" method="post" action="/limits/clear" data-confirm="Remove the limit of {{ r.who }}? Nothing is counted then." data-confirm-action="Remove">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="subject" value="{{ r.subject }}">
+        <button class="danger" type="submit">Remove<span class="sr-only"> the limit of {{ r.who }}</span></button>
+      </form>
+      </div>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+<article class="card" id="new-limit">
+  <h3>Set a limit</h3>
+  {% if assistants or limit_people %}
+  <form class="stack" method="post" action="/limits/set">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Who
+      <select name="subject" id="limit-subject">
+        {% if limit_apps %}<optgroup label="Assistants">{% for subject, name in limit_apps.items() %}<option value="{{ subject }}">{{ name }}</option>{% endfor %}</optgroup>{% endif %}
+        {% if limit_people %}<optgroup label="People you share with">{% for subject, person in limit_people.items() %}<option value="{{ subject }}">{{ person }}</option>{% endfor %}</optgroup>{% endif %}
+      </select>
+    </label>
+    {% for kind, label in limit_fields.items() %}
+    <label>{{ label }}
+      <input type="number" name="{{ kind }}" id="limit-{{ kind }}" min="1" max="1000000" step="1" inputmode="numeric" placeholder="No limit">
+    </label>
+    {% endfor %}
+    <label>Ends
+      <select name="ends" id="limit-ends">{% for key, label in limit_ends %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label>Then
+      <select name="at_limit" id="limit-at_limit">{% for key, label in limit_at.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+    </label>
+    <div class="actions"><button class="primary" type="submit">Save limit</button></div>
+  </form>
+  {% else %}
+  <p class="muted">Limits are for a connected assistant or a person you share with, and you have neither yet.</p>
+  <p><a class="btn primary" href="#assistants">Connect an assistant</a></p>
+  {% endif %}
+</article>
+</section>
+{% endif %}
 
 {% if roles_on %}
 <section id="roles">

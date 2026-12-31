@@ -52,6 +52,19 @@ listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 | `get_plan(plan_id)` | ✓ | ✓ | ✓ |
 | `update_step(plan_id, step, status, result?)` | ✓ | ✓ | ✓ |
 | `change_plan(plan_id, add_steps?, cancel?, reason?)` | ✓ | ✓ | ✓ |
+| `find_tasks(task_id?, state?)` (the list your assistants share; only for an app connected by signing in with **Shared tasks** on, [tasks.md](tasks.md)) | ✓ | ✓ | ✓ |
+| `add_task(title, detail?, needs?, files?)` (also needs **Add tasks**) | ✓ | ✓ | ✓ |
+| `cancel_task(task_id)` (one it added itself; also needs **Add tasks**) | ✓ | ✓ | ✓ |
+| `claim_task(task_id)` (this and the next three also need **Work on tasks without asking you at each step**) | ✓ | ✓ | ✓ |
+| `update_task(task_id, claim, note?, blocked?, renew?)` | ✓ | ✓ | ✓ |
+| `finish_task(task_id, claim, result, outcome?)` | ✓ | ✓ | ✓ |
+| `release_task(task_id, claim, note?)` | ✓ | ✓ | ✓ |
+| `set_alarm(note, zone, when? \| every_minutes? \| at?, days?)` (only for an app connected by signing in with **Alarms and watches** on, [alarms.md](alarms.md)) | ✓ | ✓ | ✓ |
+| `list_alarms()` | ✓ | ✓ | ✓ |
+| `delete_alarm(alarm_id)` | ✓ | ✓ | ✓ |
+| `watch_item(service, item, note?)` (an item the app may already read, [alarms.md](alarms.md#watches)) | ✓ | ✓ | ✓ |
+| `list_watches()` | ✓ | ✓ | ✓ |
+| `stop_watch(watch_id)` | ✓ | ✓ | ✓ |
 | `list_checkouts()` (what your assistants hold, [mailbox.md](mailbox.md#checkouts-one-assistant-at-a-time-on-a-file)) | ✓ | ✓ | ✓ |
 | `checkout(file_id, ttl_seconds?, note?)` |  | ✓ | ✓ |
 | `checkin(file_id)` |  | ✓ | ✓ |
@@ -195,6 +208,7 @@ person now:
   are listed, to start a pairing;
 - the plan, board, checkout and wake-up tools once your assistants have used one of them, or once you tick
   **Plans, board and checkouts** for the app ([below](#plans-board-and-checkouts));
+- the task tools and the alarm tools once you tick their switches for the app;
 - the attachment tools once the app may open attachments;
 - the shared files and `send_file` once you are paired with another person, and the files you received then too,
   or while someone's file is waiting for you;
@@ -299,6 +313,8 @@ as `null` counts as left out.
 | `access_required` | the item is not on the Allowed list, or (Keys) the endpoint is outside what the saved key takes | show `approval_url`, wait, retry |
 | `permission_denied` | the connection's access level (or a switched-off tool) does not allow this tool; the message names the level it needs and where it is set | tell the human; do not retry |
 | `outside_hours` | your human allows this only at set times ([hours.md](hours.md)); `opens_at` says when it opens next, in UTC | call again then; without `opens_at`, tell the human |
+| `limit_reached` | what your human, or the person sharing with you, allowed is used up ([limits.md](limits.md)); `ran_out` says what, `asked` whether they were asked | tell the human; do not retry |
+| `limit_unavailable` | the limit could not be checked | try once more later; then tell the human |
 | `role_scope` | a file list does not include this item | tell the human; the owner edits the file list, there is no approval link |
 | `trashed` | the item is in the Google Drive trash | tell the human; they can restore it |
 | `access_denied` | the owner denied a request for this item (also from `request_access`) | do not ask again; tell the human |
@@ -315,7 +331,8 @@ as `null` counts as left out.
 | `attachment_blocked` | the connection may not open this kind or size of file (`reason` says which) | tell the human; the owner sets the kinds and size in **Connections** |
 | `attachment_type_mismatch` | an attachment's bytes or name do not match its `mime_type` | fix the type or the name and send again |
 
-The Keys tools' own codes (`keys_read_only`, `keys_endpoint_blocked`, `keys_daily_limit` and others) are
+The task, alarm and watch tools' own codes are in [tasks.md](tasks.md#when-a-call-is-refused) and
+[alarms.md](alarms.md#limits). The Keys tools' own codes (`keys_read_only`, `keys_endpoint_blocked`, `keys_daily_limit` and others) are
 listed in [keys.md](keys.md#errors).
 
 Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not_allowed`,

@@ -29,8 +29,11 @@ Open the page for your task; each can be followed on its own.
 | [faq.md](faq.md) | Everyday questions and problems, in plain words |
 | [roles.md](roles.md) | File lists: giving an agent only part of your list |
 | [hours.md](hours.md) | Hours: letting an assistant use something only at set times |
+| [limits.md](limits.md) | Limits: letting an assistant or a person use only so much |
 | [sharing.md](sharing.md) | Pairing with people, sharing and sending files |
 | [mailbox.md](mailbox.md) | Your own assistants writing to each other: messages, tasks, plans |
+| [tasks.md](tasks.md) | A task list your assistants share, where work goes on when one of them stops |
+| [alarms.md](alarms.md) | Alarms and watches: telling an assistant at a time, or when a file or mailbox changes |
 | [tools.md](tools.md) | Every MCP tool and the level that may use it |
 | [notion.md](notion.md), [onedrive.md](onedrive.md), [gmail.md](gmail.md), [google-calendar.md](google-calendar.md), [outlook.md](outlook.md), [twitter.md](twitter.md) | The optional connections |
 | [keys.md](keys.md) | Keys: letting an assistant call an API with a key it never holds |
@@ -38,6 +41,7 @@ Open the page for your task; each can be followed on its own.
 | [terminal.md](terminal.md) | The `botrbac` command: roles for coding agents on your computer |
 | [terminal-agent-setup.md](terminal-agent-setup.md) | The steps a coding agent follows to set Terminal up for you |
 | [terminal-reference.md](terminal-reference.md) | How commands and edits are checked, offline use, and the limits |
+| [croncierge.md](croncierge.md) | Croncierge behind the gateway: tasks, messages and events held to roles |
 | [tab-guard.md](tab-guard.md) | Tab Guard, the Chrome extension for assistants in the browser |
 | [agent-identity.md](agent-identity.md) | Agents that connect with their own signed grants |
 | [sandbox-vm.md](sandbox-vm.md) | The sandbox VM prototype |

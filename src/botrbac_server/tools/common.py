@@ -9,6 +9,10 @@ import anyio.to_thread
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from ..auth import current_principal
+from ..bridge import MailboxError
+from ..policy import PayloadToolError
+
 
 def limits(**schema: Any) -> dict[str, Any]:
     """JSON Schema keywords (enum, maximum, maxLength, ...) shown for a parameter and not
@@ -94,6 +98,20 @@ OPEN_DESTRUCTIVE = DESTRUCTIVE.model_copy(update={"open_world_hint": True})
 async def _run[T](fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     # googleapiclient is blocking; anyio copies contextvars into the worker thread.
     return await anyio.to_thread.run_sync(partial(fn, *args, **kwargs))
+
+
+def own_call[T](fn: Callable[[str], T]) -> T:
+    """`fn` with the calling person's email, for a tool that belongs to one connected app
+    (policy.APP_ONLY_TOOLS). A refusal goes out with its code."""
+    principal = current_principal.get()
+    if principal is None or principal.grant_id is None or not principal.email:
+        raise PayloadToolError(
+            {"error": "forbidden", "message": "This is for an assistant connected by signing in."}
+        )
+    try:
+        return fn(principal.email)
+    except MailboxError as exc:
+        raise PayloadToolError(exc.payload()) from None
 
 
 MIME_TYPE = Field(description="The file's media type, e.g. text/markdown.")

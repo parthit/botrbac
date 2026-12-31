@@ -22,6 +22,7 @@ from it becomes a link.
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from .humanize import parse_ts, requester_label, when
@@ -69,6 +70,8 @@ class InboxItem:
     asked: Any = None
     # Who asked, as Approve and Deny name them.
     who: str = ""
+    # A limit that ran out (limits.py): what its two buttons send.
+    limit: Mapping[str, Any] | None = None
     # What the one-click Approve asks before it allows `request`'s item.
     approve_confirm: str = ""
     unread: bool = False
@@ -258,6 +261,38 @@ def ask_items(asks: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
                 status_class=css,
                 quote=_clip(ask["answer"] if answered else ask["question"], QUOTE_CHARS),
                 quote_label=f"In {who}’s words" if theirs or answered else "Question",
+            )
+        )
+    return out
+
+
+def limit_items(limits: Mapping[str, Any], names: Mapping[str, str]) -> list[InboxItem]:
+    """Limits this person set that ran out and wait for an answer. `limits` by subject
+    name, `names` what to call each one: one with no name is gone."""
+    from .limits import more_text, ran_out, text
+
+    out: list[InboxItem] = []
+    for subject, limit in limits.items():
+        who = names.get(subject)
+        if limit is None or not limit.waiting or not who:
+            continue
+        at = datetime.fromtimestamp(limit.out_at, UTC).isoformat()
+        out.append(
+            InboxItem(
+                # The key the notification names (limits.py `on_asked`).
+                key=f"limit:{limit.period}",
+                kind="limit",
+                title=f"{who} used up {ran_out(limit)}",
+                kind_label="Limit",
+                at=at,
+                href="/connections#limits",
+                href_label="Change the limit",
+                waiting=True,
+                version=limit.period,
+                status="Waiting for you",
+                status_class="pending",
+                facts=[("Limit", text(limit)), ("Reached", when(at))],
+                limit={"subject": subject, "period": limit.period, "more": more_text(limit)},
             )
         )
     return out

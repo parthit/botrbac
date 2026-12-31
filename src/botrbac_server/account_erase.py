@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 from .auth import current_actor
 from .bridge.attachments import give_back_held
 from .events.due import PEOPLE_KEY
+from .limits import Limits, Subject
 from .store import (
     EXTERNAL_ALLOWLIST_KEY,
     SIGNED_MARK,
@@ -401,6 +402,9 @@ class _Records:
         self.raw.hdel(prefix + "drops:off", self.email)
         # "Open files from them without asking" must not pass to the address's next holder.
         self.raw.hdel(prefix + "drops:trusted", self.email)
+        # Nor a limit set on them (limits.py).
+        limits = Limits(self.directory.store, self.directory.admin_email)
+        limits.forget(Subject(person, "peer", self.email))
         for drop_id, raw in self.raw.hgetall(prefix + "drops:index").items():
             row = _record(_plain(raw))
             if isinstance(row, dict) and row.get("from") == self.email:

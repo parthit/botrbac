@@ -71,6 +71,8 @@ class Kind:
     id: str  # what the id is, for the payload's schema
     # Whether it can be for an API token. The others only ever go to a connected app.
     token: bool = False
+    # What the assistant must be able to do about it, besides reading it.
+    acts: str = ""
 
 
 EVENTS: dict[str, Kind] = {
@@ -111,7 +113,7 @@ EVENTS: dict[str, Kind] = {
         "Task available",
         "A task you may claim is open.",
         "The task_id to pass to find_tasks",
-        token=True,
+        acts="claim_task",
     ),
     "task.lease_ending": Kind(
         "find_tasks",
@@ -183,12 +185,13 @@ def listener_tag(principal: Principal) -> str:
 
 
 def may_receive(principal: Principal | None, name: str) -> bool:
-    """Whether this caller may hear of this event at all: it may use the tool that reads it.
+    """Whether this caller may hear of this event at all: it may use the tool that reads it,
+    and the one that does something about it if there is one.
     Whether that tool exists on this server is asked of the server (`offered`)."""
     kind = EVENTS.get(name)
     if kind is None or principal is None or (principal.grant_id is None and not kind.token):
         return False
-    return may_call(principal, kind.tool)
+    return may_call(principal, kind.tool) and (not kind.acts or may_call(principal, kind.acts))
 
 
 @dataclass(frozen=True)

@@ -180,11 +180,29 @@ def test_a_tool_call_is_a_handful_of_round_trips(connected, memstore) -> None:
     assert again.count("log_row") == 1
 
 
-@pytest.mark.parametrize("name", ["access.approved", "mail.received", "plan.your_turn"])
-def test_an_empty_poll_for_events_is_one_read_of_the_log(connected, memstore, p2_app, name) -> None:
+@pytest.mark.parametrize(
+    ("name", "reads"),
+    [
+        ("access.approved", ["lrange"]),
+        ("mail.received", ["lrange"]),
+        ("plan.finished", ["lrange"]),
+        # What can fall due first looks at one list of what waits.
+        ("plan.your_turn", ["hgetall", "lrange"]),
+        ("task.available", ["hgetall", "lrange"]),
+        ("clock.due", ["hgetall", "lrange"]),
+        ("file.changed", ["hgetall", "lrange"]),
+    ],
+)
+def test_an_empty_poll_for_events_is_one_read_of_the_log(
+    connected, memstore, p2_app, name, reads
+) -> None:
     from tests.test_events import ask, ok
 
     c, token = connected
+    oauth = p2_app.state.dashboard.mcp_oauth
+    [grant] = oauth.list_grants(OWNER_EMAIL)
+    on = {"tasks": True, "tasks_claim": True, "alarms": True}
+    assert oauth.set_features(grant.id, OWNER_EMAIL, on)
     first = ok(ask(c, "events/poll", token, name=name))
     ping = {"jsonrpc": "2.0", "id": 2, "method": "ping"}
     letting_in = _trips(memstore, lambda: c.post("/mcp", json=ping, headers=bearer(token)))
@@ -192,7 +210,7 @@ def test_an_empty_poll_for_events_is_one_read_of_the_log(connected, memstore, p2
         memstore, lambda: ok(ask(c, "events/poll", token, name=name, cursor=first["cursor"]))
     )
     assert trips[: len(letting_in)] == letting_in
-    assert [t.split()[0] for t in trips[len(letting_in) :]] == ["lrange"], trips
+    assert [t.split()[0] for t in trips[len(letting_in) :]] == reads, trips
 
 
 def test_a_refused_bearer_is_one_read(connected, memstore) -> None:

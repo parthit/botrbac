@@ -521,6 +521,31 @@ def cmd_gateway(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_listen(args: argparse.Namespace) -> int:
+    from .listen import ListenError, listen
+
+    arguments: Any = {}
+    if args.arguments is not None:
+        if len(args.event or []) != 1:
+            print("--arguments goes with one --event.", file=sys.stderr)
+            return 2
+        try:
+            arguments = json.loads(args.arguments)
+        except ValueError:
+            arguments = None
+        if not isinstance(arguments, dict):
+            print(
+                '--arguments is not a JSON object, such as \'{"key": "value"}\'.', file=sys.stderr
+            )
+            return 2
+    api = _api(args) if state.read_json("credentials.json") else None
+    try:
+        asyncio.run(listen(args.server or [], args.event or [], arguments, args.agent, api))
+    except ListenError as exc:
+        print(f"botrbac: {exc}", file=sys.stderr)
+    return 1  # it runs until Ctrl-C: getting here means nothing is left to listen to
+
+
 # ---- sessions and coverage -------------------------------------------------------
 
 
@@ -1002,8 +1027,26 @@ def _forget_server(name: str) -> None:
     state.update_json("config.json", change)
 
 
+# `servers add --template`: servers whose agents type their own name, with the arguments
+# they type it in (senders.py), and where such a server is by default.
+SERVER_TEMPLATES: dict[str, dict[str, Any]] = {
+    "croncierge": {
+        "url": "http://127.0.0.1:8765/mcp",
+        "sender_fields": ["from", "agent", "unread_by"],
+    },
+}
+
+
 def _server_spec(args: argparse.Namespace) -> dict[str, Any]:
     """The server that `servers add` describes. Raises ValueError with what is wrong."""
+    if args.template:
+        template = SERVER_TEMPLATES[args.template]
+        args.url = args.url or (None if args.command_line else template["url"])
+        return {**_where(args), "sender_fields": list(template["sender_fields"])}
+    return _where(args)
+
+
+def _where(args: argparse.Namespace) -> dict[str, Any]:
     if args.url and args.command_line:
         raise ValueError("Give --url URL or a command after --, not both.")
     if args.url:
@@ -1022,8 +1065,9 @@ def cmd_servers(args: argparse.Namespace) -> int:
     servers = load_servers()
     if args.action == "list":
         if getattr(args, "json", False):
+            shown = ("url", "command", "args", "sender_fields")
             listed = [
-                {"name": name, **{k: spec[k] for k in ("url", "command", "args") if k in spec}}
+                {"name": name, **{k: spec[k] for k in shown if k in spec}}
                 for name, spec in sorted(servers.items())
             ]
             print(json.dumps({"servers": listed}))
@@ -1034,6 +1078,8 @@ def cmd_servers(args: argparse.Namespace) -> int:
             command = [spec.get("command", ""), *(spec.get("args") or [])]
             print(f"{name:<16} {spec.get('url') or ' '.join(str(part) for part in command)}")
         return 0
+    if args.action == "add":
+        args.name = args.name or args.template
     if not (args.name or "").strip():
         print(f"Which server? Run: botrbac servers {args.action} NAME", file=sys.stderr)
         return 2
@@ -1046,7 +1092,9 @@ def cmd_servers(args: argparse.Namespace) -> int:
         print(f"Removed {name}.")
         return 0
     if name in RESERVED_SERVERS:
-        kind = "cmd/<program> patterns" if name == "cmd" else "websites and Tab Guard"
+        kind = {"cmd": "cmd/<program> patterns", "event": "event/<server>/<name> patterns"}.get(
+            name, "websites and Tab Guard"
+        )
         print(f"{name!r} is reserved for {kind}. Pick another name.", file=sys.stderr)
         return 2
     try:
@@ -1185,6 +1233,24 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("gateway", help="run the MCP gateway (what your agent starts)")
     p.add_argument("--agent", help="name to record for the agent (default: from the client)")
     p.set_defaults(fn=cmd_gateway)
+    p = sub.add_parser(
+        "listen",
+        help="print the events your MCP servers send, as far as the role allows",
+        description="Print the events your MCP servers send and this computer's role "
+        "allows, one JSON line each, until Ctrl-C.",
+    )
+    p.add_argument(
+        "--server", action="append", metavar="NAME", help="only this server (repeat for more)"
+    )
+    p.add_argument(
+        "--event",
+        action="append",
+        metavar="NAME",
+        help="only this event, such as server__event (repeat for more)",
+    )
+    p.add_argument("--arguments", metavar="JSON", help="what to subscribe with, for one --event")
+    p.add_argument("--agent", help="listen under this agent's name, where a server goes by names")
+    p.set_defaults(fn=cmd_listen)
     p = sub.add_parser(
         "run",
         help="run an agent with a narrower role: run --role X -- claude",
@@ -1334,6 +1400,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("action", choices=["list", "add", "remove"])
     p.add_argument("name", nargs="?", help="add, remove: the server's name")
     p.add_argument("--url", help="a streamable HTTP MCP server")
+    p.add_argument(
+        "--template",
+        choices=sorted(SERVER_TEMPLATES),
+        help="add: settings for a known server; agents then act there only under their own name",
+    )
     p.add_argument("--json", action="store_true", help="list: print one JSON object")
     p.set_defaults(fn=cmd_servers)
     p = sub.add_parser(

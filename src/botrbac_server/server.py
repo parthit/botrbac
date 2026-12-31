@@ -18,6 +18,7 @@ import os
 import re
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
+from time import time
 from typing import Any
 
 import anyio.to_thread
@@ -66,6 +67,8 @@ from .auth import (
 )
 from .bodylimit import DEFAULT_LIMIT, SMALL_LIMIT, BodyLimitMiddleware
 from .bridge import Mailbox
+from .bridge.plans import StepLeases
+from .clocks import Clocks
 from .config import Settings, setting_name
 from .dashboard import build_dashboard
 from .dashboard_context import DashboardContext
@@ -100,9 +103,13 @@ from .google_calendar.service import CalendarService
 from .half_characters import replace_halves
 from .item_vault import ItemVault
 from .key_rotation import KeyRotation
+from .limits import Limits, Subject
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
 from .metrics import Metrics, prometheus_route, usable_metrics_token
+from .monitors import FILE as FILE_CHANGED
+from .monitors import MAIL as MAIL_ARRIVED
+from .monitors import Monitors, Source
 from .notify import MailSettings, RequestNotifier, send_smtp
 from .notify import Sender as MailSender
 from .notion.client import HttpNotionApi, NotionApi, NotionOAuth
@@ -137,7 +144,7 @@ from .public_site import legal_routes
 from .ratelimit import AuthFailureLimitApp, RateLimitApp
 from .rendering import render_plain
 from .request_memo import RequestMemoMiddleware
-from .scope import FileRef, ScopeGuard
+from .scope import NOT_IN_SCOPE, FileRef, ScopeGuard
 from .security_headers import SecurityHeadersMiddleware, TimingMiddleware
 from .server_card import server_card_routes
 from .service import DriveService
@@ -169,6 +176,7 @@ from .store import (
     build_store,
     signing_key,
 )
+from .tasks import Tasks
 from .terminal import TerminalFeature
 from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
 from .tool_families import FAMILIES, FOLDED, as_called, asked_as, left_out, merged, route
@@ -187,6 +195,8 @@ from .tools import notion as notion_tools
 from .tools import onedrive as onedrive_tools
 from .tools import outlook as outlook_tools
 from .tools import shared as shared_tools
+from .tools import tasks as task_tools
+from .tools import time as time_tools
 from .tools import twitter as twitter_tools
 from .tools import uploads as upload_tools
 from .tools import vault as vault_tools
@@ -710,6 +720,9 @@ def create_mcp(
     base_url: str = "",
     google_calendar: CalendarService | None = None,
     extensions: Sequence[Extension] = (),
+    tasks: Tasks | None = None,
+    clocks: Clocks | None = None,
+    monitors: Monitors | None = None,
 ) -> ScopedMCP:
     """The server with its tools. A tool that comes with an extension passes the same role
     check at registration (`ScopedMCP.add_tool`). A request method of its own does not: its
@@ -785,6 +798,10 @@ def create_mcp(
     outlook_tools.register(mcp, outlook, outlook_calendar)
     keys_tools.register(mcp, keys)
     vault_tools.register(mcp, item_vault)
+    if tasks is not None:
+        task_tools.register(mcp, guarded, tasks)
+    if clocks is not None and monitors is not None:
+        time_tools.register(mcp, guarded, clocks, monitors)
 
     return mcp
 
@@ -1391,25 +1408,12 @@ def _push_notifier(settings: Settings, directory: TenantDirectory) -> PushNotifi
     return PushNotifier(keys, directory.store_for)
 
 
-def _after_revoke(mailbox: Mailbox, events: Events | None) -> Callable[[str, str], None]:
-    """What ends with an app's connection."""
-
-    def ended(email: str, grant_id: str) -> None:
-        try:
-            if events is not None:
-                events.forget_app(email, grant_id)
-        finally:
-            mailbox.end_assistant_links(email, grant_id)
-
-    return ended
-
-
 def _principal_lookup(mcp_oauth: McpOAuth, roles: AgentRoles) -> Callable[[str], Principal | None]:
     """What a connected app may do now, cut down by the named role it is bound to, or None
     when it may do nothing any more."""
 
     def lookup(grant_id: str) -> Principal | None:
-        principal = mcp_oauth.principal_now(grant_id)
+        principal = mcp_oauth.caller_now(grant_id)
         if principal is None or principal.bound_role is None:
             return principal
         with acting_as(str(principal.email)):
@@ -1652,6 +1656,17 @@ def build_app(
         finally:
             current_agent_role.reset(whole_list)
 
+    # How much an assistant, or a person paired with, may still do (limits.py).
+    limits = Limits(
+        kv,
+        settings.owner_email,
+        on_asked=(
+            (lambda person, period: pusher.notify(person, f"limit:{period}"))
+            if pusher is not None
+            else None
+        ),
+    )
+    limits.marks["peer"] = lambda subject: mailbox.mark_limited(subject.email, subject.id)
     mailbox.can_open = can_open
     service.passed = passed_to_caller
     ext_guard = _guest_read_guard(routed, settings, ext_allowlist)
@@ -1666,6 +1681,8 @@ def build_app(
                 with acting_as(owner):
                     # Nor may either's assistants open the other's files without asking.
                     drop_box.set_trusted(guest, False)
+                    # A new pairing starts with no limit.
+                    limits.forget(Subject(owner, "peer", guest))
                     changed = ext_allowlist.forget_person(guest)
                     if changed:
                         invalidate_ext_guards()
@@ -1697,6 +1714,8 @@ def build_app(
         # Read as the owner: what the owner's own assistants were given (plus the admin's
         # ROOT_FOLDER_ID). A paired person may not rename or overwrite those.
         owner_protected=lambda: set(guard.allowed()),
+        limits=limits,
+        limited_by=mailbox.limited_by,
     )
     # The human side of the same shares: the dashboard's "Shared with me" page. Each
     # source runs through the same guest checks as the MCP tools above.
@@ -1846,6 +1865,34 @@ def build_app(
     )
     if asks is not None:
         mailbox.on_link_ended = asks.forget
+
+    def access_to_named_file(
+        file_id: str, tool: str, token_name: str | None
+    ) -> dict[str, Any] | None:
+        """For claim_task: None when the caller can open the file, or the refusal it would
+        get for opening it, with the same access request. A task gives no access."""
+        if not may_call_now(current_principal.get(), "read_file"):
+            return {"error": "forbidden", "message": "You cannot open Drive files now."}
+        if guard.is_in_scope(file_id):
+            return None
+        if access is None:
+            return {"error": "forbidden", "message": NOT_IN_SCOPE}
+        return access.handle_denial(file_id, tool, token_name)
+
+    tasks = Tasks(actor_kv, clock=time, encryption_key=enc_key, check_file=access_to_named_file)
+    mailbox.lease_minutes = tasks.lease_minutes
+    clocks = Clocks(actor_kv, clock=time, encryption_key=enc_key)
+    # What can be watched, each through its own service's check (monitors.py).
+    sources = {"drive": Source(FILE_CHANGED, "get_metadata", service.revision)}
+    if onedrive is not None:
+        sources["onedrive"] = Source(FILE_CHANGED, "onedrive_read_file", onedrive.revision)
+    if notion is not None:
+        sources["notion"] = Source(FILE_CHANGED, "notion_read_page", notion.revision)
+    if gmail is not None:
+        sources["gmail"] = Source(MAIL_ARRIVED, "gmail_search", gmail.newest)
+    if outlook is not None:
+        sources["outlook"] = Source(MAIL_ARRIVED, "outlook_search", outlook.newest)
+    monitors = Monitors(actor_kv, clock=time, encryption_key=enc_key, sources=sources)
     mcp = create_mcp(
         service,
         access,
@@ -1870,11 +1917,18 @@ def build_app(
         ),
         asks=asks,
         base_url=settings.app_base_url or "",
+        tasks=tasks,
+        clocks=clocks,
+        monitors=monitors,
         extensions=[EventsExtension(events)] if events is not None else (),
     )
     if events is not None:
         events.offered = mcp.offers
-        mailbox.emit = events.emit
+        for part in (tasks, clocks, monitors, mailbox):
+            part.emit = events.emit
+            part.on_waiting = events.runner.watch
+        for due in (tasks, clocks, monitors, StepLeases(mailbox)):
+            events.runner.register(due)
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
         assert settings.google_oauth_client_id is not None
@@ -1910,6 +1964,7 @@ def build_app(
             else None,
             # Agents that connect with their own identity (Workload Authorization Grants).
             wag_keys=IssuerKeys(kv, issuer_hosts(settings.wag_issuer_hosts)),
+            limits=limits,
         )
         if base_url and not settings.dashboard_missing()
         else None
@@ -1917,9 +1972,26 @@ def build_app(
     if mcp_oauth is not None:
         if item_vault is not None:
             item_vault.standing = mcp_oauth.may_read_vault
-        # Disconnecting an app (or its grant being dropped) ends its own-assistant pairings.
-        # So do its subscriptions to events.
-        mcp_oauth.on_revoke = _after_revoke(mailbox, events)
+        monitors.principal_now = mcp_oauth.principal_now
+
+        def assistant_gone(email: str, grant_id: str) -> None:
+            """Disconnecting an app (or its grant being dropped) ends its own-assistant
+            pairings and events, puts its tasks back on the list, and ends its alarms and
+            watches."""
+            ends = (
+                *([events.forget_app] if events is not None else []),
+                mailbox.end_assistant_links,
+                tasks.forget_assistant,
+                clocks.forget_assistant,
+                monitors.forget_assistant,
+            )
+            for end in ends:
+                try:
+                    end(email, grant_id)
+                except Exception:  # noqa: BLE001 - the others still have to end
+                    logger.exception("clean-up after an ended connection failed")
+
+        mcp_oauth.on_revoke = assistant_gone
         if events is not None and enc_key:
             webhooks = events.use_webhooks(
                 enc_key, mailbox.wake, _principal_lookup(mcp_oauth, agent_roles), base_url or ""
@@ -1972,6 +2044,9 @@ def build_app(
         drive_router=routed,
         mailbox=mailbox,
         teamwork=teamwork,
+        tasks=tasks,
+        clocks=clocks,
+        monitors=monitors,
         agent_roles=agent_roles,
         ext_allowlist=ext_allowlist,
         on_ext_change=invalidate_ext_guards,
@@ -1992,6 +2067,7 @@ def build_app(
         drops=drop_box,
         asks=asks,
         events=events,
+        limits=limits,
         terminal=terminal,
         notifier=notifier,
         pusher=pusher,

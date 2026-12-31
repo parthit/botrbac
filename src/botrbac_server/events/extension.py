@@ -241,7 +241,8 @@ class EventsExtension(Extension):
         if not may_receive(principal, name):
             await _refused(principal, what, name, "events_not_allowed")
             try:
-                check_permission(principal, kind.tool)
+                for tool in filter(None, (kind.tool, kind.acts)):
+                    check_permission(principal, tool)
                 why = "this event only goes to an app connected by signing in"
             except PermissionDeniedError as exc:
                 why = str(exc)

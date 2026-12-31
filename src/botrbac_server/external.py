@@ -41,6 +41,20 @@ from .drive_client import (
     is_connection_ended,
 )
 from .errors import report_exception
+from .limits import (
+    BYTES,
+    READS,
+    TIME,
+    Held,
+    LimitError,
+    Limits,
+    Meter,
+    Subject,
+    may_have_happened,
+    metering,
+    size_of,
+)
+from .policy import call_kind
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError
 from .service import DriveService
 from .store import Allowlist
@@ -154,7 +168,9 @@ def _guest_who(you: str, via: str | None) -> dict[str, str | None]:
 
 MAX_SEARCH_QUERY = 200
 # When searching everyone, these errors skip that owner instead of failing the search.
-SKIPPABLE_IN_SEARCH = frozenset({"owner_unavailable", "not_linked"})
+SKIPPABLE_IN_SEARCH = frozenset(
+    {"owner_unavailable", "not_linked", "limit_reached", "limit_unavailable"}
+)
 MAX_SEARCH_RESULTS = 50
 
 
@@ -200,6 +216,30 @@ def guest_of(owner: str, guest: str) -> Iterator[None]:
         current_guest.reset(token)
 
 
+def _limited(exc: LimitError, owner: str) -> dict[str, Any]:
+    """A limit's refusal, as this module's own."""
+    return {"code": exc.code, "message": exc.message, "owner": owner, **exc.details}
+
+
+def _counted[T](held: Held, tool: str, fn: Callable[[], T]) -> T:
+    """Run a guest's call within what the owner allowed them (limits.py): counted before it
+    runs, given back when it is refused or fails. What is written counts its bytes right
+    before Drive takes them (service.py), what is read before it is handed over."""
+    meter = Meter(held)
+    kind = call_kind(tool)
+    try:
+        meter.start(kind)
+        with metering(meter):
+            result = fn()
+        if kind == READS and meter.counts_bytes:
+            meter.charge(BYTES, size_of(result))
+        return result
+    except Exception as exc:
+        if not may_have_happened(exc):
+            meter.give_back()
+        raise
+
+
 class ExternalShares:
     def __init__(
         self,
@@ -214,6 +254,8 @@ class ExternalShares:
         write_service: DriveService | None = None,
         charge_write: Callable[[str], int] | None = None,
         owner_protected: Callable[[], Collection[str]] | None = None,
+        limits: Limits | None = None,
+        limited_by: Callable[[str], dict[str, bool]] | None = None,
     ):
         # `allowlist` and `service` resolve the current actor on each call, so they read
         # whichever person's external list and Drive `acting_as` selects.
@@ -243,6 +285,11 @@ class ExternalShares:
         # (their allowlist, and ROOT_FOLDER_ID for the admin). A paired person may write
         # inside an editable folder that holds them, but not rename or overwrite them.
         self.owner_protected = owner_protected or (lambda: ())
+        # limited_by(guest): the people paired with `guest`, and whether each set a limit on
+        # them. It reads what `active_peers` reads, so a pairing with no limit costs nothing
+        # more. Both or neither.
+        self.limits = limits
+        self.limited_by = limited_by
 
     def _charge(self) -> None:
         you = current_guest.get() or ""
@@ -253,6 +300,25 @@ class ExternalShares:
                 retry_after_seconds=3600,
             )
 
+    def _peers(self, you: str) -> dict[str, bool]:
+        """Everyone actively paired with `you` -> whether they set a limit on `you`."""
+        if self.limited_by is not None:
+            return self.limited_by(you)
+        return dict.fromkeys(self.active_peers(you), False)
+
+    def _limit(self, owner: str, guest: str, marked: bool) -> Held | None:
+        """What `owner` allowed `guest`, for this call. SharedAccessError when that is over
+        or cannot be read."""
+        if self.limits is None or not marked:
+            return None
+        try:
+            held = self.limits.look(Subject(owner, "peer", guest, marked=True))
+            if held is not None:
+                self.limits.charge([held], TIME)
+        except LimitError as exc:
+            raise SharedAccessError(**_limited(exc, owner)) from None
+        return held
+
     # ---- owner side ------------------------------------------------------
 
     # ---- guest side ------------------------------------------------------
@@ -261,11 +327,15 @@ class ExternalShares:
         """Everyone paired with `caller` who shares something, and what they share."""
         you = normalize_email(caller)
         people: list[dict[str, Any]] = []
-        for peer in self.active_peers(you):
+        for peer, marked in self._peers(you).items():
             with guest_of(peer, you):
                 entries = self.allowlist.entries_for(you)
                 if not entries:
                     continue
+                try:
+                    self._limit(peer, you, marked)
+                except SharedAccessError:
+                    continue  # the time they gave is over, or that could not be checked
                 # The owner sees that this person's assistant looked at what they share.
                 audit(
                     tool="list_shared_with_me",
@@ -667,7 +737,8 @@ class ExternalShares:
                 "own_drive",
                 "That is your own account. Use list_folder and read_file for your own Drive.",
             )
-        if not self.is_linked(you, them):
+        peers = self._peers(you) if self.limited_by is not None else None
+        if them not in peers if peers is not None else not self.is_linked(you, them):
             # Someone not paired with this person tried to read their share. Log it on the
             # owner's activity (at most once an hour per person and tool), so probing shows.
             if self.is_known_user(them):
@@ -687,11 +758,15 @@ class ExternalShares:
                 "can read shared items.",
                 owner=them,
             )
+        held = self._limit(them, you, bool(peers and peers[them]))
         # Recorded on the owner's activity log, so they can see who read what.
         who = _guest_who(you, via)
         with guest_of(them, you):
             try:
-                result = fn()
+                result = fn() if held is None else _counted(held, tool, fn)
+            except LimitError as exc:
+                # The first such refusal is on the owner's log already (limits.py).
+                raise SharedAccessError(**_limited(exc, them)) from None
             except (OutOfScopeError, ForbiddenError):
                 audit(tool=tool, decision="deny", reason="not_shared", file_id=file_id, **who)
                 raise SharedAccessError(
