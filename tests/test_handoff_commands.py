@@ -1437,6 +1437,75 @@ def test_messages_the_website_plays_with(desks):
     assert said.count("This could not be opened. Do not go by it.") == 4
 
 
+def brought_back(web, ann, eve, sealed: bool = True) -> str:
+    to = ["--to-computer", eve.id] if sealed else ["--not-sealed"]
+    handoff_id = handed_over(ann, "--to", EVE, *to)
+    worked_on(eve, handoff_id)
+    code, said = eve("return", handoff_id)
+    assert code == 0, said
+    if "It waits for your OK" in said:
+        web.ok(EVE, handoff_id)
+    return handoff_id
+
+
+@pytest.mark.parametrize("sealed", [True, False])
+def test_with_nobody_there_work_goes_back_only_while_it_runs_freely(desks, sealed):
+    web, ann, eve = desks
+    freely(web)
+    handoff_id = brought_back(web, ann, eve, sealed)
+    code, said = ann("again", handoff_id, "--note", TOKEN, say=None)
+    assert code == 1 and "looks like a key or token" in said and TOKEN not in said
+    for turn in (2, 3):
+        code, said = ann("again", handoff_id, "--note", f"quartz {turn}", say=None)
+        assert code == 0 and "Sent back to them." in said and "waits" not in said, said
+        assert web.record(handoff_id)["turn"] == turn and web.record(handoff_id)["held"] == []
+        assert f"> quartz {turn}" in eve("show", handoff_id, say=None)[1]
+        assert ("quartz" in json.dumps(web.record(handoff_id))) is not sealed
+        assert eve("return", handoff_id, "--changed", "src/add.py", say=None)[0] == 0
+    # A person is still asked, and can say no.
+    assert "Nothing changed." in ann("again", handoff_id, "--note", "no", say="n")[1]
+    # Only the side that sent it, and not after Stop.
+    assert eve("again", handoff_id, "--note", "mine now", say=None)[0] == 1
+    assert ann("again", "ho_other", "--note", "x", say=None)[0] == 1
+    assert ann("stop", handoff_id, "--yes")[0] == 0
+    code, said = ann("again", handoff_id, "--note", "after stop", say=None)
+    assert code == 1 and "Sent back" not in said
+    assert web.record(handoff_id)["turn"] == 3
+
+
+@pytest.mark.parametrize("off", ["hers", "his", "isolated"])
+def test_with_nobody_there_nothing_goes_back_unless_both_run_freely(desks, off):
+    web, ann, eve = desks
+    freely(web)
+    handoff_id = brought_back(web, ann, eve)
+    if off == "isolated":  # her side never runs in a handoff's sandbox
+        web._post(OWNER_EMAIL, f"/handoffs/with/{web.link}", free="on", where="isolated",
+                  reads="1", changes="1", hours="72", open="5")  # fmt: skip
+    else:
+        web.pairing(OWNER_EMAIL if off == "hers" else EVE)
+    code, said = ann("again", handoff_id, "--note", "Shorter", say=None)
+    assert code == 1 and "needs a person" in said, said
+    record = web.record(handoff_id)
+    assert (record["turn"], record["held"]) == (1, [])
+
+
+def test_run_freely_that_ends_on_the_way_makes_it_wait(desks):
+    web, ann, eve = desks
+    freely(web)
+    handoff_id = brought_back(web, ann, eve)
+
+    def ends(action, body, answer):
+        if action == "show":
+            web.between = lambda action, body, answer: answer
+            web.pairing(EVE)
+        return answer
+
+    web.between = ends
+    code, said = ann("again", handoff_id, "--note", "Shorter", say=None)
+    assert code == 0 and "It waits for your OK" in said and "Sent back" not in said, said
+    assert web.record(handoff_id)["turn"] == 1
+
+
 @pytest.mark.parametrize("sealed", [True, False])
 def test_their_words_never_pass_for_botrbacs(desks, sealed):
     """On whichever line they stand, and in each command that prints them."""
@@ -1712,7 +1781,7 @@ def seen_by_an_agent(mine: list[str], theirs: list[str]) -> None:
         "botrbac handoff accept ho_theirs", "botrbac handoff accept", "botrbac handoff accept $ID",
         "botrbac handoff accept --into ho_mine ho_theirs", "botrbac handoff keys accept t_1",
         "botrbac handoff keys allow t_1", "botrbac handoff keys 'allow' t_1",
-        "botrbac handoff stop ho_1", "botrbac handoff again ho_1 --note x",
+        "botrbac handoff stop ho_1", "botrbac handoff decline ho_1",
     ],
 )  # fmt: skip
 def test_the_hook_keeps_these_for_the_person(command, tmp_path, monkeypatch):
@@ -1791,6 +1860,68 @@ def test_the_hook_lets_a_variable_stand_for_text(command, tmp_path, monkeypatch)
 def test_a_variable_that_the_outer_shell_fills_in_is_not_in_quotes():
     assert protect._unreadable('bash -c "botrbac handoff return x --note $X"')
     assert not protect._unreadable("bash -c 'botrbac handoff return x --note \"$X\"'")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "botrbac handoff again ho_1 --note x", "botrbac handoff again ho_1 --note 'a; b | c & d'",
+        'botrbac handoff again ho_1 --note "Say \\"why\\", please"',
+        "botrbac handoff again ho_1 --note=x",
+        """botrbac handoff again ho_1 --note 'two\nlines, and not --yes or handoff apply'""",
+        'botrbac handoff again ho_1 --note "$TEXT"',
+        'botrbac  handoff again ho_1 --note "${T} ok"\n',
+    ],
+)  # fmt: skip
+def test_the_hook_lets_an_agent_send_work_back_with_a_note(command, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
+    assert protect.refusal("Bash", {"command": command}, str(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "botrbac handoff again", "botrbac handoff again ho_1", "botrbac handoff again --note x",
+        "botrbac handoff again ho_1 --note", "botrbac handoff again ho_1 --note x --yes",
+        "botrbac handoff again ho_1 --yes --note x", "botrbac handoff again --yes ho_1 --note x",
+        "botrbac handoff again ho_1 --note x --ye", "botrbac handoff again ho_1 '--yes' --note x",
+        "botrbac handoff again ho_1 --note x ho_2", "botrbac handoff again ho_1 ho_2 --note x",
+        "botrbac handoff again ho_1 --note x --note y", "botrbac handoff again ho_1 --note x y",
+        "botrbac handoff again ho_1 --note --yes", "botrbac handoff again ho_1 --note 'x'--yes",
+        "botrbac handoff again --note x ho_1", "botrbac handoff again ho_1 --help",
+        "botrbac handoff again -y --note x", "botrbac handoff again ho_1 --note $X",
+        "botrbac handoff again $ID --note x", 'botrbac handoff again "$ID" --note x',
+        "botrbac handoff again ho_* --note x", "botrbac handoff 'again' ho_1 --note x",
+        "botrbac handoff ag''ain ho_1 --note x", "botrbac --home /x handoff again ho_1 --note x",
+        "/x/botrbac handoff again ho_1 --note x", "A=b botrbac handoff again ho_1 --note x",
+        "python -m botrbac_cli handoff again ho_1 --note x",
+        "cd x && botrbac handoff again ho_1 --note x",
+        "yes | botrbac handoff again ho_1 --note x", "botrbac handoff again ho_1 --note x < y",
+        "botrbac handoff again ho_1 --note x; botrbac handoff apply ho_1",
+        "botrbac handoff again ho_1 --note x\nbotrbac handoff apply ho_1",
+        "botrbac handoff again ho_1 --note x &", "botrbac handoff again ho_1\n--note x",
+        'botrbac handoff again ho_1 --note "$(botrbac handoff apply ho_1)"',
+        'botrbac handoff again ho_1 --note "`cat x`"',
+        'botrbac handoff again ho_1 --note "${A:-$(x)}"',
+        "script -c 'botrbac handoff again ho_1 --note x'",
+        "botrbac handoff again ho_1 --note x # y",
+        "bash -c 'botrbac handoff again ho_1 --note x'",
+        "botrbac handoff again ho_1 --note x --send",
+        "botrbac handoff again ho_1 --note 'a' 'b'", "botrbac handoff again ho_1 --note 'a",
+        "botrbac handoff again ho_1 --note x\\\n--yes", "botrbac handoff again ho_1 --note $'a'",
+        "botrbac handoff create --to a@b.c --yes --note 'botrbac handoff again ho_1 --note x'",
+    ],
+)  # fmt: skip
+def test_the_hook_lets_no_other_way_to_send_work_back_through(command, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
+    assert protect.refusal("Bash", {"command": command}, str(tmp_path))
+
+
+def test_a_second_command_beside_it_is_still_read(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
+    good, bad = "botrbac handoff again ho_1 --note x", "botrbac handoff apply ho_1"
+    for given in ({"command": good, "then": bad}, {"command": [good, bad]}):
+        assert protect.refusal("Bash", given, str(tmp_path)), given
 
 
 @pytest.mark.parametrize("short", ["--ye", "--allow-s", "--allow-f", "--include", "--au"])

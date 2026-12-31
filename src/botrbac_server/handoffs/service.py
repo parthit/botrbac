@@ -1503,11 +1503,11 @@ class Handoffs:
         return said
 
     def _send_back(self, handoff_id: str, text: str, who: str, name: str) -> Record:
-        now, n = self._now(), 0
+        now, n, stuck = self._now(), 0, False
         old: set[str] = set()
 
         def edit(found: Record) -> None:
-            nonlocal n, old
+            nonlocal n, old, stuck
             old = {p for p in found["pieces"] if not p.startswith("1.out.")}
             if found["state"] == RETURNED and now >= found["ends_at"]:
                 raise HandoffError(
@@ -1520,6 +1520,13 @@ class Handoffs:
                 raise HandoffError(
                     "permission_denied", "It no longer runs freely: your human decides that."
                 )
+            if agent:
+                self._must_run(found, "from", returned=True, counted=True)
+                stuck = found["state"] == RETURNED and talk.went_round(found, text)
+                if stuck:
+                    found["paused"] = "loop"
+                    note(found, "paused", SERVER, now, "loop")
+                    return
             if found["state"] == RETURNED and once and not agent and self.mode(found) != "free":
                 raise HandoffError(
                     "invalid_state",
@@ -1539,6 +1546,9 @@ class Handoffs:
             n = found["said"]
 
         record = self.book.change(handoff_id, edit)
+        if stuck:
+            self._paused(record)
+            raise self._waits(record)
         for place in old:
             self.drop_part(handoff_id, place)
         self.talks.add(handoff_id, n, "from", name, "again", text, now)

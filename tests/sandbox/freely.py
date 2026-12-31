@@ -5,8 +5,10 @@ agent is a stand-in script, no model. The person who receives the work types `ac
 nobody presses or types anything, but where a line below says so. Called by run.py.
 """
 
+import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -133,6 +135,21 @@ def talk(hers: Computer, handoff: str, part: str) -> bool:
     )
 
 
+def by_agent(hers: Computer, *args: str) -> str:
+    """The command as an agent on her computer runs it: her hook is asked first, and nobody is at
+    the keyboard. The last line it printed, or the hook's refusal."""
+    call = {"tool_name": "Bash", "tool_input": {"command": shlex.join(["botrbac", *args])},
+            "hook_event_name": "PreToolUse", "cwd": str(hers.folder)}  # fmt: skip
+    asked = hers.run("check", "--agent", "claude-code", typed=json.dumps(call), code=None)
+    print(f"  Ann's agent: {call['tool_input']['command']}")
+    if hers.ended or '"deny"' in asked:
+        print(f"    her hook: {asked.strip()}")
+        return asked
+    said = hers.run(*args, code=None).strip().splitlines()[-1]
+    print(f"    her hook lets it through. {said} (exit {hers.ended})")
+    return said
+
+
 def heard(hers: Computer, handoff: str, words: str) -> bool:
     for _ in range(180):
         if words in hers.run("handoff", "messages", handoff):
@@ -248,22 +265,22 @@ def there_and_back(check: Callable[..., None], pair: Pair) -> None:
     (place / "part.txt").write_text("work\n")
     run = pair.run(one)
     came = talk(hers, one, "work") and heard(hers, one, "returned the work")
-    # Ann types this: her hook lets no agent send work back.
-    again = hers.run("handoff", "again", one, "--note", "Shorter, please", "--yes")
+    again = by_agent(hers, "handoff", "again", one, "--note", "Shorter, please")
     came = came and heard(hers, one, "> work: like a + b?")
     said = run.end()
     check(
-        "freely: again in the sandbox: talk, result, Ann sends it back, second result, with no tap",
+        "freely: again: talk, result, Ann's agent sends it back, second result, with no tap",
         came and len(re.findall(r"AGENT returns .*: Sent back\. \(exit 0\)", said)) == 2
-        and "OK" not in again and "State: returned" in hers.run("handoff", "show", one),
+        and again == "Sent back to them." and "State: returned" in hers.run("handoff", "show", one),
         (said, again),
     )  # fmt: skip
     print(run.lines())
     before = (pair.project / "add.py").read_text()
+    refused = by_agent(hers, "handoff", "apply", one)
     said = hers.ask("handoff", "apply", one, answers="y", cwd=pair.project)
     check(
         "freely: only `apply`, typed by the sender, puts it in their folder, and it matches",
-        "a - b" in before and "\nMatches\n" in said
+        "is for the person" in refused and "a - b" in before and "\nMatches\n" in said
         and (pair.project / "add.py").read_text() == "def add(a, b):\n    return a + b\n",
         said,
     )  # fmt: skip

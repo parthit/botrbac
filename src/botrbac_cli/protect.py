@@ -297,6 +297,14 @@ _HANDOFF_PERSON = re.compile(
     r"\A(?:apply|stop|decline|again)\b"
     r"|--(?:yes|allow-secret|allow-file|include-prompts|auto)\b"
 )
+# The one form of `again` that an agent may type, as the whole command line: the id and a note,
+# in quotes or one plain word. In double quotes a variable is fine, a command is not. The website
+# lets it through only while the two people run freely.
+_HANDOFF_AGAIN = re.compile(
+    r"""\s*botrbac[ \t]+handoff[ \t]+again[ \t]+[a-z0-9][\w-]*[ \t]+--note(?:=|[ \t]+)(?:"""
+    r"""\w[\w.,-]*|'[^']*'|"(?:[^"\\$`]|\\.|\$\w+|\$\{\w+\})*")\s*""",
+    re.ASCII | re.DOTALL | re.IGNORECASE,
+)
 _HANDOFF_ACCEPT = re.compile(r"\Aaccept\b(?:[\s'\",\\]+([A-Za-z0-9_-]+))?")
 
 
@@ -316,6 +324,13 @@ def _handoff_refusal(text: str) -> str | None:
             continue
         said = match[1]
         person = _HANDOFF_PERSON.search(said)
+        if person and person[0] == "again":
+            return (
+                "an agent sends work back only as botrbac handoff again ID --note 'TEXT', with the "
+                "id written out, no other option and nothing else in the command. It goes only "
+                "while both people run it freely. Otherwise the person sends it back, in their "
+                "own terminal or on the website"
+            )
         if person:
             return (
                 f"botrbac handoff with {person[0]} is for the person: they look at what leaves "
@@ -334,6 +349,18 @@ def _handoff_refusal(text: str) -> str | None:
                     "accept. Otherwise the person accepts it, in their own terminal"
                 )
     return None
+
+
+def _without_again(raw: list[str], lines: list[str], texts: list[str]) -> list[str]:
+    """`texts` (of `raw` and `lines`) without a whole command that only sends work back: what is
+    in its note is text."""
+    if not any(_HANDOFF_AGAIN.fullmatch(text) for text in (*raw, *lines)):
+        return texts
+    rest = [text for text in raw if not _HANDOFF_AGAIN.fullmatch(text)]
+    for line in lines:
+        if not _HANDOFF_AGAIN.fullmatch(line):
+            rest += _readings(line)
+    return _normalised(list(dict.fromkeys(rest)))
 
 
 _REMOVE_COMMANDS = frozenset({"rm", "rmdir", "mv", "unlink", "shred", "trash", "trash-put"})
@@ -2526,7 +2553,7 @@ def refusal(
                 f"it looks like {what}. That can change botrbac's own login or "
                 "program, so only the person can do it, in their own terminal"
             )
-        for text in texts:
+        for text in _without_again(raw, lines, texts):
             if why := _handoff_refusal(text):
                 return why
         read = [text for t in lines for text in (_commands_only(t), _without_heredocs(t))]
