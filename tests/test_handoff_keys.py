@@ -12,7 +12,7 @@ from botrbac_cli import identity, protect, state
 from botrbac_cli import main as cli
 from botrbac_cli.api import Api, ApiError
 from botrbac_cli.handoffs import keys, known, seal, words
-from botrbac_cli.handoffs.seal import OUT, Place, SealError
+from botrbac_cli.handoffs.seal import OUT, Computer, Own, Place, SealError
 from botrbac_cli.main import main
 from botrbac_server.account_data import account_data
 from botrbac_server.server import build_app
@@ -56,6 +56,15 @@ def held(b):  # noqa: F811
         made.append(terminals.approve(email, started["user_code"], "read-only", "pc"))
         assert terminals.register_key(made[-1].id, new_sign())
     return SealingKeys(store, terminals), made[0], made[1], Spaced()
+
+
+EVIL = "t_" + "e" * 16
+
+
+def stranger(email: str, computer_id: str) -> Own:
+    sealing, signing = seal.X25519PrivateKey.generate(), seal.Ed25519PrivateKey.generate()
+    text = identity.public_text
+    return Own(Computer(email, computer_id, text(sealing), text(signing)), sealing, signing)
 
 
 def new_seal() -> str:
@@ -435,6 +444,26 @@ def test_a_second_computer_and_a_removed_one(site, laptop, monkeypatch, capsys):
     assert main(["handoff", "keys", "accept", one.id]) == 1
     assert main(["handoff", "keys", "show", "nobody"]) == 1
     assert main(["handoff", "keys", "show"]) == 1
+
+
+@pytest.mark.parametrize("was_compared", [True, False])
+def test_a_known_computer_with_another_key_and_another_address_stops(
+    was_compared, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "home"))
+    me, laptop_ = stranger(OWNER_EMAIL, "t_" + "1" * 16), stranger(OWNER_EMAIL, "t_" + "2" * 16)
+    known.check(me.computer, laptop_.computer)
+    if was_compared:
+        known.accept(me.computer, laptop_.computer)
+    swapped = stranger("nobody@example.com", laptop_.computer.id)
+    with pytest.raises(known.KeyStopped):
+        known.check(me.computer, swapped.computer)
+    # Its old key under another address is no better. A person who compared the words ends it.
+    moved = dataclasses.replace(laptop_.computer, email="nobody@example.com")
+    with pytest.raises(known.KeyStopped, match="now says it is nobody@example.com's"):
+        known.check(me.computer, moved)
+    known.accept(me.computer, moved)
+    assert known.remembered() == [(moved, True)] and known.check(me.computer, moved)
 
 
 def test_a_website_that_answers_with_something_else_is_not_believed(laptop, monkeypatch, capsys):

@@ -5,6 +5,7 @@ the person is told: until the words (words.py) were compared, `check` answers Fa
 command says so. From then on this computer remembers the key itself:
 
 - the same person and computer with another key: `KeyStopped`, with the old and new words;
+- a computer already met, now said to be another person's: `KeyStopped`, whatever its key;
 - another computer of a person already met: `KeyStopped` too. Otherwise a website that wants
   in the middle would not swap the key, it would invent a second laptop.
 
@@ -12,7 +13,9 @@ command says so. From then on this computer remembers the key itself:
 accept`). A check that stops writes nothing.
 
 `open_next` opens a box and remembers that it did: each box of a handoff opens once, in order,
-so one that comes twice, late, or after a missing one is refused.
+so one that comes twice, late, or after a missing one is refused. The talk of a handoff (`talk`)
+is counted apart from its work. One may be missing before a message, which the caller says; twice
+or late is refused there too.
 
 Both files are in botrbac's own folder, which agents may not write to (protect.py). A damaged
 one stops everything here: read as empty, it would forget what was compared.
@@ -37,9 +40,15 @@ class KeyStopped(Exception):
         self.them = them
         self.before = before
         self.changed = before.id == them.id
+        moved = self.changed and before.email != them.email
         self.old_words = words(own, before)
         self.new_words = words(own, them)
-        if self.changed:
+        if moved:
+            what = (
+                f"The computer {them.id} was {before.email}'s, and the website now says it is "
+                f"{them.email}'s. A computer keeps its owner, so someone may be in between."
+            )
+        elif self.changed:
             what = (
                 f"The key of {them.email}'s computer {them.id} has changed. A computer keeps its "
                 "key, so someone may be in between."
@@ -104,7 +113,8 @@ def check(own: Computer, them: Computer) -> bool:
 
     def look(rows: dict[str, Any]) -> None:
         met = [(_computer(name, row), row["compared"]) for name, row in rows.items()]
-        theirs = {c: compared for c, compared in met if c.email == them.email}
+        # The same person, or the same computer: either way it has to be exactly one met before.
+        theirs = {c: yes for c, yes in met if c.email == them.email or c.id == them.id}
         if theirs and them not in theirs:
             same = [c for c in theirs if c.id == them.id]
             raise KeyStopped(own, them, (same or list(theirs))[0])
@@ -126,7 +136,14 @@ def accept(own: Computer, them: Computer) -> None:
     if own.id == them.id:
         raise SealError("this is this computer's own key")
     state.require_intact(KEYS_FILE)
-    _save(them, compared=True)
+
+    def forget(rows: dict[str, Any]) -> None:
+        """What was said of this computer before, under whichever address."""
+        for name in [n for n in rows if n.endswith(f" {them.id}")]:
+            del rows[name]
+        _save(them, compared=True)  # part of this same update
+
+    state.update_json(KEYS_FILE, forget)
 
 
 def open_next(
@@ -135,6 +152,7 @@ def open_next(
     own: Own,
     sender: Computer,
     keep: Callable[[bytes], None] | None = None,
+    talk: bool = False,
 ) -> bytes:
     """`open_sealed`, once: `place` must be the next box of its handoff, turn and direction,
     and a turn that is over does not come back. `keep` stores what was in it; only when that
@@ -145,19 +163,21 @@ def open_next(
 
     def once(rows: dict[str, Any]) -> None:
         row = rows.setdefault(place.handoff_id, {})
-        last = row.get(place.direction, [0, 0]) if isinstance(row, dict) else None
+        count = f"talk-{place.direction}" if talk else place.direction
+        last = row.get(count, [0, 0]) if isinstance(row, dict) else None
         if not isinstance(last, list) or [type(n) for n in last] != [int, int]:
             raise state.Damaged(OPENED_FILE, "it is not as botrbac wrote it")
         turn, seq = last
         expected = seq + 1 if place.turn == turn else 1
-        if place.turn < turn or place.seq != expected:
+        late = place.seq < expected if talk else place.seq != expected
+        if place.turn < turn or late:
             raise Replayed(
                 "this part of the handoff was opened before, or one before it is missing"
             )
         out.append(open_sealed(box, place, own, sender))
         if keep is not None:
             keep(out[0])
-        row[place.direction] = [place.turn, place.seq]
+        row[count] = [place.turn, place.seq]
 
     state.require_intact(OPENED_FILE)
     state.update_json(OPENED_FILE, once)

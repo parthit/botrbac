@@ -15,7 +15,7 @@ import secrets
 from collections.abc import Callable
 from typing import Any
 
-from botrbac_cli.handoffs.report import Report
+from botrbac_cli.handoffs.report import ELSEWHERE, Report
 from botrbac_cli.handoffs.report import text as report_text
 
 from ..bridge.common import MailboxError, _iso, one_line
@@ -295,7 +295,8 @@ def _limit(record: Record) -> Limit:
 
 def _said(report: dict[str, Any]) -> dict[str, Any]:
     """A check for an assistant. It repeats names that the other side typed."""
-    lines = report_text(Report.from_dict(report))
+    sealed = "differences" not in report
+    lines = ELSEWHERE if sealed else report_text(Report.from_dict(report))
     return {"answer": report["answer"], "report": wrap(lines, HANDOFF_START, HANDOFF_END)}
 
 
@@ -338,6 +339,7 @@ def view(
         "turn": record["turn"],
         "mode": mode,
         "kind": record["kind"],
+        "sealed": sealed,
         "protection": protection(record),
         "title": title,
         "brief": words(record["brief"], "from"),
@@ -400,7 +402,9 @@ def view(
         out["result_waits"] = True
     if record["again"]:
         out["sent_back"] = [
-            {"at": _iso(row["at"]), "note": words(row["note"], "from")} for row in record["again"]
+            {"at": _iso(row["at"])}
+            | ({"box": row["note"]} if sealed else {"note": words(row["note"], "from")})
+            for row in record["again"]
         ]
     proof = {k: v for k, v in record["proof"].items() if v is not None}
     if proof and (side == "from" or "accept" in proof):

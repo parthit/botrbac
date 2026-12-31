@@ -7,7 +7,8 @@ import json
 import pytest
 
 from botrbac_cli.handoffs import bundle, seal
-from botrbac_cli.handoffs.report import Report
+from botrbac_cli.handoffs.report import Difference, Report
+from botrbac_server.handoffs.code import SEALED_FIELDS
 from botrbac_server.handoffs.records import MAX_TITLE, HandoffError
 from botrbac_server.humanize import describe
 from botrbac_server.terminal.handoffs import ACTIONS
@@ -544,6 +545,110 @@ def test_what_is_sealed_is_not_said_outside(w) -> None:
     handoff_id = w.laptop.ask("create", **body)["id"]
     part = {"id": handoff_id, "turn": 1, "direction": "out", "seq": 1}
     assert w.laptop.no("part", **part, data="in the open") == "invalid_input"
+
+
+NAMED = "quartz/plan.py"
+
+
+def _everything_kept(w) -> str:
+    """The record and all said about it, opened, and what each person's Activity says."""
+    kept = [w.book.book.of(who) for who in (OWNER_EMAIL, EVE)]
+    talk = [w.book.talks.shown(one["id"], side, after=0) for one in kept[0]
+            for side in ("from", "to")]  # fmt: skip
+    return json.dumps([kept, talk, w.rows(OWNER_EMAIL), w.rows(EVE)], default=str)
+
+
+def _sealed_and_back(w) -> str:
+    handoff_id, _ = _sealed(w, w.laptop, w.desk, "desk")
+    w.desk.ask("accept", id=handoff_id, turn=1)
+    box = seal.PREFIX + "QUJD"
+    w.desk.ask("part", id=handoff_id, turn=1, direction="back", seq=1, data=box)
+    w.desk.ask("return", id=handoff_id, turn=1, parts=1, size=len(box))
+    return handoff_id
+
+
+@pytest.mark.parametrize("answer", ["matches", "differs", "unknown"])
+def test_the_check_of_a_sealed_one_is_only_its_answer(w, answer, caplog, capsys) -> None:
+    """Also when a command line from before sends the whole report, which names files."""
+    handoff_id = _sealed_and_back(w)
+    report = Report.of(
+        [Difference("changed_not_claimed", NAMED, NAMED, NAMED)] if answer == "differs" else [],
+        [f"{NAMED}: not looked at."] if answer == "unknown" else [],
+    )
+    closed = w.laptop.ask("close", id=handoff_id, proof=report.as_dict() | {"note": NAMED})
+    assert closed["proof"] == {"return": {"answer": answer}}
+    page = w.ada.page.get(f"/handoffs/{handoff_id}").text
+    title = {"matches": "Matches", "differs": "Doesn’t match", "unknown": "Couldn’t check"}
+    assert title[answer] in page and "The details are on your computer." in page
+    for text in (_everything_kept(w), page, caplog.text, "".join(capsys.readouterr())):
+        assert "quartz" not in text
+
+
+@pytest.mark.parametrize(
+    "proof", [{"answer": "matches", "differences": [{"kind": "gone", "item": NAMED}]},
+              {"answer": NAMED}, {"answer": ["matches"]}, {}, {"x": NAMED}],
+)  # fmt: skip
+def test_an_odd_check_of_a_sealed_one_never_matches(w, proof) -> None:
+    handoff_id = _sealed_and_back(w)
+    closed = w.laptop.ask("close", id=handoff_id, proof=proof)
+    assert closed.get("proof", {}).get("return", {"answer": "unknown"})["answer"] != "matches"
+    assert "quartz" not in _everything_kept(w)
+
+
+def test_every_route_has_its_own_list_for_a_sealed_one(w) -> None:
+    """A new route or field takes nothing for a sealed one before someone lists it."""
+    inside = ("title", "brief", "files", "base", "summary", "claimed", "tests", "patch_sha256",
+              "note", "text")  # fmt: skip
+    assert set(SEALED_FIELDS) == set(ACTIONS)
+    for action, fields in SEALED_FIELDS.items():
+        assert fields <= ACTIONS[action][0] and not set(inside) & fields, action
+    handoff_id = _sealed_and_back(w)
+    for action in sorted(ACTIONS):
+        about = {"sealed": True} if action == "create" else {"id": handoff_id}
+        if action == "list":
+            about = {}
+        for name in inside:
+            r = w.laptop.send(action, **about, **{name: NAMED})
+            assert (r.status_code, r.json()["error"]) == (400, "invalid_input"), (action, name)
+            assert "quartz" not in r.text
+    assert "quartz" not in _everything_kept(w)
+
+
+def test_a_note_back_for_a_sealed_one_is_sealed(w) -> None:
+    handoff_id = _sealed_and_back(w)
+    ask = {"id": handoff_id}
+    for box in (NAMED, seal.PREFIX + NAMED + " it", seal.PREFIX, "", None, 5):
+        assert w.laptop.no("again", **ask, box=box) == "invalid_input"
+    assert w.no(OWNER_EMAIL, "send_back", handoff_id, NAMED) == "invalid_input"
+    page = w.ada.page.get(f"/handoffs/{handoff_id}").text
+    assert "What should change?" not in page and f"botrbac handoff again {handoff_id}" in page
+    box = seal.PREFIX + "REVG"
+    assert w.laptop.ask("again", **ask, box=box)["turn"] == 2
+    ((note),) = w.desk.ask("show", **ask)["sent_back"]
+    assert note["box"] == box and "note" not in note
+    page = w.ada.page.get(f"/handoffs/{handoff_id}").text
+    assert box not in page and "Only the two computers can read this." in page
+    # And one that is not sealed takes no box.
+    plain = w.laptop.create("desk")
+    w.desk.ask("accept", id=plain, turn=1)
+    w.desk.give(plain)
+    assert w.laptop.no("again", id=plain, box=box) == "invalid_input"
+
+
+def test_to_another_person_a_sealed_note_waits(w) -> None:
+    handoff_id, _ = _sealed(w, w.laptop, w.eves, EVE)
+    _send(w, handoff_id)
+    w.eves.ask("accept", id=handoff_id, turn=1)
+    box = seal.PREFIX + "QUJD"
+    w.eves.ask("part", id=handoff_id, turn=1, direction="back", seq=1, data=box)
+    w.eves.ask("return", id=handoff_id, turn=1, parts=1, size=len(box))
+    w.by(EVE, "release_result", handoff_id)
+    assert w.laptop.ask("again", id=handoff_id, box=box)["approve_url"]
+    page = w.ada.page.get(f"/handoffs/{handoff_id}").text
+    assert box not in page and "Only the two computers can read this." in page
+    (held,) = w.by(OWNER_EMAIL, "view", handoff_id)["held"]
+    w.by(OWNER_EMAIL, "send_held", handoff_id, held["id"])
+    assert w.eves.ask("show", id=handoff_id)["sent_back"][0]["box"] == box
 
 
 def test_keys_are_for_the_two_ends_of_a_live_handoff(w) -> None:
