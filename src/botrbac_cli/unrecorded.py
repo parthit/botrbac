@@ -19,7 +19,7 @@ from . import protect, sealing, shellcmd
 
 ACTIONS = ("create", "accept", "return", "apply", "again", "message", "messages", "list", "show",
            "stop", "decline", "keys")  # fmt: skip
-# `handoff` as a word of its own: not `docs/handoff.md`.
+# `handoff` as a word of its own, not part of a path.
 _NAME = re.compile(r"\bbotrbac(?:_cli)?\b")
 _HANDOFF = re.compile(r"(?<![\w./-])handoff(?![\w./-])[\W_]*(\w*)")
 _PROGRAM = re.compile(r"(?:.*[/\\])?botrbac(?:\.exe)?", re.IGNORECASE | re.DOTALL)
