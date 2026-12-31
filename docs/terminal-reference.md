@@ -4,7 +4,8 @@ The detail behind [terminal.md](terminal.md): how commands and edits are checked
 happens offline, and the limits.
 
 On this page: [Which version gets installed](#which-version-gets-installed) · [Hooks](#an-agents-own-tools-hooks) ·
-[Shell commands](#shell-commands-cmdprogram) · [Browser extensions](#browser-extensions-sitehost) · [Offline](#offline) ·
+[Shell commands](#shell-commands-cmdprogram) · [Events](#events-eventservername) ·
+[Browser extensions](#browser-extensions-sitehost) · [Offline](#offline) ·
 [What it can and cannot guarantee](#what-it-can-and-cannot-guarantee) · [Record commands](#record-commands) ·
 [Server side](#server-side)
 
@@ -374,6 +375,51 @@ a device in a file's place, the gateway's tools are refused and the refusal name
 
 A server the agent gets from somewhere those files do not show
 (a plugin, a command-line flag) is only held to the list of tools.
+
+## Events: `event/<server>/<name>`
+
+Some MCP servers send events by themselves, such as "a task is ready" (MCP's Events extension). `botrbac gateway`
+passes on the ones the role allows. An event appears to the agent as `<server>__<event>`.
+
+| Pattern | Meaning |
+| --- | --- |
+| `event/croncierge/tasks` | One event of one server |
+| `event/croncierge/*`, `event/croncierge/ta*` | All of them, or those whose name starts with `ta` |
+| `event/*/tasks` | That event from any server |
+| `*` | Every tool and every event |
+
+Tool patterns never allow an event: not `croncierge/*`, not `*/*`, not `*/read*`. So **Look only** has none. Event
+patterns never allow a tool. An event the role does not list is hidden, refused and logged like a tool, with the same
+"To allow it" link. `--role`, a revoked session and the days offline count for events as they do for tools. A botrbac
+from before events ignores `event/` patterns. A server cannot be called `event`; one in `config.json` with that name
+is used as `event-upstream`.
+
+- The role is read again for each event, and at least every 30 seconds on a quiet stream. Once the role no longer
+  allows the event, nothing more is passed on and the stream ends.
+- The agent needs a client with MCP protocol 2026-07-28 and this extension. Others work as before, without events.
+  Servers are asked in the protocol they speak. Polling and streaming work; webhooks do not pass the gateway.
+- A cursor works only for the server, event and arguments it came with. After `botrbac logout` or a new login, old
+  cursors are refused; leave the cursor out to start from now.
+- An event that was not asked for, is malformed or is larger than 256 KB is dropped.
+- Activity gets a row when a stream starts, for each event passed on, for each poll that brought any, and for each
+  refusal: the event's name, never what it says. What an event says comes from the server, not from you: agents should
+  read it as they read a tool's result.
+
+`botrbac listen` prints events in a terminal, under the same rules. `--server` and `--event` narrow it. An event that
+needs arguments takes them from `--arguments`, with one `--event`.
+
+### Sender names
+
+Some servers let an agent type its own name. In such a server's entry in `config.json`, `sender_fields` lists those
+arguments, and the gateway writes the agent's and computer's real name over them, on tools and events:
+
+```json
+{"servers": {"croncierge": {"url": "http://127.0.0.1:8765/mcp", "sender_fields": ["from", "agent", "unread_by"]}}}
+```
+
+`all: true` is refused where one of these arguments applies, and so is a name that only looks like one (`From`,
+`from_`). Only arguments at the top level are covered. The agent's part of the name is `--agent`, or what the client
+calls itself. A server with unusable `sender_fields` is not started. [Croncierge](croncierge.md) has a template.
 
 ## Browser extensions: `site/<host>`
 

@@ -72,6 +72,9 @@ def agent_name(agent: Any) -> str:
 
 
 def _tool_parts(tool: str) -> tuple[str, str]:
+    if patterns.is_event_id(tool):
+        server, name = tool.rsplit("/", 1)
+        return server, name
     server, _, name = tool.partition("/")
     return server, name or tool
 
@@ -100,6 +103,9 @@ def action(row: Mapping[str, Any]) -> dict[str, Any]:
     data = _input(row)
     path = _path(data)
     file_name = posixpath.basename(path) if path else ""
+    if patterns.is_event_id(tool):
+        sentence = f"Got {name} events from {server.partition('/')[2]}"
+        return {"sentence": sentence, "shown": None, "kind": "mcp"}
     if server == "cmd":
         return {"sentence": f"Ran {name}", "shown": None, "kind": "shell"}
     if server == "tab-guard":
@@ -170,6 +176,7 @@ _TRIED = {
     "Started": "start",
     "Updated": "update",
     "Used": "use",
+    "Got": "get",
 }
 
 
@@ -398,6 +405,12 @@ def box_problem(form: Any, part: str) -> str | None:
     return None
 
 
+def _group_title(server: str) -> str:
+    if server.startswith("event/"):
+        return f"Events from {server.partition('/')[2]}"
+    return f"{agent_name(server)}'s own tools" if server in AGENTS else server
+
+
 def role_editor(
     seen: Mapping[str, Iterable[str]],
     ticked: Iterable[str],
@@ -440,7 +453,7 @@ def role_editor(
         groups.append(
             {
                 "server": server,
-                "title": f"{agent_name(server)}'s own tools" if server in AGENTS else server,
+                "title": _group_title(server),
                 "all": f"{server}/*",
                 "all_checked": f"{server}/*" in chosen,
                 "tools": tools,
@@ -470,12 +483,12 @@ def role_editor(
     }
 
 
-def role_summary(patterns: Iterable[str]) -> list[str]:
+def role_summary(chosen: Iterable[str]) -> list[str]:
     """A custom role's patterns as short plain lines, for the Roles page."""
     shell: list[str] = []
     lines: list[str] = []
     sites: dict[str, list[str]] = {"site": [], "site-off": [], "site-read": []}
-    for p in patterns:
+    for p in chosen:
         server, _, name = p.partition("/")
         if p == "*":
             lines.append("Everything")
@@ -483,6 +496,15 @@ def role_summary(patterns: Iterable[str]) -> list[str]:
             sites[server].append("every site" if name == "*" else name)
         elif server == "cmd":
             shell.append(name)
+        elif server == patterns.EVENT_SERVER:
+            source, _, event = name.partition("/")
+            sender = "any server" if source == "*" else source
+            if event == "*":
+                lines.append(f"Every event from {sender}")
+            elif event.endswith("*"):
+                lines.append(f"Events from {sender} starting with “{event.rstrip('*')}”")
+            else:
+                lines.append(f"Events from {sender}: {event}")
         elif name == "*":
             who = agent_name(server) if server in AGENTS else f"the {server} server"
             lines.append(f"All of {who}'s tools" if server in AGENTS else f"Every tool on {who}")

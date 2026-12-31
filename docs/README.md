@@ -38,6 +38,7 @@ Open the page for your task; each can be followed on its own.
 | [terminal.md](terminal.md) | The `botrbac` command: roles for coding agents on your computer |
 | [terminal-agent-setup.md](terminal-agent-setup.md) | The steps a coding agent follows to set Terminal up for you |
 | [terminal-reference.md](terminal-reference.md) | How commands and edits are checked, offline use, and the limits |
+| [croncierge.md](croncierge.md) | Croncierge behind the gateway: tasks, messages and events held to roles |
 | [tab-guard.md](tab-guard.md) | Tab Guard, the Chrome extension for assistants in the browser |
 | [agent-identity.md](agent-identity.md) | Agents that connect with their own signed grants |
 | [sandbox-vm.md](sandbox-vm.md) | The sandbox VM prototype |
