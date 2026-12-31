@@ -919,6 +919,26 @@ def test_applied_though_the_website_deleted_it_in_between(desks, project):  # no
     assert (project / "src" / "add.py").read_text() == FINISHED
 
 
+def test_show_and_list_say_why_run_freely_waits(desks):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    waits = "Waits for you: it does not run isolated."
+    for note in (waits, ""):
+        free = {"free": {"you": True, "them": True, "on": False, "where": "isolated", "note": note}}
+
+        def says(action, body, answer, free=free):
+            if action == "show":
+                return answer | free
+            if action == "list":
+                return answer | {"handoffs": [row | free for row in answer["handoffs"]]}
+            return answer
+
+        web.between = says
+        for command in (("show", handoff_id), ("list",)):
+            code, said = eve(*command)
+            assert code == 0 and (waits in said) is bool(note), said
+
+
 def test_too_late_is_said_plainly(desks, project):  # noqa: F811
     web, ann, eve = desks
     handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)

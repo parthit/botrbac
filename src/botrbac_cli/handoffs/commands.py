@@ -862,7 +862,15 @@ def cmd_list(args: argparse.Namespace) -> int:
         who = ("to " if mine else "from ") + _name(view, "to" if mine else "from")
         print(f"{brief.one_line(view.get('id'), 64)}  {brief.one_line(view.get('state')):9}  "
               f"{who}\n{brief.theirs(_title(view))}")  # fmt: skip
+        _why_it_waits(view)
     return 0
+
+
+def _why_it_waits(view: dict[str, Any]) -> None:
+    """The website's sentence for when Run freely is on and this side still needs its person."""
+    free = view.get("free")
+    if isinstance(free, dict) and free.get("note"):
+        print(brief.one_line(free["note"], 300))
 
 
 def _title(view: dict[str, Any]) -> str:
@@ -889,9 +897,7 @@ def cmd_show(args: argparse.Namespace) -> int:
         until = brief.one_line(view["apply_until"], 40)
         print(f"Accepted on the website. To put it in your folder, until {until}: "
               f"botrbac handoff apply {args.id}")  # fmt: skip
-    free = view.get("free")
-    if isinstance(free, dict) and free.get("note"):
-        print(brief.one_line(free["note"], 300))
+    _why_it_waits(view)
     _waits(view)
     if view.get("paused"):
         print("Paused.")
