@@ -134,10 +134,12 @@ def test_home_page_links_to_github(c) -> None:
     r = c.get("/")
     assert r.status_code == 200
     repo = 'href="https://github.com/parthit/botrbac"'
-    # Sign in comes first in the hero; "See how it works" (the guide) and the code sit after
-    # it, so a visitor not ready to sign in has somewhere to go besides away.
+    # Sign in comes first in the hero and "See how it works" (the guide) after it; the code is
+    # linked where the page says how to check it, so a visitor not ready to sign in has
+    # somewhere to go besides away.
     hero = r.text.split('<section class="hero">', 1)[1].split("</section>", 1)[0]
-    assert hero.index("Sign in with Google") < hero.index(repo)
+    trust = r.text.split('aria-labelledby="trust-title">', 1)[1].split("</section>", 1)[0]
+    assert repo in trust
     assert hero.index("Sign in with Google") < hero.index('href="/docs/how-it-works"')
     assert 'id="how"' in r.text
     assert f'class="nav-github" {repo}' in r.text
@@ -158,11 +160,12 @@ def test_home_page_calls_to_action_are_tracked(c) -> None:
     for name in (
         "Sign in: hero",
         "See how it works",
-        "GitHub: hero",
+        "GitHub: closing",
         "Sign in: header",
         "Guides: header",
         "FAQ: header",
         "FAQ: closing",
+        "Sign in: closing",
     ):
         assert f'data-track="{name}"' in r.text, name
 

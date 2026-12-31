@@ -148,3 +148,51 @@ def test_live_search_script_keeps_a_plain_fallback() -> None:
     )
     for name in pages:
         assert "data-live-search" in (TEMPLATES / name).read_text(), name
+
+
+def test_home_page_landmarks_sections_and_links_have_names(p2_app) -> None:
+    page = client(p2_app).get("/").text
+    assert page.count("<main") == 1 and '<a class="skip" href="#main">' in page
+    main = page.split("<main", 1)[1].split("</main>", 1)[0]
+    # Every part of the page after the hero is named by its own heading.
+    names = re.findall(r'<section class="band[^>]*aria-labelledby="([^"]+)"', main)
+    assert len(names) == main.count('<section class="band')
+    for name in names:
+        assert re.search(rf'<h2 id="{name}">[^<]+</h2>', main), name
+    # A link's words say where it goes when a screen reader lists links on their own.
+    links = {
+        re.sub(r"<[^>]+>", "", text).strip()
+        for text in re.findall(r"<a [^>]*>(.*?)</a>", main, re.S)
+    }
+    assert "" not in links
+    assert not {text.lower() for text in links} & {"here", "click here", "read more", "learn more"}
+
+
+def _luminance(colour: str) -> float:
+    parts = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    red, green, blue = (p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def _contrast(one: str, two: str) -> float:
+    light, dark = sorted((_luminance(one), _luminance(two)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def test_home_page_colours_are_readable_in_light_and_dark() -> None:
+    """WCAG 2.2 AA asks for 4.5:1 for text and 3:1 for the edge of a control."""
+    css = (TEMPLATES / "app.css").read_text()
+    blocks = re.findall(r"body\.home \{(.*?)\}", css, re.S)
+    assert len(blocks) == 2
+    light = dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", blocks[0]))
+    dark = light | dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", blocks[1]))
+    for mode, c in (("light", light), ("dark", dark)):
+        for ground in ("paper", "card", "wash"):
+            for text in ("ink", "ink2", "ink3", "accent", "ok", "bad"):
+                assert _contrast(c[text], c[ground]) >= 4.5, (mode, text, ground)
+        assert _contrast(c["on-accent"], c["accent"]) >= 4.5, mode
+        for text in ("on-deep", "on-deep2"):
+            assert _contrast(c[text], c["deep"]) >= 4.5, (mode, text)
+        assert _contrast(c["line2"], c["wash"]) >= 3, mode
+    # Yellow is not readable as text on white, so it only ever fills a dot beside a word.
+    assert re.findall(r"([\w-]+): var\(--asked\)", css) == ["background"]

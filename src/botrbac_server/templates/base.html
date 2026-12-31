@@ -49,7 +49,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<meta name="theme-color" content="#f6f2ea">
+<meta name="theme-color" content="{% block theme_color %}#f6f2ea{% endblock %}">
 <meta name="apple-mobile-web-app-title" content="Bot RBAC">
 <link rel="preload" href="/fonts/geist-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/geist-500.woff2" as="font" type="font/woff2" crossorigin>
@@ -57,7 +57,7 @@
 <link rel="stylesheet" href="{{ asset_url('app.css') }}">
 {% if csrf %}<meta name="csrf" content="{{ csrf }}">{% endif %}
 </head>
-<body>
+<body{% block body_attrs %}{% endblock %}>
 {% from "_icons.html" import icon %}
 {% macro current(on) %}{% if on %}class="on" aria-current="page"{% endif %}{% endmacro %}
 <a class="skip" href="#main">Skip to content</a>
@@ -107,6 +107,7 @@
     {% else %}
     <nav class="pub-nav" aria-label="Site">
       <a href="/docs" {{ current((nav or '').startswith('/docs')) }} data-track="Guides: header">Guides</a>
+      {%- block nav_more %}{% endblock %}
       <a href="/faq" {{ current(nav == '/faq') }} data-track="FAQ: header">FAQ</a>
     </nav>
     <a class="nav-github" href="{{ site.repo_url }}" rel="noopener" aria-label="{{ site.repo_title }}" title="{{ site.repo_title }}" data-track="GitHub: header">{% include "_github_icon.html" %}</a>

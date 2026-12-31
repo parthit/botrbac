@@ -209,7 +209,9 @@ function outOfPlace() {
     const style = getComputedStyle(el);
     if (!shown(el) || /flex|grid/.test(style.display)) continue;
     const inside = [...el.children].filter((c) => shown(c) && boxed(c).height > 0 && !/absolute|fixed/.test(getComputedStyle(c).position));
-    let edge = boxed(el).top + parseFloat(style.borderTopWidth);
+    // The home page's bands of colour have room at the top on purpose: only what is added to it counts.
+    const meant = el.matches(".home .hero, .home .band") ? parseFloat(style.paddingTop) : 0;
+    let edge = boxed(el).top + parseFloat(style.borderTopWidth) + meant;
     inside.forEach((child, i) => {
       const gap = boxed(child).top - edge;
       const most = i ? GAP : GAP_ABOVE;

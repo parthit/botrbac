@@ -48,41 +48,40 @@ def test_hero_says_what_bot_rbac_is_in_one_sentence(home) -> None:
 def test_hero_has_a_secondary_call_to_action(home) -> None:
     hero = _section(home, '<section class="hero">')
     assert 'class="gsi-button" href="/login"' in hero
-    more = '<a class="btn ghost" href="/docs/how-it-works" data-track="See how it works">'
+    more = '<a class="hero-more" href="/docs/how-it-works" data-track="See how it works">'
     assert more + "See how it works</a>" in hero
 
 
-def test_the_cost_and_the_license_are_stated(home) -> None:
-    hero = _section(home, '<section class="hero">')
-    assert "Free and open source under the MIT license." in hero
-    assert 'href="https://github.com/' in hero
-    closing = _band(home, "data-title")
-    assert "Vercel’s free plan" in closing and 'href="/docs/self-hosting"' in closing
-    assert 'href="/faq"' in closing and 'href="/docs/security"' in closing
+def test_the_cost_the_license_and_the_way_to_check_are_stated(home) -> None:
+    trust = _band(home, "trust-title")
+    assert "Free and open source under the MIT license." in trust
+    assert 'href="https://github.com/' in trust
+    assert "Vercel’s free plan" in trust and 'href="/docs/self-hosting"' in trust
+    # The page asks for trust, so it also says what has not been done.
+    assert "No external audit yet" in trust and 'href="/docs/security"' in trust
+    assert 'href="/faq"' in _band(home, "start-title")
 
 
 def test_hero_buttons_come_right_after_the_pitch_and_caption(home) -> None:
     """On a phone the two buttons are on the first screen: only the pitch and the sign-in
-    caption sit between the heading and them; the license and the picture follow."""
+    caption sit between the heading and them; the picture follows."""
     hero = _section(home, '<section class="hero">')
     order = [
         hero.index("<h1>"),
         hero.index('<p class="sub">'),
         hero.index('<p class="disclosure">Signing in shares only your email'),
         hero.index('<div class="ctas">'),
-        hero.index('<p class="cost-note">'),
         hero.index('<figure class="mock"'),
     ]
     assert order == sorted(order)
 
 
-def test_how_it_works_is_an_ordered_list(home) -> None:
-    steps = _band(home, "how-title").split('<ol class="how-steps">', 1)[1].split("</ol>", 1)[0]
-    assert re.findall(r"<li><h3>([^<]+)</h3>", steps) == [
-        "Connect",
-        "Allow",
-        "Add your assistant",
-        "Decide",
+def test_the_three_checks_are_an_ordered_list(home) -> None:
+    checks = _band(home, "how-title").split('<ol class="checks">', 1)[1].split("</ol>", 1)[0]
+    assert re.findall(r"<li><h3>([^<]+)</h3>", checks) == [
+        "Access level",
+        "Google",
+        "Your Allowed list",
     ]
 
 
@@ -102,15 +101,23 @@ def test_the_page_is_short(home) -> None:
     """The landing page says what it is, shows the dashboard, and gets out of the way: the
     detail lives in the guides and on /faq."""
     main = home.split('<main id="main">', 1)[1].split("</main>", 1)[0]
-    assert main.count("<section") <= 5
+    assert main.count("<section") <= 7
 
 
 def test_access_level_table_has_headers_with_scope(home) -> None:
     levels = _band(home, "levels-title")
     assert "<table" in levels and "<caption" in levels
-    assert levels.count('<th scope="col">') == 2
-    rows = re.findall(r'<th scope="row">([^<]+)</th>', levels)
-    assert rows == ["Read only", "Read and edit", "Full"]
+    assert re.findall(r'<th scope="col">([^<]+)</th>', levels)[1:] == [
+        "Read only",
+        "Read and edit",
+        "Full",
+    ]
+    cells = r'<tr><th scope="row">([^<]+)</th>' + r"<td[^>]*>(\w+)</td>" * 3
+    rows = {name: answers for name, *answers in re.findall(cells, levels)}
+    assert len(rows) == 7
+    assert rows["Upload, update and rename files"] == ["No", "Yes", "Yes"]
+    assert rows["Change who a Drive file is shared with"] == ["Never"] * 3
+    assert rows["Delete a file for good"] == ["Never"] * 3
     assert "trash" in levels and "30 days" in levels
 
 
@@ -134,18 +141,16 @@ def test_dashboard_preview_is_described_and_not_interactive(home) -> None:
     assert "<button" not in preview and "<a " not in preview and "<input" not in preview
 
 
-def test_dashboard_preview_matches_the_real_allowed_tab_and_inbox(home) -> None:
+def test_dashboard_preview_matches_the_real_activity_and_inbox(home) -> None:
     preview = _mock(home)
-    # The Allowed tab's own columns: name, type, how it got there, and Remove.
-    rows = re.findall(
-        r'<li><span class="mock-name">([^<]+)</span><span class="mock-type">[^<]+</span>'
-        r'<span class="mock-how">([^<]+)</span><span class="mock-btn"[^>]*>Remove</span></li>',
-        preview,
-    )
-    assert len(rows) == 3 and {how for _, how in rows} <= {"You allowed", "Approved request"}
-    # The request as the Inbox shows it, with the same three buttons.
-    assert "Waiting for you" in preview and "Claude asks for “Q4 forecast”" in preview
-    for label in ("Approve", "Deny", "More choices"):
+    states = re.findall(r'<li>.*?<span class="mock-state (\w+)">(\w+)</span></li>', preview)
+    assert len(states) == 6
+    # Every state is a word as well as a colour, so it reads without seeing the colour.
+    assert all(css == word.lower() for css, word in states)
+    assert {word for _, word in states} == {"Asked", "Blocked", "Allowed", "Approved"}
+    # The request as the Inbox shows it.
+    assert "Waiting for you" in preview and "Claude asks for “Vendor contracts”" in preview
+    for label in ("Approve", "Deny"):
         assert f">{label}</span>" in preview, label
 
 
