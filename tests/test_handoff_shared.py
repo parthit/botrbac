@@ -2,6 +2,7 @@
 the two folders and nowhere else. On the three stores, through the real tools."""
 
 import json
+import secrets
 from typing import Any
 
 import pytest
@@ -258,16 +259,18 @@ def test_a_file_from_outside_makes_it_wait_for_a_person(w: Shared, target: str) 
     refused = w.eve.refused(HERS, "claim_task", task_id=task_id)
     assert refused["error"] == "task_not_open"
     assert w.no_read(task_id, target)["error"] == "lease_lost"
-    (one,) = w.on(OWNER_EMAIL)["tasks"]
+    # What Ada does not have may be Eve's, so Eve is asked, whether she has it or not.
+    asked, not_asked = (EVE, OWNER_EMAIL) if target == NOWHERE else (OWNER_EMAIL, EVE)
+    (one,) = w.on(asked)["tasks"]
     assert [f["id"] for f in one["asked_files"]] == [target]
-    assert w.on(EVE)["tasks"][0]["asked_files"] == []
+    assert w.on(not_asked)["tasks"][0]["asked_files"] == []
     # Only the person it is asked of decides, and a file they do not have is never added.
     with pytest.raises(MailboxError):
-        w.by_list(EVE, "settle", task_id, True)
+        w.by_list(not_asked, "settle", task_id, True)
     if target != PAYROLL:
         with pytest.raises(MailboxError):
-            w.by_list(OWNER_EMAIL, "settle", task_id, True)
-        w.by_list(OWNER_EMAIL, "settle", task_id, False)
+            w.by_list(asked, "settle", task_id, True)
+        w.by_list(asked, "settle", task_id, False)
         assert w.on(EVE)["tasks"][0]["state"] == "cancelled"
 
 
@@ -283,6 +286,163 @@ def test_a_file_a_person_added_is_for_that_task_and_for_reading(w: Shared) -> No
     # Another folder is another set-up, so what was added before is not open any more.
     w.half(OWNER_EMAIL, folder="proj-sub")
     assert w.no_read(task_id, PAYROLL)["error"] == "not_found"
+
+
+# ---- a file is handed over by the side that has it ----------------------------------------
+
+
+def _theirs(w: Shared, *files: str, **more: Any) -> dict[str, Any]:
+    """Eve's assistant adds a task that names files of Ada's, whose ids it came by."""
+    title = " ".join(secrets.token_hex(4) for _ in range(6))  # not taken for going in circles
+    args = {"title": title, "files": list(files), "with_person": OWNER_EMAIL, **more}
+    return w.eve.call(HERS, "add_task", **args)
+
+
+def _waits(w: Shared, out: dict[str, Any], *files: str) -> None:
+    """Held for Ada, and not to be claimed or read by whoever added it."""
+    assert out["state"] == "held", out
+    assert w.eve.refused(HERS, "claim_task", task_id=out["task_id"])["error"] == "task_not_open"
+    for one in files:
+        assert w.no_read(out["task_id"], one)["error"] == "lease_lost"
+
+
+def _alike(out: dict[str, Any]) -> dict[str, Any]:
+    own = ("task_id", "title", "files", "created_at", "updated_at")
+    return {k: v for k, v in out.items() if k not in own}
+
+
+def test_naming_the_other_sides_file_and_claiming_it_oneself_opens_nothing(w: Shared) -> None:
+    w.start()
+    there, none = _theirs(w, NOTES), _theirs(w, NOWHERE)
+    for out, file_id in ((there, NOTES), (none, NOWHERE), (_theirs(w, PAYROLL), PAYROLL)):
+        _waits(w, out, file_id)
+        # In the folder, outside it or made up: the same answer, and the same on both pages.
+        assert _alike(out) == _alike(none)
+    seen = {t["task_id"]: t for t in w.on(EVE)["tasks"]}
+    differ = ("task_id", "title", "files", "created_at", "updated_at", "updated")
+    shown = [
+        {k: v for k, v in seen[one["task_id"]].items() if k not in differ} for one in (there, none)
+    ]
+    assert shown[0] == shown[1] and shown[0]["asked_files"] == []
+    asked = {t["task_id"]: t["asked_files"] for t in w.on(OWNER_EMAIL)["tasks"]}
+    assert [f["id"] for f in asked[there["task_id"]]] == [NOTES]
+    # Eve cannot say yes to it herself.
+    with pytest.raises(MailboxError):
+        w.by_list(EVE, "settle", there["task_id"], True)
+
+
+def test_nor_does_google_drive_get_asked_about_an_unnamed_file(w: Shared) -> None:
+    w.start()
+    looked: list[tuple[str, str]] = []
+    files = w.book.files
+    whole, marks = files.reaches, files.marks
+    files.reaches = lambda o, f: looked.append((o.owner, f)) or whole(o, f)
+    files.marks = lambda e, ids: looked.extend((e, one) for one in ids) or marks(e, ids)
+    _theirs(w, NOTES)
+    assert looked and OWNER_EMAIL not in {owner for owner, _ in looked}, looked
+
+
+def test_nor_through_many_small_tasks(w: Shared) -> None:
+    w.start()
+    folder = [NOTES, BESIDE, "proj-deep-doc"]
+    for one in folder * 2:
+        _waits(w, _theirs(w, one), one)
+    # Among files of their own, or with one that Ada did hand over, it waits as a whole.
+    w.add(NOTES)
+    _waits(w, _theirs(w, PLAN, BESIDE), PLAN, BESIDE)
+    _waits(w, _theirs(w, NOTES, BESIDE), NOTES, BESIDE)
+    # Her other assistant gets no further with it, and nothing was read.
+    assert not {"handoff_list_read"} & set(w.actions(OWNER_EMAIL))
+
+
+def test_a_file_the_owners_side_named_can_be_named_again_and_no_other(w: Shared) -> None:
+    w.start()
+    w.add(NOTES)
+    task_id = _theirs(w, NOTES)["task_id"]
+    w.take(task_id)
+    assert "alpha" in w.read(task_id)["content"]
+    _waits(w, _theirs(w, BESIDE), BESIDE)
+    # Named by Eve's side is not named by Ada's, however often.
+    _waits(w, _theirs(w, BESIDE), BESIDE)
+    # The folder still counts for a file that was named.
+    w.drive.files[NOTES].parents = ["priv"]
+    assert w.no_read(task_id)["error"] == "not_found"
+    _waits(w, _theirs(w, NOTES), NOTES)
+
+
+def test_the_owners_yes_is_for_that_task_only(w: Shared) -> None:
+    w.start()
+    task_id = _theirs(w, BESIDE)["task_id"]
+    w.by_list(OWNER_EMAIL, "settle", task_id, True)
+    w.take(task_id)
+    w.read(task_id, BESIDE)
+    assert w.no_read(task_id, NOTES)["error"] == "not_found"
+    _waits(w, _theirs(w, BESIDE), BESIDE)
+    # No is no, and says nothing of why.
+    task_id = _theirs(w, NOTES)["task_id"]
+    w.by_list(OWNER_EMAIL, "settle", task_id, False)
+    assert w.eve.refused(HERS, "claim_task", task_id=task_id)["error"] == "task_not_open"
+
+
+def test_what_was_named_is_forgotten_when_the_list_starts_again(w: Shared) -> None:
+    w.start()
+    w.add(NOTES)
+    assert _theirs(w, NOTES)["state"] == "open"
+    w.by_list(EVE, "stop")
+    w.half(OWNER_EMAIL)
+    w.half(EVE)
+    _waits(w, _theirs(w, NOTES), NOTES)
+
+
+def test_an_id_in_a_text_or_a_result_names_nothing(w: Shared) -> None:
+    w.start()
+    said = f"See {BESIDE}"
+    out = w.add(NOTES, title=said, detail=said)
+    claim = w.take(out["task_id"])
+    w.eve.call(HERS, "update_task", task_id=out["task_id"], claim=claim, note=said)
+    assert w.no_read(out["task_id"], BESIDE)["error"] == "not_found"
+    w.eve.call(HERS, "finish_task", task_id=out["task_id"], claim=claim, result=said, changed=[])
+    # The same from Ada's own assistant, in the result of a task of Eve's.
+    mine = _theirs(w, PLAN)["task_id"]
+    claim = w.ada.call(ADA, "claim_task", task_id=mine)["claim"]
+    done = {"task_id": mine, "claim": claim, "result": said, "changed": [BESIDE]}
+    w.ada.call(ADA, "finish_task", **done)
+    _waits(w, _theirs(w, BESIDE), BESIDE)
+    # `needs` takes the ids of tasks, and waiting for one that names the file does not name it.
+    _waits(w, _theirs(w, BESIDE, needs=[out["task_id"]]), BESIDE)
+    assert w.eve.raw(HERS, "add_task", title="x", needs=[BESIDE], with_person=OWNER_EMAIL)[
+        "isError"
+    ]
+
+
+def test_it_is_looked_up_on_every_open_and_not_only_at_the_start(w: Shared) -> None:
+    w.start()
+    w.add(NOTES)
+    task_id = _theirs(w, NOTES)["task_id"]
+    w.take(task_id)
+    w.read(task_id)
+    (key,) = [k for k in w.store.scan_keys("handoff:tasks:", "hash") if k.endswith(":named")]
+    (field,) = w.store.hgetall(key)
+    # Written by hand into the store, it counts for nothing.
+    raw = w.store.inner if hasattr(w.store, "inner") else w.store
+    w.lists.store.delete(key)
+    assert w.no_read(task_id)["error"] == "not_found"
+    raw.hset(key, field, "a")
+    raw.hset(key, field.replace(field[0], "0"), "b")
+    assert w.no_read(task_id)["error"] == "not_found"
+
+
+def test_the_names_kept_have_a_bound(w: Shared, monkeypatch: pytest.MonkeyPatch) -> None:
+    from botrbac_server.handoffs import shared
+
+    monkeypatch.setattr(shared, "MAX_NAMED", 1)
+    w.start()
+    w.add(NOTES)
+    task_id, _ = w.working(BESIDE)
+    # Ada's own task still opens it; a later one of Eve's waits.
+    w.read(task_id, BESIDE)
+    assert _theirs(w, NOTES)["state"] == "open"
+    _waits(w, _theirs(w, BESIDE), BESIDE)
 
 
 def test_a_changed_folder_counts_on_the_next_call(w: Shared) -> None:

@@ -100,8 +100,12 @@ chosen assistants on either side claims it. While it holds the task it can open 
 with `read_handoff_file` and `edit_handoff_file`, and only if they are in one of the two folders at that
 moment. When the task is finished, put back or cancelled, or its time runs out, they are closed.
 
-- A task that names a file outside the folders waits. The person who has the file decides, and a file
-  they add is for that task only, and for reading.
+- Only your own side hands over your files. A file in your folder opens for a task when one of your
+  assistants named it, in that task or in an earlier one on this list. An id written in a title, note or result
+  names nothing.
+- A task that names any other file waits: one outside the folders, or one of the other side's that they
+  have not named yet. Whoever added it cannot tell which it was, or whether the file exists. The person it is
+  asked of decides, and a file they add is for that task only, and for reading.
 - Limits count for the whole list, on both sides. The lower one holds, so many small tasks get no further than
   one big one. When something runs out, or the two sides go round in circles, the list pauses until
   the person whose limit it is says to go on.

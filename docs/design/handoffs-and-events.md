@@ -304,7 +304,10 @@ model's own host on the network. Everything else, and anything missing, is `not 
 One per pairing: `handoff:list:<link_id>` = `{id, sides: {a, b}, stopped}`. A side is `{on: <random id>, folder, may, grants[], limits, ends_at, warned}`, set by its person on the dashboard. It works while both sides are on, neither has ended, and the
 pairing is active. Its tasks are `TaskList` in a shared space; its limits are the subject `list:<id>`, also `tasks_open` (20) and `tasks_a_day` (50).
 
-- A task may name only files in a side's folder. Adding one from outside makes an access request for that side's person, and the task is `held` until they decide.
+- A file of a side's folder opens through a task only if an assistant of **that** side named it, in this task or in an earlier one of this same list id. The set of named files is `handoff:tasks:<id>:named` (signed, hashed ids, 2000 at most, gone with the list).
+  It is checked when a task is added and on every open. An id in a title, detail, note, result or `needs` names nothing.
+- A task that names any other file (outside the folders, the other side's and not yet named by them, or made up) is `held`, with one answer for all of these. A file the adder's person has is asked of that person, every other one of the other person, there or not. Google Drive is not asked about the other side's unnamed file.
+  Yes adds the file to that task only, for reading, and names nothing.
 - The grant: `HandoffGuard` with the files the claimed task names, for the holder, while the lease runs. On each call the file must also be under the folder now, by the ordinary walk up from the file. Folder listings and search are not offered.
 - Conversation, loop check, pause, Stop, ledger and proof are Run freely's own code, with the list as the subject.
 - Stop, unpairing, or either side turning off ends the list id. A new start has a new id, so no old claim or task comes back.
