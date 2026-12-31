@@ -155,9 +155,10 @@ def test_at_the_last_of_the_limit_only_what_is_left_goes(w: World) -> None:
     ]
     results = at_once(calls)
     said = w.book.talks.rows(handoff_id)
-    assert results.count("ok") <= 4 and len(said) == 4 + results.count("ok")
+    # What was counted goes, though the ones after it paused the handoff meanwhile.
+    went, again = results.count("ok"), results.count("retry")
+    assert went <= 4 <= went + again and len(said) == 4 + went, results
     assert set(results) <= {"ok", "limit_reached", "retry", "limit_unavailable"}, set(results)
-    # The first that finds nothing left pauses it for those that were on their way too.
     for n in range(8):
         _say(w, handoff_id, ADA, f"late {n}")
     assert len(w.book.talks.rows(handoff_id)) <= 8
@@ -567,3 +568,40 @@ def test_sent_as_ask_me_stays_that_until_the_sender_taps(w: World) -> None:
     w.accept(handoff_id)
     assert w.by(EVE, "view", handoff_id)["mode"] == "ask"
     assert w.by(OWNER_EMAIL, "set_free", handoff_id, True)["mode"] == "free"
+
+
+def test_the_limit_that_counts_is_the_one_approved(w: World, monkeypatch) -> None:
+    handoff_id = w.draft("read", limits={"reads": 20})
+    _, digest = w.by(OWNER_EMAIL, "preview", handoff_id)
+    marks = w.book.files.marks
+
+    def and_changed(email, ids):
+        # The other tab saves the draft just now.
+        monkeypatch.setattr(w.book.files, "marks", marks)
+        w.by(OWNER_EMAIL, "change_draft", handoff_id, {"limits": {"reads": 1}})
+        return marks(email, ids)
+
+    monkeypatch.setattr(w.book.files, "marks", and_changed)
+    assert w.no(OWNER_EMAIL, "approve", handoff_id, digest) == "changed"
+    w.send(handoff_id)  # read again, with 1 read on the page
+    w.accept(handoff_id)
+    assert w.by(EVE, "view", handoff_id)["limits_text"].startswith("1 read,")
+    w.eve.call("Eve Claude", "read_handoff_file", handoff_id=handoff_id, file_id=NOTES)
+    again = w.eve.raw("Eve Claude", "read_handoff_file", handoff_id=handoff_id, file_id=NOTES)
+    assert again["isError"], "a second read, where one was approved"
+
+
+def test_a_refused_call_uses_nothing_up(w: World) -> None:
+    """Twelve at once where five are allowed: what did not go does not count."""
+    handoff_id = _free(w, limits={"messages": 5})
+    ada = w.book.agent(w.ada.grants[ADA])
+    calls = [lambda n=n: w.book.message(ada, handoff_id, "message", f"m {n}") for n in range(12)]
+    went = at_once(calls).count("ok")
+    record = w.book._current(handoff_id)
+    subject = w.book._subject(record)
+    limit = w.book.limits.read(subject)
+    used = w.book.limits.used(subject.email, {subject.name: limit})[subject.name]
+    assert used.get("messages", 0) == went == len(w.book.talks.rows(handoff_id)) <= 5
+    w.by(OWNER_EMAIL, "allow_more", handoff_id)
+    sent = [_say(w, handoff_id, ADA, f"more {n}").get("status") for n in range(6)]
+    assert sent == ["sent"] * 5 + [None]

@@ -4,6 +4,7 @@ refuse. The two people, their assistants and the stores are those of test_handof
 import contextlib
 import itertools
 import json
+import threading
 
 import pytest
 
@@ -672,3 +673,33 @@ def test_each_kind_of_token_works_only_where_it_belongs(w: World) -> None:
     w.app.state.dashboard.terminal.terminals.revoke(EVE, desk.id)
     assert desk.send("get_part", **piece).status_code == 401
     assert w.state(handoff_id) == "cancelled"
+
+
+def test_the_last_piece_twice_at_once_keeps_the_place_taken(w: World, monkeypatch) -> None:
+    ada, eve = Computer(w, w.ada, "ada-pc"), Computer(w, w.eve, "eve-pc")
+    _rule(w, OWNER_EMAIL, on=True, send_without_asking=True)
+    numbers = {"reads": 1, "changes": 1, "hours": 100, "open": 2}
+    _rule(w, EVE, on=True, accept_with=eve.id, limits=numbers)
+
+    def create(twice: bool) -> str:
+        body, text = ada.fields(EVE)
+        handoff_id = str(ada.ask("create", **body)["id"])
+        (piece,) = cut(text)
+        part = {"id": handoff_id, "turn": 1, "direction": "out", "seq": 1, "data": piece}
+        if not twice:
+            ada.ask("part", **part)
+            return handoff_id
+        # Both requests have passed the check of the draft before either sends it.
+        gate, whole = threading.Barrier(2), w.book.code._whole
+        monkeypatch.setattr(w.book.code, "_whole", lambda r: (gate.wait(10), whole(r))[1])
+        both = [threading.Thread(target=ada.send, args=("part",), kwargs=part) for _ in "ab"]
+        for one in both:
+            one.start()
+        for one in both:
+            one.join()
+        monkeypatch.setattr(w.book.code, "_whole", whole)
+        return handoff_id
+
+    made = [create(twice=True), create(twice=False), create(twice=False)]
+    states = [w.state(one) for one in made]
+    assert states == ["accepted", "accepted", "offered"], "three are open where Eve allows two"
