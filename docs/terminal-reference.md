@@ -501,9 +501,11 @@ titles, briefs, notes and names of files (`  > ` before each line). It gives no 
   goes, so they work between your own computers, or once both of you **run freely** and the side that writes runs
   [where its person allowed](handoffs.md#run-freely), and are refused otherwise.
 - **Secrets.** Text that looks like a key or token is not sent.
-- **In the sandbox** there is no login and no way to our server. Both commands work there all the same, for this handoff only:
+- **In the sandbox** there is no login and no way to our server. Both commands, and `return` with only `--note`, `--changed`,
+  `--test` and `--exit`, work there all the same, for this handoff only:
   they ask the `accept` outside the sandbox through a shared folder that holds nothing else, and it makes the same checks.
-  So text can leave the sandbox this way, to the other side of the handoff.
+  So text and the work can leave the sandbox this way, to the other side of the handoff. `return` goes only while both of you
+  run freely and [this run is isolated](handoffs.md#run-freely); otherwise the person outside sends it.
 - **Look only, outside the sandbox:** the agent has no shell, so it cannot type them. You can.
 - **After Stop** both are refused on the next call. What was read before stays on the computer that read it.
 

@@ -1,10 +1,11 @@
 """How an agent in the sandbox talks to the other side of its handoff.
 
 In there is no login and no way to the website. `botrbac handoff accept`, which started the
-sandbox and waits outside it, shares one empty folder with it. `botrbac handoff message` and
-`messages` in the sandbox write a request there as a file; the program outside reads it, does it
-for this one handoff with the same checks as anywhere else (`talk.on_behalf`), and writes the
-answer. The agent gets no key, no login and no other request, and it ends with the sandbox.
+sandbox and waits outside it, shares one empty folder with it. `botrbac handoff message`,
+`messages` and `return` in the sandbox write a request there as a file; the program outside reads
+it, does it for this one handoff with the same checks as anywhere else (`talk.on_behalf`,
+giveback.py), and writes the answer. The agent gets no key, no login and no other request, and
+it ends with the sandbox.
 
 The folder is the agent's to write, so nothing in it is trusted: only small ordinary files with a
 name of the right form are read, links are not followed, and an answer never writes through one.
@@ -32,6 +33,7 @@ VARIABLE = "BOTRBAC_HANDOFF_TALK"
 IN_SANDBOX = "/talk"
 EVERY = 0.2
 WAIT = 90
+WAIT_RETURN = 600  # the folder is copied, checked and sent meanwhile
 _ASK = re.compile(r"([0-9a-f]{32})\.ask\Z")
 _MOST = 64 * 1024
 _READ = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -114,12 +116,12 @@ def outside() -> Path | None:
     return Path(folder) if folder else None
 
 
-def ask(folder: Path, **asked: Any) -> dict[str, Any]:
+def ask(folder: Path, wait: float = WAIT, **asked: Any) -> dict[str, Any]:
     """Have the program outside do it. Stopped with its words when it refuses."""
     name = secrets.token_hex(16)
     try:
         _write(folder, f"{name}.ask", asked)
-        end = time.monotonic() + WAIT
+        end = time.monotonic() + wait
         while not (folder / f"{name}.answer").exists():
             if time.monotonic() > end:
                 raise Stopped("The program that started this sandbox does not answer")

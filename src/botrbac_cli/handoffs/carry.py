@@ -249,10 +249,12 @@ def _text(plain: bytes) -> str:
         raise SealError("what was in it is not a piece of a handoff") from None
 
 
-def view(api: Api, handoff_id: str) -> dict[str, Any]:
-    """The handoff as the website shows it to this side."""
+def view(api: Api, handoff_id: str, run: str = "") -> dict[str, Any]:
+    """The handoff as the website shows it to this side. `run`: the run in the sandbox it is
+    asked for (isolated.py); its `mode` is then what holds for that one."""
+    named = {"run": run} if run else {}
     try:
-        found = api.handoff("show", id=checked_id(handoff_id))
+        found = api.handoff("show", id=checked_id(handoff_id), **named)
     except ApiError as exc:
         if exc.status == 404:
             raise Stopped(f"There is no handoff {handoff_id} for this login.") from None

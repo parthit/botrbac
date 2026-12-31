@@ -1215,6 +1215,26 @@ Work that comes from another computer is read as if an enemy had written it (`ha
 - **What it does not do.** It does not judge whether the code is good. Read the diff: code you apply and then run can do
   anything you can. Outside the sandbox, the same goes for the agent's tests on the other computer.
 
+### Work an agent in the sandbox sends back
+
+An agent in the sandbox has no login. Its `botrbac handoff return` asks the `accept` outside that started it
+(`handoffs/giveback.py`), which packs the folder and sends it for that one handoff.
+
+- **When.** Without a person only while both people run this handoff freely, and this very run counts as isolated if its person
+  chose that. Otherwise nothing leaves the computer and the person there sends it. The website checks again when it arrives, and
+  after **Stop** refuses it.
+- **Which run.** Each run has a random name that only its `accept` knows and sends along. The website lifts the OK for the run
+  that is called isolated and for no other agent on that computer. One started outside the sandbox on the same handoff ends the
+  label of the older run, and while it goes on no run is called isolated. A report that was signed earlier than the last is ignored.
+- **What the agent may say.** A note, the files it says it changed, a test command and its exit code. Not `--allow-file`,
+  `--allow-secret`, `--leave-out`, `--yes`, or which handoff. A file you let through when the work came is looked at again.
+- **What is packed** is a copy, since the agent goes on running: ordinary files only, no link followed at any place in a path.
+  What is checked is what is sent. On a system that cannot read a folder that way, such as Windows, the person sends it.
+- **What stays on.** The checks for secrets and for files that run by themselves, the size limits, the signature, Activity and
+  the proof. The sender still puts it in their folder only with `botrbac handoff apply`.
+- **What it does not do.** What the secrets check misses goes to the other person without you having looked. A program outside
+  the sandbox that runs as you can use botrbac's login or write in its folder, and so pass for the run.
+
 ### Secrets in what is handed over
 
 One list, `src/botrbac_cli/secretfiles.py`, names the files that usually hold secrets (`.env`, private keys,

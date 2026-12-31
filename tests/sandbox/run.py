@@ -4,8 +4,8 @@
     uv run python tests/sandbox/run.py
 
 Needs Docker and /dev/fuse. Each check starts the image the way `botrbac vm run` does and
-runs a shell command as the agent. handoff.py does the same for handed-over code. CI runs this
-(job "Sandbox (Docker)").
+runs a shell command as the agent. handoff.py does the same for handed-over code, and freely.py
+for two people who let their agents run freely. CI runs this (job "Sandbox (Docker)").
 """
 
 import subprocess
@@ -14,6 +14,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from freely import freely
 from handoff import handoffs
 
 from botrbac_cli.sandbox import ready, vm
@@ -238,6 +239,7 @@ def main() -> int:
         network(folder, rules)
         clone(folder, rules)
         handoffs(check, Path(tmp))
+        freely(check, Path(tmp))
     print("all passed" if not failed else f"{len(failed)} failed")
     return bool(failed)
 

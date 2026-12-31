@@ -156,8 +156,9 @@ class Repo:
 class Scratch:
     """Use as a context manager: the folder is gone afterwards, whatever happened."""
 
-    def __init__(self, repo: Repo):
-        self.repo = repo
+    def __init__(self, repo: Repo, limit: float | None = None):
+        """`limit`: the seconds each step of git may take, on a folder someone else fills."""
+        self.repo, self.limit = repo, limit
         self._tmp = tempfile.TemporaryDirectory(prefix="botrbac-handoff-")
         try:
             self.path = Path(self._tmp.name)
@@ -178,9 +179,11 @@ class Scratch:
         self._tmp.cleanup()
 
     def git(self, *args: str, stdin: bytes | None = None, work: Path | None = None) -> bytes:
-        done = vmclone.git(
-            *args, git_dir=self.dir, work=work, cwd=work, input=stdin, check=False
-        )  # fmt: skip
+        try:
+            done = vmclone.git(*args, git_dir=self.dir, work=work, cwd=work, input=stdin,
+                               check=False, timeout=self.limit)  # fmt: skip
+        except subprocess.TimeoutExpired:
+            raise GitError("reading the folder takes too long") from None
         if done.returncode != 0:
             raise GitError(_said(done))
         return bytes(done.stdout)
@@ -252,6 +255,11 @@ class Scratch:
             _old, mode, _was, blob, _status = head.lstrip(":").split(" ")
             out[path] = mode, blob
         return out
+
+    def names(self, tree: str) -> list[str]:
+        """Every file of a state."""
+        raw = self.git("ls-tree", "-r", "-z", "--name-only", tree)
+        return [name for name in raw.decode("utf-8", "surrogateescape").split("\0") if name]
 
     def entry(self, tree: str, path: str) -> tuple[str, bytes] | None:
         """A file's mode and contents in a tree, or None when it is not there."""
