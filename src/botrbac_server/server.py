@@ -106,6 +106,7 @@ from .google_calendar.service import CalendarService
 from .half_characters import replace_halves
 from .handoffs.guard import HandedFiles
 from .handoffs.service import Handoffs
+from .handoffs.shared import Shared as SharedLists
 from .item_vault import ItemVault
 from .key_rotation import KeyRotation
 from .limits import Limits, Subject
@@ -826,7 +827,7 @@ def create_mcp(
     keys_tools.register(mcp, keys)
     vault_tools.register(mcp, item_vault)
     if tasks is not None:
-        task_tools.register(mcp, guarded, tasks)
+        task_tools.register(mcp, guarded, tasks, handoffs)
     if clocks is not None and monitors is not None:
         time_tools.register(mcp, guarded, clocks, monitors)
     if handoffs is not None:
@@ -1947,6 +1948,8 @@ def build_app(
 
     tasks = Tasks(actor_kv, clock=time, encryption_key=enc_key, check_file=access_to_named_file)
     mailbox.lease_minutes = tasks.lease_minutes
+    if handoffs is not None:
+        handoffs.shared = SharedLists(handoffs, tasks)
     clocks = Clocks(actor_kv, clock=time, encryption_key=enc_key)
     # What can be watched, each through its own service's check (monitors.py).
     sources = {"drive": Source(FILE_CHANGED, "get_metadata", service.revision)}
