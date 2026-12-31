@@ -18,6 +18,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from ..events import Emit
 from ..store import KeyValueStore
 from .common import (
     _TOKEN_SHAPE,
@@ -40,6 +41,7 @@ from .common import (
     no_such_pairing,
     one_line,
     quote_untrusted,
+    split_address,
 )
 
 _OWNER_SETS = {
@@ -70,6 +72,8 @@ class PlansMixin:
     _own_pair: Callable[..., tuple[dict[str, Any], str]]
     _pairs: Callable[..., list[tuple[dict[str, Any], str]]]
     _mode: Callable[..., tuple[str, bool]]
+    # Reports events (events/__init__.py), from `Mailbox`.
+    emit: Emit | None
     # From `MailMixin`: the hand-off mail.
     _deliver: Callable[..., dict[str, Any]]
 
@@ -180,9 +184,12 @@ class PlansMixin:
                 except Exception:
                     self._undo_plan(plan, new, old)
                     raise
-                return plan, mine, sent
-        # Not reached: the last try always writes. Kept so the function cannot fall through.
-        raise MailboxError("busy", "That plan kept changing. Read it again and retry.")
+                break
+            else:
+                # Not reached: the last try always writes. Kept so nothing falls through.
+                raise MailboxError("busy", "That plan kept changing. Read it again and retry.")
+        self._tell_plan(plan, fresh)
+        return plan, mine, sent
 
     def _link_plans(self, link_id: str) -> list[dict[str, Any]]:
         key = f"bridge:plans:{link_id}"
@@ -442,6 +449,7 @@ class PlansMixin:
             sent = self._hand_off(you, plan, mine, lines, fresh, always=True, quiet=True)
             self._save_plan(plan)
             self.store.lpush(f"bridge:plans:{link_id}", str(plan["plan_id"]))
+        self._tell_plan(plan, fresh)
         return {**self._plan_view(plan, mine), **sent}
 
     def update_step(
@@ -648,8 +656,33 @@ class PlansMixin:
                     # Deleted between the read and the save: nothing left to cancel.
                     return False
                 if saved is not None:
-                    return True
-        return False
+                    break
+            else:
+                return False
+        self._tell_plan(plan, [])
+        return True
+
+    def _tell_plan(self, plan: dict[str, Any], fresh: list[dict[str, Any]]) -> None:
+        """Report what a saved change made of a plan: whose turn it is, or that it is over."""
+        if self.emit is None:
+            return
+        plan_id = str(plan["plan_id"])
+        if plan["state"] != "active":
+            link = self._link(str(plan["link_id"])) or {}
+            for side in ("a", "b"):
+                grant = link.get(f"grant_{side}")
+                if grant:
+                    # A plan is always between two assistants of one person.
+                    once = f"{plan_id}:{grant}"
+                    email = str(link["email_a"])
+                    self.emit(email, "plan.finished", plan_id, to=str(grant), once=once)
+            return
+        for owner in dict.fromkeys(str(step["owner"]) for step in fresh):
+            email, grant = split_address(owner)
+            if grant is not None:
+                # A step can become ready again: when it did tells the two turns apart.
+                turn = f"{plan_id}:{grant}:{plan['updated_at']}"
+                self.emit(email, "plan.your_turn", plan_id, to=grant, once=turn)
 
     def _purge_plans(self, link_id: str) -> None:
         for plan_id in self.store.lrange(f"bridge:plans:{link_id}", 0, -1):

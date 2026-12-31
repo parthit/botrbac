@@ -13,6 +13,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from ..events import Emit
 from ..jsontext import texts
 from ..store import KeyValueStore, parse_inbox_token
 from ..untrusted import MAX_NAME, safe_label
@@ -91,6 +92,8 @@ class MailMixin:
     _addr: Callable[[dict[str, Any], str], str | None]
     _other: Callable[[dict[str, Any], str], str | None]
     _public_self_link: Callable[[dict[str, Any], str], dict[str, Any]]
+    # Reports events (events/__init__.py), from `Mailbox`.
+    emit: Emit | None
     # From `WebhookMixin`: the ping after a message is queued (`_publish`).
     _maybe_wake: Callable[[dict[str, Any]], dict[str, Any]]
     # From `CollabMixin` (collab.py): finding a pairing by the other assistant's name,
@@ -976,7 +979,12 @@ class MailMixin:
         self._apply_task(message)
         if message.get("priority") == "low":
             # An FYI: it waits for the recipient's next check instead of starting it.
+            # No event either: it would start an assistant that listens.
             return {"status": "skipped"}
+        email, grant = split_address(str(message["to"]))
+        if self.emit is not None and grant is not None:
+            msg_id = str(message["msg_id"])
+            self.emit(email, "mail.received", msg_id, to=grant, once=msg_id)
         return self._maybe_wake(message)
 
     def _push_once(self, key: str, msg_id: str, value: str) -> None:
