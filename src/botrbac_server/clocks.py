@@ -16,7 +16,7 @@ import logging
 import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import Any, ClassVar
 
 from cryptography.fernet import InvalidToken
 
@@ -33,7 +33,7 @@ from .bridge.common import (
 from .events import Emit
 from .external import acting_as
 from .hours import EVERY_DAY, _zone
-from .jsontext import json_object
+from .jsontext import json_object, shaped
 from .store import KeyValueStore, purpose_fernet
 from .store.change import KeepsChangingError, change_field
 
@@ -66,6 +66,12 @@ def refuse(message: str, code: str = "invalid_input", **details: Any) -> AlarmEr
     return AlarmError(code, message, **details)
 
 
+_SHAPE: dict[str, Any] = {
+    "id": str, "grant": str, "name": str, "note": str, "paused": bool, "last": float | None,
+    "created_at": float,
+}  # fmt: skip
+
+
 class OwnRecords:
     """Records of one kind for every person, each made by one of their assistants. `store` is
     the per-person store. The hash and its fields are signed (store/wrappers.py)."""
@@ -76,6 +82,8 @@ class OwnRecords:
     many: str
     most: int
     list_tool: str
+    # What a stored one has to hold besides _SHAPE. One that does not is left out.
+    shape: ClassVar[dict[str, Any]] = {}
 
     def __init__(
         self,
@@ -112,10 +120,14 @@ class OwnRecords:
         found = {}
         for one, raw in self.store.hgetall(self.key).items():
             try:
-                found[one] = json_object(raw)
+                found[one] = self._whole(raw)
             except ValueError:
                 logger.warning("a stored %s could not be read and was left out", self.what)
         return found
+
+    def _whole(self, raw: str) -> Record:
+        """ValueError for a stored one that is not all there."""
+        return shaped(json_object(raw), _SHAPE | self.shape)
 
     def _change(self, one: str, edit: Callable[[Record], bool]) -> Record | None:
         """Change a record with `edit`, which answers whether there is anything to change.
@@ -127,7 +139,10 @@ class OwnRecords:
             nonlocal changed
             if old is None:
                 return None
-            changed = json_object(old)
+            try:
+                changed = self._whole(old)
+            except ValueError:
+                return None  # as if it were gone, which is how every list shows it
             return json.dumps(changed) if edit(changed) else None
 
         written = change_field(self.store, self.key, one, again)
@@ -328,6 +343,18 @@ class Clocks(OwnRecords):
     most = MOST_ALARMS
     list_tool = "list_alarms"
     events = frozenset({"clock.due"})
+    shape: ClassVar[dict[str, Any]] = {
+        "zone": str, "repeat": dict | None, "next": float | None, "missed": int,
+    }  # fmt: skip
+
+    def _whole(self, raw: str) -> Record:
+        record = super()._whole(raw)
+        repeat = record["repeat"]
+        if repeat is not None and "every_minutes" in repeat:
+            shaped(repeat, {"every_minutes": int})
+        elif repeat is not None:
+            shaped(repeat, {"at": str, "days": list})
+        return record
 
     def set(
         self,
