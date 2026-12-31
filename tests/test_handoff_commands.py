@@ -743,6 +743,24 @@ def test_an_agent_starts_under_the_lower_role(desks, agent, may, tmp_path):
     assert web.record(handoff_id)["where"] == "not isolated"
 
 
+def test_with_record_commands_on_the_words_stay_out_of_the_record(desks, agent, tmp_path):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    hooks.install_claude_code(tmp_path / "person" / ".claude" / "settings.json")
+    line = "Record commands is on: what your agent runs on these files"
+    assert line not in eve("accept", handoff_id, say="n")[1]
+    assert dash.post(web.people[EVE], "/terminal/activity/record", record="1").status_code == 303
+    eve.computer.use()
+    policy.refresh(eve.computer.api)
+    code, said = eve("accept", handoff_id, "--", "claude")
+    assert code == 0 and line in said, said
+    assert "Please finish sub" in json.loads(agent.read_text())["args"][0]
+    page = web.people[EVE].get("/terminal/activity").text
+    assert "claude &#39;[the brief is not recorded]&#39;" in page
+    assert "Please finish sub" not in page
+    assert line in eve("accept", handoff_id)[1]  # and each time after
+
+
 @pytest.mark.parametrize("may", ["edit", "read"])
 def test_the_role_of_a_handoff_holds_where_the_computers_is_wide(tmp_path, monkeypatch, may):
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "wide"))
@@ -1062,7 +1080,8 @@ def test_a_sealed_talk(desks):
     for desk in (ann, eve):
         for args in (("message", handoff_id, "x"), ("messages", handoff_id, "--follow")):
             code, said = desk(*args)
-            assert code == 1 and "This handoff is cancelled" in said, said
+            over = "over (cancelled)" if args[0] == "message" else "cancelled"
+            assert code == 1 and f"This handoff is {over}. Nothing more can be" in said, said
     assert "Halfway" not in said
 
 

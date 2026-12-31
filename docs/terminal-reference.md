@@ -896,6 +896,9 @@ Turning it off stops new commands at once on the site (a computer stops sealing 
 check-in). Commands already recorded stay, and keep showing to you, until their rows age out of the log
 (see [retention](#record-integrity-and-retention)).
 
+What is typed after `botrbac handoff` is not recorded: a [sealed handoff](security-details.md#sealed-handoffs) is one our server
+can't read. The record says which handoff command it was, and which other programs ran in the same line.
+
 ### A call that keeps failing
 
 An agent can get stuck: it runs a command, the command fails, and it runs the very same command again,

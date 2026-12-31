@@ -1164,8 +1164,13 @@ it on and cannot read or change it (`src/botrbac_cli/handoffs/`, [the commands](
   `botrbac` that sends the whole check has it cut to its answer.
 - **The check code** is a short fingerprint of the work. Someone who already has the exact content can confirm with it that
   this is what was sent.
-- **Record commands** is apart from this. If you turned it on, the command with which `accept` starts an agent is recorded in
-  your own Activity like any other, with the brief in it, and our server can open that.
+- **Record commands** keeps what agents ran where our server can open it, so the words of a handoff are left out. Of a command, prompt
+  or tool input that has `botrbac handoff` in it, only which handoff command it was and the names of the other programs in the same
+  line are recorded, with no size or fingerprint (`src/botrbac_cli/unrecorded.py`). The brief that `accept` starts an agent with is left out
+  too. The commands are recognised as the hook does it: one that a script puts together itself is not seen. An agent can use this to keep
+  another command out of the record, by putting both in one line; the line says that something was left out. What your agent
+  itself does with the work is your record of your own agent, so on a computer with Record commands on it can hold names of files,
+  and text, from a sealed handoff. `accept` says so.
 - **Words to compare.** The server hands out the keys, so it could hand out its own. Both screens show the same
   twelve words, made from both computers' addresses, ids and keys (`botrbac handoff keys show`). Twelve words
   from a list of 1024 are 120 bits. A server in the middle can try keys on both sides until two sets of words

@@ -65,8 +65,10 @@ def start(
     command: list[str] | None = None,
     task: str | None = None,
     role: dict[str, Any] | None = None,
+    recorded: list[str] | None = None,
 ) -> dict[str, Any]:
     """`role`: narrow to this one instead of a role of the person's (a handoff's own).
+    `recorded`: what to record as the command line, when part of it must not be.
 
     `task` (from --task) is what the person says the session is for. Like the
     command line, it is recorded only sealed, with "Record commands" on."""
@@ -117,7 +119,7 @@ def start(
         row["parent_session_id"] = parent["id"]
     # The whole command line is recorded only sealed, with "Record commands" on.
     AuditQueue().add(
-        command=shlex.join(command) if command else None,
+        command=shlex.join(recorded or command) if command else None,
         sealed={"task": task.strip() if task and task.strip() else None},
         **row,
     )
@@ -132,12 +134,13 @@ def run(
     task: str | None = None,
     role: dict[str, Any] | None = None,
     cwd: Path | None = None,
+    recorded: list[str] | None = None,
 ) -> int:
     if not command:
         raise SessionError("Give the command to run after --, e.g. botrbac run --role X -- claude")
     if api is not None:
         policy.refresh(api)  # best effort: a fresh role list, or the cached one offline
-    session = start(role_name, command[0], agent, command, task, role)
+    session = start(role_name, command[0], agent, command, task, role, recorded)
     terminal_role = (policy.load_cached() or {}).get("policy", {}).get("role", {}).get("name")
     note = f" within this terminal's role {terminal_role!r}" if terminal_role else ""
     outer = session["role_names"][:-1]
