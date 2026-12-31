@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .access import AccessRequests
+from .access import PENDING_READY, AccessRequests
 from .auth import current_actor
 from .config import Settings
 from .connections import CONNECTIONS, NOTION_WITH_CREATE, Connection, twitter_connection
@@ -23,12 +23,20 @@ from .gmail.client import can_draft
 from .gmail.client import normalize_scopes as normalize_gmail_scopes
 from .google_calendar.client import can_add_events
 from .grants import GrantError, GrantService
+from .limits import ANY_KEY, Limit, Limits
 from .mcp_oauth import McpOAuth
 from .oauth import OAuthClient
 from .onedrive.service import can_write as onedrive_can_write
 from .pages.common import FolderMemo, OwnerNotConnectedError
 from .request_memo import DRIVE_SIGN_IN, recall
-from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, KeyValueStore, TokenVault
+from .store import (
+    AUDIENCE_LINKED,
+    ActivityLog,
+    Allowlist,
+    KeyValueStore,
+    TokenVault,
+    read_many,
+)
 
 
 @dataclass
@@ -95,6 +103,8 @@ class DashboardContext:
     drops: Any = None
     # One question and one answer between paired people (asks.Asks). None hides Ask.
     asks: Any = None
+    # How much an assistant or a paired person may still do (limits.py).
+    limits: Limits | None = None
     # Bot RBAC Terminal (terminal.TerminalFeature): roles for agents on people's own
     # computers. None leaves its pages out (tests that build a bare context).
     terminal: Any = None
@@ -470,6 +480,24 @@ class DashboardContext:
         if current and current.get("t") == record["t"]:
             self.vault.clear_owner()
         return True
+
+    def first_look(self) -> tuple[bool, bool]:
+        """Whether this person's waiting requests are listed (AccessRequests.pending_count),
+        and whether they ever set a limit: one round trip, asked by every page."""
+        ready, limited = read_many(self.requests.store, [(PENDING_READY, None), (ANY_KEY, None)])
+        return ready is not None, limited is not None
+
+    def limits_of(self, email: str) -> dict[str, Limit | None]:
+        """The limits this person set, by who they are on. No store call without any."""
+        if self.limits is None or not self.first_look()[1]:
+            return {}
+        return self.limits.read_all(email)
+
+    def waiting_here(self, email: str | None) -> int:
+        """Requests and limits that wait for this person."""
+        waiting = self.requests.pending_count(self.first_look()[0])
+        limits = self.limits_of(email) if email else {}
+        return waiting + sum(1 for x in limits.values() if x is not None and x.waiting)
 
     def reconsent_needed(self) -> bool:
         """True when an old sign-in is stored that this server no longer uses.

@@ -28,6 +28,7 @@ from .errors import report_exception
 from .extract import Extracted, ExtractError, document_kind, extract
 from .extract_ooxml import read_xlsx_tabs
 from .extract_worker import ExtractBusy, extract_isolated, in_process_slot, xlsx_tabs_isolated
+from .limits import about_to_write
 from .paging import MAX_OFFSET, read_reach, read_window, window
 from .scope import (
     FileRef,
@@ -412,7 +413,9 @@ class DriveService:
         # Whether another assistant passed this file to the one calling (server.py sets it).
         self.passed: Callable[[str, FileRef], bool] | None = None
 
-    def _about_to_write(self) -> None:
+    def _about_to_write(self, size: int = 0) -> None:
+        """Every check passed and Drive is next. `size`: how many bytes will be written."""
+        about_to_write(size)
         if self.before_write is not None:
             self.before_write()
 
@@ -1079,7 +1082,7 @@ class DriveService:
 
             self.write_gate(ids, None)
         metadata = {**metadata, "parents": [parent], **self._stamp(created=True)}
-        self._about_to_write()
+        self._about_to_write(len(content or b""))
         created = self.drive.create(metadata, content, mime, fields=META_FIELDS)
         ref = FileRef.from_api(created)
         if ref.is_folder:
@@ -1203,7 +1206,7 @@ class DriveService:
         else:
             raise InvalidInputError("binary files cannot be updated with text content")
         self._gate(FileRef.from_api(meta))
-        self._about_to_write()
+        self._about_to_write(len(data))
         updated = self.drive.update(
             file_id, self._stamp() or None, data, upload_mime, fields=META_FIELDS
         )

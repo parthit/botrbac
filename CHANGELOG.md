@@ -37,6 +37,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
   ([docs/terminal-reference.md](docs/terminal-reference.md#events-eventservername)).
 - **Croncierge** behind the gateway, with two role templates. Agents there act only under their own name
   ([docs/croncierge.md](docs/croncierge.md)).
+- **Limits.** Let an assistant, or a person you share with, use only so much: "20 reads, then ask me." Set it under
+  Connections, Limits. When it is reached you get one Inbox item, with **Allow 20 more** and **Stop here**
+  ([docs/limits.md](docs/limits.md)).
 
 ### Changed
 

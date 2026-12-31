@@ -29,6 +29,7 @@ Open the page for your task; each can be followed on its own.
 | [faq.md](faq.md) | Everyday questions and problems, in plain words |
 | [roles.md](roles.md) | File lists: giving an agent only part of your list |
 | [hours.md](hours.md) | Hours: letting an assistant use something only at set times |
+| [limits.md](limits.md) | Limits: letting an assistant or a person use only so much |
 | [sharing.md](sharing.md) | Pairing with people, sharing and sending files |
 | [mailbox.md](mailbox.md) | Your own assistants writing to each other: messages, tasks, plans |
 | [tools.md](tools.md) | Every MCP tool and the level that may use it |

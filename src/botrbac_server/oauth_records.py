@@ -93,6 +93,8 @@ class OAuthGrant:
     # Set once hours (hours.py) were saved for this app, for the same reason: from then on
     # an hours record that goes missing closes everything instead of opening it.
     hours_saved: bool = False
+    # Set once a limit (limits.py) was set for this app, for the same reason.
+    limits_saved: bool = False
     # Set when this is a trusted WAG issuer (trust_issuer), not an app that signed in,
     # with the `aud_tenant` the platform puts in each agent's grant.
     wag_issuer: str | None = None
@@ -107,6 +109,8 @@ class OAuthGrant:
             del data["wag_issuer"], data["wag_tenant"], data["wag_agents"]
         if not self.hours_saved:
             del data["hours_saved"]
+        if not self.limits_saved:
+            del data["limits_saved"]
         return json.dumps(data, separators=(",", ":"))
 
     @classmethod
@@ -132,6 +136,7 @@ class OAuthGrant:
             agent_role=str(data["agent_role"]) if data.get("agent_role") else None,
             features_saved=bool(data.get("features_saved", False)),
             hours_saved=bool(data.get("hours_saved", False)),
+            limits_saved=bool(data.get("limits_saved", False)),
             wag_issuer=str(data["wag_issuer"]) if data.get("wag_issuer") else None,
             wag_tenant=str(data["wag_tenant"]) if data.get("wag_tenant") else None,
             wag_agents=[str(a) for a in data.get("wag_agents") or [] if isinstance(a, str)],
@@ -157,6 +162,8 @@ class GrantView:
     features: dict[str, bool] = field(default_factory=dict)
     # When it may use what it has. Hours() is any time.
     hours: Hours = ANY_TIME
+    # A limit was set for it once (limits.py), so its record has to be there.
+    limits_saved: bool = False
     # When the connection ends (seconds since 1970): REFRESH_TTL after approval, however
     # often it is used. 0 when not known yet. The app must be approved again after it.
     ends_at: int = 0

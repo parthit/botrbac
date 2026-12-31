@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from .limits import text as limit_text
 from .store import utc_now
 
 if TYPE_CHECKING:
@@ -109,6 +110,20 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
             )
         return rows
 
+    def limits() -> list[dict[str, Any]]:
+        assert ctx.limits is not None
+        every = ctx.limits.read_all(email)
+        used = ctx.limits.used(email, every)
+        return [
+            {
+                "on": name,
+                "limit": limit_text(limit) if limit is not None else None,
+                "used": used.get(name, {}),
+                "started_at": _day(limit.started_at) if limit is not None else None,
+            }
+            for name, limit in every.items()
+        ]
+
     def pairings() -> list[dict[str, Any]]:
         assert ctx.mailbox is not None
         return _picked(
@@ -154,6 +169,8 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
         shared = ctx.ext_allowlist
         part("shared_with_people", lambda: _picked(shared.entries().values(), *_ITEM))
     part("assistants", assistants)
+    if ctx.limits is not None:
+        part("limits", limits)
     if ctx.agent_roles is not None:
         part(
             "file_lists",

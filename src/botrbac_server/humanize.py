@@ -466,6 +466,10 @@ def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
         return "that part is switched off for this assistant"
     if reason == "outside_hours":
         return "it was outside the hours you set"
+    if reason == "limit_reached":
+        return "the limit they set was reached"
+    if reason == "limit_unavailable":
+        return "the limit on it could not be checked"
     if reason in ("out_of_scope",):
         return "it isn’t on your Allowed list"
     if reason == "access_required" or reason.startswith("keys_"):
@@ -696,6 +700,7 @@ def _owner_row(
     record: Mapping[str, Any],
     names: Mapping[str, str],
     request_names: Mapping[str, str],
+    apps: Mapping[str, str] | None = None,
 ) -> ActivityRow:
     action = str(record.get("action") or "")
     decision = str(record.get("decision") or "allow")
@@ -708,6 +713,11 @@ def _owner_row(
     # Records from before syncs existed have no `removed`: those only allowed accounts.
     x_synced = record.get("which") == "following" and "removed" in record
     person = str(record.get("person") or "Someone you are paired with")
+    # A limit (limits.py): on an assistant, or on what a paired person may use.
+    limited = (
+        person if record.get("person") else (apps or {}).get(f"app:{record.get('app')}", client)
+    )
+    limit = str(record.get("limit") or "")
     terminals = str(record.get("terminals") or "0")
     terminals_part = f", {terminals} terminals" if terminals != "0" else ""
     key_endpoint = (
@@ -851,6 +861,10 @@ def _owner_row(
         ),
         "drop_deleted": ("You deleted a file someone sent you.", Badge("", "Deleted", "–")),
         "oauth_role": (f"You changed what {client} can do: {role_words}.", _DONE),
+        "limit_set": (f"You set a limit for {limited}: {limit}", _DONE),
+        "limit_cleared": (f"You removed the limit of {limited}.", Badge("", "Removed", "–")),
+        "limit_more": (f"You allowed more to {limited}: {limit}", _ALLOWED),
+        "limit_stopped": (f"You stopped {limited} at its limit.", Badge("", "Stopped", "–")),
         "hours_add": (
             f"You set hours for {client}: {record.get('name')}, {record.get('hours')}.",
             _DONE,
@@ -1062,6 +1076,8 @@ def _owner_row(
                 f"{client} was disconnected: a sign-in token was used twice, which means a "
                 "copy of it may have been taken. Connect it again if it was yours."
             ),
+            "limit_reached": f"{'An assistant' if limited == 'an assistant' else limited} used up "
+            f"{record.get('ran_out')}. Your limit: {limit}",
             "terminal_refresh_reuse": (
                 "A terminal’s sign-in token was used twice. If that terminal is yours and "
                 "still works, it was a retry; otherwise disconnect it on the Terminal page."
@@ -1167,7 +1183,7 @@ def describe(
     if event == "tool_call":
         return _tool_row(record, names, request_names, apps or {})
     if event == "owner":
-        return _owner_row(record, names, request_names)
+        return _owner_row(record, names, request_names, apps)
     if event == "auth":
         role_text = {
             "unknown_role": "An assistant asked for a file list that does not exist. "
