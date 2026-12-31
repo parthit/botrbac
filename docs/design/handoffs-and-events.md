@@ -179,7 +179,7 @@ Every check asks that service's own allowlist check first, as that assistant (it
 monitor is stopped and says so. Nothing is fetched but a revision marker or the newest message id. Checked at most every 5 minutes.
 20 a person. Tools: `watch_item`, `list_watches`, `stop_watch`.
 
-**The tick.** `events.due.run(email, now, budget)` finds what is due for one person: clocks, monitors, ending leases, handoff ends and backups, webhook retries,
+**The tick.** `events.due` holds the parts that can have something due (`Due` in `events/__init__.py`) and finds what is due for one person: clocks, monitors, ending leases, handoff ends and backups, webhook retries,
 late wake-ups. Each thing it does is claimed first (`events:once`, or a compare-and-swap on `next`), so running twice does it once.
 
 - A poll runs the part its event needs, for its own person.
