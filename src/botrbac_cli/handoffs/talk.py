@@ -290,9 +290,7 @@ def _line(row: dict[str, Any]) -> str:
         return "\n".join(lines)
     if not row["text"]:
         return "\n".join(lines)
-    # Each of their lines is marked, so that none can pass for a line of botrbac's own.
-    lines += [f"  > {line}" for line in brief.clean(row["text"]).split("\n")]
-    return "\n".join(lines)
+    return "\n".join([*lines, brief.theirs(row["text"])])
 
 
 # ---- for an agent in the sandbox (launcher.py) -------------------------------------------

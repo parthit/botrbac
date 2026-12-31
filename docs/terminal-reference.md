@@ -467,7 +467,8 @@ They see it with `show` or `accept`, and an agent that `accept` starts again get
 
 **What is refused**, by both computers: names outside the project, in `.git`, or that mean something else on another
 system; links and submodules; more than 5 MB or 1,000 files. Files that run by themselves or steer agents and CI
-(`.github/`, `.claude/`, `.gitattributes`, `AGENTS.md`, …) need `--allow-file` with the exact name, on each computer.
+(`.github/`, `.claude/`, `.gitattributes`, `AGENTS.md`, …) need `--allow-file` with the exact name, on each computer. Any case and
+any folder counts. A list like this can't be complete, which is why `apply` shows the whole diff before it asks: read it.
 [Secret files](security-details.md#secrets-in-what-is-handed-over), and text that looks like a key, stop it with the file and the line; `--allow-secret`
 with the exact name lets one through. Files travel as they are on disk: Git LFS and line-end filters are not run.
 
@@ -486,7 +487,8 @@ botrbac handoff messages ID [--follow]
 ```
 
 `messages` shows the whole conversation; `--follow` stays and shows what comes next, looking every five seconds.
-What the other side says is marked as their words, with control characters written out. It gives no permission for anything.
+What the other side says is marked as their words, with control characters written out; every other command does the same with
+titles, briefs, notes and names of files (`  > ` before each line). It gives no permission for anything.
 
 - **Neither asks at the keyboard,** so an agent may use them. With **Ask me**, the website decides as it does for an
   assistant's messages: a `status` goes at once, a `question` or an `answer` waits for a person's OK there, and a `message` is refused.

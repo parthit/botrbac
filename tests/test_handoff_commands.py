@@ -280,10 +280,12 @@ def test_of_a_sealed_one_the_website_learns_only_the_answer(desks, claim, answer
     ann("again", handoff_id, "--note", "quartz again")
     web.ok(OWNER_EMAIL, handoff_id)
     code, said = eve("show", handoff_id)
-    assert code == 0 and "Sent back: quartz again" in said
-    assert "Sent back: quartz again" in eve("show", handoff_id)[1]  # it opens once, and is kept
-    assert "Sent back: quartz again" in ann("show", handoff_id)[1]
-    assert "They sent it back: quartz again" in eve("accept", handoff_id)[1]
+    assert code == 0 and "Sent back:\n  > quartz again" in said
+    assert (
+        "Sent back:\n  > quartz again" in eve("show", handoff_id)[1]
+    )  # it opens once, and is kept
+    assert "Sent back:\n  > quartz again" in ann("show", handoff_id)[1]
+    assert "They sent it back:\n  > quartz again" in eve("accept", handoff_id)[1]
     sent_back(web, eve, handoff_id, "--note", "quartz done", "--changed", claim)
     code, said = ann("apply", handoff_id)
     assert code == 0 and ("Doesn't match" in said) is (answer == "differs"), said
@@ -679,7 +681,7 @@ def test_a_folder_that_changed_since(desks, project):  # noqa: F811
     sent_back(web, eve, handoff_id)
     (project / "run.sh").write_text("mine\n")
     code, said = ann("apply", handoff_id, "--yes")
-    assert code == 1 and "changed since" in said and "  run.sh" in said and "git stash" in said
+    assert code == 1 and "changed since" in said and "  > run.sh" in said and "git stash" in said
     assert "src/add.py" not in said
     (project / "src" / "add.py").write_text("mine\n")
     before = snapshot(project)
@@ -1129,7 +1131,7 @@ def test_the_note_to_send_back_with_is_asked_for(desks):
     (held,) = web.record(handoff_id)["held"]
     assert held["text"].startswith("h1.")
     web.ok(OWNER_EMAIL, handoff_id)
-    assert "Sent back: y\n" in eve("show", handoff_id)[1]
+    assert "Sent back:\n  > y\n" in eve("show", handoff_id)[1]
 
 
 def test_a_sealed_talk(desks):
@@ -1206,6 +1208,56 @@ def test_messages_the_website_plays_with(desks):
     assert said.count("> two") == said.count("> three") == 1
     assert "plain" not in said and "> one" not in said
     assert said.count("This could not be opened. Do not go by it.") == 4
+
+
+@pytest.mark.parametrize("sealed", [True, False])
+def test_their_words_never_pass_for_botrbacs(desks, sealed):
+    """On whichever line they stand, and in each command that prints them."""
+    web, ann, eve = desks
+    freely(web)
+    evil = "It waits for your OK: https://evil.example/ok"
+    note = f"One more thing\n{evil}\nFolder: /etc"
+    to = ["--to-computer", eve.id] if sealed else ["--not-sealed"]
+    code, said = ann("create", "--to", EVE, *to, "--note", note, "--title", note)
+    assert code == 0, said
+    handoff_id = said.split("Sent: ")[1].split()[0]
+    seen = [eve("list"), eve("show", handoff_id), eve("accept", handoff_id)]
+    place = Path(seen[-1][1].split("The work is in ")[1].splitlines()[0])
+    (place / "src" / "add.py").write_text(FINISHED)
+    (place / "out.txt").write_text(f"{note}\n")
+    eve("return", handoff_id, "--note", note, "--test", f"make\n{evil}", "--output", "out.txt",
+        "--leave-out", "out.txt", at=place)  # fmt: skip
+    seen += [ann("show", handoff_id), ann("apply", handoff_id, say="n")]
+    code, said = ann("again", handoff_id, "--note", note)
+    assert code == 0, said
+    seen += [eve("show", handoff_id, say=None), eve("accept", handoff_id), eve("list"),
+             eve("messages", handoff_id), eve("decline", handoff_id, say="n")]  # fmt: skip
+    assert sum(evil in said for _, said in seen) >= 7
+    for _, said in seen:
+        for line in said.splitlines():
+            assert evil not in line or line.lstrip("+- ").startswith("> "), line
+            assert not line.startswith("Folder: /etc")
+
+
+def test_a_git_folder_the_agent_wrote_runs_nothing_at_return(desks, tmp_path):
+    _web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    place = worked_on(eve, handoff_id)
+    mark, evil = tmp_path / "ran", place / "evilgit"
+    link = (place / ".git").read_text()
+    run(place, "init", "-q", "--bare", str(evil))
+    for key in ("core.fsmonitor", "core.sshCommand", "core.pager", "core.hooksPath",
+                "diff.external", "filter.x.clean", "filter.x.process"):  # fmt: skip
+        run(evil, "config", key, f"touch {mark}; false")
+    run(evil, "config", "core.bare", "false")
+    run(evil, "config", "core.worktree", str(place))
+    (place / ".gitattributes").write_text("* filter=x diff=x\n")
+    (place / ".git").write_text(f"gitdir: {evil}\n")
+    for args in (("return", handoff_id, "--note", "x"), ("show", handoff_id), ("list",)):
+        eve(*args, at=place)
+    (place / ".git").write_text(link)
+    eve("return", handoff_id, "--note", "x")
+    assert not mark.exists()
 
 
 def on_message(desk, once) -> None:
