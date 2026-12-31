@@ -71,6 +71,7 @@ else: another file (what the assistant asked for is on the handoff's page and in
 two go round in circles, it pauses and asks you. You can both read everything they say, and Stop
 ends it for both on the next call.
 
+A new handoff runs as you set for that person, unless you choose **Ask me** or **Run freely** for it.
 The page you approve says which way it will run, how many messages it may take and when it ends. What
 was sent as **Ask me** stays that until you change it, whatever the pairing says later. **Ask me again**
 on one handoff can only be undone by the person who chose it.

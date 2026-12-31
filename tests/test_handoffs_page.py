@@ -601,3 +601,98 @@ def test_a_sealed_handoff_takes_no_words_on_any_page(both):
     pages((ada, f"botrbac handoff again {one}"), (ada, ">Accept result</button>"))
     both.book.book.change(one, lambda found: found.update(state="working"))
     pages()
+
+
+def fact(page, name):
+    """One line of the facts at the top of a handoff's page, as words."""
+    found = re.search(rf"<dt>{name}</dt><dd>(.*?)</dd>", page, re.S)
+    return " ".join(re.sub(r"<[^>]+>", "", found[1]).split()) if found else None
+
+
+@pytest.mark.parametrize("hers", [True, False])
+@pytest.mark.parametrize("his", [True, False])
+def test_both_read_before_they_say_yes_how_it_will_run(both, his, hers):
+    """The mode, the messages and the end, for each of who has Run freely on in the pairing."""
+    ada, eve = both.ada, both.eve
+    for person, on in ((ada, his), (eve, hers)):
+        post(person.page, f"/handoffs/with/{both.link}", **({"free": "on"} if on else {}))
+    path = write(ada, hours="72", mode="")
+    freely = his and hers
+    how = "Run freely" if freely else "Ask me"
+    messages = "200 messages"
+
+    draft = read(ada.page, path)
+    assert fact(draft, "Between them") == how
+    assert messages in fact(draft, "Limits")
+    after = "1 day after it is accepted, or 3 days after you send it if that is sooner"
+    after += " Run freely lasts 1 day at most."
+    assert fact(draft, "Ends") == (after if freely else "3 days after you send it")
+    assert ("other things connected" in draft) is freely
+
+    post(ada.page, f"{path}/send", digest=digest(ada.page, path))
+    offer = read(eve.page, path)
+    assert fact(offer, "Between them") == how
+    assert messages in fact(offer, "Limits")
+    for said in ("1 day after it is accepted, or ", "Run freely lasts 1 day at most."):
+        assert (said in fact(offer, "Ends")) is freely
+
+    # And that is what happens.
+    one = path.rsplit("/", 1)[1]
+    do(eve, one, "accept", turn="1", grant=eve.grants["Eve Claude"])
+    record = both.book.book.get(one)
+    assert record["mode"] == ("free" if freely else "ask")
+    left = record["ends_at"] - both.book.clock()
+    assert abs(left - (24 if freely else 72) * 3600) < 60
+
+
+def test_more_than_an_assistant_accepts_by_itself_waits_for_its_person(both):
+    ada, eve, pairing = both.ada, both.eve, f"/handoffs/with/{both.link}"
+    most = {"reads": "50", "changes": "5", "hours": "24", "open": "1"}
+    post(ada.page, pairing, free="on", **most)
+    post(eve.page, pairing, free="on", accept=eve.grants["Eve Claude"], **most)
+    path = write(ada, mode="free", assistant=ada.grants["Ada Claude"], changes="5")
+    post(ada.page, f"{path}/send", digest=digest(ada.page, path))
+    one = path.rsplit("/", 1)[1]
+    assert both.state(one) == "accepted"
+    end = both.book.book.get(one)["ends_at"]
+
+    def asked():
+        do(ada, one, "extend", hours="72")
+        assert both.book.book.get(one)["ends_at"] == end
+        assert f"Waits for {EVE}." in read(ada.page, path)
+        page = read(eve.page, path)
+        assert "They ask for more than you set" in page and "More time, until" in page
+        assert not re.search(r"until \d{4}-\d\d-\d\dT", page)
+        assert "Waiting for you" in read(eve.page, "/handoffs")
+        return re.search(r'value="more_yes">.*?name="id" value="([^"]+)"', page, re.S)[1]
+
+    held = asked()
+    do(ada, one, "more_yes", id=held)  # the one who asks cannot answer
+    do(both.third(), one, "more_yes", id=held)
+    assert both.book.book.get(one)["ends_at"] == end
+    do(eve, one, "more_no", id=held)
+    assert both.book.book.get(one)["ends_at"] == end
+    assert "They ask for more" not in read(eve.page, path)
+    do(eve, one, "more_yes", id=asked())
+    assert both.book.book.get(one)["ends_at"] > end
+
+
+def test_ask_me_on_the_form_is_kept_over_the_pairing(both):
+    """And the form shows again what was chosen, until the person goes back to the pairing."""
+    ada, eve = both.ada, both.eve
+    for person in (ada, eve):
+        post(person.page, f"/handoffs/with/{both.link}", free="on")
+
+    def picked(at):
+        return re.search(r'name="mode" value="(\w*)" checked', read(ada.page, at))[1]
+
+    assert picked("/handoffs/new") == ""
+    path = write(ada, mode="ask")
+    assert fact(read(ada.page, path), "Between them") == "Ask me"
+    assert picked(f"{path}/change") == "ask"
+    post(ada.page, f"{path}/change", **{**FORM, "mode": ""})
+    assert fact(read(ada.page, path), "Between them") == "Run freely"
+    assert picked(f"{path}/change") == ""
+    # What the form does not have is the stricter one, not the pairing.
+    post(ada.page, f"{path}/change", **{**FORM, "mode": "whatever"})
+    assert fact(read(ada.page, path), "Between them") == "Ask me"

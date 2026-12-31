@@ -950,8 +950,10 @@ class Handoffs:
             wants = form["mode"] == "free"
             if wants and own(record):
                 raise invalid("Your own assistants already work without asking.")
-            # Ask me is a choice too: the setting of the pairing does not replace it.
-            record["free"]["from"] = self.free.chosen(wants)
+            # Ask me is a choice too: the setting of the pairing does not replace it. None is
+            # no choice, so that the setting counts.
+            chose = form["mode"] is not None
+            record["free"]["from"] = self.free.chosen(wants) if chose else None
 
     def new_draft(self, email: str, form: dict[str, Any]) -> dict[str, Any]:
         """A person writes one on the dashboard. `form`: to (an address, or one of their own
@@ -1003,6 +1005,7 @@ class Handoffs:
         shown["limits"] = {
             name: record["limits"].get(name) for name in ("reads", "changes", "messages")
         } | {"at_limit": record["limits"]["at_limit"]}
+        shown["chose_mode"] = record["free"]["from"] is not None
         shown["wants_free"] = bool((record["free"]["from"] or {}).get("id"))
         people = [] if own(record) else [record["to"]["email"], *record["backups"]]
         shown["will"] = self._will(record)
