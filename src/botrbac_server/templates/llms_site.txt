@@ -9,9 +9,11 @@ Key facts:
 
 - Signing in with Google shares only your email address. Connecting Google Drive is a separate step that uses Google's per-file permission (drive.file): Bot RBAC can open only the files and folders you pick, plus files it creates for you.
 - An assistant connects with one MCP server URL{% if base %} ({{ base }}/mcp){% endif %}. Every call is checked against your Allowed list; anything else is refused and logged, and for Google Drive and OneDrive it becomes an access request you approve or deny.
-- Each connected app gets an access level: Read only, Read and edit, or Full (adds moving a file to Drive's trash). No level can change who a file is shared with in Drive, or permanently delete anything.
+- Each connected app gets an access level: Read only, Read and edit, or Full (adds moving a file to Drive's trash). No level can change who a file is shared with in Drive, or delete a file for good.
 - Terminal: the `botrbac` command checks each tool call a coding agent makes on your computer against a role you define on the site, and sends the activity log to your account.
 - File contents an assistant reads go only to the assistants you connect. Bot RBAC does not keep, sell, use for ads or train AI models on them. The assistant's maker receives what it reads, and its own terms and settings decide what happens to it there.
+- What the server itself can read: the files picked in Google Drive, the pages shared in Notion, and the whole account in OneDrive, Gmail, Outlook, the calendars and X. What it stores encrypted it can open, because it has the key.
+- An app that speaks MCP Events, such as Claude Code (a public beta there), can wait for an approval, a message or a task. An event carries an id and a time, no names or text.
 - Free to use; the code has no billing. You can use the hosted site or run your own copy.
 
 ## Setting it up

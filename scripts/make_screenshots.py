@@ -349,6 +349,37 @@ def refused(base: str, token: str, file_id: str) -> str:
     return str(error["approval_url"]).rstrip("/").rsplit("/", 1)[1]
 
 
+def work(base: str, claude: str, chatgpt: str) -> None:
+    """Shared tasks in each state, an alarm and a watch, for the Tasks page."""
+
+    def ask(token: str, tool: str, **arguments: object) -> dict:
+        return dict(call_tool(base, token, tool, **arguments)["structuredContent"])
+
+    def add(title: str, **more: object) -> str:
+        return str(ask(claude, "add_task", title=title, **more)["task_id"])
+
+    done = add("List the open questions from Monday", files=[NOTES])
+    held = ask(chatgpt, "claim_task", task_id=done)["claim"]
+    ask(
+        chatgpt,
+        "finish_task",
+        task_id=done,
+        claim=held,
+        result="Three are open: dates, copy, price.",
+    )
+    copy = add(
+        "Check the launch copy against the checklist",
+        detail="Mark each line that is missing. Do not change the copy.",
+        files=[CHECKLIST],
+    )
+    held = ask(chatgpt, "claim_task", task_id=copy)["claim"]
+    ask(chatgpt, "update_task", task_id=copy, claim=held, note="Halfway. Two lines are missing.")
+    add("Write the summary for the team", needs=[copy])
+    add("Move the budget notes into the plan")
+    ask(claude, "set_alarm", note="Check the renewals", zone="Europe/Paris", at="09:00", days=[0])
+    ask(chatgpt, "watch_item", service="drive", item=BUDGET)
+
+
 class Backdate:
     """Moves the time the app stamps on new records into the past, so the seeded history
     reads like a few days of use and not like one second. Two stamps are moved: the audit
@@ -435,6 +466,7 @@ def seed(base: str) -> dict:
         reason="To check the renewal dates you asked about for the Q1 plan.",
         file_id=CONTRACTS,
     )
+    work(base, claude, chatgpt)
     clock.ago()
     sam.c.get("/files")  # shows, and so uses up, the "Allowed ..." notice from the last change
 

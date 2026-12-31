@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
+{% from "_request.html" import status_pill with context %}
+{% block title %}{{ {"tasks": "Tasks", "alarms": "Alarms · Tasks", "events": "Events · Tasks"}[tab] }}{% endblock %}
+{#- A button of its own, sent in the background; the list is then drawn again. -#}
+{% macro act(path, label, about, fields, css="", ask="") -%}
+<form class="inline" method="post" action="{{ path }}" data-async data-refresh{% if ask %} data-confirm="{{ ask }}" data-confirm-action="{{ label }}"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for name, value in fields.items() %}
+  <input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endfor %}
+  <button{% if css %} class="{{ css }}"{% endif %} type="submit">{{ label }}<span class="sr-only"> {{ about | truncate(80) }}</span></button>
+</form>
+{%- endmacro %}
+{% macro turn_on(what, feature) -%}
+<div class="work-empty">{{ empty_icon(what) }}
+  <p><b>{{ caller() }}</b></p>
+  {% if not assistants %}
+  <p class="muted"><a class="lone-link" href="/connections#mcp-address">Connect an assistant</a></p>
+  {% elif not on and feature %}
+  <p class="muted">Tick <b>{{ feature }}</b> for an assistant on <a href="/connections#assistants">Connections</a>.</p>
+  {% endif %}
+</div>
+{%- endmacro %}
+{% macro task_row(t) -%}
+<li class="work-row" id="task-{{ t.task_id }}">
+  <div class="work-main">
+    <h3 dir="auto">{{ t.title }}</h3>
+    <p class="work-meta">{{ status_pill(t.words, t.css) if t.css else ('<span class="pill">' | safe ~ t.words ~ '</span>' | safe) }}
+      <span>{% if t.holder and not t.over %}{{ t.holder }}{% if t.lease_until %}, until {{ t.lease_until | when }}{% endif %}{% elif t.holder %}{{ t.holder }}, {{ t.updated_at | when }}{% else %}Added by {{ t.created_by }}, {{ t.created_at | when }}{% endif %}</span></p>
+    {% if t.last %}<p class="work-note" dir="auto">{{ t.last.text }}</p>{% endif %}
+    {% if t.cannot_start %}<p class="work-note bad-text">A task it needs failed or was cancelled.</p>{% endif %}
+    {% if t.detail or t.result or t.file_names or t.notes | length > 1 %}
+    <details class="disclosure-form" id="more-{{ t.task_id }}"><summary class="btn">Read<span class="sr-only"> {{ t.title | truncate(80) }}</span></summary>
+      <dl class="outcome">
+        {% if t.detail %}<dt>What to do</dt><dd class="work-text" dir="auto">{{ t.detail }}</dd>{% endif %}
+        {% if t.file_names %}<dt>Files</dt><dd>{{ t.file_names | join(", ") }}</dd>{% endif %}
+        {% if t.result %}<dt>Result</dt><dd class="work-text" dir="auto">{{ t.result }}</dd>{% endif %}
+        {% for n in t.notes %}<dt>{{ n.author }}<br><span class="small">{{ n.at | when }}</span></dt><dd class="work-text" dir="auto">{{ n.text }}</dd>{% endfor %}
+      </dl>
+    </details>
+    {% endif %}
+  </div>
+  {% if not t.over %}<div class="work-do">{{ act("/tasks/cancel", "Cancel", t.title, {"task": t.task_id}, "danger") }}</div>{% endif %}
+</li>
+{%- endmacro %}
+{% macro alarm_row(kind, id, title, a) -%}
+<li class="work-row" id="{{ kind }}-{{ id }}">
+  <div class="work-main">
+    <h3 dir="auto">{{ title }}</h3>
+    <p class="work-meta">{% if a.stopped %}{{ status_pill("Stopped", "bad") }}{% elif a.paused %}<span class="pill">Paused</span>{% elif a.over %}<span class="pill">Rang</span>{% else %}{{ status_pill("On", "ok") }}{% endif %}
+      <span>{{ caller() }}</span></p>
+    {% if a.stopped %}<p class="work-note">{{ a.stopped }}</p>{% endif %}
+  </div>
+  <div class="work-do">
+    {% if not a.stopped and not a.over %}{% if a.paused %}{{ act("/tasks/alarms", "Resume", title, {"kind": kind, "id": id, "action": "resume"}, "soft") }}{% else %}{{ act("/tasks/alarms", "Pause", title, {"kind": kind, "id": id, "action": "pause"}) }}{% endif %}{% endif %}
+    {{ act("/tasks/alarms", "Delete", title, {"kind": kind, "id": id, "action": "delete"}, "danger", "Delete this " ~ kind ~ "?") }}
+  </div>
+</li>
+{%- endmacro %}
+{% block content %}
+<h1>Tasks</h1>
+<nav class="tabs" aria-label="Tasks">
+  <a href="/tasks" {% if tab == 'tasks' %}aria-current="true"{% endif %}>Tasks</a>
+  <a href="/tasks?tab=alarms" {% if tab == 'alarms' %}aria-current="true"{% endif %}>Alarms</a>
+  <a href="/tasks?tab=events" {% if tab == 'events' %}aria-current="true"{% endif %}>Events</a>
+</nav>
+<p class="warn small" role="status" data-live-lost hidden>No answer from the server. This page may be out of date.</p>
+{% if tab == "tasks" %}
+<p class="muted lead">Work your assistants share. <a href="{{ site.repo_url }}/blob/main/docs/tasks.md">How it works</a></p>
+<div id="work" data-live="15">
+  {% if open %}
+  <ul class="work">{% for t in open %}{{ task_row(t) }}{% endfor %}</ul>
+  {% else %}
+  {% call turn_on("tasks", "Shared tasks") %}{{ "Nothing to do." if over else "No tasks yet." }}{% endcall %}
+  {% endif %}
+  {% if over %}
+  <h2>Finished</h2>
+  <ul class="work">{% for t in over %}{{ task_row(t) }}{% endfor %}</ul>
+  {% endif %}
+</div>
+{% if lease_minutes %}
+<div class="card" id="lease">
+  <h2>Time to hold a task</h2>
+  <form class="stack" method="post" action="/tasks/lease">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Minutes before another assistant may take it
+      <input type="number" id="lease-minutes" name="minutes" value="{{ lease_minutes }}" min="{{ lease_least }}" max="{{ lease_most }}" inputmode="numeric" required></label>
+    <div class="actions"><button type="submit">Save</button></div>
+  </form>
+</div>
+{% endif %}
+{% elif tab == "alarms" %}
+<p class="muted lead">What wakes your assistants later. An alarm can be late. <a href="{{ site.repo_url }}/blob/main/docs/alarms.md#how-late-it-can-be">How late</a></p>
+<div id="work" data-live="60">
+  {% if alarms %}
+  <h2>Alarms</h2>
+  <ul class="work">
+    {% for a in alarms %}
+    {% call alarm_row("alarm", a.alarm_id, a.note or "Alarm", a) %}{{ a.who }} · {{ a.rings }}{% if a.next and not a.paused %} · next {{ a.next | when }}{% elif a.last_rang %} · rang {{ a.last_rang | when }}{% endif %}{% endcall %}
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if watches %}
+  <h2>Watches</h2>
+  <ul class="work">
+    {% for w in watches %}
+    {% call alarm_row("watch", w.watch_id, w.item_name, w) %}{{ w.who }} · {{ w.service_name }}{% if w.last_change %} · changed {{ w.last_change | when }}{% endif %}{% endcall %}
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if not alarms and not watches %}
+  {% call turn_on("clock", "Alarms and watches") %}No alarms or watches.{% endcall %}
+  {% endif %}
+</div>
+{% else %}
+<p class="muted lead">What each assistant is told about. An event carries an id and a time, nothing else.</p>
+<div id="work" data-live="60">
+  {% if listeners %}
+  {% for one in listeners %}
+  <h2>{{ one.who }}</h2>
+  <ul class="work">
+    {% for e in one.sent %}
+    <li class="work-row">
+      <div class="work-main"><h3>{{ e.title }}</h3>
+        <p class="work-meta">{{ status_pill("On", "ok") if e.working else status_pill("Not getting through", "bad") }} <span>Sent to {{ e.host }}{% if e.last_sent %}, last {{ e.last_sent | when }}{% endif %}</span></p></div>
+      <div class="work-do">{{ act("/events/action", "End", e.title ~ " for " ~ one.who, {"action": "end", "id": e.id, "next": "/tasks?tab=events"}, "danger") }}</div>
+    </li>
+    {% endfor %}
+    {% for e in one.asked %}
+    <li class="work-row">
+      <div class="work-main"><h3>{{ e.title }}</h3>
+        <p class="work-meta">{{ status_pill("On", "ok") }} <span>Asks here, last {{ e.at | epoch | when }}</span></p></div>
+      <div class="work-do"><a class="btn" href="/connections#app-{{ one.id }}">Change<span class="sr-only"> what {{ one.who }} may use</span></a></div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+  {% else %}
+  {% call turn_on("activity", "") %}No assistant is listening.{% endcall %}
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,68 @@
+{% extends "site/_layout.html" %}
+{%- set on_github = site.repo_url.startswith("https://github.com/") -%}
+{% block h1 %}Exactly what we can read{% endblock %}
+{% block lede %}“We” is this website’s server and whoever runs it. What your assistants can read is less: only what you allow. This page is about the server.{% endblock %}
+{#- Each row names in data-reads what it is about. tests/test_what_we_can_read.py takes the list
+    of services and parts from the code and fails when one has no row. -#}
+{% block body %}
+<h2 id="services">Services you connect</h2>
+<p class="answer">For each service the server keeps a sign-in. The first column is what that sign-in opens. The second is what our code opens with it. Whoever runs the server could write other code, so trust the first column.</p>
+<div class="gtable-wrap" tabindex="0" role="region" aria-labelledby="services-caption">
+<table class="gtable cards">
+  <caption id="services-caption">What the server can read in each service</caption>
+  <thead><tr><th scope="col">Service</th><th scope="col">The sign-in opens</th><th scope="col">Our code opens</th><th scope="col">It cannot open</th></tr></thead>
+  <tbody>
+    <tr data-reads="google_drive"><th scope="row">Google Drive</th><td data-label="The sign-in opens"><span>The files you pick in Google’s file picker, and files Bot RBAC made</span></td><td data-label="Our code opens"><span>Those: their names for your Files page, and the contents of one you allowed when an assistant asks</span></td><td data-label="It cannot open"><span>The rest of your Drive. Google refuses it</span></td></tr>
+    <tr data-reads="notion"><th scope="row">Notion</th><td data-label="The sign-in opens"><span>The pages you share on Notion’s screen, and what is inside them</span></td><td data-label="Our code opens"><span>Their titles for your Files page, and the pages you allow when an assistant asks</span></td><td data-label="It cannot open"><span>The rest of your workspace. Notion refuses it</span></td></tr>
+    <tr data-reads="onedrive"><th scope="row">OneDrive</th><td data-label="The sign-in opens"><span>Your whole OneDrive, to read and change. To read only if you chose <b>Connect for reading only</b></span></td><td data-label="Our code opens"><span>Names for your Files page, and the items you allow when an assistant asks</span></td><td data-label="It cannot open"><span>Your Microsoft mail and calendar, unless you connect Outlook too</span></td></tr>
+    <tr data-reads="gmail"><th scope="row">Gmail</th><td data-label="The sign-in opens"><span>Your whole mailbox. With drafts on, Google’s permission also covers sending</span></td><td data-label="Our code opens"><span>Your label names, and mail under the labels you allow. There is no code that sends</span></td><td data-label="It cannot open"><span>With drafts off: sending or changing mail</span></td></tr>
+    <tr data-reads="google_calendar"><th scope="row">Google Calendar</th><td data-label="The sign-in opens"><span>The events in all your calendars, and with adding on, changing those in calendars you own</span></td><td data-label="Our code opens"><span>Your calendar names, and events in the calendars you allow. There is no code that changes or deletes one</span></td><td data-label="It cannot open"><span>Your mail and files</span></td></tr>
+    <tr data-reads="outlook"><th scope="row">Outlook</th><td data-label="The sign-in opens"><span>Your whole mailbox, and with drafts on, changing it</span></td><td data-label="Our code opens"><span>Your folder names, and mail in the folders you allow</span></td><td data-label="It cannot open"><span>Sending mail. We never ask for that permission</span></td></tr>
+    <tr data-reads="outlook_calendar"><th scope="row">Outlook Calendar</th><td data-label="The sign-in opens"><span>All your calendars, and with adding on, changing them</span></td><td data-label="Our code opens"><span>Your calendar names, and events in the calendars you allow</span></td><td data-label="It cannot open"><span>Your mail, unless you connect Outlook too</span></td></tr>
+    <tr data-reads="twitter x"><th scope="row">X</th><td data-label="The sign-in opens"><span>The posts, accounts and lists your account can see. Where a site offers posting, posting too</span></td><td data-label="Our code opens"><span>Posts of the accounts and lists you allow</span></td><td data-label="It cannot open"><span>Your direct messages. We never ask for that permission</span></td></tr>
+  </tbody>
+</table>
+</div>
+<p>A site may not offer all of these. Signing in with Google opens nothing but your email address.</p>
+
+<h2 id="kept">What you or your assistants leave here</h2>
+<p class="answer">In every row the answer to “can the server read it?” is yes. The table says what is encrypted in the database, and what is not.</p>
+<div class="gtable-wrap" tabindex="0" role="region" aria-labelledby="kept-caption">
+<table class="gtable cards">
+  <caption id="kept-caption">What passes through or stays on the server</caption>
+  <thead><tr><th scope="col">What</th><th scope="col">Encrypted in the database</th><th scope="col">Stored as it is</th></tr></thead>
+  <tbody>
+    <tr data-reads="files"><th scope="row">A file an assistant reads</th><td data-label="Encrypted in the database"><span>Not stored. The server sees it while it passes through</span></td><td data-label="Stored as it is"><span>Its id, and often its name, in your activity log</span></td></tr>
+    <tr data-reads="lists"><th scope="row">Your lists</th><td data-label="Encrypted in the database"><span>The sign-ins of the services above</span></td><td data-label="Stored as it is"><span>The name of each item you allowed, and the email addresses of people you share with</span></td></tr>
+    <tr data-reads="shared"><th scope="row">Files, questions and requests between people</th><td data-label="Encrypted in the database"><span>The file and the words</span></td><td data-label="Stored as it is"><span>File names and sizes, who sent it, when</span></td></tr>
+    <tr data-reads="mailbox"><th scope="row">Messages, notes and plans between your assistants</th><td data-label="Encrypted in the database"><span>The text, and attached files</span></td><td data-label="Stored as it is"><span>Subjects, note names, file names, the assistants’ names, what each says it is doing now</span></td></tr>
+    <tr data-reads="tasks"><th scope="row">Shared tasks</th><td data-label="Encrypted in the database"><span>Title, details, notes and result</span></td><td data-label="Stored as it is"><span>Who added, holds or finished it, and when</span></td></tr>
+    <tr data-reads="alarms"><th scope="row">Alarms and watches</th><td data-label="Encrypted in the database"><span>The note</span></td><td data-label="Stored as it is"><span>The time, or the id of the watched item and when it last changed</span></td></tr>
+    <tr data-reads="vault"><th scope="row">Vault</th><td data-label="Encrypted in the database"><span>The values</span></td><td data-label="Stored as it is"><span>Names and descriptions, and which assistant read what, when, and the reason it gave</span></td></tr>
+    <tr data-reads="keys"><th scope="row">Keys</th><td data-label="Encrypted in the database"><span>The API keys. The server opens one to make a call with it</span></td><td data-label="Stored as it is"><span>Web addresses, notes and limits</span></td></tr>
+    <tr data-reads="events"><th scope="row">Events that wake an assistant</th><td data-label="Encrypted in the database"><span>The secret an app gives to check them</span></td><td data-label="Stored as it is"><span>Which kind, an id and the time, no names or text. The web address one is sent to, if an app asked for that</span></td></tr>
+    <tr data-reads="terminal"><th scope="row">Terminal</th><td data-label="Encrypted in the database"><span>Commands and prompts, only if you turn on <b>Record commands</b></span></td><td data-label="Stored as it is"><span>Tool names, allowed or blocked, the folder, the git repository, branch and commit</span></td></tr>
+  </tbody>
+</table>
+</div>
+<p>A large file on its way in parts waits for up to 15 minutes without our encryption. How long the rest is kept is in the <a href="/privacy#stored">privacy policy</a>.</p>
+
+<h2 id="encrypted">What “encrypted” means here</h2>
+<p class="answer">The server has the key. Someone who steals only the database cannot read what is encrypted. Someone who runs the server, or breaks into it, can.</p>
+<p>So encrypted does not mean that we can’t read it. On your own copy the key is yours: <a href="/docs/self-hosting">run your own</a> if that matters to you.</p>
+
+<h2 id="never">What never reaches us</h2>
+<ul class="pts">
+  <li><b>Your password</b> for Google, Microsoft, Notion or X. You type it on their page.</li>
+  <li><b>Your chat with the assistant.</b> We see its calls to Bot RBAC, and what it writes in them.</li>
+  <li><b>What the assistant’s other connectors do.</b> If its own Google Drive connector is on, it goes around us.</li>
+  <li><b>The files on your computer</b> under Terminal. A recorded command can hold some of a file’s text.</li>
+</ul>
+
+<h2 id="check">Check it yourself</h2>
+<ul class="pts">
+  <li>Each service shows what you gave us: Google at <a href="https://myaccount.google.com/connections" rel="noopener">myaccount.google.com/connections</a>, Notion and X in their settings, Microsoft at account.live.com/consent/Manage.</li>
+  <li>The permissions we ask for are in one file each{% if on_github %}, listed in <a href="{{ site.repo_url }}/blob/main/src/botrbac_server/connections.py" rel="noopener">connections.py</a>{% else %}, listed in <code>connections.py</code> in the <a href="{{ site.repo_url }}" rel="noopener">source code</a>{% endif %}.</li>
+  <li><b>Settings, Download (JSON)</b> gives you your lists, messages, activity and the names in your Vault.</li>
+</ul>
+{% endblock %}

@@ -60,7 +60,11 @@ def _expected() -> dict[str, Any]:
         assert capabilities.pop("experimental") == {}
         # MCP Events are offered. A client that does not know them leaves this alone.
         assert "extensions" not in capabilities
-        capabilities["extensions"] = {"io.modelcontextprotocol/events": {"listChanged": False}}
+        # So are pages for apps that can show them, to those that say so (apps.py).
+        capabilities["extensions"] = {
+            "io.modelcontextprotocol/events": {"listChanged": False},
+            "io.modelcontextprotocol/ui": {},
+        }
     for name, body in BODIES.items():
         assert now[name]["body"] != body, f"{name} is as it was: take it out of BODIES"
         now[name]["body"] = body

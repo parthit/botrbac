@@ -176,6 +176,10 @@ Files on mailbox messages need two permissions of their own, `attachments:send` 
 `send_message` and `reply`) and `attachments:read` (`list_attachments`, `get_attachment`). Both are off for
 every app and every file list until the owner turns them on ([below](#files-on-messages-attachments)).
 
+**Events.** An app that speaks MCP Events (`events/list`, `events/poll`, `events/subscribe`) can wait instead of asking
+again and again. It is offered an event only if it may use the tool that reads what the event is about, and an event
+opens nothing: which there are and how to start is in [events.md](events.md).
+
 `read_file` returns text for files on the Allowed list, including files inside an allowed folder.
 Google Docs and Slides are exported as plain text. Google Sheets are exported as `.xlsx` (same Drive
 permission) so every tab is returned, each headed `# <tab name>`; a workbook over Drive's 10 MB export

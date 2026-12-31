@@ -1,7 +1,7 @@
 # Bot RBAC Terminal
 
 On this page: [In one minute](#in-one-minute) · [Set up](#set-up) · [Roles](#roles) ·
-[Narrower roles for one run](#narrower-roles-for-one-run---role) · [The limits](#the-limits) ·
+[Narrower roles for one run](#narrower-roles-for-one-run---role) · [The limits](#the-limits) · [Secret files](#secret-files) ·
 [Troubleshooting](#when-something-isnt-working) · [Uninstall](#uninstall) · [Commands](#commands). How commands,
 edits and browser extensions are checked: [terminal-reference.md](terminal-reference.md).
 
@@ -238,14 +238,43 @@ to wrap.
 - `cmd/` rules are not a sandbox. A program that can run anything (`python3`, `npm`, `make`) still can once a
   role allows it; `botrbac doctor` and the role page say which of yours do. For a hard boundary, run the agent
   in a container or a virtual machine.
-- **Secret files are not hidden by default.** A role that allows reading lets the agent's own tools open `.env`,
-  `*.pem` or `~/.ssh` like any other file: roles say which tools run, not which files they open. Only botrbac's
-  own login and keys are refused whatever the role. In the [sandbox](sandbox-vm.md) those files are hidden
-  unless you allow them by name ([the list](sandbox-vm.md#built-in-rules)).
+- **Secret files** are hidden only in the sandbox ([below](#secret-files)).
 - If the `botrbac` program is missing or removed, most agents skip its hook and let calls through.
 - Offline, it uses the last role the site signed until the grace period ends. Then every tool is blocked.
 
 The full list, with what is done about each: [what it can and cannot guarantee](terminal-reference.md#what-it-can-and-cannot-guarantee).
+
+## Secret files
+
+Bot RBAC keeps one list of names that usually hold secrets:
+
+- `.env` and `.env.*`, but not `.env.example`, `.env.sample` or `.env.template`
+- private keys: `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`
+- `.netrc`, `.npmrc`, `.pypirc`, and everything in `.aws`, `.ssh` and `.gnupg`
+
+| Where | Are they hidden? |
+| --- | --- |
+| In the [sandbox](sandbox-vm.md), `botrbac vm run` (Experimental) | **Yes**, without any rule. The agent cannot see, read or create them |
+| Under a tool role, without the sandbox | **No.** A role says which tools run, not which files they open. An agent that may read can open `.env` |
+| botrbac's own login and keys | Refused by the hook under every role |
+
+See what the sandbox would do with a file. This runs nothing, and works without the sandbox's own set-up:
+
+```bash
+echo 'fs/read:**' > rules.txt
+botrbac vm explain --rules rules.txt .env README.md
+```
+
+```
+1 file rule from rules.txt
+.env: hidden by the built-in rule for secrets (**/.env)
+README.md: read by fs/read:**
+```
+
+To let the sandbox open one, add its name: `fs/allow-secret:.env.test`. It still needs an `fs/read` or `fs/write` rule.
+
+The list goes by name. A password in `config.yaml` is not hidden anywhere: add `fs/deny:config.yaml` in the sandbox.
+Without the sandbox, keep secrets out of folders where an agent works.
 
 ## When something isn't working
 

@@ -73,6 +73,8 @@ account.
 | Cut off an assistant right now | [Disconnect it](docs/faq.md#how-do-i-cut-off-an-assistant) |
 | Run it for my team, and add or remove people | [docs/teams.md](docs/teams.md) |
 | Limit one assistant to only some of my files | [File lists](docs/roles.md) |
+| See exactly what the server can read | [What we can read](https://botrbac.com/docs/what-we-can-read) |
+| Have an agent wait and go on by itself | [Wake an agent](docs/events.md) |
 | Know what data it holds and where it goes | [Data and permissions at a glance](docs/security.md#data-and-permissions-at-a-glance) |
 | Limit Claude Code, Codex, Cursor or Gemini CLI on my computer | [Terminal: set up](docs/terminal.md#set-up) |
 | Point an AI agent at the right page | [llms.txt](llms.txt) |
@@ -89,7 +91,8 @@ account.
   the person running it can't reach the rest of your Drive. The allowlist is a second check on top: an
   assistant only gets the picked items you allowed, at the access level you gave it.
 - **Allowed items are reachable by the server.** They are read with an encrypted refresh token held by
-  whoever runs the server. On botrbac.com that is the maintainer. [Run your own copy](#run-your-own-copy)
+  whoever runs the server. What is stored encrypted, the server can open: it has the key. On botrbac.com that is the
+  maintainer. [Run your own copy](#run-your-own-copy)
   if you'd rather hold that token yourself.
 - **Only Drive has that first wall.** Notion limits the server to the pages you share on Notion's own
   screen. OneDrive (personal accounts), X, Gmail, Google Calendar and Outlook give the server the whole account, so
@@ -217,6 +220,11 @@ Extras, all built on the same check.
 | [Google Calendar](docs/google-calendar.md) | Read the calendars you allow, and add events if you let it | Experimental |
 | [Vault](docs/vault.md), [Keys](docs/keys.md) | Stored values an assistant reads by asking; API keys it uses and never sees | Experimental |
 | [Mailbox and plans](docs/mailbox.md#mailbox) | Your own assistants message each other | Experimental |
+| [Events](docs/events.md) | An agent waits for your approval, a message or a task, and goes on by itself | Experimental |
+| [Shared tasks](docs/tasks.md) | A task list your assistants share: one holds a task, and another takes over if it stops | Experimental |
+| [Alarms and watches](docs/alarms.md) | An assistant is told at a time, or when a file or mailbox changes | Experimental |
+| [Limits](docs/limits.md) | An assistant or a person uses only so much, then stops or asks you | Experimental |
+| [Croncierge](docs/croncierge.md) | An MCP server for tasks and events on your computer, held to roles | Experimental |
 | [Tab Guard](docs/tab-guard.md) | Keeps an assistant's browser extension off sites you name | Experimental |
 | [Sandbox VM](docs/sandbox-vm.md), [agent identity](docs/agent-identity.md) | An isolated Linux sandbox; agents with their own signed grants | Experimental |
 
