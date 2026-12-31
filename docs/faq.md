@@ -23,6 +23,9 @@ something here doesn't match what you see, [open an issue](https://github.com/pa
 | Give one agent only some files | Make a file list and connect the agent to its address ([roles.md](roles.md)) |
 | See what assistants did | **Activity**: reads, changes, refusals and approvals, newest first (the last 500). Never file contents |
 | Have my assistant ask someone a question | Pair with them, both turn on **Ask**, then tell your assistant ([sharing.md](sharing.md#ask)) |
+| Have Claude Code go on by itself after I approve | Let it wait for the event ([events.md](events.md)) |
+| Have an assistant start again at a time, or when a file changes | Turn on **Alarms and watches** for it (Experimental, [alarms.md](alarms.md)) |
+| Let an assistant read only so much | Set a limit ([limits.md](limits.md)) |
 | Share a file with a colleague | Pair with them first (the steps are in [sharing.md](sharing.md)), then choose **Share** next to the file on **Files** |
 
 <p align="center"><img src="images/request.png" width="640" alt="Inbox: Claude asks for access to a file, with its reason, and Approve and Deny buttons"></p>
@@ -85,6 +88,15 @@ The full list is in [tools.md](tools.md#error-codes).
 **Is my whole Drive exposed?** No. Bot RBAC only ever gets the files you picked in Google's file picker,
 and Google enforces that. On top of that, an assistant only gets the picked items you allowed
 ([security.md](security.md#threat-model-in-one-page)).
+
+**What can the server read?** What each service opens to it, and all you leave on the site.
+[What we can read](https://botrbac.com/docs/what-we-can-read) is a table of both.
+
+**Encrypted: does that mean you can't read it?** No. The server has the key. Encryption protects a stolen copy of the
+database, not what the server itself could read. Run your own copy if you want to hold the key.
+
+**Can a coding agent read my `.env`?** Under a tool role, yes, if it may read files. The experimental sandbox hides it
+([secret files](terminal.md#secret-files)).
 
 **What does it store, and who can read it?** A table of what is stored, where it goes and how to cut it
 off is in [data and permissions at a glance](security.md#data-and-permissions-at-a-glance).

@@ -48,7 +48,7 @@ SITE_PAGES: list[SitePage] = [
         "Bot RBAC guides: access control for AI agents",
         "Guides to Bot RBAC, the open-source gateway that limits what Claude, ChatGPT, Grok and "
         "coding agents can reach in Google Drive, Notion and OneDrive.",
-        _UPDATED,
+        dt.date(2026, 12, 31),
         "All guides",
     ),
     SitePage(
@@ -129,7 +129,7 @@ SITE_PAGES: list[SitePage] = [
         "Bot RBAC Terminal: roles for coding agents",
         "Put Claude Code, Codex, Cursor or Gemini CLI behind a role you set on the website: "
         "allowed tools, allowed shell programs and a log of every call.",
-        _UPDATED,
+        dt.date(2026, 12, 31),
         "Terminal",
     ),
     SitePage(
@@ -147,8 +147,17 @@ SITE_PAGES: list[SitePage] = [
         "Bot RBAC security model and its limits",
         "How Bot RBAC protects your files: Google's drive.file scope, an encrypted token, a check "
         "on every call, no stored file contents, and the limits to know.",
-        _UPDATED,
+        dt.date(2026, 12, 31),
         "Security",
+    ),
+    SitePage(
+        "/docs/what-we-can-read",
+        "site/what_we_can_read.html",
+        "Exactly what Bot RBAC can read",
+        "A table for each service, and for all you leave on the site: what the Bot RBAC server can "
+        "read, what it cannot, and what encrypted does and does not mean.",
+        dt.date(2026, 12, 31),
+        "What we can read",
     ),
     SitePage(
         "/docs/prompt-injection-mcp",
@@ -183,7 +192,7 @@ SITE_PAGES: list[SitePage] = [
         "FAQ: AI assistants, your files and Bot RBAC",
         "Answers about Bot RBAC: keeping Claude or ChatGPT out of your whole Google Drive, which "
         "assistants work, what is stored, cost, revoking and self-hosting.",
-        _UPDATED,
+        dt.date(2026, 12, 31),
         "FAQ",
     ),
     SitePage(
@@ -221,6 +230,14 @@ FAQ_ITEMS: list[FaqItem] = [
         "encrypted tokens and an activity log without file contents. A file sent to a person or "
         "attached to a message is held for a limited time, encrypted.",
         "store-files",
+    ),
+    FaqItem(
+        "Can Bot RBAC’s server read my files?",
+        "It can read what a service opens to it: in Google Drive the files you picked, in Notion "
+        "the pages you shared, in OneDrive, Gmail, Outlook, the calendars and X the whole account. "
+        "What it stores encrypted it can open too, because it has the key. The guide Exactly what "
+        "Bot RBAC can read has a table.",
+        "server-read",
     ),
     FaqItem(
         "Which AI assistants work with Bot RBAC?",

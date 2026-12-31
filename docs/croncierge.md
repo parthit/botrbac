@@ -30,7 +30,26 @@ botrbac sync
 botrbac listen --event tasks --arguments '{"boards": ["reviews"]}'
 ```
 
-Leave that running, and have an agent that may create tasks add one to the board `reviews`: `listen` prints a line.
+Leave that running. In another terminal, add a task to the board `reviews`:
+
+```
+uv run --no-project --with 'mcp>=2.4,<2.5' python - <<'EOF'
+import asyncio
+from mcp import Client
+
+async def main():
+    async with Client("http://127.0.0.1:8765/mcp") as croncierge:
+        await croncierge.call_tool(
+            "create_task", {"board": "reviews", "title": "Read the release notes", "from": "me"}
+        )
+
+asyncio.run(main())
+EOF
+```
+
+`listen` prints one line with `task.available` in it. The script goes straight to Croncierge, not through the gateway,
+because neither template may create tasks.
+
 Restart your agent to get the tools, named `croncierge__…`. If the agent already had Croncierge of its own, take that
 entry out, or it goes around the role.
 

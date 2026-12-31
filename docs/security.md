@@ -9,6 +9,8 @@ On this page: [Threat model](#threat-model-in-one-page) ·
 
 - **Google access:** sign-in asks only for `openid email`; Drive access is `drive.file`, which reaches
   only the files a person picks, never the rest of their Drive ([at a glance](#data-and-permissions-at-a-glance)).
+- **What the server can read,** service by service, in plain words: [what we can read](https://botrbac.com/docs/what-we-can-read). Your own copy has the
+  same page at `/docs/what-we-can-read`.
 - **What is stored:** the allowed list, connected assistants, Activity, and the service sign-ins,
   encrypted with `ENCRYPTION_KEY`. Assistant tokens are kept only as hashes ([stored secrets](security-details.md#stored-secrets), [tokens](security-details.md#tokens)).
 - **Who can read files:** the assistant you connected, for files on your list, and whoever runs the
@@ -54,7 +56,7 @@ them. An assistant should get the items its person allowed, at the level they ch
 
 | Attacker | What stops them |
 | --- | --- |
-| An assistant that misbehaves or was steered by a document | The two checks above. No tool moves, shares or permanently deletes. A refusal becomes a request the person decides ([prompt injection](security-details.md#prompt-injection)) |
+| An assistant that misbehaves or was steered by a document | The two checks above. No tool moves or shares a file or deletes it for good. A refusal becomes a request the person decides ([prompt injection](security-details.md#prompt-injection)) |
 | Another user of the same server | Each person's records sit under their own key prefix, and records that decide access are signed, so one cannot be copied to another person ([signed records](security-details.md#signed-records), [architecture](architecture.md#data-model)). Paired people see only a separate Sharing list ([requests between people](security-details.md#requests-between-people)), and a question or answer goes only when a person sends it ([Ask](security-details.md#ask)) |
 | An attacker on the network or another website | HTTPS with HSTS, a strict Content-Security-Policy, CSRF tokens on every form, exact OAuth redirect matching with PKCE ([security headers](security-details.md#security-headers), [OAuth for assistants](security-details.md#oauth-for-assistants)) |
 | Someone holding a leaked assistant token | The token carries one app's access level and that person's list and is stored only as a hash. An OAuth token expires and is ended by Disconnect ([tokens](security-details.md#tokens)). A leaked Drive token opens only picked files ([stored secrets](security-details.md#stored-secrets)) |
@@ -63,8 +65,9 @@ them. An assistant should get the items its person allowed, at the level they ch
 **What it does not protect against**
 
 - **Whoever operates the server.** They hold `ENCRYPTION_KEY` and can read every item a person
-  connected: for Drive, the picked files and no more ([stored secrets](security-details.md#stored-secrets)). On
-  botrbac.com that is the maintainer. Run your own copy to be the operator.
+  connected: for Drive, the picked files and no more ([stored secrets](security-details.md#stored-secrets)). They can
+  read what is stored encrypted too, such as messages, tasks and Vault values: encryption protects a stolen database, not
+  against the server that has the key. On botrbac.com that is the maintainer. Run your own copy to be the operator.
 - **Prompt injection inside allowed files.** A document on the list can still tell an assistant
   what to do with the other allowed files, or have it [pass one](mailbox.md#passing-a-file) to another of that
   person's assistants, which may be on a narrower file list. Read only access limits the damage; nothing removes it
@@ -77,6 +80,11 @@ them. An assistant should get the items its person allowed, at the level they ch
   ([OneDrive](security-details.md#onedrive), [X](security-details.md#x-twitter), [Gmail](security-details.md#gmail),
   [Google Calendar](security-details.md#google-calendar), [Outlook](security-details.md#outlook)). Notion is in between
   ([Notion](security-details.md#notion)).
+- **Secret files on your computer, under a tool role.** A role says which tools run, not which files they open, so an agent
+  that may read can open `.env`. Only the experimental sandbox hides such files by itself
+  ([where it applies](terminal.md#secret-files)).
+- **What an agent on your computer reaches around the gateway.** A server at a local address answers any program there
+  ([Croncierge](croncierge.md#what-the-gateway-cannot-hold)).
 - **The owner of the computer, for Terminal.** The `botrbac` CLI limits agents, not the person
   who can edit its files ([Terminal](security-details.md#terminal)).
 
@@ -121,6 +129,13 @@ allowed list, so Bot RBAC's list is the only limit there.
   **encrypted**, kept up to 14 days, only if you use those features. The ids of files a message names are kept as long, not
   encrypted. Shared notes last at most 30 days, and plans
   30 days after their last change.
+- If your assistants share tasks: the title, details, notes and result, **encrypted**, and who added, holds or finished
+  each, not encrypted. Kept for 30 days after a task ended ([tasks.md](tasks.md)).
+- Alarms and watches your assistants set: the note, **encrypted**, and the time or the id of the watched item, not
+  encrypted ([alarms.md](alarms.md)).
+- Events an assistant may wait for: which kind, an id and the time, for 7 days, never a name or text. If an app has them
+  sent to a web address, that address and an **encrypted** secret ([events.md](events.md)).
+- If you set limits: how much was used of each, for up to 40 days ([limits.md](limits.md)).
 - If you use Keys: the API keys you save, **encrypted** the same way as Vault items, and the endpoints and notes
   your assistants save about them ([keys.md](keys.md)).
 - If you turn on push notifications: the address and keys your browser gives for them.
