@@ -151,6 +151,8 @@ Optional features, each offered only when it is configured
   terminal/     Beta           the server side of the botrbac CLI    docs/terminal.md
   external.py, drops.py, drop_storage.py, peer_requests.py, shared_sources.py
                 Beta           sharing and sending files to people   docs/sharing.md
+  events/       Experimental   MCP Events: the log, polls, webhooks    docs/mailbox.md
+                               and the tick for what falls due
   bridge/       Beta / Experimental
                                pairing (Beta); the mailbox and plans between your own
                                assistants (Experimental)             docs/sharing.md
@@ -199,6 +201,7 @@ that handles one person's data cannot name another's.
 | Access requests | `req:<id>`, pending index | TTL; deduplicated per app and file |
 | Questions between people | `bridge:ask:*` and `bridge:asks:<email>` lists | **Signed**, words **encrypted**; at most 16 days ([Ask](sharing.md#ask)) |
 | Pairings and mail | `bridge:link:*`, `bridge:msg:*`, inbox lists | **Signed** links; mail expires after 14 days |
+| Events | `events:log` (list, newest first, 1,000 kept, 7 days), `events:seen`, `events:subs`, `events:once:<id>`; `events:people` at the root | Ids and times only. **Signed** subscriptions; webhook secrets encrypted for their address |
 | Activity | `activity` (list, newest first, 500 kept) | Names and ids, never contents |
 | Vault | `items:index` (hash), `items:value:<id>`, `items:log`, `items:log:other` | **Signed** facts; values encrypted with a key derived for the Vault alone. Not the `vault:*` sign-ins above ([vault.md](vault.md#how-a-value-is-stored)) |
 | Terminal | `term:*` | **Signed.** Roles, terminals, tokens, revoked sessions |

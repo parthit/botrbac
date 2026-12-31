@@ -106,6 +106,7 @@ class SettingsPages:
     settings_page: Handler
     moved: Callable[..., Handler]
     bridge_webhook: FormHandler
+    events_action: FormHandler
     bridge_decide: FormHandler
     bridge_invite: FormHandler
     checkout_release: FormHandler
@@ -205,6 +206,7 @@ def settings_pages(
             ticked = bool(g.features.get(TEAMWORK_TICKED))
             return ticked or ctx.teamwork is not None and ctx.teamwork.used_by(email, g.id)
 
+        subscriptions = ctx.events.subscriptions(email) if ctx.events is not None else []
         for g in grants:
             rows.append(
                 {
@@ -222,6 +224,7 @@ def settings_pages(
                     "paired_with": ", ".join(m["name"] for m in mates.get(g.id, [])) or None,
                     "mates": mates.get(g.id, []),
                     "hook": box.get_webhook(email, g.id) if wake_on else None,
+                    "events": [s for s in subscriptions if s["grant"] == g.id],
                     "role": g.role,
                     "legacy_full": g.legacy_full,
                     "features": {**g.features, "teamwork": teamwork(g)},
@@ -531,6 +534,7 @@ def settings_pages(
             details=details,
             holds=holds,
             wake_asks=wake_asks,
+            event_asks=await blocking(ctx.events.host_asks, email) if ctx.events else [],
         )
 
     def moved(path: str, **extra: str) -> Handler:
@@ -899,6 +903,27 @@ def settings_pages(
                     from_app=app_tag(from_app) if from_app else None,
                 )
         return action_done(request, kind, message, back, changed=changed)
+
+    async def events_action(request: Request, form: dict[str, str]) -> Response:
+        """The person allows or denies a host for an assistant's events, or ends them."""
+        if ctx.events is None:
+            return refused(request, 404, "Events are turned off on this server.")
+        email = str(request.session.get("owner") or "")
+        back = safe_next(form.get("next") or "/connections#assistants")
+        action = form.get("action")
+        if action in ("approve", "deny"):
+            yes = action == "approve"
+            grant, ask = form.get("grant") or "", form.get("ask") or ""
+            done = await blocking(ctx.events.decide_host, email, grant, ask, yes)
+            said = "Approved. The assistant can ask again now." if yes else "Denied."
+        elif action == "end":
+            done = await blocking(ctx.events.end, email, form.get("id") or "")
+            said = "Ended. Nothing more is sent there."
+        else:
+            return action_done(request, "error", "That action is not available.", back)
+        if not done:
+            return action_done(request, "error", "That is no longer there.", back, changed=True)
+        return action_done(request, "ok", said, back)
 
     async def oauth_grant_role(request: Request, form: dict[str, str]) -> Response:
         """The owner changes what one of their connected apps may do."""
@@ -1272,6 +1297,7 @@ def settings_pages(
         settings_page=settings_page,
         moved=moved,
         bridge_webhook=bridge_webhook,
+        events_action=events_action,
         bridge_decide=bridge_decide,
         bridge_invite=bridge_invite,
         checkout_release=checkout_release,

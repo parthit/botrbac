@@ -7,8 +7,11 @@
   (`crons` in vercel.json) with `Authorization: Bearer $CRON_SECRET`. Every job also
   runs opportunistically inside ordinary requests; the cron is what makes clean-up
   happen on a deployment nobody happens to be writing to.
+* `GET /internal/tick`, with the same secret, does what has fallen due (events/due.py):
+  webhook tries that failed, and what waits for a time. Any scheduler may call it as often
+  as every minute, and two calls at once are fine. `botrbac serve` does it by itself.
 
-Neither endpoint says anything about configuration, counts or errors in its body: those
+No endpoint here says anything about configuration, counts or errors in its body: those
 go to the log.
 """
 
@@ -29,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 READY_PATH = "/health/ready"
 SWEEP_PATH = "/internal/sweep"
+TICK_PATH = "/internal/tick"
 # The readiness answer is reused for this long, so the public route cannot be used to
 # make this instance send the store a request per call.
 READY_TTL = 5.0
@@ -98,14 +102,32 @@ def run_sweep(jobs: Mapping[str, SweepJob]) -> tuple[dict[str, int | None], list
     return done, failed
 
 
+def _is_cron(request: Request, secret: str) -> bool:
+    sent = (request.headers.get("authorization") or "").encode()
+    return hmac.compare_digest(sent, f"Bearer {secret}".encode())
+
+
+def tick_route(secret: str, tick: Callable[[], int]) -> Route:
+    """`tick` looks after everyone who has something due, and says how many that were."""
+
+    async def run(request: Request) -> JSONResponse:
+        if not _is_cron(request, secret):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        try:
+            await anyio.to_thread.run_sync(tick)
+        except Exception as exc:  # noqa: BLE001 - reported; the scheduler sees that it failed
+            report_exception(exc, where="tick")
+            return JSONResponse({"status": "failed"}, status_code=500)
+        return JSONResponse({"status": "ok"})
+
+    return Route(TICK_PATH, run, methods=["GET"])
+
+
 def sweep_route(
     secret: str, jobs: Mapping[str, SweepJob], *, note: SweepNote | None = None
 ) -> Route:
-    expected = f"Bearer {secret}".encode()
-
     async def sweep(request: Request) -> JSONResponse:
-        sent = (request.headers.get("authorization") or "").encode()
-        if not hmac.compare_digest(sent, expected):
+        if not _is_cron(request, secret):
             return JSONResponse({"error": "unauthorized"}, status_code=401)
         started = time.perf_counter()
         done, failed = await anyio.to_thread.run_sync(run_sweep, jobs)

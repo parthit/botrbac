@@ -52,11 +52,12 @@ from .config import Role
 from .hours import ALL as ALL_HOURS
 from .hours import Hours, Window
 from .jsontext import json_object
-from .limits import Limits, Subject
+from .limits import Held, Limits, Subject
 from .oauth_keys import (
     _LIST_BATCH,
     _LISTED_ALL,
     _SIDE_KEYS,
+    _USES_EVENTS,
     _at_key,
     _bounce_key,
     _chosen_key,
@@ -1423,23 +1424,11 @@ class McpOAuth:
             # Whatever is used is shown, also one approved by a server from before
             # connections were listed by account.
             self._list_grant(grant)
-        return Principal(
-            # From the registered name, which never changes, so the activity log keeps
-            # matching this app after the owner renames it.
-            token_name=_principal_name(grant.client_name),
-            role=Role(self._role_from(grant, role, chosen is not None)),
-            email=grant.email,
-            grant_id=grant.id,
-            client_name=clean_label(label) or grant.client_name,
-            bound_role=grant.agent_role,
-            tools_off=tools_off(_features_from(features, grant.features_saved)),
-            hours=Hours.from_json(hours, grant.hours_saved),
-            limits=self.limits.held(
-                Subject(grant.email, "app", grant.id, marked=grant.limits_saved), limit
-            ),
-            # Which agent of a trusted issuer this is, for the activity log only.
-            workload=str(saved["workload"])[:MAX_WAG_AGENT] if saved.get("workload") else None,
+        limits = self.limits.held(
+            Subject(grant.email, "app", grant.id, marked=grant.limits_saved), limit
         )
+        workload = str(saved["workload"])[:MAX_WAG_AGENT] if saved.get("workload") else None
+        return self._principal(grant, role, chosen, label, features, hours, limits, workload)
 
     def list_grants(self, email: str | None) -> list[GrantView]:
         """`email`'s connections, newest first, for showing them. Several dashboard pages
@@ -1488,7 +1477,14 @@ class McpOAuth:
             for field in (*mine, _LISTED_ALL):
                 self.store.hset(_of_key(email), field, "1")
             listed = {**listed, **mine}
-        return [grant_id for grant_id in listed if grant_id != _LISTED_ALL]
+        return [name for name in listed if name not in (_LISTED_ALL, _USES_EVENTS)]
+
+    def note_events(self, email: str) -> None:
+        """An app of theirs asked for events at a web address: pages look for them from now on."""
+        self.store.hset(_of_key(email), _USES_EVENTS, "1")
+
+    def uses_events(self, email: str) -> bool:
+        return _USES_EVENTS in self.store.hgetall(_of_key(email))
 
     def relist_grants(self) -> int:
         """Put back any connection missing from its account's list, for the daily sweep.
@@ -1769,20 +1765,62 @@ class McpOAuth:
         return grant.email, Role(self.role_of(grant)), self._features(grant), grant.agent_role
 
     def principal_now(self, grant_id: str) -> Principal | None:
-        """Who a connected app is at this moment, read anew, for work the server does for it
-        between its calls (monitors.py). None once it was disconnected or its owner can no
-        longer sign in, and for one on a file list."""
-        grant = self._grant(grant_id) if _GRANT_ID.fullmatch(grant_id or "") else None
-        if grant is None or not self._may_act(grant.email) or grant.agent_role is not None:
+        """Who a connected app is at this moment, for work the server does for it between its
+        calls (monitors.py). None once it was disconnected or its owner can no longer sign in,
+        and for one on a file list."""
+        found = self.caller_now(grant_id)
+        return found if found is not None and found.bound_role is None else None
+
+    def caller_now(self, grant_id: str) -> Principal | None:
+        """The caller a connected app is, read anew and without its token: for telling it
+        something it did not ask for just now (events/webhooks.py). None once it was
+        disconnected or its owner can no longer sign in. One bound to a named role still has to
+        be narrowed to it (agent_roles.under_role). It carries no limit: being told something
+        is not a call."""
+        if _GRANT_ID.fullmatch(grant_id or "") is None:
             return None
+        grant_raw, role, chosen, label, features, hours = read_many(
+            self.store,
+            [
+                (GRANTS_KEY, grant_id),
+                (_role_key(grant_id), None),
+                (_chosen_key(grant_id), None),
+                (_label_key(grant_id), None),
+                (_features_key(grant_id), None),
+                (_hours_key(grant_id), None),
+            ],
+        )
+        grant = self._parse_grant(grant_id, grant_raw)
+        if grant is None or not self._may_act(grant.email):
+            return None
+        return self._principal(grant, role, chosen, label, features, hours)
+
+    def _principal(
+        self,
+        grant: OAuthGrant,
+        role: str | None,
+        chosen: str | None,
+        label: str | None,
+        features: str | None,
+        hours: str | None,
+        limits: Held | None = None,
+        workload: str | None = None,
+    ) -> Principal:
+        """What a grant and its side keys, just read, allow."""
         return Principal(
+            # From the registered name, which never changes, so the activity log keeps
+            # matching this app after the owner renames it.
             token_name=_principal_name(grant.client_name),
-            role=Role(self.role_of(grant)),
+            role=Role(self._role_from(grant, role, chosen is not None)),
             email=grant.email,
             grant_id=grant.id,
-            client_name=grant.client_name,
-            tools_off=tools_off(self._features(grant)),
-            hours=self._hours(grant),
+            client_name=clean_label(label) or grant.client_name,
+            bound_role=grant.agent_role,
+            tools_off=tools_off(_features_from(features, grant.features_saved)),
+            hours=Hours.from_json(hours, grant.hours_saved),
+            limits=limits,
+            # Which agent of a trusted issuer this is, for the activity log only.
+            workload=workload,
         )
 
     def may_still(self, grant_id: str, tool: str) -> bool:

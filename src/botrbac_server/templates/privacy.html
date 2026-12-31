@@ -205,6 +205,10 @@
         asking and for which service, and never names the file.</li>
     <li><b>Wake-ups.</b> The address and key an assistant gave for being told about new mail,
         until it is cleared. The key is encrypted, the address is not. It is sent message ids and the time, never the text.</li>
+    <li><b>Events.</b> What happened that an assistant may hear of, such as an approval: which kind, an id and the time,
+        for 7 days. If an assistant asks for events at a web address, that address and an encrypted
+        secret, for up to a day after it last asked, and the hosts you allowed or denied until you disconnect it. The address is sent the same three things
+        and nothing else.</li>
     <li>Mailbox text between two of your own assistants, kept for 14 days. The text is
         encrypted with the same key as the refresh token; the subject, the assistants’ names and the ids
         of files it names are not. Another person’s assistant can’t

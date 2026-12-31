@@ -92,6 +92,7 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
     def assistants() -> list[dict[str, Any]]:
         grants = ctx.mcp_oauth.list_grants(email) if ctx.mcp_oauth is not None else []
         rows = []
+        subscriptions = ctx.events.subscriptions(email) if ctx.events is not None else []
         for g in grants:
             hook = ctx.mailbox.get_webhook(email, g.id) if ctx.mailbox is not None else {}
             url = hook.get("url")
@@ -106,6 +107,11 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
                     "connected_at": g.created_at,
                     "last_used": g.last_used,
                     "wake_up_host": urlsplit(url).hostname if url else None,
+                    "event_subscriptions": [
+                        {"event": s["event"], "host": s["host"], "until": s["until"]}
+                        for s in subscriptions
+                        if s["grant"] == g.id
+                    ],
                 }
             )
         return rows

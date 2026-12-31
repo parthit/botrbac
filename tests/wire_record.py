@@ -38,6 +38,7 @@ _CHANGES = (
     (re.compile(r"\d{4}-\d\d-\d\d(?!-)"), "<day>"),
     (re.compile(r"\b[0-9a-f]{12,}\b"), "<id>"),
     (re.compile(r"\b[0-9a-f]{8}\b"), "<tag>"),
+    (re.compile(r"\blnk_[\w-]{16,}"), "<secret>"),  # one in twelve has no digit in it
     (re.compile(r"(?=[\w-]*[A-Z])(?=[\w-]*[a-z])(?=[\w-]*\d)[\w-]{16,}"), "<secret>"),
     (re.compile(r"\b[a-z]+_(?=[\w-]*\d)[\w-]{20,}\b"), "<ref>"),
     (re.compile(r"\"(epoch|expires_at|ts|seen_seconds_ago)\": ?[\d.]+"), r'"\1": 0'),

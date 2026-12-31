@@ -213,7 +213,7 @@ class PlansMixin:
         self, you: str, plan: dict[str, Any], mine: str | None, fresh: list[dict[str, Any]]
     ) -> None:
         """Events for the assistants a saved change concerns: the owners of the steps that
-        just became ready, and both when the plan is done. Not `mine`, which made it."""
+        just became ready, and both when the plan is over. Not `mine`, which made it."""
         if self.emit is None:
             return
         plan_id = str(plan["plan_id"])
@@ -221,7 +221,7 @@ class PlansMixin:
             if step["owner"] != mine:
                 once = f"{plan_id}:{step['n']}:{plan['updated_at']}"
                 self.emit(you, "plan.your_turn", plan_id, to=_grant_of(step["owner"]), once=once)
-        if plan["state"] == "done":
+        if plan["state"] != "active":
             for address in dict.fromkeys([plan["creator"], *(s["owner"] for s in plan["steps"])]):
                 grant = _grant_of(address)
                 once = f"{plan_id}:{grant}"
@@ -750,9 +750,10 @@ class PlansMixin:
             if self._plan(str(link["link_id"]), plan_id) is None:
                 return False
             try:
-                self._change_plan(str(link["link_id"]), plan_id, cancel)
+                plan = self._change_plan(str(link["link_id"]), plan_id, cancel)[0]
             except MailboxError:
                 return False  # deleted, or over: nothing left to cancel
+        self._report(you, plan, None, [])
         return True
 
     def _purge_plans(self, link_id: str) -> None:

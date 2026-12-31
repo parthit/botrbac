@@ -56,9 +56,11 @@ def _expected() -> dict[str, Any]:
     now = copy.deepcopy(BEFORE)
     for version in (*OLD_VERSIONS, "1999-01-01"):
         # An empty list of experiments is left out.
-        assert (
-            now[f"initialize {version}"]["body"]["result"]["capabilities"].pop("experimental") == {}
-        )
+        capabilities = now[f"initialize {version}"]["body"]["result"]["capabilities"]
+        assert capabilities.pop("experimental") == {}
+        # MCP Events are offered. A client that does not know them leaves this alone.
+        assert "extensions" not in capabilities
+        capabilities["extensions"] = {"io.modelcontextprotocol/events": {"listChanged": False}}
     for name, body in BODIES.items():
         assert now[name]["body"] != body, f"{name} is as it was: take it out of BODIES"
         now[name]["body"] = body

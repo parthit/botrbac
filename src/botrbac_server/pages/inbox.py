@@ -15,6 +15,7 @@ from ..inbox import (
     ReadMarks,
     ask_items,
     drop_items,
+    event_items,
     gather,
     limit_items,
     mail_items,
@@ -69,6 +70,8 @@ def inbox_pages(kit: Kit) -> InboxPages:
                 wake_items(ctx.mailbox.webhook_asks(email), ctx.mailbox.webhook_notes(email))
             )
             groups.append(mail_items(group_conversations(ctx.mailbox.owner_messages(email))))
+        if ctx.events is not None:
+            groups.append(event_items(ctx.events.host_asks(email), ctx.events.host_notes(email)))
         if ctx.drops is not None:
             groups.append(drop_items(ctx.drops.received(DROPS_LISTED), human_size))
         return gather(*groups)

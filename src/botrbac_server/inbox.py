@@ -364,6 +364,59 @@ def wake_items(
     return out
 
 
+def event_items(
+    asks: Iterable[Mapping[str, Any]], notes: Iterable[Mapping[str, Any]]
+) -> list[InboxItem]:
+    """The hosts assistants want events sent to: those that wait for this person, and each
+    assistant's first one, which this server knows and allowed by itself."""
+    out = [
+        InboxItem(
+            key=f"event-ask:{a['id']}",
+            kind="wake",
+            title=f"{a['label']} wants events sent to {a['host']}",
+            kind_label="Events · waiting for your approval",
+            at=str(a.get("at") or ""),
+            href="/activity?tab=mailbox#wake-asks",
+            href_label="Approve or deny",
+            waiting=True,
+            version="pending",
+            status="Waiting for you",
+            status_class="pending",
+            summary="An event says that something happened, such as an approval. It carries an "
+            "id and a time, never names or text. Nothing is sent until you approve.",
+            facts=[
+                ("Assistant", str(a["label"])),
+                ("Host", str(a["host"])),
+                ("Asked", when(a.get("at"))),
+            ],
+        )
+        for a in asks
+    ]
+    out += [
+        InboxItem(
+            key=f"event-host:{n['grant']}",
+            kind="wake",
+            title=f"{n['label']} gets events at {n['host']}",
+            kind_label="Events · set by an assistant",
+            at=str(n.get("at") or ""),
+            href="/connections#assistants",
+            href_label="Open in Connections",
+            fresh=True,
+            version=str(n.get("at")),
+            status="On",
+            summary="The assistant did this itself, at an address this server knows. If you did "
+            "not expect it, end it in Connections.",
+            facts=[
+                ("Assistant", str(n["label"])),
+                ("Host", str(n["host"])),
+                ("When", when(n.get("at"))),
+            ],
+        )
+        for n in notes
+    ]
+    return out
+
+
 def pairing_items(links: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
     """Pairings waiting for this person's approval (bridge list_links rows)."""
     from .rendering import started_text  # rendering imports the page helpers

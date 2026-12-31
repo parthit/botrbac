@@ -433,6 +433,8 @@ def _wake_view(wake: dict[str, Any], link: dict[str, Any], peer: str) -> dict[st
         view["hint"] = (
             f"A wake for {who} is still being sent. The message is in its inbox either way."
         )
+    elif status == "listening":
+        view["hint"] = f"{who} is listening for messages and gets this one in a moment."
     elif status == "failed":
         view["hint"] = (
             f"Waking {who} failed. The message is still in its inbox. The owner can see the "

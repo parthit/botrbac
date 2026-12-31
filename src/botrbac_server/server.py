@@ -44,7 +44,13 @@ from botrbac_cli import __version__
 from . import audit as audit_module
 from . import paging
 from .access import OWNER_INDEX, REQUEST_TTL, AccessRequest, AccessRequests, AccessService
-from .agent_roles import ROLE_PATH_PARAM, AgentRoleMiddleware, AgentRoles, current_agent_role
+from .agent_roles import (
+    ROLE_PATH_PARAM,
+    AgentRoleMiddleware,
+    AgentRoles,
+    current_agent_role,
+    under_role,
+)
 from .apikeys.http import Lookup as KeyLookup
 from .apikeys.http import Sender as KeySender
 from .apikeys.service import KeysService
@@ -61,6 +67,7 @@ from .auth import (
 )
 from .bodylimit import DEFAULT_LIMIT, SMALL_LIMIT, BodyLimitMiddleware
 from .bridge import Mailbox
+from .bridge.plans import StepLeases
 from .clocks import Clocks
 from .config import Settings, setting_name
 from .dashboard import build_dashboard
@@ -86,6 +93,8 @@ from .drop_storage import (
     blob_signer_from_env,
 )
 from .drops import DropBox, drop_partition
+from .events.extension import EventsExtension
+from .events.feature import Events
 from .external import ExternalShares, acting_as
 from .gmail.client import GmailApi, GmailOAuth, HttpGmailApi
 from .gmail.service import GmailService
@@ -114,7 +123,7 @@ from .observability import (
 )
 from .onedrive.client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
 from .onedrive.service import OneDriveService
-from .ops import READY_PATH, readiness_route, sweep_route, usable_cron_secret
+from .ops import READY_PATH, readiness_route, sweep_route, tick_route, usable_cron_secret
 from .outlook.calendar import OutlookCalendarService
 from .outlook.client import HttpOutlookApi, OutlookApi
 from .outlook.mail import OutlookService
@@ -405,6 +414,10 @@ class ScopedMCP(MCPServer[Any]):
             )
         kwargs["description"] = _description(fn, kwargs.get("description"))
         super().add_tool(fn, name=name, **kwargs)
+
+    def offers(self, name: str) -> bool:
+        """Whether this server has this tool at all, whoever asks."""
+        return self._guarded(name)
 
     def _guarded(self, name: str) -> bool:
         """Registration through `add_tool` already refuses an unchecked tool. This is
@@ -1395,6 +1408,21 @@ def _push_notifier(settings: Settings, directory: TenantDirectory) -> PushNotifi
     return PushNotifier(keys, directory.store_for)
 
 
+def _principal_lookup(mcp_oauth: McpOAuth, roles: AgentRoles) -> Callable[[str], Principal | None]:
+    """What a connected app may do now, cut down by the named role it is bound to, or None
+    when it may do nothing any more."""
+
+    def lookup(grant_id: str) -> Principal | None:
+        principal = mcp_oauth.caller_now(grant_id)
+        if principal is None or principal.bound_role is None:
+            return principal
+        with acting_as(str(principal.email)):
+            role = roles.effective(principal.bound_role)
+        return under_role(principal, role) if role is not None else None
+
+    return lookup
+
+
 def build_app(
     settings: Settings | None = None,
     drive_client: DriveClient | None = None,
@@ -1493,15 +1521,35 @@ def build_app(
             kv.set(f"{OWNER_INDEX}{rid}", who, ex=REQUEST_TTL)
 
     requests = AccessRequests(actor_kv, on_create=note_request_owner)
+    # What happened, for assistants that listen (events/). None with EVENTS_ENABLED=0.
+    events = (
+        Events(
+            kv,
+            directory.store_for,
+            known=directory.is_known_user,
+            key=enc_key
+            or (settings.session_secret.get_secret_value() if settings.session_secret else None),
+        )
+        if settings.events_enabled
+        else None
+    )
+
+    def whose_request() -> str:
+        return current_actor.get() or settings.owner_email or ""
+
+    if events is not None:
+        requests.on_decide = lambda req: events.answered(whose_request(), req)
     notifier = _request_notifier(settings, actor_kv, mail_sender)
     pusher = _push_notifier(settings, directory)
 
     def request_filed(req: AccessRequest) -> None:
-        # The email and the push each never raise; the request is saved either way.
+        # The event, the email and the push each never raise; the request is saved either way.
+        if events is not None:
+            events.asked(whose_request(), req)
         if notifier is not None:
             notifier.request_created(req)
         if pusher is not None:
-            pusher.notify(current_actor.get() or settings.owner_email, f"request:{req.id}")
+            pusher.notify(whose_request(), f"request:{req.id}")
 
     activity = ActivityLog(actor_kv)
     first_reads = FirstReads(actor_kv)
@@ -1741,7 +1789,7 @@ def build_app(
             limited_sign_in=limited_sign_in,
             max_pending=settings.max_pending_requests,
             onedrive_allowed=onedrive.is_covered if onedrive is not None else None,
-            notify=request_filed if notifier is not None or pusher is not None else None,
+            notify=request_filed if notifier or pusher or events else None,
         )
         if settings.app_base_url
         else None
@@ -1872,7 +1920,15 @@ def build_app(
         tasks=tasks,
         clocks=clocks,
         monitors=monitors,
+        extensions=[EventsExtension(events)] if events is not None else (),
     )
+    if events is not None:
+        events.offered = mcp.offers
+        for part in (tasks, clocks, monitors, mailbox):
+            part.emit = events.emit
+            part.on_waiting = events.runner.watch
+        for due in (tasks, clocks, monitors, StepLeases(mailbox)):
+            events.runner.register(due)
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
         assert settings.google_oauth_client_id is not None
@@ -1920,8 +1976,10 @@ def build_app(
 
         def assistant_gone(email: str, grant_id: str) -> None:
             """Disconnecting an app (or its grant being dropped) ends its own-assistant
-            pairings, puts its tasks back on the list, and ends its alarms and watches."""
+            pairings and events, puts its tasks back on the list, and ends its alarms and
+            watches."""
             ends = (
+                *([events.forget_app] if events is not None else []),
                 mailbox.end_assistant_links,
                 tasks.forget_assistant,
                 clocks.forget_assistant,
@@ -1934,8 +1992,16 @@ def build_app(
                     logger.exception("clean-up after an ended connection failed")
 
         mcp_oauth.on_revoke = assistant_gone
+        if events is not None and enc_key:
+            webhooks = events.use_webhooks(
+                enc_key, mailbox.wake, _principal_lookup(mcp_oauth, agent_roles), base_url or ""
+            )
+            webhooks.note_use = mcp_oauth.note_events
+            events.uses_webhooks = mcp_oauth.uses_events
         # Whether "work without asking" covers a message depends on what each side may do.
         mailbox.access_of = mailbox_tools.access_lookup(mcp_oauth.connection, agent_roles)
+    if events is not None:
+        events.share_wakes(mailbox)
     # A download link checks its reader's attachment rights again when it is opened. With
     # no connected apps there is no reader whose rights can be found, so none opens.
     mailbox.reader_rights = mailbox_tools.reader_rights_lookup(
@@ -2000,6 +2066,7 @@ def build_app(
         item_vault=item_vault,
         drops=drop_box,
         asks=asks,
+        events=events,
         limits=limits,
         terminal=terminal,
         notifier=notifier,
@@ -2048,6 +2115,9 @@ def build_app(
             jobs["unlisted_connections"] = mcp_oauth.relist_grants
         if rotation is not None:
             jobs["old_key_records"] = rotation.job
+        if events is not None:
+            jobs["due"] = events.runner.tick
+            routes.append(tick_route(cron_secret, events.runner.tick))
         routes.append(sweep_route(cron_secret, jobs, note=metrics.record_job))
     metrics_token = usable_metrics_token(
         settings.metrics_token.get_secret_value() if settings.metrics_token else None
@@ -2092,6 +2162,7 @@ def build_app(
     app.state.shared_with_me = shared_with_me
     app.state.drops = drop_box
     app.state.asks = asks
+    app.state.events = events
     app.state.pusher = pusher
     app.state.terminal = terminal
     return app

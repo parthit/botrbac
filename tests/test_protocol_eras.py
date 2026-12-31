@@ -82,7 +82,9 @@ def test_both_protocols_tell_a_caller_the_same(busy, caller) -> None:
     assert NEW in new["supportedVersions"]
     assert new["instructions"] == old["instructions"]
     assert new["_meta"][f"{_KEY}serverInfo"] == old["serverInfo"]
-    assert set(new["capabilities"]) == set(old["capabilities"]) == {"tools", "prompts", "resources"}
+    offered = {"tools", "prompts", "resources", "extensions"}
+    assert set(new["capabilities"]) == set(old["capabilities"]) == offered
+    assert new["capabilities"]["extensions"] == old["capabilities"]["extensions"]
     listed = modern(wire, "tools/list", None, token, path=path)
     assert result(listed) == result(wire.rpc("tools/list", None, token, path=path))
     # Each caller has a list of its own: nobody may keep it for another.

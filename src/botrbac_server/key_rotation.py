@@ -43,6 +43,7 @@ PURPOSES = (
     "peer request text",
     "ask words",
     "oauth redirect",
+    "event cursor",  # held by assistants, never stored: an old one opens while its key is known
     "tasks",
     "alarms",
 )

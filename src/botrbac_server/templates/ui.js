@@ -616,6 +616,11 @@
   window.__postForm = postForm;
 
 
+  // A section that acts as a tab answers by data attribute instead of id (see below).
+  function sectionNow(id) {
+    return document.getElementById(id) || document.querySelector('[data-hash-id="' + id + '"]');
+  }
+
   function refreshSections(keepClosed) {
     return fetch(window.location.pathname, {
       headers: { Accept: "text/html" },
@@ -629,7 +634,7 @@
       .then(function (html) {
         var fresh = new DOMParser().parseFromString(html, "text/html");
         REFRESH.forEach(function (id) {
-          var now = document.getElementById(id);
+          var now = sectionNow(id);
           var next = fresh.getElementById(id);
           if (!now || !next) return;
           // Panels the person had open stay open, except the one they just used.
@@ -694,7 +699,7 @@
             // Keep keyboard focus nearby when the button that had it was replaced.
             if (hadFocus && !document.contains(form)) {
               var target = cardId && document.getElementById(cardId);
-              var heading = target ? target.querySelector("h3") : document.getElementById("assistants");
+              var heading = target ? target.querySelector("h3") : sectionNow("assistants");
               if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
             }
           } else {

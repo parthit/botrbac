@@ -536,10 +536,11 @@ def test_a_pairing_s_message_index_drops_expired_ids_as_new_mail_is_sent() -> No
 
 
 class Heard(list):
-    """The events reported, each `once` counted once, as the real log does."""
+    """The events reported about plans, each `once` counted once, as the real log does.
+    The mail that hands a step over is an event of its own (tests/test_events.py)."""
 
     def __call__(self, email: str, name: str, id: str, *, to: str, once: str) -> None:
-        if (email, name, id, to, once) not in self:
+        if name.startswith("plan.") and (email, name, id, to, once) not in self:
             self.append((email, name, id, to, once))
 
     def names(self) -> list[tuple[str, str]]:

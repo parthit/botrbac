@@ -22,7 +22,9 @@ logger = logging.getLogger(__name__)
 
 SCHEMES = ("bearer", "bearer_and_x_automation_key", "claude_routine")
 Lookup = Callable[[str], list[str]]
+# Tests' stand-ins for the connection: one answers with a status, one also with a body.
 Poster = Callable[[dict[str, str]], int]
+Answerer = Callable[[dict[str, str]], tuple[int, bytes]]
 
 # Claude Code routine API trigger:
 # POST https://api.anthropic.com/v1/claude_code/routines/<routine_id>/fire
@@ -41,6 +43,7 @@ class WakeSettings:
     timeout: float = 4.0
     lookup: Lookup | None = None
     poster: Poster | None = None
+    answerer: Answerer | None = None
 
     @property
     def ready(self) -> bool:
@@ -142,7 +145,9 @@ def hint(secret: str) -> str:
     return secret[-4:]
 
 
-def inspect_url(raw: str, allowlist: tuple[str, ...]) -> tuple[str, str]:
+def inspect_url(raw: str, allowlist: tuple[str, ...] | None) -> tuple[str, str]:
+    """The host and path of an address a webhook may have. `allowlist` None: any host, for a
+    caller with its own rule about hosts (events/webhooks.py)."""
     parts = urlsplit(raw.strip())
     host = parts.hostname.lower().rstrip(".") if parts.hostname else ""
     if (
@@ -156,14 +161,13 @@ def inspect_url(raw: str, allowlist: tuple[str, ...]) -> tuple[str, str]:
         or _is_ip(host)
     ):
         raise ValueError("invalid_webhook_url")
-    allowed = {item.lower() for item in allowlist}
-    if host not in allowed:
+    if allowlist is not None and host not in {item.lower() for item in allowlist}:
         raise ValueError("webhook_host_not_allowed")
     return host, parts.path or "/"
 
 
 def approve_url(
-    raw: str, allowlist: tuple[str, ...], lookup: Lookup | None = None
+    raw: str, allowlist: tuple[str, ...] | None, lookup: Lookup | None = None
 ) -> tuple[str, str, str]:
     host, path = inspect_url(raw, allowlist)
     addresses = (lookup or _lookup)(host)
@@ -253,7 +257,29 @@ def deliver(
     return status
 
 
+def post_to(
+    settings: WakeSettings, url: str, body: str, headers: dict[str, str]
+) -> tuple[int, bytes]:
+    """POST to an address whose host its caller has already allowed. The address is looked
+    up and checked now, every time, and the connection goes to exactly what was checked.
+    Returns the status and at most the first ANSWER_BYTES of the answer. Raises ValueError
+    for an address that may not be used, OSError when it cannot be reached."""
+    host, path, address = approve_url(url, None, settings.lookup)
+    request = {"hostname": host, "path": path, "address": address, "body": body, **headers}
+    if settings.answerer is not None:
+        return settings.answerer(request)
+    return _exchange(request, settings.timeout)
+
+
+# How much of an answer is read. It is never stored or shown.
+ANSWER_BYTES = 512
+
+
 def _post(request: dict[str, str], timeout: float = 4.0) -> int:
+    return _exchange(request, timeout)[0]
+
+
+def _exchange(request: dict[str, str], timeout: float) -> tuple[int, bytes]:
     class Pinned(HTTPSConnection):
         def connect(self) -> None:
             raw = socket.create_connection((request["address"], 443), self.timeout)
@@ -278,8 +304,7 @@ def _post(request: dict[str, str], timeout: float = 4.0) -> int:
             },
         )
         response = conn.getresponse()
-        response.read(512)
-        return response.status
+        return response.status, response.read(ANSWER_BYTES)
     finally:
         conn.close()
 
