@@ -18,7 +18,7 @@ here claims that ChatGPT works.
 | The brief said | The source says | What we do |
 | --- | --- | --- |
 | Methods: list, poll, subscribe, unsubscribe | There is a fifth, `events/stream` (push). Subscribe and unsubscribe are for webhooks only | The server offers poll and webhook. The gateway also passes on `events/stream` over stdio |
-| Subscriptions end when access goes | Polling has no subscription to end | A poll is refused with `Forbidden` (-32024). A webhook gets one `terminated` body with no detail, then nothing |
+| Subscriptions end when access goes | Polling has no subscription to end | A poll is refused with `Forbidden` (-32024). A webhook gets nothing more, not even an end notice: the brief says to send nothing |
 | The server signs webhooks | With a secret the client supplies (`whsec_` and 24 to 64 random bytes) | As the spec says |
 | Challenge check | One of four accepted ways | Always the challenge, and the person's approval for a new host |
 | Claude Code needs the flag | It also needs 2.1.345 or later, a Pro, Max or Ultra sign-in, an interactive terminal, and a server on 2026-07-28. Stops after 20 answers without the person | Said in the setup guide |
@@ -105,7 +105,7 @@ Outside the assistant's hours nothing is delivered and the cursor does not move 
 not ours, or is another subscription's, is `InvalidParams`. A null cursor means "from now". One older than 7 days, or whose
 last event has left the log, gives `truncated: true` and a fresh cursor.
 
-**Cost.** An empty poll reads `events:log` once. `clock.due`, `file.changed`, `message.arrived` and `task.*` first read one hash to see what
+**Cost.** An empty poll reads `events:log` once. `clock.due`, `file.changed`, `message.arrived`, `task.*` and `plan.your_turn` first read one hash to see what
 is due. At most one write in two minutes, to note who is listening (`events:seen`; the time is in the cursor).
 
 **`nextPollMs`.** 30 000. 3 000 while the log's head has a request this assistant filed in the last 15 minutes that is still
@@ -123,12 +123,16 @@ credentials, query or fragment, no IP literal), every address public, host rule,
   a delivery, never loses one.
 - First try inside the request that caused the event, 4 seconds, one try. Then at each tick or later event: after 1, 5, 15 and 60 minutes. After 5
   failures it is suspended until refreshed. `410` and `413` are not tried again.
+- A host is looked up only once the person allows it: a lookup already tells something. After a no, the same assistant cannot ask for that host again for 24 hours.
+- When the access is gone nothing is sent, not even an end notice, and the subscription ends.
 - The address is resolved and checked for each delivery and the connection goes to that address (`wake.py`: the pinned connection is
   shared, not copied). No redirect is followed. A response body is read to 512 bytes and never stored or shown.
 
 **Once, not twice.** An existing wake-up is skipped for a message when that assistant has a live webhook subscription to `mail.received`, or
 polled for it in the last 3 minutes. If the delivery then fails, or the poller has not come back 3 minutes later, the
 wake-up is sent (at the next tick or event). One mark per message (`bridge:woke:<msg_id>`) covers both.
+
+A plan step handed over is one happening too: an assistant that listens for `plan.your_turn` gets that and no `mail.received`. Low-priority mail makes no event.
 
 **Capability.** `{"listChanged": false}`. Off with `EVENTS_ENABLED=0`. Push is never listed by the server.
 
