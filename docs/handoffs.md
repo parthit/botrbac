@@ -165,8 +165,18 @@ on one handoff can only be undone by the person who chose it.
 If you let an assistant accept by itself, a later end, more use or another file that goes beyond the
 numbers you set waits for you on the handoff's page.
 
-The other person's assistant may have other things connected, like email. Bot RBAC can't stop it
-sharing what it read.
+**Where your side runs.** When you turn it on you choose, for your own side:
+
+- **Isolated** (the default): you are no longer asked only while your assistant is a run that `botrbac`
+  started and checked. Otherwise its messages and results wait for you, and the page and
+  `botrbac handoff show` say "Waits for you: it does not run isolated." This is looked at on every call, and
+  a run that stops being isolated asks you again within two minutes.
+- **Any assistant**: you are not asked wherever it runs. You tick this first: "This assistant may have other
+  things connected, like email. Bot RBAC can't stop it sharing those."
+
+An assistant that is connected by signing in, like a chat app, never counts as isolated, so letting one
+accept by itself needs **Any assistant**. So does the side that sent the handoff: only the computer of the side
+that does the work reports an isolated run. No assistant, message or invite can choose this.
 
 ### A shared task list
 
@@ -228,11 +238,19 @@ end time came, you were unpaired (also when it began with an invite link), eithe
 the sender's Google Drive was disconnected. A file that you move out of what you allowed, put in the
 trash or take off your list closes at once as well.
 
+All of this counts on the next call or page, also on a server where nothing runs by itself. What is
+only later there: the notice that something ended, and passing an offer to the next backup, which happens
+when either of you or an assistant looks, or with the daily clean-up. A backup with an invite link gets it by
+opening the link.
+
 ## How long it is kept
 
 A handoff ends at most 30 days after it was written. All that is kept of it goes 60 days after it was written, the messages with
-the next daily clean-up. Code and new files that came with it go as soon as it is over. An invite link lasts 7 days. The lines in Activity stay
+the next daily clean-up. Code and new files that came with it go as soon as it is over, except code you still have to get. An invite link lasts 7 days. The lines in Activity stay
 as long as Activity's others.
+
+Code that you accept on the page can still be put in your folder for 7 days, with
+`botrbac handoff apply <id>` on the computer that sent it. After that, or once it is there, the server's copy is gone.
 
 A shared task list goes 30 days after it ended, when a new one starts or when you end the pairing. What each of you chose for it stays until you end the pairing.
 

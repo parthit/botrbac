@@ -213,11 +213,11 @@
 {% if h.state == "returned" and sent %}
 {% if h.kind == "code" %}{{ command("botrbac handoff apply " ~ h.id) }}{% endif %}
 <div class="actions">{{ act(h.id, "close", "Accept result", "primary") }}</div>
-{% if h.sealed and (h.mode == "free" or not h.sent_back) %}
+{% if h.sealed and (h.free.on or not h.sent_back) %}
 {#- No words of a sealed handoff pass through a page: the server would read them. -#}
 <p>To send it back, on your computer:</p>
 {{ command("botrbac handoff again " ~ h.id) }}
-{% elif h.mode == "free" or not h.sent_back %}
+{% elif h.free.on or not h.sent_back %}
 <form class="stack" method="post" action="{{ path }}/act">
   {{ form_open("again") }}
   <label>What should change? <textarea name="note" rows="3" maxlength="8000" required dir="auto"></textarea></label>
@@ -229,7 +229,7 @@
 </div>
 
 <div id="hand-talk" data-live="{{ live }}">
-{% if talk or (running and h.mode == "free") %}
+{% if talk or (running and h.free.on) %}
 <h2>Conversation</h2>
 {% if h.sealed and talk %}<p class="muted">Only the two computers can read this. On yours: <code>botrbac handoff messages {{ h.id }}</code></p>{% endif %}
 {% if older %}<p><a href="{{ path }}?all=1#hand-talk">Show {{ older }} older</a></p>{% endif %}

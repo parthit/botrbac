@@ -61,7 +61,7 @@ and sit beside `bridge:`; code that reads one checks that the caller is a party 
 | `handoff:rec:<id>` | shared | string | yes | words | 60 days after it was written; it ends 30 days after that moment at the latest |
 | `handoff:of:<email>` | shared | list, 200 kept | no: the record says who is a party | | each id with its record |
 | `handoff:talk:<id>` | shared | list | rows sealed to their handoff | yes | with the record |
-| `handoff:part:<id>:<n>` | shared | string | yes | yes, or sealed by the sender | with the record |
+| `handoff:part:<id>:<n>` | shared | string | yes | yes, or sealed by the sender | when it is over. The last result of code that a person accepts on the page: 7 days more, or until the sending computer closes it |
 | `handoff:invite:<hash>` | shared | string | yes | | 7 days at most, single use |
 | `handoff:list:<link_id>` | shared | string: both sides' set-up | yes | | until its end date |
 | `handoff:tasks:<list id>:…` | shared | as `tasks:*` | as `tasks:*` | text | as `tasks:*` |
@@ -288,6 +288,15 @@ is a handoff or a claimed task of a shared list. Feature `handoffs`, on by defau
 Result files use the held files people already send each other (`drops.py`), with the handoff in place of the pairing check.
 
 ## Run freely
+
+**Each side's `where`.** Whoever turns it on (for the pairing, in a draft, while accepting, or on one handoff) also says where
+their own side runs: `isolated` (the default, also when a form or an older record leaves it out) or `any`, which needs a tick beside
+the warning each time it is saved. With `isolated`, that side's approvals are lifted only while its holder is a run that `botrbac`
+started and checked; otherwise it is Ask me for that side and says "Waits for you: it does not run isolated." Decided on every call.
+A report of `isolated: true` counts for 120 seconds, and only while the handoff is accepted or working; the computer repeats it every
+30 seconds, and a repeat that changes nothing writes no Activity row. Only the receiving computer reports, so the sending side is
+lifted only with `any`. Accept by itself with an assistant that is not a computer needs `any`. No tool, message, terminal request or
+invite sets it. In `view`, `mode` is what holds for the viewer's side now, and `free` is `{you, them, on, where, note, warning}`.
 
 A switch each side sets on the dashboard, for a pairing (in the signed link record, as `ask` is) or for one handoff. Each side's choice is a random id, new each time. The mode is on only while both ids are there, and a
 handoff notes both when it starts: turning it off and on does not bring an old run back.
