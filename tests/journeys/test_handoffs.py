@@ -37,15 +37,15 @@ async def test_run_4_a_new_person(w: World, saw: Saw) -> None:
     assert tried.status_code == made_up.status_code == 404 and tried.text == made_up.text
     assert "does not work for this account" in tried.text
 
-    # A fresh account is asked to connect Google Drive first, and that leads back here.
-    asked = cody.sign_in(first)
-    assert asked.startswith("/connect?")
-    assert cody.connect_drive(asked) == "/handoff/i"
+    # Straight to the task: a fresh account sees it before it connects any files of its own.
+    assert cody.sign_in(first) == "/handoff/i"
     opened = cody.press("/handoff/i", "/handoff/i").headers["location"]
     handoff = opened.rpartition("/")[2]
     shown = cody.words(opened)
     assert "Tidy the numbers" in shown and "budget.txt" in shown and "plan.txt" not in shown
     assert "Connect an assistant to take this" in shown
+    # Connecting an assistant is what asks for a Google Drive.
+    cody.connect_drive("/connections")
     codys = cody.connect("Codys", role="editor")
     accept(cody, handoff, codys)
     saw("from the link to accepted with a fresh account; before sign-in the page named nobody")
