@@ -36,7 +36,6 @@ lists everything you have to do yourself. How to move a copy to a release is in
   before you send it. The other person picks the assistant and accepts. Both of you can stop it at any time
   ([docs/handoffs.md](docs/handoffs.md)).
 - Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
-- Chat apps that show MCP Apps can show the shared tasks as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - `botrbac handoff create`, `accept`, `return` and `apply`: when your coding agent runs out of tokens, someone else's finishes
   the work and sends it back. You see everything before it leaves, and nothing changes in your folder until you say yes
   ([docs/terminal.md](docs/terminal.md#out-of-tokens-hand-the-work-over)). Run `botrbac hooks install claude-code --user` again to be
@@ -116,6 +115,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- `botrbac run --role`: a role made narrower on the website now also counts for runs that are under way, and a damaged
+  session file blocks the run instead of giving it the computer's own role.
 - On a server with several instances, a file you just approved could still be refused for about two seconds. It now opens
   on the next call. Removing one takes effect as fast as before.
 - Connections, Assistants: the **Keys** box always showed as ticked, and the card saves all its boxes at once, so changing

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import ipaddress
 import json
 import logging
@@ -10,9 +11,10 @@ import os
 import re
 import socket
 import ssl
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 from typing import Any, cast
 from urllib.parse import urlsplit
 
@@ -280,9 +282,21 @@ def _post(request: dict[str, str], timeout: float = 4.0) -> int:
 
 
 def _exchange(request: dict[str, str], timeout: float) -> tuple[int, bytes]:
+    """`timeout` is for each step. All of them together get twice that: an address that
+    answers a byte at a time would otherwise hold its worker for as long as it likes."""
+    held: list[socket.socket] = []  # the connection, whatever TLS made of it
+    late = threading.Event()
+
+    def stop() -> None:
+        late.set()
+        for one in held:
+            with contextlib.suppress(OSError):
+                one.shutdown(socket.SHUT_RDWR)
+
     class Pinned(HTTPSConnection):
         def connect(self) -> None:
             raw = socket.create_connection((request["address"], 443), self.timeout)
+            held.append(raw.dup())
             # typeshed does not list HTTPSConnection's private context.
             context = self._context  # type: ignore[attr-defined]
             if context is None:
@@ -292,6 +306,9 @@ def _exchange(request: dict[str, str], timeout: float) -> tuple[int, bytes]:
             self.sock = context.wrap_socket(raw, server_hostname=self.host)
 
     conn = Pinned(request["hostname"], timeout=timeout)
+    timer = threading.Timer(2 * timeout, stop)
+    timer.daemon = True
+    timer.start()
     try:
         conn.request(
             "POST",
@@ -304,9 +321,19 @@ def _exchange(request: dict[str, str], timeout: float) -> tuple[int, bytes]:
             },
         )
         response = conn.getresponse()
-        return response.status, response.read(ANSWER_BYTES)
+        answer = response.status, response.read(ANSWER_BYTES)
+        if late.is_set():
+            raise TimeoutError("timed out")
+        return answer
+    except (OSError, HTTPException) as exc:
+        if late.is_set():
+            raise TimeoutError("timed out") from exc
+        raise
     finally:
+        timer.cancel()
         conn.close()
+        for one in held:
+            one.close()
 
 
 def _lookup(host: str) -> list[str]:
@@ -336,6 +363,7 @@ _NEVER_PUBLIC = tuple(
         "192.88.99.0/24",  # 6to4 relay anycast (deprecated)
         "fec0::/10",  # site-local (deprecated, still routed inside some networks)
         "2001:db8::/32",  # documentation
+        "3fff::/20",
         # Addresses that carry an IPv4 address inside them. A gateway on the path would
         # deliver to that IPv4 address, which may be a private one, so the whole range is
         # refused instead of trusting an unwrapped address: no webhook receiver needs one.

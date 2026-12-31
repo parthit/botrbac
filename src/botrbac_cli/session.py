@@ -58,6 +58,15 @@ def _names(parent: dict[str, Any] | None) -> list[str]:
     return [str(parent.get("role_name"))] * len(chain)  # started by an older botrbac
 
 
+def _ids(parent: dict[str, Any] | None) -> list[Any]:
+    """The id of each role in the parent's chain, None where an older botrbac kept none."""
+    chain = (parent or {}).get("chain") or []
+    ids = (parent or {}).get("role_ids")
+    if isinstance(ids, list) and len(ids) == len(chain):
+        return ids
+    return [None] * (len(chain) - 1) + [(parent or {}).get("role_id")] if chain else []
+
+
 def start(
     role_name: str,
     program: str,
@@ -99,6 +108,7 @@ def start(
         else [list(role.get("patterns") or [])],
         # Each role's name, alongside `chain`, so a refusal can name the role that refused.
         "role_names": [*_names(parent), str(role.get("name"))],
+        "role_ids": [*_ids(parent), role.get("id")],
         "role_id": role.get("id"),
         "role_name": role.get("name"),
         "program": Path(program).name,

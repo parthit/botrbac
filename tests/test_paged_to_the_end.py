@@ -77,6 +77,15 @@ def drive_bytes(w: World) -> dict[str, Any]:
     return {"file_id": "long"}
 
 
+def handed_file(w: World) -> dict[str, Any]:
+    drive_file(w)
+    given = w.other("create_handoff", to="Grok Bot", title="t", brief="b", files=[{"id": "long"}])
+    assert not given["isError"], given
+    one = given["structuredContent"]["handoff_id"]
+    w.call("get_handoff", handoff_id=one)
+    return {"file_id": "long", "handoff_id": one}
+
+
 def onedrive_folder(w: World) -> dict[str, Any]:
     fake = w.fakes["onedrive"]
     for n in range(MANY):
@@ -254,6 +263,7 @@ WALKS: list[tuple[str, Prepare, int]] = [
     ("search_files", drive_search, MANY),
     ("read_file", drive_file, 700),
     ("read_file", onedrive_file, 700),
+    ("read_handoff_file", handed_file, 700),
     ("download_file", drive_bytes, HUGE),
     ("notion_search", notion_pages, MANY),
     ("notion_read_page", notion_page, 700),

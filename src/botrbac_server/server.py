@@ -181,6 +181,7 @@ from .store import (
     build_store,
     signing_key,
 )
+from .store.change import change_key
 from .store.keys import HANDOFFS_USED_KEY
 from .tasks import Tasks
 from .terminal import TerminalFeature
@@ -1913,7 +1914,12 @@ def build_app(
     )
     if handoffs is not None:
         handoffs.files.held_by_others = checkout_tools.write_gate(mailbox, guard.is_in_scope)
-        handoffs.used = lambda email: directory.store_for(email).set(HANDOFFS_USED_KEY, "1")
+
+        def handoffs_used(email: str) -> None:
+            store = directory.store_for(email)
+            change_key(store, HANDOFFS_USED_KEY, lambda old: None if old == "1" else "1")
+
+        handoffs.used = handoffs_used
 
     def pairing_ended(link_id: str, people: tuple[str, str]) -> None:
         """A pairing ended: what was only possible because of it ends too."""

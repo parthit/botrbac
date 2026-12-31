@@ -218,6 +218,8 @@ to wrap.
   `codex exec`, scripts and gateways. A session started inside another one gets the intersection again, so
   it can only **narrow**; asking for a wider role changes nothing. `botrbac run` says so when it starts inside
   another session, and `botrbac roles` shows the roles the current run is narrowed to.
+- A run keeps the roles it was started with. Making one of them **narrower** on the website also counts for
+  runs that are under way, once the computer checks in (about a minute while online). Making one wider does not.
 - Subagents running inside the agent's own process share its connection and so its role.
 - This relies on the agent keeping `BOTRBAC_SESSION`. When the role lists programs (`cmd/`), a command that sets
   or clears it, or starts an agent or `botrbac` without it, is refused. A program that

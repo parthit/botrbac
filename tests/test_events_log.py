@@ -4,7 +4,9 @@ noticed twice at the same moment."""
 import json
 import logging
 import threading
+import uuid
 
+import psycopg
 import pytest
 
 from botrbac_server.audit import app_tag
@@ -20,9 +22,9 @@ from botrbac_server.events.log import (
     Place,
     token_tag,
 )
-from botrbac_server.store import MemoryStore, PrefixedStore, RedisStore
+from botrbac_server.store import MemoryStore, PostgresStore, PrefixedStore, RedisStore
 from tests.conftest import ENCRYPTION_KEY, EVE, OWNER_EMAIL, FakeClock
-from tests.test_store_backends import REDIS_URL, Resp, b, pg_store, redis_store  # noqa: F401
+from tests.test_store_backends import DATABASE_URL, REDIS_URL, Resp, b, pg_store, redis_store  # noqa: F401
 
 GRANT, OTHER = "grant-grok", "grant-claude"
 TAG = app_tag(GRANT)
@@ -260,3 +262,41 @@ def test_two_servers_that_notice_one_thing_make_one_event_with_one_id(b, clock) 
     _mail(elsewhere, "m0")
     [same] = _read(elsewhere, Place("", clock())).events
     assert same.event_id == next(row.event_id for row in rows if row.id == "m0")
+
+
+@pytest.mark.parametrize("many", [False, True])
+def test_on_postgres_a_slower_row_is_not_passed_over(pg_store, many) -> None:  # noqa: F811
+    """A row is numbered when it is written and seen when its transaction ends. Two servers
+    write at once and the first is slower: the second waits, so nobody who reads in between
+    goes past a row that is not there yet."""
+    space = f"t{uuid.uuid4().hex[:12]}:"
+    log = EventLog(lambda _email: PrefixedStore(pg_store, prefix=space), ENCRYPTION_KEY)
+    log.add(EVE, MAIL, "msg_0", tag="*", once="0")
+    start = log.read(EVE, MAIL, TAG, None)
+
+    class Slow:
+        """The store's own statements on a connection that has not finished yet."""
+
+        def __init__(self, conn) -> None:
+            self.conn = conn
+
+        def _run(self, write):
+            return write(self.conn)
+
+    row = json.dumps(["e" * 32, MAIL, "msg_late", "*", log.clock(), ""])
+    key = f"{space}{LOG_KEY}"
+    with psycopg.connect(DATABASE_URL) as conn:
+        if many:
+            PostgresStore.log_rows(Slow(conn), [(f"{space}o", "1", [key], row)], 60)
+        else:
+            PostgresStore.log_row(Slow(conn), key, row, KEEP)
+        second = threading.Thread(
+            target=log.add, args=(EVE, MAIL, "msg_1"), kwargs={"tag": "*", "once": "1"}
+        )
+        second.start()
+        second.join(0.5)
+        one = log.read(EVE, MAIL, TAG, Place(start.last, log.clock()))
+        conn.commit()
+        second.join(10)
+    two = log.read(EVE, MAIL, TAG, Place(one.last, log.clock()))
+    assert [r.id for r in [*one.events, *two.events]] == ["msg_late", "msg_1"]

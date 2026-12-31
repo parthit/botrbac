@@ -1062,7 +1062,7 @@ def test_a_sealed_talk(desks):
     for desk in (ann, eve):
         for args in (("message", handoff_id, "x"), ("messages", handoff_id, "--follow")):
             code, said = desk(*args)
-            assert code == 1 and "This handoff is cancelled" in said, said
+            assert code == 1 and "This handoff is over (cancelled)" in said, said
     assert "Halfway" not in said
 
 
@@ -1151,7 +1151,7 @@ def test_following_shows_what_comes_until_it_ends(desks, monkeypatch):
 
     monkeypatch.setattr(commands.time, "sleep", wait)
     code, said = ann("messages", handoff_id, "--follow")
-    assert code == 1 and said.count("> first") == 1 and "This handoff is cancelled" in said
+    assert code == 1 and said.count("> first") == 1 and "This handoff is over (cancelled)" in said
     assert waits == [commands.FOLLOW] * 2
 
 
