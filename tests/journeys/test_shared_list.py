@@ -130,6 +130,34 @@ async def test_run_14_shared_list_only_the_folder(w: World, saw: Saw) -> None:
     saw("outside: waited for Ann, opened on her yes, not on her no. Moved out or not named: closed")
 
 
+async def test_run_14_shared_list_named_first_by_the_other_side(w: World, saw: Saw) -> None:
+    """Being in the folder is not enough: her side hands a file over, his can only ask."""
+    ann, ben, anns, bens, link = await _both(w)
+    async with anns.session() as a, bens.session() as b:
+        said = {}
+        wants = {"ann-notes": "Read notes", "ann-payroll": "Add salaries", "no-such-1": "Guess"}
+        for file, title in wants.items():
+            made = await b.do("add_task", title=title, files=[file], with_person=ann.email)
+            task = str(made["task_id"])
+            await b.refused("claim_task", task_id=task)
+            await file_refused(b, task, file)
+            words = json.dumps({k: v for k, v in made.items() if not k.endswith("_at")})
+            for own in (task, title, file):  # what he wrote himself
+                words = words.replace(own, "<his>")
+            said[file] = words
+        assert len(set(said.values())) == 1, said  # he cannot tell which of them exists
+        assert f"Shared task list with {ben.email}" in ann.words("/inbox")
+        assert "notes.txt" not in ben.words(f"/handoffs/list/{link}")
+
+        # Once her side named it, his may name it too, and nobody is asked.
+        await _add(a, ben, "Look at the plan", "ann-plan")
+        made = await b.do("add_task", title="The plan again", files=["ann-plan"],
+                          with_person=ann.email)  # fmt: skip
+        await b.do("claim_task", task_id=made["task_id"])
+        assert "forty-two" in await _opens(b, made["task_id"], "ann-plan")
+    saw("his task naming her file waited for her, and he could not tell if there is such a file")
+
+
 async def test_run_14_shared_list_total_limit(w: World, saw: Saw) -> None:
     ann, ben, anns, bens, link = await _both(w, reads="3")
     async with anns.session() as a, bens.session() as b:
