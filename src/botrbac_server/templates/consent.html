@@ -68,7 +68,7 @@
         <span><b>Full</b>
           <span class="muted">Also move files inside allowed folders to Drive trash (recoverable for 30 days).</span></span></label>
     </fieldset>
-    {% if mailbox_on or shared_on or x_on or gmail_on or google_calendar_on or outlook_on or vault_on or keys_on or tasks_on or alarms_on %}
+    {% if mailbox_on or shared_on or x_on or gmail_on or google_calendar_on or outlook_on or vault_on or keys_on or tasks_on or alarms_on or handoffs_on %}
     <fieldset class="features" id="consent-features">
       <legend>May it also use anything else?</legend>
       <input type="hidden" name="features_shown" value="{{ features_shown }}">
@@ -150,6 +150,14 @@
       <label class="role"><input type="checkbox" name="feature_alarms" value="on">
         <span><b>Alarms and watches</b>
           <span class="muted">Be told at a time, or when an item it may read changes.</span></span></label>
+      {% endif %}
+      {% if handoffs_on %}
+      <label class="role"><input type="checkbox" name="feature_handoffs" value="on" checked>
+        <span><b>Handoffs</b>
+          <span class="muted">Work you accept for it, with the files that come with it.</span></span></label>
+      <label class="role"><input type="checkbox" name="feature_handoffs_send" value="on">
+        <span><b>Hand work over</b>
+          <span class="muted">To your other assistants at once, to another person when you send it. Needs Handoffs.</span></span></label>
       {% endif %}
     </fieldset>
     {% endif %}

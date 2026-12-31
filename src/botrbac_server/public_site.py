@@ -97,6 +97,8 @@ PRIVATE_PREFIXES = (
     "/onedrive/",
     "/twitter/",
     "/requests",
+    "/tasks",
+    "/handoff",
     "/sharing",
     "/shared",
     "/drops/",

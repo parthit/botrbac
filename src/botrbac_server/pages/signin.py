@@ -50,6 +50,9 @@ class SigninPages:
 PickedHandler = Callable[[Request, str, str, str], Awaitable[Response]]
 _REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{22,64}")
 # Session flag: Google's full-page picker failed in this browser (see fullpage_failed).
+# The token of an invite link to a handoff, from the click on it until it is opened
+# (pages/handoffs.py). It is of use only to the address it was made for.
+INVITE = "handoff_invite"
 FULLPAGE_FAILED = "pick_fullpage_failed"
 
 
@@ -472,7 +475,10 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
                 current_actor.reset(reset)
         next_url = safe_next(request.session.get("oauth_next"))
         old_sid = request.session.get("sid")
+        invite = request.session.get(INVITE)
         request.session.clear()
+        if invite:
+            request.session[INVITE] = invite
         request.session["owner"] = email
         if ctx.directory is not None:
             # End the session this browser had before, so a copy of the old cookie

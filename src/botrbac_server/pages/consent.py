@@ -208,6 +208,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
             # Working on tasks unasked, and being told at a time, are chosen per app as well.
             tasks_on = agent_role is None and ctx.tasks is not None
             alarms_on = agent_role is None and ctx.clocks is not None
+            handoffs_on = agent_role is None and ctx.handoffs is not None
             consent_id = secrets.token_urlsafe(16)
             platform = ctx.mcp_oauth.platform(pending.redirect_uri)
             request.session["mcp_auth"] = {**pending.to_dict(), "consent_id": consent_id}
@@ -258,6 +259,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 vault_on=vault_on,
                 tasks_on=tasks_on,
                 alarms_on=alarms_on,
+                handoffs_on=handoffs_on,
                 features_shown=",".join(
                     name
                     for name, shown in (
@@ -280,6 +282,8 @@ def consent_pages(kit: Kit) -> ConsentPages:
                         ("tasks_create", tasks_on),
                         ("tasks_claim", tasks_on),
                         ("alarms", alarms_on),
+                        ("handoffs", handoffs_on),
+                        ("handoffs_send", handoffs_on),
                     )
                     if shown
                 ),

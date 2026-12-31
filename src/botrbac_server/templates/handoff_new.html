@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_handoff.html" import choose_files with context %}
+{% block title %}{{ "Change it" if draft else "New handoff" }} · Handoffs{% endblock %}
+{% macro number(name, label, hint) -%}
+<label>{{ label }}
+  <input type="number" name="{{ name }}" value="{{ form.get(name, "") }}" min="1" inputmode="numeric" placeholder="{{ hint }}"></label>
+{%- endmacro %}
+{% macro time(name, label) -%}
+<label>{{ label }}
+  <select name="{{ name }}">
+    {% for value, words in hours %}<option value="{{ value }}"{% if form.get(name) == value | string %} selected{% endif %}>{{ words }}</option>{% endfor %}
+    {% if form.get(name) and form[name] not in hours | map("first") | map("string") %}<option value="{{ form[name] }}" selected>{{ form[name] }} hours</option>{% endif %}
+  </select></label>
+{%- endmacro %}
+{% block content %}
+<h1>{{ "Change it" if draft else "New handoff" }}</h1>
+<p class="muted lead">You see everything that leaves before it is sent.</p>
+{% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+<form class="stack hand-form" method="post" action="{{ path }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <fieldset>
+    <legend>Who</legend>
+    <label>Email address
+      <input type="email" name="email" value="{{ form.get("email", "") }}" maxlength="254" list="hand-people" autocomplete="off" autocapitalize="none"></label>
+    <datalist id="hand-people">{% for one in people %}<option value="{{ one }}">{% endfor %}</datalist>
+    {% if mine %}
+    <label>Or one of your assistants
+      <select name="to"><option value="">None</option>{% for one in mine %}<option value="{{ one.id }}"{% if form.get("to") in (one.id, one.name) %} selected{% endif %}>{{ one.name }}</option>{% endfor %}</select></label>
+    {% endif %}
+  </fieldset>
+  <fieldset>
+    <legend>What</legend>
+    <label>Title
+      <input type="text" name="title" value="{{ form.get("title", "") }}" maxlength="200" autocomplete="off" dir="auto"></label>
+    <label>What to do
+      <textarea name="brief" rows="4" maxlength="8000" dir="auto">{{ form.get("brief", "") }}</textarea></label>
+  </fieldset>
+  {{ choose_files(files, missing, q, may) }}
+  <fieldset>
+    <legend>How long</legend>
+    {{ time("hours", "Ends after") }}
+  </fieldset>
+  <fieldset>
+    <legend>Between the assistants</legend>
+    <label class="check"><input type="radio" name="mode" value="ask"{% if form.get("mode") != "free" %} checked{% endif %}> <span>Ask me <span class="muted hint">Each of you approves questions and results.</span></span></label>
+    <label class="check"><input type="radio" name="mode" value="free"{% if form.get("mode") == "free" %} checked{% endif %}> <span>Run freely <span class="muted hint">They talk without asking, once both of you turn it on. This assistant may have other things connected, like email. Bot RBAC can’t stop it sharing those.</span></span></label>
+    {% if mine %}
+    <label>Your assistant for it
+      <select name="assistant"><option value="">None, only me</option>{% for one in mine %}<option value="{{ one.id }}"{% if form.get("assistant") == one.id %} selected{% endif %}>{{ one.name }}</option>{% endfor %}</select></label>
+    {% endif %}
+  </fieldset>
+  <fieldset class="hand-limits">
+    <legend>Limits</legend>
+    {% for name, label in limits %}{{ number(name, label, "200" if name == "messages" else "No limit") }}{% endfor %}
+  </fieldset>
+  <fieldset>
+    <legend>Backups</legend>
+    <p class="muted small">Asked in this order if nobody accepts.</p>
+    {% for n in backups %}
+    <label>Backup {{ n }}
+      <input type="email" name="backup{{ n }}" value="{{ form.get("backup" ~ n, "") }}" maxlength="254" placeholder="Email address" list="hand-people" autocomplete="off" autocapitalize="none"></label>
+    {% endfor %}
+    {{ time("accept_hours", "Time for each to accept") }}
+  </fieldset>
+  <div class="actions"><button class="primary" type="submit" name="action" value="save">Continue</button> <a class="btn" href="{{ "/handoffs/" ~ draft if draft else "/handoffs" }}">Cancel</a></div>
+</form>
+{% endblock %}

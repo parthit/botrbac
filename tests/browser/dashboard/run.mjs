@@ -30,6 +30,7 @@ const PAGES = [
   "/overview", "/inbox", "/requests", "/files", "/files?tab=allowed", "/files?tab=vault",
   "/connections", "/connections#assistants", "/connections#hours", "/connections#roles", "/connect", "/terminal",
   "/tasks", "/tasks?tab=alarms", "/tasks?tab=events",
+  "/handoffs", "/handoffs/new",
   "/terminal/roles", "/terminal/roles/new", "/terminal/activity", "/sharing", "/sharing?tab=by-me",
   "/sharing?tab=with-me", "/activity", "/activity?tab=mailbox", "/settings", "/settings/delete",
   "/admin", "/docs", "/device", "/privacy", "/terms",
@@ -39,7 +40,7 @@ const NEW_ACCOUNT = [
   "/connect", "/overview", "/inbox", "/requests", "/files", "/files?tab=allowed", "/files?tab=vault",
   "/connections", "/connections#assistants", "/connections#hours", "/connections#roles", "/terminal", "/terminal/activity",
   "/sharing", "/sharing?tab=by-me", "/activity", "/activity?tab=mailbox", "/settings", "/device",
-  "/tasks", "/tasks?tab=alarms", "/tasks?tab=events",
+  "/tasks", "/tasks?tab=alarms", "/tasks?tab=events", "/handoffs", "/handoffs/new",
 ];
 // Where the optional services show.
 const EVERY_SERVICE = [
@@ -112,6 +113,18 @@ async function signedIn(base, options) {
   await page.goto(`${base}/auth/login`);
   return page;
 }
+
+// Maya, the other person of the demo. Its "Google" signs in Sam unless told otherwise.
+async function asMaya(base, options) {
+  const page = await visitor(options);
+  const start = await page.context().request.get(`${base}/auth/login`, { maxRedirects: 0 });
+  const back = new URL(start.headers().location);
+  back.searchParams.set("code", "maya-code");
+  await page.goto(back.href);
+  return page;
+}
+const handoff = (page, title) =>
+  page.locator(".work h3 a", { hasText: title }).first().getAttribute("href");
 
 // Text of a button, link or summary that its own box, or a box around it, cuts off. Text
 // kept for screen readers (a 1px box) is not looked at, nor what a person can scroll to.
@@ -321,6 +334,16 @@ try {
           const at = await page.locator('main a[href^="/requests/"]').first().getAttribute("href");
           await look(page, base + at);
         });
+        await step(`each handoff and its pages (${name})`, async () => {
+          await page.goto(`${base}/handoffs`);
+          const found = await page.locator(".work h3 a").evaluateAll((all) => all.map((a) => a.pathname));
+          assert.equal(found.length, 4, "a draft, an offer, a free run and one that is done");
+          for (const at of found) await look(page, base + at);
+          const run = await page.goto(`${base}/handoffs`).then(() => handoff(page, "Finish the launch checklist"));
+          await look(page, `${base}${run}/files`);
+          await page.goto(`${base}/sharing?tab=people`);
+          await look(page, base + (await page.locator('a[href^="/handoffs/with/"]').getAttribute("href")));
+        });
         // What a tap opens is on the screen, wherever the page puts it.
         await step(`an Inbox item opens in view (${name})`, async () => {
           await page.goto(`${base}/inbox`);
@@ -474,6 +497,75 @@ try {
     await page.clock.runFor(6000);
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await row("Delta memo").waitFor();
+  });
+
+  await click("A free run is live on both sides, and Stop is in reach however the page is scrolled", async () => {
+    const phone = { ...SIZES[3][1], hasTouch: true };
+    const [sam, maya] = [await signedIn(base, phone), await asMaya(base, phone)];
+    await sam.goto(`${base}/handoffs`);
+    const at = base + (await handoff(sam, "Finish the launch checklist"));
+    await Promise.all([sam.goto(at), maya.goto(at)]);
+    const text = '<img src=x onerror="document.title=1">' + "wide".repeat(500) + " \u{1F9FE} \u05e9\u05dc\u05d5\u05dd";
+    assert.doesNotMatch((await call("message_handoff", { handoff_id: at.split("/").pop(), kind: "message", text })).body, /isError":true/);
+    for (const page of [sam, maya]) {
+      await page.locator(".hand-talk li", { hasText: "<img src=x" }).waitFor({ timeout: 15000 });
+      assert.equal(await page.locator("main img").count(), 0, "a message became a picture");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "scrolls sideways");
+      const end = await page.locator(".hand-talk").evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+      assert.ok(end < 48, `the conversation did not follow: ${end}px from its end`);
+    }
+    // Wherever the page is, and on what is left of the screen above a phone's keyboard.
+    const stop = sam.getByRole("button", { name: "Stop", exact: true });
+    const inView = () => stop.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el;
+    });
+    for (const height of [844, 400]) {
+      await sam.setViewportSize({ width: 390, height });
+      for (const part of [0, 0.5, 1]) {
+        await sam.evaluate((p) => window.scrollTo({ top: p * document.body.scrollHeight, behavior: "instant" }), part);
+        assert.ok(await inView(), `Stop is out of view at ${part} of the page, ${height}px high`);
+      }
+    }
+    await stop.focus();
+    await sam.keyboard.press("Enter");
+    await sam.locator(".pill", { hasText: "Stopped" }).waitFor();
+    // Her open page says so by itself, and has nothing left to press.
+    await maya.locator(".pill", { hasText: "Stopped" }).waitFor({ timeout: 20000 });
+    assert.equal(await maya.locator('form[action^="/handoffs/"]').count(), 0);
+    assert.deepEqual([...sam.problems, ...maya.problems], []);
+    await Promise.all([sam.context().close(), maya.context().close()]);
+  });
+
+  await click("A handoff is written, read through and sent with the keyboard, and answered", async () => {
+    const [sam, maya] = [await signedIn(base, SIZES[3][1]), await asMaya(base, SIZES[3][1])];
+    await sam.goto(`${base}/handoffs/new`);
+    await sam.getByLabel("Email address").fill("maya@example.com");
+    await sam.getByLabel("Title").fill("Count the lines");
+    await sam.getByLabel("What to do").fill("In the notes.");
+    await sam.getByLabel("Find a file by name").fill("Meeting");
+    // Enter in the search box looks for files. It sends nothing and loses nothing.
+    await sam.keyboard.press("Enter");
+    await sam.waitForLoadState();
+    await sam.getByLabel(/^Meeting notes/).waitFor();
+    assert.equal(await sam.getByLabel("Title").inputValue(), "Count the lines");
+    await sam.getByLabel(/^Meeting notes/).selectOption("Read");
+    await sam.getByRole("button", { name: "Continue" }).press("Enter");
+    await sam.waitForURL(/\/handoffs\/ho_/);
+    const shown = await sam.locator("main").innerText();
+    for (const part of ["maya@example.com", "Meeting notes.txt", "Read", "Encrypted: our server can open it"]) assert.ok(shown.includes(part), part);
+    const at = sam.url();
+    assert.equal((await maya.goto(at)).status(), 404, "she sees it before it was sent");
+    await sam.getByRole("button", { name: "Send", exact: true }).press("Enter");
+    await sam.locator(".pill", { hasText: "Sent" }).waitFor();
+    await maya.goto(at);
+    await maya.getByRole("button", { name: "Accept" }).click();
+    await maya.locator(".pill", { hasText: "In progress" }).waitFor();
+    // What someone is writing stays while the page looks for news.
+    await sam.locator(".pill", { hasText: "In progress" }).waitFor({ timeout: 40000 });
+    await sam.getByRole("button", { name: "Stop", exact: true }).click();
+    await sam.locator(".pill", { hasText: "Stopped" }).waitFor();
+    await Promise.all([sam.context().close(), maya.context().close()]);
   });
 
   await click("Disconnect refuses the assistant from its next call", async () => {

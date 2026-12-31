@@ -1741,10 +1741,10 @@
   // the home page must not see a skeleton of the Overview.
   if (!main || !window.URL || !document.getElementById("site-nav")) return;
   var WAIT = 120;
-  var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|keys\/[^/.]+$|activity$|tasks$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
+  var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|keys\/[^/.]+$|activity$|tasks$|handoffs$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
   var TITLES = {
     "/": "Overview", "/overview": "Overview", "/inbox": "Inbox", "/files": "Files", "/connections": "Connections",
-    "/files?tab=vault": "Vault", "/activity?tab=mailbox": "Mailbox", "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity", "/tasks": "Tasks",
+    "/files?tab=vault": "Vault", "/activity?tab=mailbox": "Mailbox", "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity", "/tasks": "Tasks", "/handoffs": "Handoffs",
     "/settings": "Settings", "/admin": "People", "/terminal": "Terminal",
     "/terminal/roles": "Terminal roles", "/terminal/activity": "Terminal activity",
     "/device": "Connect a terminal"
@@ -1859,7 +1859,7 @@
     }
     if (p.indexOf("/shared/") === 0) return [["text", 1], ["rows", 7]];
     if (p.indexOf("/keys/") === 0) return [["text", 2], ["h2", 1], ["table", 2], ["h2", 1], ["card", 3], ["h2", 1], ["table", 5]];
-    if (p === "/tasks") return [["text", 1], ["table", 5]];
+    if (p === "/tasks" || p === "/handoffs") return [["text", 1], ["table", 5]];
     if (p === "/activity") return [["text", 1], ["table", 9]];
     if (p === "/settings") return [["card", 3], ["card", 3], ["card", 2]];
     if (p === "/admin") return [["card", 2], ["table", 6]];
@@ -2304,73 +2304,95 @@
   window.addEventListener("pageshow", function (event) { if (event.persisted) look(); });
 })();
 
-// A list or a conversation that moves while it is open: the page's [data-live] part is fetched
-// again every so many seconds, while the page is looked at, and drawn if it changed. Nothing
-// is held open and nothing is changed by looking. What the person opened, and the button or
-// box they are at, stays as it was.
+// A list or a conversation that moves while it is open: the page's [data-live] parts are
+// fetched again every so many seconds, while the page is looked at, and each is drawn if it
+// changed. Nothing is held open and nothing is changed by looking. What the person opened,
+// where they are and what they typed stay as they were.
 (function () {
-  var part = document.querySelector("[data-live][id]");
-  if (!part || !window.fetch || !window.DOMParser) return;
+  var parts = Array.prototype.map.call(document.querySelectorAll("[data-live][id]"), function (part) {
+    return { el: part, drawn: part.innerHTML };
+  });
+  if (!parts.length || !window.fetch || !window.DOMParser) return;
   var misses = 0;
   var asking = false;
   var timer = 0;
-  var drawn = part.innerHTML;
+
+  function every(root, selector, fn) { return Array.prototype.map.call(root.querySelectorAll(selector), fn); }
 
   function busy() {
-    if (document.querySelector('dialog[open], main[aria-busy="true"], main [aria-busy="true"]')) return true;
+    return !!document.querySelector('dialog[open], main[aria-busy="true"], main [aria-busy="true"]');
+  }
+
+  // Someone is filling in this part, or left words in it that were not sent.
+  function typing(part) {
     var at = document.activeElement;
-    return !!at && part.contains(at) && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName);
+    if (at && part.contains(at) && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) && !at.readOnly) return true;
+    return every(part, "textarea", function (box) { return box.value !== box.defaultValue; }).indexOf(true) >= 0;
   }
 
-  function nth(el) {
-    return Array.prototype.indexOf.call(part.querySelectorAll("a[href], button, summary"), el);
-  }
+  // A conversation in a box of its own opens at its end, and follows it from there.
+  function atEnd(box) { return box.scrollHeight - box.scrollTop - box.clientHeight < 48; }
+  every(document, "[data-keep-end]", function (box) { box.scrollTop = box.scrollHeight; });
 
-  function draw(next) {
+  function draw(one, next) {
     var html = next.innerHTML;
-    if (html === drawn) return;
-    var open = Array.prototype.map.call(part.querySelectorAll("details[open][id]"), function (d) { return d.id; });
+    if (html === one.drawn) return;
+    var part = one.el;
+    var links = "a[href], button, summary";
+    var open = every(part, "details[open][id]", function (d) { return d.id; });
+    var boxes = every(part, "[data-keep-end][id]", function (b) {
+      return { id: b.id, top: b.scrollTop, end: atEnd(b) };
+    });
     var at = part.contains(document.activeElement) ? document.activeElement : null;
     var row = at && at.closest("li[id]");
-    var place = at ? nth(at) : -1;
+    var place = at ? Array.prototype.indexOf.call(part.querySelectorAll(links), at) : -1;
     var words = at ? at.textContent : "";
-    drawn = html;
+    one.drawn = html;
     part.innerHTML = html;
     open.forEach(function (id) {
       var d = document.getElementById(id);
       if (d) d.open = true;
     });
     window.__localTimes();
+    boxes.forEach(function (was) {
+      var box = document.getElementById(was.id);
+      if (box) box.scrollTop = was.end ? box.scrollHeight : was.top;
+    });
     if (!at) return;
     var scope = (row && document.getElementById(row.id)) || part;
-    var same = Array.prototype.filter.call(scope.querySelectorAll("a[href], button, summary"), function (el) {
-      return el.textContent === words;
-    })[0] || part.querySelectorAll("a[href], button, summary")[place];
+    var same = (at.id && document.getElementById(at.id)) ||
+      Array.prototype.filter.call(scope.querySelectorAll(links), function (el) {
+        return el.textContent === words;
+      })[0] || part.querySelectorAll(links)[place];
     if (same) same.focus({ preventScroll: true });
   }
 
   // The server says how often, and "0" when nothing more will come.
+  function seconds() {
+    return parts.reduce(function (least, one) {
+      var n = Number(one.el.getAttribute("data-live")) || 0;
+      return n && (!least || n < least) ? n : least;
+    }, 0);
+  }
+
   function later() {
     window.clearTimeout(timer);
-    var seconds = Number(part.getAttribute("data-live")) || 0;
-    if (!seconds) return;
-    var every = Math.max(2, seconds) * 1000;
+    var wait = Math.max(2, seconds()) * 1000;
+    if (!seconds()) return;
     // A server that does not answer is asked less and less often, up to every two minutes.
-    timer = window.setTimeout(look, Math.min(every * Math.pow(2, misses), Math.max(every, 120000)));
+    timer = window.setTimeout(look, Math.min(wait * Math.pow(2, misses), Math.max(wait, 120000)));
   }
 
   // Two answers in a row that did not come: the page says that it may be out of date.
   function lost(yes) {
-    Array.prototype.forEach.call(document.querySelectorAll("[data-live-lost]"), function (note) {
-      note.hidden = !yes;
-    });
+    every(document, "[data-live-lost]", function (note) { note.hidden = !yes; });
   }
 
   function look() {
-    if (document.visibilityState === "hidden" || asking || part.getAttribute("data-live") === "0") return;
+    if (document.visibilityState === "hidden" || asking || !seconds()) return;
     if (busy()) { later(); return; }
     asking = true;
-    var url = new URL(part.getAttribute("data-live-url") || location.href, location.href);
+    var url = new URL(parts[0].el.getAttribute("data-live-url") || location.href, location.href);
     url.searchParams.set("peek", "1");
     fetch(url.pathname + url.search, { headers: { Accept: "text/html" }, credentials: "same-origin", cache: "no-store" })
       .then(function (response) {
@@ -2378,12 +2400,29 @@
         return response.text();
       })
       .then(function (html) {
-        var next = new DOMParser().parseFromString(html, "text/html").getElementById(part.id);
-        if (!next) throw new Error("another page"); // signed out
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var nexts = parts.map(function (one) {
+          var next = doc.getElementById(one.el.id);
+          if (!next) throw new Error("another page"); // signed out
+          return next;
+        });
         misses = 0;
-        if (!busy()) draw(next);
-        part.setAttribute("data-live", next.getAttribute("data-live") || "0");
         lost(false);
+        if (busy()) return;
+        // It moved on to another step, where the rest of the page is another one too.
+        var moved = parts.some(function (one, i) {
+          var was = one.el.getAttribute("data-live-step");
+          return was !== null && was !== nexts[i].getAttribute("data-live-step");
+        });
+        if (moved && !parts.some(function (one) { return typing(one.el); })) {
+          location.reload();
+          return;
+        }
+        parts.forEach(function (one, i) {
+          if (typing(one.el)) return;
+          draw(one, nexts[i]);
+          one.el.setAttribute("data-live", nexts[i].getAttribute("data-live") || "0");
+        });
       })
       .catch(function () {
         misses += 1;
@@ -2399,4 +2438,23 @@
     if (document.visibilityState === "visible") look();
   });
   later();
+})();
+
+// The bar with Stop is sticky (app.css). A phone's keyboard moves what is seen without moving
+// what is sticky, so the bar is moved along with it.
+(function () {
+  var bar = document.querySelector("[data-keep-in-view]");
+  var seen = window.visualViewport;
+  if (!bar || !seen) return;
+  var moved = 0;
+  function follow() {
+    var top = bar.getBoundingClientRect().top - moved;
+    var next = Math.max(0, Math.round(seen.offsetTop - top));
+    if (next === moved) return;
+    moved = next;
+    bar.style.transform = moved ? "translateY(" + moved + "px)" : "";
+  }
+  seen.addEventListener("resize", follow);
+  seen.addEventListener("scroll", follow);
+  window.addEventListener("scroll", follow, { passive: true });
 })();
