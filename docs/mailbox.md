@@ -240,6 +240,10 @@ Details:
   (a serverless deployment runs several): each save is a compare-and-set in the store, and a change that
   finds the plan changed meanwhile reads it again and re-checks. On a custom store that cannot swap, this
   is exact on one server only.
+- A step set to `working` is held for the time you chose on **Connections**, **Assistants**, **Shared tasks**
+  (30 minutes to start with); the step shows `lease_until`. Setting it to `working` again holds it for the full
+  time once more. When the time runs out the step goes back to `ready`, so nobody waits for an assistant that
+  stopped; its owner can still finish it.
 - A step change is saved first and its hand-off sent right after. If the server stops between the two,
   the plan shows the change and the other assistant is not told; it sees its turn the next time it calls
   `get_plan` or `list_plans`.
