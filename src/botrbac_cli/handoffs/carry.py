@@ -8,7 +8,9 @@ What was sent and what came is kept in botrbac's own folder, `handoffs/<id>.json
 not write there, so what `apply` compares with is what really left.
 """
 
+import dataclasses
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,6 +18,7 @@ from .. import state
 from ..api import Api, ApiError
 from . import keys, known
 from .bundle import MAX_BYTES
+from .report import clean
 from .seal import PREFIX, Computer, Own, Place, SealError, seal
 
 SEALED = "Sealed: only their computer can open it"
@@ -47,16 +50,52 @@ class Peer:
         )
 
 
-def peer(api: Api, own: Own, terminal_id: Any, email: Any = None) -> Peer:
-    """Asked before anything is sealed to them or opened from them. KeyStopped when it is not
-    the key, or the computer, met before."""
+def peer(api: Api, own: Own, terminal_id: Any, email: Any) -> Peer:
+    """The other computer of a new handoff: the one time that the website is asked for its key.
+    KeyStopped when it is not the key, the owner or the computer met before. What this returns
+    is kept with the handoff (`facts`), and from then on only that is used (`other_end`)."""
     if not isinstance(terminal_id, str) or not terminal_id:
         raise Stopped("The website does not say which computer is at the other end.")
+    if not isinstance(email, str) or not email:
+        raise Stopped("The website does not say whose computer is at the other end.")
     them = keys.offered(api, own.computer, terminal_id)
     if them is None:
         raise Stopped(f"The website has no key for the computer {terminal_id} any more.")
-    if email is not None and them.email != email:
+    if them.email != email.strip().lower():
         raise Stopped(f"The computer {terminal_id} belongs to {them.email}, not to {email}.")
+    return Peer(own, them, known.check(own.computer, them))
+
+
+def facts(them: Computer) -> dict[str, str]:
+    return dataclasses.asdict(them)
+
+
+def other_end(api: Api, kept: dict[str, Any], view: dict[str, Any]) -> Peer | None:
+    """The other computer of a handoff that this computer sent or accepted, or None when it is
+    not sealed. Whose it is, which one and its keys are what was kept then. The website is not
+    asked again, and has to say the same: anything else stops."""
+    if not kept["sealed"]:
+        return None
+    sent = kept["side"] == "sent"
+    how = "You sealed it" if sent else "It came sealed"
+    if view.get("protection") != SEALED:
+        raise Stopped(f"{how}, and the website now says it is not. Nothing was sent or opened.")
+    try:
+        them = Computer(**kept["peer"])
+    except (KeyError, TypeError):
+        raise Stopped(
+            f"{how}, but this computer did not keep to or from whom. The website is not asked "
+            "instead: it could name someone else. Hand it over again"
+        ) from None
+    who = view.get("to" if sent else "from")
+    who = who if isinstance(who, dict) else {}
+    if (who.get("terminal"), str(who.get("email") or "").lower()) != (them.id, them.email):
+        now = f"{who.get('email') or 'nobody'}, {who.get('terminal') or 'no computer'}"
+        raise Stopped(
+            f"This handoff is with {them.email}, computer {them.id}. The website now says: "
+            f"{clean(now)}. Someone may be in between. Nothing was sent or opened."
+        )
+    own = keys.this_computer(api)
     return Peer(own, them, known.check(own.computer, them))
 
 
@@ -86,6 +125,13 @@ def keep(handoff_id: Any, **fields: Any) -> None:
     state.update_json(name, lambda kept: kept.update(fields))
 
 
+def change(handoff_id: Any, edit: Callable[[dict[str, Any]], None]) -> None:
+    """Edit what is kept as one step, so two commands at once lose nothing of each other."""
+    name = _file(handoff_id)
+    state.require_intact(name)
+    state.update_json(name, edit)
+
+
 def records() -> dict[str, dict[str, Any]]:
     folder = state.home_path() / "handoffs"
     found = {p.stem: record(p.stem) for p in folder.glob("*.json") if p.name != "seen.json"}
@@ -104,8 +150,10 @@ def agent_may_accept(handoff_id: str) -> bool:
     return isinstance(seen, dict) and seen.get(handoff_id) is True
 
 
-def own_work(view: dict[str, Any]) -> bool:
-    """Between two computers or assistants of one person."""
+def own_work(view: dict[str, Any], sealed: Peer | None = None) -> bool:
+    """Between two computers or assistants of one person. Of a sealed one its keys say so."""
+    if sealed is not None:
+        return sealed.them.email == sealed.own.computer.email
     one, other = view.get("from"), view.get("to")
     if not isinstance(one, dict) or not isinstance(other, dict):
         return False

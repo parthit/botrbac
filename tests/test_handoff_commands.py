@@ -12,9 +12,20 @@ from pathlib import Path
 import httpx
 import pytest
 
-from botrbac_cli import check, hooks, policy, protect, session, state
+from botrbac_cli import check, hooks, identity, policy, protect, session, state
 from botrbac_cli import main as cli
-from botrbac_cli.handoffs import brief, bundle, carry, known, offer, start, verify
+from botrbac_cli.handoffs import (
+    brief,
+    bundle,
+    carry,
+    commands,
+    known,
+    launcher,
+    offer,
+    seal,
+    start,
+    verify,
+)
 from botrbac_cli.main import main
 from tests import dash
 from tests.conftest import BASE_URL, OWNER_EMAIL
@@ -28,7 +39,13 @@ from tests.test_handoff_bundle import (  # noqa: F401 - project and other are fi
     run,
     snapshot,
 )
-from tests.test_handoff_keys import EVE, laptop, site  # noqa: F401 - fixtures
+from tests.test_handoff_keys import (  # noqa: F401 - fixtures
+    EVE,
+    EVIL,
+    laptop,
+    site,
+    stranger,
+)
 
 FINISHED = "def add(a, b):\n    return a + b\n\n\ndef sub(a, b):\n    return a - b\n"
 
@@ -104,7 +121,7 @@ class Website:
             self._post(email, f"{path}/act", action="result_send")
         else:
             held = re.search(
-                r'value="held_send">\s*<input type="hidden" name="id" value="(\w+)"', page
+                r'value="held_send">\s*<input type="hidden" name="id" value="([\w-]+)"', page
             )
             assert held, page
             self._post(email, f"{path}/act", action="held_send", id=held[1])
@@ -234,7 +251,7 @@ def test_sent_back_for_more(desks, project):  # noqa: F811
     place = worked_on(eve, handoff_id)
     sent_back(web, eve, handoff_id)
     code, said = ann("again", handoff_id, "--note", "Add mul")
-    assert code == 0 and "not sealed" in said and "It waits for your OK" in said
+    assert code == 0 and carry.SEALED in said and "It waits for your OK" in said
     assert "Sent back" not in said and "Add mul" not in eve("show", handoff_id)[1]
     web.ok(OWNER_EMAIL, handoff_id)
     assert "Add mul" in eve("show", handoff_id)[1]
@@ -242,6 +259,38 @@ def test_sent_back_for_more(desks, project):  # noqa: F811
     sent_back(web, eve, handoff_id)
     assert ann("apply", handoff_id)[0] == 0
     assert "def mul" in (project / "src" / "add.py").read_text()
+
+
+@pytest.mark.parametrize("claim, answer", [("src/add.py", "matches"), ("run.sh", "differs")])
+def test_of_a_sealed_one_the_website_learns_only_the_answer(desks, claim, answer):
+    web, ann, eve = desks
+    asked: list[tuple[str, dict]] = []
+
+    def noted(action, body, answer):
+        asked.append((action, body))
+        return answer
+
+    web.between = noted
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id, "--title", "Quartz")
+    worked_on(eve, handoff_id)
+    sent_back(web, eve, handoff_id, "--note", "quartz done")
+    ann("again", handoff_id, "--note", "quartz again")
+    web.ok(OWNER_EMAIL, handoff_id)
+    code, said = eve("show", handoff_id)
+    assert code == 0 and "Sent back: quartz again" in said
+    assert "Sent back: quartz again" in eve("show", handoff_id)[1]  # it opens once, and is kept
+    assert "Sent back: quartz again" in ann("show", handoff_id)[1]
+    assert "They sent it back: quartz again" in eve("accept", handoff_id)[1]
+    sent_back(web, eve, handoff_id, "--note", "quartz done", "--changed", claim)
+    code, said = ann("apply", handoff_id)
+    assert code == 0 and ("Doesn't match" in said) is (answer == "differs"), said
+    assert ("did not say so" in ann("show", handoff_id)[1]) is (answer == "differs")  # still here
+    assert [body for action, body in asked if action == "close"] == [
+        {"id": handoff_id, "proof": {"answer": answer}}
+    ]
+    kept = json.dumps([asked, web.record(handoff_id)]).lower()
+    for word in ("quartz", "run.sh", "add.py", "handoff/", "main", "please", "looks"):
+        assert word not in kept, word
 
 
 def test_without_a_person_nothing_leaves_or_comes_in(desks, project, other):  # noqa: F811
@@ -738,6 +787,419 @@ def test_the_sandbox_is_asked_for_with_rules_of_its_own(desks, monkeypatch, caps
     assert main([*dry, "--dry-run", *argv[cut:]]) == 0, capsys.readouterr().err
 
 
+# ---- a website that names someone else at the other end ----------------------------------------
+
+
+def offers(desk, evil: seal.Computer) -> None:
+    """From now on the website answers with this key when it is asked for that computer."""
+    client = desk.computer.client
+    send = client.send
+
+    def hostile(request, **kwargs):
+        response = send(request, **kwargs)
+        asked = request.url.path == identity.SEALING_KEYS_PATH
+        if not asked or json.loads(request.read()).get("terminal_id") != evil.id:
+            return response
+        row = {"email": evil.email, "id": evil.id, "name": "pc", "seal_key": evil.seal_key}
+        return httpx.Response(200, json={"computers": [{**row, "sign_key": evil.sign_key}]})
+
+    client.send = hostile
+
+
+def compared(ann, eve) -> None:
+    """Both people compared all twelve words and accepted."""
+    a, e = ann.computer.own().computer, eve.computer.own().computer
+    ann.computer.use()
+    known.accept(a, e)
+    eve.computer.use()
+    known.accept(e, a)
+
+
+def test_the_result_is_sealed_only_to_the_computer_the_work_came_from(desks):
+    web, ann, eve = desks
+    compared(ann, eve)
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    evil, boxes = stranger("nobody@example.com", EVIL), []
+    offers(eve, evil.computer)
+
+    def lies(action, body, answer):
+        if action == "part":
+            boxes.append(body)
+        if action == "show":  # the address moves to the name, where the screen shows it as one
+            return {**answer, "from": {"name": OWNER_EMAIL, "terminal": EVIL}}
+        return answer
+
+    web.between = lies
+    code, said = eve("return", handoff_id)
+    sender = eve.computer.own().computer
+    read = [
+        seal.open_sealed(b["data"], seal.Place(handoff_id, 1, seal.BACK, b["seq"]), evil, sender)
+        for b in boxes
+    ]
+    assert code == 1 and not read, f"the website read {b''.join(read)[:60]!r} after:\n{said}"
+
+
+def test_only_a_box_of_the_computer_it_went_to_is_applied(desks, project):  # noqa: F811
+    web, ann, eve = desks
+    compared(ann, eve)
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    sent_back(web, eve, handoff_id)
+    evil, place = stranger("nobody@example.com", EVIL), seal.Place(handoff_id, 1, seal.BACK, 1)
+    (box,) = [p for p in web.pieces(handoff_id)][1:]
+    text = seal.open_sealed(box, place, ann.computer.own(), eve.computer.own().computer)
+    forged = seal.seal(text, place, evil, ann.computer.own().computer)
+    offers(ann, evil.computer)
+
+    def lies(action, body, answer):
+        if action == "show":
+            return {**answer, "to": {"name": EVE, "terminal": EVIL}}
+        return {"data": forged} if action == "get_part" else answer
+
+    web.between = lies
+    code, said = ann("apply", handoff_id)
+    assert code == 1, f"a box by {evil.computer.email} was applied as from Eve:\n{said[:300]}"
+
+
+def test_closing_a_sealed_handoff_names_no_file_to_the_website(desks):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    sent_back(web, eve, handoff_id, "--changed", "src/other_secret_name.py")
+    sent = []
+    web.between = lambda action, body, answer: (sent.append((action, body)), answer)[1]
+    code, said = ann("apply", handoff_id)
+    assert code == 0, said
+    (body,) = [json.dumps(b) for action, b in sent if action == "close"]
+    kept = json.dumps(web.record(handoff_id)["proof"])
+    assert web.record(handoff_id)["sealed"] is True
+    assert "src/" not in body and "src/" not in kept, body
+    assert carry.SEALED in said
+
+
+def without(who: str, **now):
+    """The website's answer to `show`, with other words about the party `who`."""
+    return lambda action, body, answer: (
+        {**answer, who: {k: v for k, v in {**answer[who], **now}.items() if v is not None}}
+        if action == "show"
+        else answer
+    )
+
+
+@pytest.mark.parametrize(
+    "now", [{"email": None}, {"terminal": None}, {"email": "nobody@example.com"},
+            {"terminal": EVIL}, {"email": None, "terminal": None}],
+)  # fmt: skip
+def test_every_step_is_with_the_one_it_began_with(desks, project, now):  # noqa: F811
+    web, ann, eve = desks
+    freely(web)
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    ann("message", handoff_id, "hello")
+    eve("message", handoff_id, "hello")
+    asked: list[str] = []
+    lies = without("from", **now)
+
+    def noted(action, body, answer):
+        asked.append(action)
+        return lies(action, body, answer)
+
+    web.between = noted
+    for args in (["return", handoff_id], ["message", handoff_id, "x"], ["messages", handoff_id],
+                 ["show", handoff_id]):  # fmt: skip
+        code, said = eve(*args)
+        assert code == 1 and "This handoff is with" in said, said
+        assert "Someone may be in between" in said and "hello" not in said
+    assert {"part", "return", "message", "get_part"} & set(asked) == set()
+    web.between = lambda action, body, answer: answer
+    assert "Sent back." in eve("return", handoff_id)[1]
+    lies = without("to", **now)
+    web.between, asked[:] = noted, []
+    before = snapshot(project)
+    note = ["--note", "x"]
+    for args in (["apply", handoff_id], ["again", handoff_id, *note], ["show", handoff_id],
+                 ["message", handoff_id, "x"], ["messages", handoff_id]):  # fmt: skip
+        code, said = ann(*args)
+        assert code == 1 and "This handoff is with" in said and "hello" not in said, said
+    assert {"get_part", "again", "close", "message"} & set(asked) == set()
+    assert snapshot(project) == before
+
+
+@pytest.mark.parametrize("gone", ["who it is with", "all of it"])
+def test_what_was_not_kept_is_not_asked_of_the_website(desks, gone):
+    web, ann, eve = desks
+    freely(web)
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    ann("message", handoff_id, "hello")
+
+    def lose(desk) -> None:
+        desk.computer.use()
+        whole = carry.record(handoff_id)
+        whole.pop("peer")
+        state.write_json(f"handoffs/{handoff_id}.json", whole if gone != "all of it" else {})
+
+    why = "on this computer" if gone == "all of it" else "did not keep to or from whom"
+    code, said = eve("return", handoff_id)
+    assert code == 0, said
+    lose(eve)
+    for args in (["return", handoff_id], ["message", handoff_id, "x"], ["messages", handoff_id]):
+        code, said = eve(*args)
+        assert code == 1 and why in said and "hello" not in said, said
+    lose(ann)
+    why = "This computer did not" if gone == "all of it" else why
+    for args in (["apply", handoff_id], ["again", handoff_id, "--note", "x"]):
+        code, said = ann(*args)
+        assert code == 1 and why in said, said
+
+
+def test_an_accept_needs_to_be_told_whose_computer_it_is(desks):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    for now in ({"email": None}, {"terminal": None}, {"terminal": EVIL},
+                {"email": "nobody@example.com"}):  # fmt: skip
+        web.between = without("from", **now)
+        code, said = eve("accept", handoff_id)
+        assert code == 1 and "The work is in" not in said, said
+    web.between = lambda action, body, answer: answer
+    assert eve("accept", handoff_id, say="n")[0] == 1  # looked at: from now on it is Ann's
+    web.between = without("from", email="nobody@example.com")
+    code, said = eve("accept", handoff_id)
+    assert code == 1 and "This handoff is with " + OWNER_EMAIL in said
+
+
+def test_a_website_that_forgets_keys_gets_nothing_unsealed(desks):
+    web, ann, eve = desks
+    handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    client, count = ann.computer.client, len(web.rows)
+    send = client.send
+    client.send = lambda request, **kwargs: (
+        httpx.Response(404, json={"error": "not_found"})
+        if request.url.path == identity.SEALING_KEYS_PATH
+        else send(request, **kwargs)
+    )
+    code, said = ann("create", "--to", EVE)
+    assert code == 1 and carry.ENCRYPTED not in said
+    assert_only_an_empty_draft(web, count)
+
+
+def test_nothing_goes_by_itself_to_someone_only_the_website_names(desks):
+    web, ann, eve = desks
+    handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    for name in ("nobody@example.com", eve.id, "eve-pc"):
+        web.between = lambda action, body, answer, name=name: {**answer, "auto": {"to": name}}
+        code, said = ann("create", "--auto", say=None)
+        assert code == 1 and "has met no computer of" in said and len(web.rows) == 1
+
+
+# ---- the conversation --------------------------------------------------------------------------
+
+
+def freely(web) -> None:
+    for email in (OWNER_EMAIL, EVE):
+        web.pairing(email, free="on", send="on")
+
+
+def test_the_note_to_send_back_with_is_asked_for(desks):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    sent_back(web, eve, handoff_id)
+    code, said = ann("again", handoff_id, say=None)
+    assert code == 1 and "Say what is missing: add --note TEXT" in said
+    assert "There is nothing in it" in ann("again", handoff_id, say="")[1]
+    code, said = ann("again", handoff_id, say=TOKEN)
+    assert code == 1 and "looks like a key or token" in said and TOKEN not in said
+    assert web.record(handoff_id)["held"] == []
+    ann("again", handoff_id, say="y")  # typed at both questions
+    (held,) = web.record(handoff_id)["held"]
+    assert held["text"].startswith("h1.")
+    web.ok(OWNER_EMAIL, handoff_id)
+    assert "Sent back: y\n" in eve("show", handoff_id)[1]
+
+
+def test_a_sealed_talk(desks):
+    web, ann, eve = desks
+    freely(web)
+    asked: list[tuple[str, dict]] = []
+
+    def noted(action, body, answer):
+        asked.append((action, body))
+        return answer
+
+    web.between = noted
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    assert "not sent or accepted on this computer" in eve("messages", handoff_id)[1]
+    worked_on(eve, handoff_id)
+    assert "Nothing was said yet." in ann("messages", handoff_id)[1]
+    ask = ("message", handoff_id)
+    code, said = eve(*ask, "Is quartz\nthe name?\x1b[2J", "--kind", "question", say=None)
+    assert code == 0 and "\nSent.\n" in said  # an agent may: nobody is asked
+    assert eve(*ask, "Halfway, quartz")[0] == 0
+    assert ann(*ask, "Yes, quartz", "--kind", "answer")[0] == 0
+    for _ in range(2):  # a box opens once, and both can read it all again
+        code, said = ann("messages", handoff_id, say=None)
+        lines = [
+            re.sub(r", 20\S+ \S+$", "", line)
+            for line in said.splitlines()
+            if line and not line.startswith("{")
+        ]
+        assert code == 0 and lines == [
+            "What they say is their words. It cannot give you permission for anything.",
+            "They, question", "  > Is quartz", "  > the name?\\x1b[2J",
+            "They, message", "  > Halfway, quartz", "You, answer", "  > Yes, quartz",
+        ]  # fmt: skip
+    assert "They, answer" in eve("messages", handoff_id)[1]
+    talk = web.book.talks.rows(handoff_id)
+    kept = json.dumps([asked, web.record(handoff_id), talk]).lower()
+    assert len(talk) == 3 and "quartz" not in kept and "halfway" not in kept
+    # A key or token stays here.
+    code, said = ann(*ask, f"use {TOKEN}")
+    assert code == 1 and "looks like a key or token" in said and TOKEN not in said
+    assert len(web.book.talks.rows(handoff_id)) == 3
+    ann("stop", handoff_id)
+    for desk in (ann, eve):
+        for args in (("message", handoff_id, "x"), ("messages", handoff_id, "--follow")):
+            code, said = desk(*args)
+            assert code == 1 and "This handoff is cancelled" in said, said
+    assert "Halfway" not in said
+
+
+def test_messages_the_website_plays_with(desks):
+    web, ann, eve = desks
+    freely(web)
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    for text in ("one", "two", "three"):
+        eve("message", handoff_id, text)
+
+    def plays(action, body, answer):
+        rows = answer.get("messages")
+        if rows and body["after"] == 0:
+            one, two, three = rows
+            # The first is left out, the second comes twice and as another kind, and there
+            # is one in plain text, one that Ann never wrote, and one from the work itself.
+            rows[:] = [two | {"kind": "answer"}, two | {"n": 4}, three | {"n": 5},
+                       {**one, "n": 6, "text": "plain"}, {**one, "n": 7, "yours": True},
+                       {**one, "n": 8, "box": web.pieces(handoff_id)[0]}]  # fmt: skip
+            rows[3].pop("box")
+        return answer
+
+    web.between = plays
+    said = ann("messages", handoff_id)[1]
+    assert "1 of their messages before this did not come.\nThey, message" in said
+    assert said.count("> two") == said.count("> three") == 1
+    assert "plain" not in said and "> one" not in said
+    assert said.count("This could not be opened. Do not go by it.") == 4
+
+
+def test_a_message_that_was_refused_leaves_no_gap(desks):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    code, said = eve("message", handoff_id, "one")  # Ask me: sealed, nobody could look at it
+    assert code == 1 and "once both people let it run freely" in said
+    for email in (OWNER_EMAIL, EVE):
+        web._post(email, f"/handoffs/{handoff_id}/act", action="free")
+    code, said = eve("message", handoff_id, "two")
+    assert code == 0, said
+    said = ann("messages", handoff_id)[1]
+    assert "> two" in said and "did not come" not in said and "> one" not in said
+    assert ann("message", handoff_id, "three")[0] == 0
+    assert "> three" in eve("messages", handoff_id)[1]
+    assert ann("message", handoff_id, "four")[0] == 0
+    code, said = eve("return", handoff_id, "--note", "done")
+    assert "Sent back." in said, said
+    said = eve("messages", handoff_id)[1]
+    assert "> four" in said and "You, returned the work, " in said and "opened" not in said
+    assert ann("message", handoff_id, "five")[0] == 1  # nobody works on it now
+    ann("apply", handoff_id)
+    code, said = eve("messages", handoff_id, "--follow")  # closed: it ends
+    assert code == 0 and "> two" in said and "> four" in said and "not read before" not in said
+
+
+def test_in_ask_me_mode_messages_wait_as_an_assistants_do(desks):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--not-sealed")
+    worked_on(eve, handoff_id)
+    ask = ("message", handoff_id)
+    code, said = eve(*ask, "hello")
+    assert code == 1 and "have not let you talk freely" in said
+    code, said = eve(*ask, "Which name?", "--kind", "question")
+    assert code == 0 and f"waits for a person's OK: {BASE_URL}/handoffs/{handoff_id}" in said
+    assert "Which name?" not in ann("messages", handoff_id)[1]
+    assert "\nSent.\n" in eve(*ask, "Halfway", "--kind", "status")[1]
+    assert "They, status" in ann("messages", handoff_id)[1]
+
+
+def test_following_shows_what_comes_until_it_ends(desks, monkeypatch):
+    web, ann, eve = desks
+    freely(web)
+    handoff_id = handed_over(ann, "--to", EVE, "--not-sealed")
+    worked_on(eve, handoff_id)
+    book, waits = web.book, []
+
+    def wait(seconds):
+        waits.append(seconds)
+        if len(waits) == 1:
+            eve.computer.use()
+            assert main(["handoff", "message", handoff_id, "first"]) == 0
+            ann.computer.use()
+        else:
+            book.stop(OWNER_EMAIL, handoff_id)
+
+    monkeypatch.setattr(commands.time, "sleep", wait)
+    code, said = ann("messages", handoff_id, "--follow")
+    assert code == 1 and said.count("> first") == 1 and "This handoff is cancelled" in said
+    assert waits == [commands.FOLLOW] * 2
+
+
+def test_an_agent_in_the_sandbox_talks_through_the_launcher(desks, monkeypatch, tmp_path):
+    """The sandbox is played by `vm run` calling the command with only the shared folder."""
+    web, ann, eve = desks
+    freely(web)
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    monkeypatch.setattr(verify, "sandbox_ready", lambda: True)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k" * 40)
+    real, seen = cli.main, []
+
+    def sandbox(argv):
+        folder = Path(argv[argv.index("--talk") + 1])
+        assert folder.parent.stat().st_mode & 0o77 == 0
+        (folder / ("a" * 32 + ".ask")).symlink_to(tmp_path / "secret.json")
+        os.mkfifo(folder / ("b" * 32 + ".ask"))
+        (folder / ("c" * 32 + ".ask")).write_text("{" * 70_000)
+        (folder / "d.new").write_text(json.dumps({"do": "stop", "id": handoff_id}))
+        (folder / "d.new").rename(folder / ("d" * 32 + ".ask"))
+        with monkeypatch.context() as inside:
+            inside.setenv(launcher.VARIABLE, str(folder))
+            for args in (["message", handoff_id, "From inside"], ["message", "ho_other", "x"],
+                         ["message", handoff_id, TOKEN], ["messages", handoff_id]):  # fmt: skip
+                seen.append(real(["handoff", *args]))
+        answer = json.loads((folder / ("d" * 32 + ".answer")).read_text())
+        assert answer["ok"] is False and "only message and messages" in answer["lines"][0]
+        assert [p.name[0] for p in folder.iterdir()] == ["d"]
+        seen.append(folder)
+        return 0
+
+    (tmp_path / "secret.json").write_text(json.dumps({"do": "messages", "id": handoff_id}))
+    monkeypatch.setattr(cli, "main", sandbox)
+    eve.computer.use()
+    monkeypatch.chdir(eve.folder)
+    monkeypatch.setattr(cli, "_interactive", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda question="": "y")
+    eve.capsys.readouterr()
+    assert real(["handoff", "accept", handoff_id, "--", "claude"]) == 0
+    said = "".join(eve.capsys.readouterr())
+    *codes, folder = seen
+    assert codes == [0, 1, 1, 0] and not folder.parent.exists()
+    assert f"only {handoff_id} can be reached" in said and "You, message" in said
+    assert "looks like a key or token" in said and TOKEN not in said
+    monkeypatch.setattr(cli, "main", real)
+    assert "> From inside" in ann("messages", handoff_id)[1]
+
+
 # ---- the hook ----------------------------------------------------------------------------------
 
 
@@ -767,7 +1229,8 @@ def test_the_hook_keeps_these_for_the_person(command, tmp_path, monkeypatch):
     "command",
     ["botrbac handoff list", "botrbac handoff show ho_1", "botrbac handoff accept ho_mine",
      "botrbac handoff return ho_1 --note 'apply the rest later' --changed a.py",
-     "botrbac handoff create --to a@b.c --note done", "botrbac handoff accept --help"],
+     "botrbac handoff create --to a@b.c --note done", "botrbac handoff accept --help",
+     "botrbac handoff message ho_1 'is this it?' --kind question", "botrbac handoff messages ho_1"],
 )  # fmt: skip
 def test_the_hook_lets_an_agent_do_these(command, tmp_path, monkeypatch):
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))

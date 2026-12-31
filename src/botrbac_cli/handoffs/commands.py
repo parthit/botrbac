@@ -1,8 +1,8 @@
-"""`botrbac handoff create | accept | return | apply | list | show | stop …`.
+"""`botrbac handoff create | accept | return | apply | list | show | stop | message …`.
 
 Each command that sends, accepts or writes shows all of it first and asks. Where there is no
 one to ask (no terminal, or inside an agent's session) it stops unless `--yes` was typed, and
-botrbac's hook refuses that to agents (`protect.py`).
+botrbac's hook refuses that to agents (`protect.py`). `message` and `messages` ask nobody.
 """
 
 import argparse
@@ -24,13 +24,15 @@ from .. import state
 from ..api import Api, ApiError
 from ..queue import AuditQueue
 from ..secretfiles import secret_file
-from . import brief, bundle, carry, keys, known, start, verify, worktree
+from . import brief, bundle, carry, keys, known, launcher, start, talk, verify, worktree
 from .bundle import EDIT, MAX_OUTPUT, READ, BadBundle, Bundle, Untracked
 from .carry import ENCRYPTED, SEALED, Peer, Stopped
+from .report import Report
 from .report import text as report_text
 from .seal import BACK, OUT, Own, SealError
 from .worktree import Changed, GitError, MissingBase, Repo, Scratch
 
+FOLLOW = 5.0  # seconds between two looks at the conversation
 Command = Callable[[argparse.Namespace], int]
 
 
@@ -191,10 +193,12 @@ def _receiver(args: argparse.Namespace, api: Api) -> To:
     to = args.to.strip()
     if args.not_sealed:
         return To(to)
+    met = known.remembered()
     try:
         own = keys.this_computer(api)
     except ApiError as exc:
-        if exc.status != 404 or args.sealed or args.to_computer:
+        # With computers met before, a website that knows nothing of keys is not an old one.
+        if exc.status != 404 or args.sealed or args.to_computer or met:
             raise
         return To(to)  # a website from before sealed handoffs
     ids: list[str] = []
@@ -203,15 +207,14 @@ def _receiver(args: argparse.Namespace, api: Api) -> To:
         ids = [args.to_computer]
     elif to.startswith("t_"):
         ids = [to]
-        if to not in {row["id"] for row in api.sealing_keys()}:
-            email = next((c.email for c, _ in known.remembered() if c.id == to), None)
-            if email is None:
-                raise Stopped(
-                    f"{to} is not one of your computers. Say whose it is: "
-                    f"--to ADDRESS --to-computer {to}"
-                )
+        email = next((c.email for c, _ in met if c.id == to), None)
+        if email is None and to not in {row["id"] for row in api.sealing_keys()}:
+            raise Stopped(
+                f"{to} is not one of your computers. Say whose it is: "
+                f"--to ADDRESS --to-computer {to}"
+            )
     elif email:
-        ids = [c.id for c, _ in known.remembered() if c.email == email and c.id != own.computer.id]
+        ids = [c.id for c, _ in met if c.email == email and c.id != own.computer.id]
     else:
         ids = [
             str(row["id"])
@@ -229,7 +232,8 @@ def _receiver(args: argparse.Namespace, api: Api) -> To:
             )
         return To(to)
     # Decided here, and never quietly undone: if its key is gone or changed, nothing is sent.
-    return To(email or ids[0], own, ids[0], email)
+    # With no address given it is one of this person's own, and has to have their address.
+    return To(email or ids[0], own, ids[0], email or own.computer.email)
 
 
 def _in_words(them: Peer | None) -> None:
@@ -372,6 +376,7 @@ def _send_out(
         carry.keep(
             handoff_id, side="sent", folder=str(repo.top), sent=text, title=made.title, to=to.name,
             sealed=to.sealed, allow_file=args.allow_file, allow_secret=args.allow_secret,
+            **({"peer": carry.facts(them.them)} if them else {}),
         )  # fmt: skip
         last = carry.send(api, handoff_id, turn, OUT, text, them)
     except BaseException:
@@ -401,7 +406,12 @@ def cmd_auto(args: argparse.Namespace) -> int:
     if not isinstance(auto, dict) or not isinstance(auto.get("to"), str) or not auto["to"]:
         return 0
     repo = Repo.at(Path.cwd())
-    args.to, args.yes = auto["to"], True
+    # Nobody looks at this one, so the website's word alone is not enough: it goes sealed, to a
+    # computer of theirs that this one has met.
+    if auto["to"].lower() not in {c.email for c, _ in known.remembered()}:
+        raise Stopped(f"This computer has met no computer of {brief.one_line(auto['to'])}, so "
+                      "nothing goes there by itself. Hand something over to them once")  # fmt: skip
+    args.to, args.yes, args.sealed = auto["to"], True, True
     made, _ahead = _pack(args, repo)
     before = state.read_json("handoffs/auto.json", {}).get(str(repo.top))
     if before == [made.base, made.tree]:
@@ -417,15 +427,6 @@ def cmd_auto(args: argparse.Namespace) -> int:
 
 
 # ---- accept ------------------------------------------------------------------------------
-
-
-def _sender(api: Api, view: dict[str, Any], side: str) -> Peer | None:
-    """The computer that sealed it, or None when it is not sealed."""
-    if view.get("protection") != SEALED:
-        return None
-    who = view.get(side)
-    who = who if isinstance(who, dict) else {}
-    return carry.peer(api, keys.this_computer(api), who.get("terminal"), who.get("email"))
 
 
 def _name(view: dict[str, Any], side: str) -> str:
@@ -450,6 +451,8 @@ def cmd_accept(args: argparse.Namespace) -> int:
     kept = carry.record(handoff_id)
     if kept.get("side") == "received" and Path(str(kept.get("place"))).is_dir():
         print(f"You accepted this already. The work is in {kept['place']}")
+        for note in talk.notes(api, view)[-1:]:
+            print(f"They sent it back: {brief.clean(note)}")
         return _start(args, api, handoff_id, kept) if args.command_line else 0
     if view.get("yours") != "received":
         raise Stopped("You sent this one. What came back: botrbac handoff apply " + handoff_id)
@@ -457,7 +460,7 @@ def cmd_accept(args: argparse.Namespace) -> int:
         raise Stopped(f"This handoff is {brief.one_line(view.get('state'))}.")
     agent = start.agent_of(args.command_line) if args.command_line else ""
     repo = Repo.at(Path.cwd())
-    sender = _sender(api, view, "from")
+    sender = _from(api, handoff_id, kept, view)
     text = carry.fetch(api, handoff_id, view["turn"], OUT, view.get("parts"), sender)
     if view.get("check") and view["check"] != bundle.check_code(text):
         raise Stopped("What came is not what its check code is of. Ask for it to be sent again.")
@@ -476,7 +479,8 @@ def cmd_accept(args: argparse.Namespace) -> int:
             raise Stopped(_get_base(repo, exc.commit)) from None
     inside = _sandbox(args, agent) if agent else False
 
-    print(f"From {_name(view, 'from')}: {brief.one_line(sent.title)}\n")
+    who = sender.them.email if sender else _name(view, "from")
+    print(f"From {who}: {brief.one_line(sent.title)}\n")
     print(brief.clean(sent.brief))
     print(f"\n{SEALED if sender else ENCRYPTED}")
     if sender:
@@ -490,7 +494,7 @@ def cmd_accept(args: argparse.Namespace) -> int:
         print(f"Starts there: {shlex.join(args.command_line)}\n"
               f"Its role: this computer's, and no wider than: {role}")  # fmt: skip
         print("In the sandbox." if inside else start.WITHOUT_SANDBOX)
-    if not _agent_may(view) and not _ask(args, "Accept it?"):
+    if not _agent_may(view, sender) and not _ask(args, "Accept it?"):
         print("Not accepted.")
         return 1
     if view["state"] == "offered":
@@ -498,7 +502,7 @@ def cmd_accept(args: argparse.Namespace) -> int:
     worktree.add_worktree(repo, sent, place, branch)
     kept = {
         "side": "received", "place": str(place), "branch": branch, "sent": text,
-        "sealed": sender is not None, "from": _name(view, "from"), "title": sent.title,
+        "sealed": sender is not None, "from": who, "title": sent.title,
         "allow_file": args.allow_file, "allow_secret": args.allow_secret,
     }  # fmt: skip
     carry.keep(handoff_id, **kept)
@@ -509,11 +513,25 @@ def cmd_accept(args: argparse.Namespace) -> int:
     return 0
 
 
-def _agent_may(view: dict[str, Any]) -> bool:
+def _from(api: Api, handoff_id: str, kept: dict[str, Any], view: dict[str, Any]) -> Peer | None:
+    """The computer that sealed it, kept from the first time it is looked at, or None."""
+    if kept.get("peer"):
+        return carry.other_end(api, {"side": "received", "sealed": True, **kept}, view)
+    if view.get("protection") != SEALED:
+        return None
+    who = view.get("from")
+    who = who if isinstance(who, dict) else {}
+    them = carry.peer(api, keys.this_computer(api), who.get("terminal"), who.get("email"))
+    carry.keep(handoff_id, peer=carry.facts(them.them))
+    return them
+
+
+def _agent_may(view: dict[str, Any], sender: Peer | None) -> bool:
     """May this be accepted with no one asked: the person's own, or by their own rule."""
     from .. import main
 
-    return not main._interactive() and (carry.own_work(view) or view.get("auto_accepted") is True)
+    mine = carry.own_work(view, sender) or view.get("auto_accepted") is True
+    return mine and not main._interactive()
 
 
 def _no_secrets_in(sent: Bundle, allowed: list[str]) -> None:
@@ -552,7 +570,10 @@ def _start(args: argparse.Namespace, api: Api, handoff_id: str, kept: dict[str, 
     checks = {"sandbox": inside, "role": True, "network_limited": inside}
     with contextlib.suppress(ApiError):  # it only informs the other side
         api.handoff("where", id=handoff_id, isolated=inside, checks=checks)
-    prompt = brief.for_agent(sent, str(kept["from"]), handoff_id)
+    asked = talk.notes(api, carry.view(api, handoff_id))
+    # Without a shell, which "look only" does not give outside the sandbox, it cannot type them.
+    talks = inside or sent.may != READ
+    prompt = brief.for_agent(sent, str(kept["from"]), handoff_id, asked, talks)
     command = start.with_prompt(agent, command, prompt)
     code = start.start(handoff_id, sent.may, place, command, api, inside, main.main)
     if inside and code == 127:  # what the sandbox ends with when there is no such program
@@ -617,11 +638,9 @@ def cmd_return(args: argparse.Namespace) -> int:
     text = bundle.dump(back)
     api = _api(args)
     view = carry.view(api, handoff_id)
-    to = _sender(api, view, "from") if kept["sealed"] else None
-    if kept["sealed"] and to is None:
-        raise Stopped("It came sealed, and the website now says it is not. Nothing was sent.")
+    to = carry.other_end(api, kept, view)
 
-    print(f"Back to {_name(view, 'from')}: {brief.one_line(sent.title)}")
+    print(f"Back to {to.them.email if to else _name(view, 'from')}: {brief.one_line(sent.title)}")
     print(f"Changed files: {len(changes)}")
     for line in brief.file_lines(changes):
         print(f"  {line}")
@@ -632,7 +651,7 @@ def cmd_return(args: argparse.Namespace) -> int:
         print(f"Note: {brief.clean(back.notes)}")
     print(f"Leaves this computer: {_size(carry.travels(text, to is not None))}.")
     _in_words(to)
-    by_itself = carry.own_work(view) or view.get("mode") == "free"
+    by_itself = carry.own_work(view, to) or view.get("mode") == "free"
     if not (by_itself and not _person()) and not _ask(args, "Send it back?"):
         print("Not sent.")
         return 1
@@ -694,14 +713,11 @@ def cmd_apply(args: argparse.Namespace) -> int:
     view = carry.view(api, handoff_id)
     if kept.get("applied") == view.get("turn"):
         print("This was applied already.")
-        return _close(api, handoff_id, view, kept.get("proof") or {})
+        return _close(api, handoff_id, view, kept)
     result = view.get("result")
     if view.get("state") != "returned" or not isinstance(result, dict):
         raise Stopped(f"Nothing came back yet: it is {brief.one_line(view.get('state'))}.")
-    # Sealed or not is what this computer did, never what the website says now.
-    them = _sender(api, view, "to") if kept["sealed"] else None
-    if kept["sealed"] and them is None:
-        raise Stopped("You sealed it, and the website now says it is not. Nothing was applied.")
+    them = carry.other_end(api, kept, view)
     sent = bundle.load(str(kept["sent"]), allowed=kept["allow_file"], secret=kept["allow_secret"])
     text = carry.fetch(api, handoff_id, view["turn"], BACK, result.get("parts"), them)
     allowed = [*kept["allow_file"], *args.allow_file]
@@ -719,7 +735,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
             print(_changed_text(exc), file=sys.stderr)
             return 1
 
-    print(f"From {_name(view, 'to')}: {brief.one_line(sent.title)}")
+    print(f"From {them.them.email if them else _name(view, 'to')}: {brief.one_line(sent.title)}")
     print(SEALED if them else ENCRYPTED)
     if back.notes:
         print(f"\nTheir note:\n{brief.clean(back.notes)}")
@@ -754,15 +770,19 @@ def cmd_apply(args: argparse.Namespace) -> int:
     except Changed as exc:
         print(_changed_text(exc), file=sys.stderr)
         return 1
-    proof = report.as_dict()
-    carry.keep(handoff_id, applied=view["turn"], proof=proof)
+    kept["proof"] = report.as_dict()
+    carry.keep(handoff_id, applied=view["turn"], proof=kept["proof"])
     print(f"Applied: {_files(len(done))}. Nothing was run or committed.")
-    return _close(api, handoff_id, view, proof)
+    return _close(api, handoff_id, view, kept)
 
 
-def _close(api: Api, handoff_id: str, view: dict[str, Any], proof: dict[str, Any]) -> int:
+def _close(api: Api, handoff_id: str, view: dict[str, Any], kept: dict[str, Any]) -> int:
     if view.get("state") == "closed":
         return 0
+    proof = kept.get("proof") or {}
+    if kept["sealed"]:
+        # The report names files, which were sealed. `show` prints it on this computer.
+        proof = {"answer": Report.answer_in(proof)}
     api.handoff("close", id=handoff_id, proof=proof)
     return 0
 
@@ -793,8 +813,11 @@ def _title(view: dict[str, Any]) -> str:
 
 @_guarded
 def cmd_show(args: argparse.Namespace) -> int:
-    view = carry.view(_api(args), args.id)
+    api = _api(args)
+    view = carry.view(api, args.id)
     kept = carry.record(args.id)
+    if kept.get("side"):
+        carry.other_end(api, kept, view)  # stops when it is with someone else now
     print(f"{_title(view)}\nFrom {_name(view, 'from')} to {_name(view, 'to')}")
     print(f"State: {brief.one_line(view.get('state'))}")
     print(brief.one_line(view.get("protection")))
@@ -805,9 +828,8 @@ def cmd_show(args: argparse.Namespace) -> int:
     _waits(view)
     if view.get("paused"):
         print("Paused.")
-    for row in view.get("sent_back") or []:
-        if isinstance(row, dict):
-            print(f"Sent back: {brief.clean(row.get('note'))}")
+    for note in talk.notes(api, view):
+        print(f"Sent back: {brief.clean(note)}")
     words = view.get("brief")
     if kept.get("sent"):
         with contextlib.suppress(BadBundle):
@@ -821,6 +843,8 @@ def cmd_show(args: argparse.Namespace) -> int:
     result = view.get("result")
     if isinstance(result, dict) and result.get("summary"):
         print(f"\nCame back:\n{brief.clean(result['summary'])}")
+    if kept.get("proof"):
+        print(f"\n{report_text(Report.from_dict(kept['proof']))}")
     return 0
 
 
@@ -844,16 +868,71 @@ def cmd_end(args: argparse.Namespace) -> int:
 
 @_guarded
 def cmd_again(args: argparse.Namespace) -> int:
+    from .. import main
+
+    note = args.note
+    if note is None:
+        if not main._interactive():
+            raise Stopped("Say what is missing: add --note TEXT")
+        with contextlib.suppress(EOFError):
+            note = input("What is missing? ")
+    note = talk.checked(note or "", "the note")
     api = _api(args)
-    carry.view(api, args.id)
-    if carry.record(args.id).get("sealed"):
-        print("Your note is not sealed: the website can read it.")
-    if not _ask(args, f"Send it back to them with: {brief.one_line(args.note)!r}?"):
+    view, kept = carry.view(api, args.id), carry.record(args.id)
+    if kept.get("side") != "sent":
+        raise Stopped("This computer did not send that handoff.")
+    them = carry.other_end(api, kept, view)
+    if type(view.get("turn")) is not int:
+        raise Stopped("The website did not say which turn it is.")
+    _in_words(them)
+    if not _ask(args, f"Send it back to them with: {brief.one_line(note)!r}?"):
         print("Nothing changed.")
         return 1
-    if not _waits(api.handoff("again", id=args.id, note=args.note)):
+    if not _waits(talk.send_back(api, args.id, view["turn"], note, them)):
         print("Sent back to them.")
     return 0
+
+
+# ---- the conversation --------------------------------------------------------------------
+
+
+@_guarded
+def cmd_message(args: argparse.Namespace) -> int:
+    """Asks nobody: an agent uses it. Whether it goes at once or waits for a person is decided
+    on the website, as for an assistant's messages."""
+    folder = launcher.outside()
+    if folder is None:
+        print(talk.say(_api(args), args.id, args.kind, args.text))
+    else:
+        done = launcher.ask(folder, do="message", id=args.id, kind=args.kind, text=args.text)
+        print("\n".join(done["lines"]))
+    return 0
+
+
+@_guarded
+def cmd_messages(args: argparse.Namespace) -> int:
+    folder = launcher.outside()
+    api = _api(args) if folder is None else None
+    shown = 0
+    print(talk.THEIR_WORDS)
+    while True:
+        if api is not None:
+            lines, now = talk.conversation(api, args.id)
+        else:
+            assert folder is not None
+            done = launcher.ask(folder, do="messages", id=args.id)
+            lines, now = done["lines"], done["state"]
+        for line in lines[shown:]:
+            print(f"\n{line}", flush=True)
+        if not lines and not args.follow:
+            print("\nNothing was said yet.")
+        shown = len(lines)
+        if not args.follow or now == "closed":
+            return 0
+        try:
+            time.sleep(FOLLOW)
+        except KeyboardInterrupt:
+            return 0
 
 
 # ---- the command line --------------------------------------------------------------------
@@ -937,7 +1016,14 @@ def add_parser(sub: Any) -> None:
     )
     g = command("again", cmd_again, "send it back to them for more work")
     g.add_argument("id", help=THE_ID)
-    g.add_argument("--note", required=True, help="what is missing")
+    g.add_argument("--note", help="what is missing. Without it, you are asked")
+    m = command("message", cmd_message, "say something to the other side", asks=False)
+    m.add_argument("id", help=THE_ID)
+    m.add_argument("text", help="what to say")
+    m.add_argument("--kind", choices=talk.KINDS, default="message", help="default: message")
+    n = command("messages", cmd_messages, "what the two sides said to each other", asks=False)
+    n.add_argument("id", help=THE_ID)
+    n.add_argument("--follow", action="store_true", help="stay, and show what is said next")
     keys.add_parser(parts)
 
 

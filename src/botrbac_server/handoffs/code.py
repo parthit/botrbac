@@ -28,6 +28,7 @@ from . import talk
 from .records import (
     AGENT,
     CANCELLED,
+    CLOSED,
     DECLINED,
     DRAFT,
     FINAL,
@@ -60,10 +61,28 @@ ISOLATED, NOT_ISOLATED = "isolated", "not isolated"
 # What has to hold on the other computer before anyone reads "isolated".
 CHECKS = ("sandbox", "role", "network_limited")
 
-# In a sealed handoff these are inside the boxes. Said outside as well, they would not be sealed.
-INSIDE = frozenset(
-    {"title", "brief", "files", "base", "summary", "claimed", "tests", "patch_sha256"}
-)
+# All that a request about a sealed handoff may say, for each action (terminal/handoffs.py).
+# Everything else is inside the boxes: said outside as well, it would not be sealed. An action
+# that is not here takes nothing.
+SEALED_FIELDS: dict[str, frozenset[str]] = {
+    "create": frozenset(
+        {"to", "kind", "sealed", "to_terminal", "parts", "size", "limits", "ends_at", "check"}
+    ),
+    "part": frozenset({"id", "turn", "direction", "seq", "data"}),
+    "get_part": frozenset({"id", "turn", "direction", "seq"}),
+    "list": frozenset(),
+    "show": frozenset({"id"}),
+    "accept": frozenset({"id", "turn"}),
+    "decline": frozenset({"id"}),
+    "stop": frozenset({"id"}),
+    "message": frozenset({"id", "kind", "box"}),
+    "messages": frozenset({"id", "after"}),
+    "return": frozenset({"id", "turn", "parts", "size"}),
+    "again": frozenset({"id", "box"}),
+    "close": frozenset({"id", "proof"}),  # and of the proof only its answer
+    "where": frozenset({"id", "isolated", "checks"}),
+}
+_BOX = re.compile(re.escape(PREFIX) + r"[A-Za-z0-9+/]+={0,2}\Z")
 _CHECK = re.compile(r"[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}\Z")
 _HASH = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 _SAID = ("status", "question", "answer", "message")
@@ -100,15 +119,33 @@ def _files(given: object) -> list[dict[str, str]]:
     return out
 
 
-def _inside(sealed: bool, said: dict[str, Any]) -> None:
-    if sealed and INSIDE & set(said):
-        raise invalid("It is sealed, so what is in it is only said inside.")
+def sealed_text(given: object) -> str:
+    """What was said in a sealed handoff, as the box it has to come in."""
+    if not isinstance(given, str) or len(given) > MAX_BOX_TEXT or not _BOX.match(given):
+        raise invalid("This handoff is sealed, so what is said in it is too: send box.")
+    return given
 
 
 class Code:
     def __init__(self, service: "Handoffs") -> None:
         self._service = service
         self.book = service.book
+
+    def sealed_only(self, computer: "Agent", action: str, said: dict[str, Any]) -> dict[str, Any]:
+        """What the request says, once nothing in it tells what is in a sealed handoff. Every
+        request comes through here before its action sees it."""
+        if action == "create":
+            sealed = said.get("sealed") is True
+        else:
+            sealed = "id" in said and self._find(computer, said["id"])[0]["sealed"]
+        if not sealed:
+            return said
+        if set(said) - SEALED_FIELDS.get(action, frozenset()):
+            raise invalid("It is sealed, so what is in it is only said inside.")
+        if isinstance(said.get("proof"), dict):
+            # The whole report names files. A command line from before sends it all the same.
+            return said | {"proof": {"answer": Report.answer_in(said["proof"])}}
+        return said
 
     # ---- finding it ----------------------------------------------------------------------
 
@@ -127,7 +164,10 @@ class Code:
         out = view(record, side, mode=service.mode(record), used_text=service._used(record))
         out["ends_at"] = record["ends_at"]  # as a time in seconds, the way it is sent
         result, held = record["result"], [h for h in record["held"] if h["by"] == side]
-        waits = held or side == "to" and result is not None and not result["sent"]
+        # A question of this side to send, or one of the other side to answer.
+        asks = [q for q in record["questions"]
+                if q["state"] == ("held" if q["by"] == side else "asked")]  # fmt: skip
+        waits = held or asks or side == "to" and result is not None and not result["sent"]
         if waits or side == "from" and record["state"] == DRAFT and record["bundle"].get("ready"):
             out["approve_url"] = service.link_to(record)
         return out
@@ -225,7 +265,6 @@ class Code:
         if said.get("kind") != "code" or type(said.get("sealed")) is not bool:
             raise invalid("kind must be code, and sealed true or false.")
         sealed = said["sealed"]
-        _inside(sealed, said)
         receiver = self._receiver(computer, said.get("to"), said.get("to_terminal"), sealed)
         record = service._blank(computer.party(), receiver, "code")
         record["drafted_by"] = computer.id
@@ -318,7 +357,9 @@ class Code:
         most = BOX if record["sealed"] else PIECE
         if not isinstance(data, str) or not 0 < len(data) <= most or not data.isascii():
             raise invalid(f"A piece is ASCII text of at most {most:,} characters.", field="data")
-        if data.startswith(PREFIX) is not record["sealed"]:
+        if data.startswith(PREFIX) is not record["sealed"] or (
+            record["sealed"] and not _BOX.match(data)
+        ):
             raise invalid("Pieces are sealed when the handoff is, and only then.", field="data")
         new = self._fits(record, side, turn, direction, seq, data)
         self._service.put_part(record["id"], turn, direction, seq, data)
@@ -502,22 +543,18 @@ class Code:
     # ---- talking -------------------------------------------------------------------------
 
     def message(self, computer: "Agent", said: dict[str, Any]) -> dict[str, Any]:
+        """The handoff, with `said`: "sent", or "waiting_for_human" when a person sends it."""
         record, side = self._find(computer, said.get("id"))
         kind = said.get("kind")
-        if not isinstance(kind, str) or kind == "again":
+        if not isinstance(kind, str) or kind not in _SAID:
             raise invalid("kind must be status, question, answer or message.")
         if not record["sealed"]:
             if "box" in said:
                 raise invalid("This handoff is not sealed: send text.")
-            self._service.message(computer, record["id"], kind, str(said.get("text") or ""))
-            return self.show(computer, record["id"])
-        box = said.get("box")
-        if "text" in said or not isinstance(box, str):
-            raise invalid("This handoff is sealed, so its messages are: send box.")
-        if not box.startswith(PREFIX) or not box.isascii() or len(box) > MAX_BOX_TEXT:
-            raise invalid("That is not a sealed message.")
-        if kind not in _SAID:
-            raise invalid("kind must be status, question, answer or message.")
+            text = str(said.get("text") or "")
+            done = self._service.message(computer, record["id"], kind, text)
+            return self.show(computer, record["id"]) | {"said": done["status"]}
+        box = sealed_text(said.get("box"))
         record = self._service._stands(record)
         self._service._must_run(record)
         if not self._service._direct(record):
@@ -527,7 +564,7 @@ class Code:
                 "once both people let it run freely.",
             )
         record = self._service._say(record, side, computer.name, kind, box)
-        return self.shown(record, side)
+        return self.shown(record, side) | {"said": "sent"}
 
     def messages(self, computer: "Agent", handoff_id: object, after: object) -> dict[str, Any]:
         if after is None:
@@ -535,9 +572,15 @@ class Code:
         if type(after) is not int or after < 0:
             raise invalid("after is the number of the last message you have.")
         record, side = self._find(computer, handoff_id)
+        if record["state"] in FINAL - {CLOSED}:  # Stop ends reading as well as writing
+            raise HandoffError(
+                "invalid_state",
+                f"This handoff is {record['state']}. Nothing more can be read or said in it.",
+                state=record["state"],
+            )
         rows = self._service.talks.shown(record["id"], side, after=after)
         for row in rows:
-            if record["sealed"] and row["text"].startswith(PREFIX):
+            if record["sealed"]:
                 row["box"] = row.pop("text")
         return {"messages": rows, "state": record["state"]}
 
@@ -552,7 +595,6 @@ class Code:
         service._must_run(record)
         record = service._stands(record)
         turn, sealed = said.get("turn"), record["sealed"]
-        _inside(sealed, said)
         if type(turn) is not int or turn != record["turn"]:
             raise HandoffError("invalid_state", "That is not the turn it is at.")
         most = MAX_PARTS * BOX if sealed else bundle.MAX_BYTES
@@ -600,25 +642,28 @@ class Code:
             "found": found,
         }
 
-    def again(self, computer: "Agent", handoff_id: object, text: object) -> dict[str, Any]:
+    def again(self, computer: "Agent", said: dict[str, Any]) -> dict[str, Any]:
         """Back to the other side with a note. To another person it waits for a tap, unless
         the two run it freely: the note leaves this side."""
         service = self._service
-        record, side = self._find(computer, handoff_id)
+        record, side = self._find(computer, said.get("id"))
         if side != "from":
             raise not_found()
+        text, sealed = said.get("note"), record["sealed"]
+        if sealed:
+            text = sealed_text(said.get("box"))
+        elif "box" in said or not isinstance(text, str):
+            raise invalid("Write the note as plain text.")
         if service._direct(record):
-            if not isinstance(text, str):
-                raise invalid("Write the note as plain text.")
             service.message(computer, record["id"], "again", text)
             return self.show(computer, record["id"])
         record = service._stands(record)
-        said = talk.clean(text, what="note")
+        text = text if sealed else talk.clean(text, what="note")
         if record["state"] != RETURNED or record["again"]:
             raise HandoffError("invalid_state", "It cannot be sent back now.")
         if not any(one["kind"] == "again" for one in record["held"]):
-            found = talk.secrets_in(text=said)
-            service._hold(record, "from", computer.name, "again", said, found)
+            found = [] if sealed else talk.secrets_in(text=text)
+            service._hold(record, "from", computer.name, "again", text, found)
         return self.show(computer, record["id"])
 
     def close(self, computer: "Agent", handoff_id: object, proof: object) -> dict[str, Any]:
@@ -629,7 +674,11 @@ class Code:
         if proof is not None and not isinstance(proof, dict):
             raise invalid("proof is not a report.")
         # What cannot be read is kept as "couldn't check", never as a match.
-        checked = Report.from_dict(proof).as_dict() if proof else None
+        checked = None
+        if proof and record["sealed"]:
+            checked = {"answer": Report.answer_in(proof)}
+        elif proof:
+            checked = Report.from_dict(proof).as_dict()
         who = SENDING_AGENT if self._service._direct(record) else SENDER
         return self.shown(self._service._close(record["id"], who, checked), "from")
 
