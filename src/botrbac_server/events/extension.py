@@ -165,6 +165,7 @@ class EventsExtension(Extension):
                 place,
                 max_age=None if params.max_age_ms is None else params.max_age_ms / 1000,
                 limit=min(params.max_events or _DEFAULT_EVENTS, MAX_EVENTS),
+                with_person=may_receive(principal, "handoff.offered"),
             )
         seen = place.seen if place is not None else 0.0
         if now - seen >= SEEN_EVERY:

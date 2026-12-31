@@ -456,7 +456,7 @@ sandbox: that folder, its model's host and [the talk](#talking-while-it-runs) of
 runs, runs as you.
 
 **`return`** sends back everything that changed since, and new files git does not ignore (`--leave-out` keeps one).
-`--changed` says which files you say you changed; `--test`, `--exit` and `--output` say how you tested. Nothing is run.
+`--changed` names a file you say you changed, once for each; without it the check can only answer "couldn't check". `--test`, `--exit` and `--output` say how you tested. Nothing is run.
 **`apply`** shows their note and the whole diff, and [checks](security-details.md#handoffs-of-code) it against what you sent.
 If your folder is no longer as it was, it names the files and stops. Changes you committed since, in other files, are fine. Then
 it asks and writes all of the files, or none. It runs nothing, commits nothing and leaves git's index alone. `--run-tests`
@@ -476,8 +476,10 @@ with the exact name lets one through. Files travel as they are on disk: Git LFS 
 `--include-prompts`, `keys accept` and `keys allow`, and `accept` for anything but sealed handoffs from a computer you
 [allowed](security-details.md#sealed-handoffs) (`botrbac handoff keys allow ID`, after you compared the words): your own, and
 those that **Accept by itself** took. The rest asks for a person when there is one to ask, and stops when there is none; `return` goes without asking
-only between your own computers or while both of you **run freely**. The hook reads the command's text, so an agent whose
-role lets it run any program can get past it.
+only between your own computers or while both of you **run freely**. The hook reads the command's text. A `botrbac` command
+whose subcommand, handoff action or an option there is a variable (`$A`), `$(…)` or a pattern is refused:
+write it out. A message or a note may be a variable. The hook does not see an alias, a function or a script written
+earlier, so an agent whose role lets it run any program can get past it.
 
 ### Talking while it runs
 

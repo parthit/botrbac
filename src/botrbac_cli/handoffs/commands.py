@@ -577,6 +577,12 @@ def _sandbox(args: argparse.Namespace, agent: str) -> bool:
     return False
 
 
+def _say_where(api: Api, handoff_id: str, inside: bool) -> None:
+    checks = {"sandbox": inside, "role": True, "network_limited": inside}
+    with contextlib.suppress(ApiError):  # it only informs the other side
+        api.handoff("where", id=handoff_id, isolated=inside, checks=checks)
+
+
 def _start(args: argparse.Namespace, api: Api, handoff_id: str, kept: dict[str, Any]) -> int:
     from .. import main
 
@@ -584,15 +590,20 @@ def _start(args: argparse.Namespace, api: Api, handoff_id: str, kept: dict[str, 
     agent = start.agent_of(command)
     sent = bundle.load(str(kept["sent"]), allowed=kept["allow_file"], secret=kept["allow_secret"])
     inside = _sandbox(args, agent)
-    checks = {"sandbox": inside, "role": True, "network_limited": inside}
-    with contextlib.suppress(ApiError):  # it only informs the other side
-        api.handoff("where", id=handoff_id, isolated=inside, checks=checks)
+    _say_where(api, handoff_id, inside)
     asked = talk.notes(api, carry.view(api, handoff_id))
     # Without a shell, which "look only" does not give outside the sandbox, it cannot type them.
     talks = inside or sent.may != READ
     prompt = brief.for_agent(sent, str(kept["from"]), handoff_id, asked, talks)
     command = start.with_prompt(agent, command, prompt)
-    code = start.start(handoff_id, sent.may, place, command, api, inside, main.main)
+    code = None
+    try:
+        code = start.start(handoff_id, sent.may, place, command, api, inside, main.main)
+    finally:
+        # A sandbox that did not start ends like this. An agent that failed in it can too:
+        # then this says less than was true, never more.
+        if inside and code != 0:
+            _say_where(api, handoff_id, False)
     if inside and code == 127:  # what the sandbox ends with when there is no such program
         print(f"The sandbox's image may not have {command[0]} in it. To build it with the agents: "
               "docker build --build-arg INSTALL_AGENTS=1 (docs/sandbox-vm.md). Then run the "
