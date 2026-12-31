@@ -582,4 +582,15 @@ def test_nothing_that_changes_something_is_free_by_accident() -> None:
         "start_plan",
         "start_upload",
         "update_step",
+        # Work on the shared task list, alarms and watches.
+        "add_task",
+        "cancel_task",
+        "claim_task",
+        "finish_task",
+        "release_task",
+        "update_task",
+        "delete_alarm",
+        "set_alarm",
+        "stop_watch",
+        "watch_item",
     }

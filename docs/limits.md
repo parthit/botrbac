@@ -24,7 +24,7 @@ count at zero. Saving the same one again changes nothing, unless it was used up.
 - A **message** is one sent to another assistant, or a question or answer to a person.
 - **Megabytes** are what is handed over and what is written, together. They are counted before that happens, so a
   file that does not fit is refused whole. With such a limit an assistant gets no download links.
-- Listing, searching, asking for access and starting an upload are free.
+- Listing, searching, asking for access and starting an upload are free. So are tasks, alarms and watches.
 
 A call that is refused or fails uses nothing up. When a write may have happened although its answer got lost, it
 counts.
