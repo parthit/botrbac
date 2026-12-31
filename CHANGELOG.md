@@ -36,6 +36,13 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - The home page has a new look, white and dark blue. It opens on the activity log and a waiting request, says which three
   checks a Drive request passes, lists what each access level can and never can do, and links the code, the self-hosting
   guide and the threat model.
+- **Easier to start.** Each page says what it is for, and setup says what comes next: after Google Drive is connected,
+  after the first file is allowed (Files now points to connecting an assistant), and in every empty list. Overview has the
+  link for an assistant inside its setup step. "File list", "issuer" and "terminal" are explained where they first appear.
+- **Easier to use without a mouse, on a small screen or with a screen reader.** Search boxes and links to copy have labels you
+  can see, fields have darker borders, and tap targets are 44px. An error about one field is shown under it and focus moves
+  there. Error messages stay until you close them. Pages fit 320px, and nothing moves with reduced motion on.
+- A request, a question or a pairing is now always **denied**, never "declined". The words assistants get are unchanged.
 - The server's Python package is named `botrbac_server` (it was `scoped_drive_mcp`, the project's first name). Stored
   data, settings, addresses and the `botrbac` command are unchanged.
 - Files, X: the buttons that allow accounts, sync who you follow and allow your followers are above the allowed list, so
@@ -58,6 +65,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- Connections, Assistants: the **Keys** box always showed as ticked, and the card saves all its boxes at once, so changing
+  anything else on it turned Keys on for that assistant. The box now shows what is saved. If you use Keys, check the box
+  on each assistant once.
 - X can be reconnected without disconnecting it first. When the connection lacks a permission this server offers,
   **Reconnect X** shows on its Connections card and on Files, X. The same account keeps its allowed list and action
   settings; the page warns that a different account clears them ([docs/twitter.md](docs/twitter.md#reconnecting-x)).

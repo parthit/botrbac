@@ -9,6 +9,7 @@
   {% if signed_out %}<div class="flash ok" role="status">{{ "You’ve signed out of every browser." if signed_out == "all" else "You’ve signed out." }}</div>{% endif %}
   <h1>Sign in</h1>
   {% if purpose %}<p class="lead" id="login-purpose"><b>Sign in to {{ purpose }}.</b> {{ purpose_hint }}</p>{% endif %}
+  <p class="lead" id="login-what">Bot RBAC lets you choose which of your files AI assistants, such as Claude and ChatGPT, can open.</p>
   <p class="lead">Signing in shares only your email. Your files stay closed until you connect a service and pick them.</p>
   <ul class="signin-facts">
     <li>Assistants open only the files, folders and pages you allow.</li>

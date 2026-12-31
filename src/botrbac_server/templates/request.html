@@ -26,7 +26,7 @@
   <p id="request-reason">It tried to use this, and was refused because it wasn’t on your Allowed list.</p>
   {% endif %}
   {% if owner_meta and owner_meta.webViewLink %}
-  <p><a href="{{ owner_meta.webViewLink }}" target="_blank" rel="noopener noreferrer">Open in Drive</a></p>
+  <p><a class="lone-link" href="{{ owner_meta.webViewLink }}" target="_blank" rel="noopener noreferrer">Open in Drive</a></p>
   {% endif %}
   <div class="tech-facts">
     <h2>Technical details</h2>
@@ -117,5 +117,5 @@
   </div>
 </div>
 {% endif %}
-<p><a href="/requests">All requests</a></p>
+<p><a class="lone-link" href="/requests">All requests</a></p>
 {% endblock %}

@@ -2,7 +2,7 @@
 
 Nothing here decides anything. Each item points back to the page that already handles it
 (Requests, Sharing, Mailbox, Sharing › Shared with me), so the checks those pages
-make stay the only way to approve, decline or save. The Inbox adds one thing of its own:
+make stay the only way to approve, deny or save. The Inbox adds one thing of its own:
 which items this person has read, kept on the server so it is the same on every device.
 
 Read and unread, in short:
@@ -187,7 +187,7 @@ def peer_items(pending: Iterable[Any], decided: Iterable[Any]) -> list[InboxItem
         status, css = {
             "pending": ("Waiting for you", "pending"),
             "approved": ("Approved", "ok"),
-        }.get(r.status, ("Declined", "bad"))
+        }.get(r.status, ("Denied", "bad"))
         out.append(
             InboxItem(
                 key=f"peer:{r.id}",
@@ -196,7 +196,7 @@ def peer_items(pending: Iterable[Any], decided: Iterable[Any]) -> list[InboxItem
                 kind_label="Request from a paired person",
                 at=r.created_at,
                 href=f"/requests/peer/{r.id}",
-                href_label="Approve or decline" if waiting else "Open",
+                href_label="Approve or deny" if waiting else "Open",
                 waiting=waiting,
                 version=r.status,
                 status=status,
@@ -218,7 +218,7 @@ _ASK_STATUS = {
     "approved": ("Waiting for your assistant", "pending"),
     "drafted": ("To check", "pending"),
     "answered": ("Answered", "ok"),
-    "declined": ("Declined", "bad"),
+    "declined": ("Denied", "bad"),
 }
 
 
@@ -287,7 +287,7 @@ def wake_items(
                 kind_label="Wake-up · waiting for your approval",
                 at=str(a.get("at") or ""),
                 href="/activity?tab=mailbox#wake-asks",
-                href_label="Approve or decline",
+                href_label="Approve or deny",
                 waiting=True,
                 version="pending",
                 status="Waiting for you",
@@ -347,7 +347,7 @@ def pairing_items(links: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
                 kind_label="Pairing · waiting for your approval",
                 at=str(link.get("created_at") or ""),
                 href=str(link.get("manage_url") or "/sharing?tab=people"),
-                href_label="Approve or decline",
+                href_label="Approve or deny",
                 waiting=True,
                 version="pending",
                 status="Waiting for you",

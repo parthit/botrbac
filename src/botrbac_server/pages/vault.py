@@ -67,8 +67,8 @@ def vault_pages(kit: Kit) -> VaultPages:
     refused = kit.refused
     blocking = kit.blocking
 
-    def done(request: Request, kind: str, message: str) -> Response:
-        flash(request, kind, message)
+    def done(request: Request, kind: str, message: str, field: str = "") -> Response:
+        flash(request, kind, message, field)
         return RedirectResponse(BACK, status_code=303)
 
     def missing(request: Request) -> Response:
@@ -210,7 +210,7 @@ def vault_pages(kit: Kit) -> VaultPages:
                 )
             )
         except VaultError as exc:
-            return done(request, "error", exc.message)
+            return done(request, "error", exc.message, exc.field)
         audit_owner("vault_add", item=item.id, name=item.name)
         return done(
             request,
@@ -246,9 +246,9 @@ def vault_pages(kit: Kit) -> VaultPages:
                 )
             )
         except VaultError as exc:
-            return done(request, "error", exc.message)
+            return done(request, "error", exc.message, exc.field)
         except shape.ShapeError as exc:
-            return done(request, "error", str(exc))
+            return done(request, "error", str(exc), exc.field)
         audit_owner("vault_add", item=key.id, name=key.name, host=key.host)
         flash(
             request,
@@ -269,7 +269,9 @@ def vault_pages(kit: Kit) -> VaultPages:
                 lambda: ctx.item_vault.replace_value(item_id, **value, **limits(form))
             )
         except VaultError as exc:
-            return done(request, "error", exc.message)
+            return done(
+                request, "error", exc.message, f"{exc.field}-{item_id}" if exc.field else ""
+            )
         audit_owner("vault_replace", item=item.id, name=item.name, version=str(item.version))
         return done(request, "ok", f"Saved a new value for {item.name} (version {item.version}).")
 

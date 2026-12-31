@@ -138,7 +138,7 @@ def hours_pages(kit: Kit) -> HoursPages:
         try:
             name, about, when = await blocking(add)
         except HoursError as exc:
-            return action_done(request, "error", str(exc), BACK, changed=False)
+            return action_done(request, "error", str(exc), BACK, changed=False, field=exc.field)
         audit_owner("hours_add", grant=grant_id[-5:], client=name, name=about, hours=when)
         return action_done(request, "ok", f"Saved. {name}, {about}: {when}.", BACK)
 

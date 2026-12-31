@@ -347,7 +347,7 @@ class WebhookMixin:
             except Exception:
                 raise MailboxError(
                     "invalid_webhook_url",
-                    "This server can no longer use that wake-up address. Decline it, or ask "
+                    "This server can no longer use that wake-up address. Deny it, or ask "
                     "the assistant to set it again.",
                 ) from None
             self._put_hook(you, owner, self._hook(owner) or {}, record)

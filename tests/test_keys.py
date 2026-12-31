@@ -884,7 +884,10 @@ def test_only_apps_the_owner_ticked_get_keys(c) -> None:
     assert {n for n in tool_names(c, off) if n.startswith("keys_")} == set()
     assert call_tool(c, off, "keys_call", key_id=key_id, method="GET", path="/a")["isError"]
     assert not call_tool(c, on, "keys_call", key_id=key_id, method="GET", path="/a").get("isError")
-    assert 'name="feature_keys" value="on" checked' in c.get("/connections").text
+    # The card shows each one's own choice. It saves its whole form on any change, so a box
+    # drawn ticked by mistake would turn Keys on with the next unrelated tick.
+    boxes = re.findall(r'name="feature_keys" value="on"( checked)?>', c.get("/connections").text)
+    assert sorted(boxes) == ["", " checked"]
 
 
 def test_activity_names_the_method_and_path_and_never_a_value(c) -> None:

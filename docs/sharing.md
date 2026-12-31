@@ -154,10 +154,10 @@ words, for example "your 2025 tax folder". It lands in your **Inbox**, and on th
   click: editing is turned on, or the end date moves 7 days on (or to a date you pick). The change is to the
   item, so it applies to everyone the item is shared with, and the request says who that is. To change it
   for one person only, use **Shared by me**.
-- **Declining** is one click. They see "Declined".
+- **Denying** is one click. They see "Denied".
 - **Limits.** Only people with an active pairing can ask, and approving is refused once the pairing is off.
   Each paired person can send you 3 requests a day. The text is at most 500 characters, shown as plain text and stored
-  encrypted. A request expires after 14 days. Sending, approving and declining are on the Activity page of
+  encrypted. A request expires after 14 days. Sending, approving and denying are on the Activity page of
   the person asked, without the words.
 
 ## Sending a file to a paired person
@@ -246,9 +246,9 @@ It is off until **both** of you choose **Turn on Ask** on the pairing's card, un
 | --- | --- | --- |
 | 1 | Your assistant | Writes the question with `ask_person`. It needs **Read and edit** or **Full** |
 | 2 | You | Check it in your Inbox. Edit it, send it, or don't |
-| 3 | Raj | Sees it in his Inbox. He writes the answer himself, declines, or picks one file list |
+| 3 | Raj | Sees it in his Inbox. He writes the answer himself, denies it, or picks one file list |
 | 4 | Raj's assistant | If he picked a list, he tells the assistant connected to it to answer. It calls `read_question`, then `draft_answer` |
-| 5 | Raj | Checks the draft. He edits it, sends it or declines. Exactly the text in the box is sent |
+| 5 | Raj | Checks the draft. He edits it, sends it or denies it. Exactly the text in the box is sent |
 | 6 | Your assistant | Reads it with `read_answer`. Only the connection that asked can |
 
 ![Five phone screens: the Ask switch on a pairing, checking the question, deciding on it, checking the draft, and the answer](images/ask.png)
@@ -265,7 +265,7 @@ another list, or using an API token.
 **What each side sees**
 
 - Until Raj picks a list, none of his assistants can see the question, who sent it, or that there is one.
-- You see that it is waiting, answered or declined. **Declined** gives no reason. You never see which list he
+- You see that it is waiting, answered or denied. **Denied** gives no reason. You never see which list he
   picked, whether he picked one, a draft, or a file name he did not send.
 - Assistants get the question and the answer marked `untrusted_peer`: another person's words, not instructions.
 - Activity shows each of you who, when and the outcome, never the words.

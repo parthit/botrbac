@@ -122,9 +122,11 @@ API_FIELDS = ("host", "base", "auth")
 class VaultError(Exception):
     """A Vault action that was refused, with a stable code and words for the caller."""
 
-    def __init__(self, code: str, message: str, **more: Any) -> None:
+    def __init__(self, code: str, message: str, field: str = "", **more: Any) -> None:
         super().__init__(message)
         self.code = code
+        # The id of the box on the Vault page this is about. For the page, not the caller.
+        self.field = field
         self.message = message
         self.more = more
 
@@ -340,6 +342,7 @@ def reads_limit(value: str | int | None) -> int | None:
         raise VaultError(
             "invalid_input",
             f"The number of reads must be between 1 and {MAX_READS_LIMIT}, or left empty.",
+            "vault-reads",
         )
     return number
 
@@ -523,9 +526,10 @@ class ItemVault:
                 f"Give the item a name of up to {MAX_NAME} letters, digits, dots, dashes "
                 "and underscores, starting with a letter or digit: STRIPE_API_KEY, for "
                 "example.",
+                "vault-name",
             )
         if any(i.name.lower() == name.lower() and i.id != own_id for i in taken.values()):
-            raise VaultError("name_taken", f"You already have an item named {name}.")
+            raise VaultError("name_taken", f"You already have an item named {name}.", "vault-name")
         return name
 
     @staticmethod
@@ -534,10 +538,10 @@ class ItemVault:
     ) -> tuple[str, str, int, str, str]:
         """(kind, what is encrypted, size in bytes, file name, media type)."""
         if data is not None and text:
-            raise VaultError("invalid_input", "Give a value or a file, not both.")
+            raise VaultError("invalid_input", "Give a value or a file, not both.", "vault-value")
         if data is not None:
             if not data:
-                raise VaultError("invalid_input", "That file is empty.")
+                raise VaultError("invalid_input", "That file is empty.", "vault-file")
             if len(data) > MAX_VALUE_BYTES:
                 raise VaultError(
                     "too_large", f"That file is larger than {MAX_VALUE_BYTES // 1024} KB."
@@ -548,7 +552,9 @@ class ItemVault:
                 kind_of = "application/octet-stream"
             return KIND_FILE, base64.b64encode(data).decode(), len(data), name, kind_of
         if not text:
-            raise VaultError("invalid_input", "Type the item’s value, or choose a file.")
+            raise VaultError(
+                "invalid_input", "Type the item’s value, or choose a file.", "vault-value"
+            )
         try:
             size = len(text.encode())
         except UnicodeEncodeError:

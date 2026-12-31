@@ -292,9 +292,49 @@
   }
   window.__announce = announce;
 
-  // A flash rendered with the page is not announced on load; read it out once.
+  // An error about one field is repeated under that field, tied to it, and the field gets
+  // focus, so a screen reader reads the field and what is wrong with it together. The
+  // message at the top stays. False when the page has no such field.
+  function fieldError(id, message) {
+    var field = id && document.getElementById(id);
+    if (!field || !message) return false;
+    // A set of tick boxes or choices is one field: the message goes under its legend.
+    var group = field.tagName === "FIELDSET";
+    for (var fold = field.closest("details"); fold; fold = fold.parentNode.closest("details")) fold.open = true;
+    // data-needs="use=api": the field shows only with that choice made, so make it.
+    var needs = (field.getAttribute("data-needs") || "").split("=");
+    if (needs[1]) field.form.elements[needs[0]].value = needs[1];
+    var note = document.getElementById(id + "-error");
+    if (!note) {
+      note = document.createElement("p");
+      note.className = "field-error";
+      note.id = id + "-error";
+      if (group) field.insertBefore(note, field.querySelector("legend").nextSibling);
+      else (field.closest("label") || field).insertAdjacentElement("afterend", note);
+      field.setAttribute("aria-describedby", ((field.getAttribute("aria-describedby") || "") + " " + note.id).trim());
+    }
+    note.textContent = message;
+    if (!group) field.setAttribute("aria-invalid", "true");
+    // Changing the field takes the mark away: it is about what was sent, not what is there now.
+    field.addEventListener("input", function clear() {
+      field.removeEventListener("input", clear);
+      field.removeAttribute("aria-invalid");
+      var rest = (field.getAttribute("aria-describedby") || "").split(" ").filter(function (one) {
+        return one !== note.id;
+      }).join(" ");
+      if (rest) field.setAttribute("aria-describedby", rest);
+      else field.removeAttribute("aria-describedby");
+      note.remove();
+    });
+    (group ? field.querySelector("input") || field : field).focus();
+    return true;
+  }
+
+  // A flash rendered with the page is not announced on load; read it out once. One tied to
+  // a field is read with the field instead.
   var pageFlash = document.querySelector("#main > .flash:not([id])");
-  if (pageFlash) announce(pageFlash.classList.contains("error") ? "error" : "ok", pageFlash.textContent.trim());
+  var pageFlashField = pageFlash && pageFlash.getAttribute("data-field");
+  if (pageFlash && !fieldError(pageFlashField, pageFlash.textContent.trim())) announce(pageFlash.classList.contains("error") ? "error" : "ok", pageFlash.textContent.trim());
 
   // Every notice can be closed. The button is added here, so a page without JavaScript
   // shows the message with nothing that does not work.
@@ -363,7 +403,9 @@
     setNote(toast, message);
     toast.hidden = false;
     window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(function () { toast.hidden = true; }, cls === "ok" ? 4000 : 8000);
+    // An error stays until it is closed, or the next message takes its place: there is no
+    // hurry to read what went wrong.
+    if (cls === "ok") toastTimer = window.setTimeout(function () { toast.hidden = true; }, 4000);
   }
 
   function flipRow(form) {
@@ -438,6 +480,13 @@
   function setAllowCount(n) {
     var count = document.querySelector('.tabs a[href="/files?tab=allowed"] .count');
     if (count) count.textContent = String(n);
+    var next = document.getElementById("next-assistant");
+    if (next) {
+      next.hidden = !n;
+      // One main button at a time: picking files is it until something is allowed.
+      var pick = document.getElementById("pick-drive");
+      if (pick) pick.classList.toggle("primary", !n);
+    }
     // The "waiting to connect" banner (_waiting.html) follows too.
     var waiting = document.getElementById("unfinished-connection");
     if (!waiting) return;
@@ -595,6 +644,10 @@
       });
   }
 
+  function calm() {
+    return !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
   // A message shown inside the card the person is working in, where they are looking.
   function cardNote(cardId, kind, message) {
     var card = cardId && document.getElementById(cardId);
@@ -612,7 +665,7 @@
     else card.insertBefore(note, card.firstChild);
     announce(kind === "ok" ? "ok" : "error", message);
     var r = note.getBoundingClientRect();
-    if (r.top < 72 || r.bottom > window.innerHeight) note.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (r.top < 72 || r.bottom > window.innerHeight) note.scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" });
     return note;
   }
 
@@ -649,6 +702,7 @@
               var same = document.contains(form) ? button : back.querySelector("button[type=submit]");
               note.__returnFocus = same;
             }
+            fieldError(data.field, data.message);
           }
         });
       })
@@ -680,6 +734,7 @@
       })
       .then(function (data) {
         showFlash(data.ok ? "ok" : "error", data.message);
+        if (!data.ok) fieldError(data.field, data.message);
         if (typeof data.allow_count === "number") setAllowCount(data.allow_count);
         var changed = typeof data.changed === "boolean" ? data.changed : data.ok;
         if (!changed) return;

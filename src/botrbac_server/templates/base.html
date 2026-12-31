@@ -119,8 +119,8 @@
   <div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
   <div id="live-alert" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
   {% if reconsent and not focused %}{% include "_reconsent.html" %}{% endif %}
-  {% for kind, message in flashes %}
-  <div class="flash {{ kind }}">{{ message }}</div>
+  {% for kind, message, field in flashes %}
+  <div class="flash {{ kind }}"{% if field %} data-field="{{ field }}"{% endif %}>{{ message }}</div>
   {% endfor %}
   {% block content %}{% endblock %}
 </main>

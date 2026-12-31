@@ -467,7 +467,7 @@ def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
     if reason == "outside_hours":
         return "it was outside the hours you set"
     if reason in ("out_of_scope",):
-        return "it isn’t on your list"
+        return "it isn’t on your Allowed list"
     if reason == "access_required" or reason.startswith("keys_"):
         return _REFUSALS.get(reason, "it isn’t allowed")
     if reason == "not_shared":
@@ -778,8 +778,8 @@ def _owner_row(
             Badge("ok", "Approved", "✓"),
         ),
         "deny_peer_request": (
-            f"You declined a request from {person}.",
-            Badge("bad", "Declined", "✕"),
+            f"You denied a request from {person}.",
+            Badge("bad", "Denied", "✕"),
         ),
         "ask_switch": (
             f"You turned {record.get('mode') or 'off'} Ask for {person}.",
@@ -794,16 +794,16 @@ def _owner_row(
         ),
         "ask_answered": (f"You answered a question from {person}.", _SENT),
         "ask_declined": (
-            f"You declined a question from {person}.",
-            Badge("bad", "Declined", "✕"),
+            f"You denied a question from {person}.",
+            Badge("bad", "Denied", "✕"),
         ),
         "ask_answered_you": (f"{person} answered your question.", _DONE),
         "ask_declined_you": (
-            f"{person} declined your question.",
-            Badge("bad", "Declined", "✕"),
+            f"{person} denied your question.",
+            Badge("bad", "Denied", "✕"),
         ),
         "oauth_approve": (f"You connected {client}.", Badge("ok", "Connected", "✓")),
-        "oauth_deny": (f"You declined to connect {client}.", Badge("bad", "Declined", "✕")),
+        "oauth_deny": (f"You denied a connection to {client}.", Badge("bad", "Denied", "✕")),
         "oauth_revoke": ("You disconnected an assistant.", Badge("", "Disconnected", "–")),
         "revoke_all": (
             f"You disconnected all your assistants ({record.get('apps') or 0} apps"
@@ -819,7 +819,7 @@ def _owner_row(
             Badge("", "Disconnected", "–"),
         ),
         "pairing_approve": ("You approved a pairing.", Badge("ok", "Approved", "✓")),
-        "pairing_deny": ("You declined a pairing.", Badge("bad", "Declined", "✕")),
+        "pairing_deny": ("You denied a pairing.", Badge("bad", "Denied", "✕")),
         "pairing_revoke": ("You turned off a pairing.", Badge("", "Turned off", "–")),
         "pairing_invite": ("You made a pairing invite.", _DONE),
         "pairing_join": ("You joined a pairing with an invite code.", _DONE),
@@ -836,8 +836,8 @@ def _owner_row(
         "webhook_remove": ("You removed an assistant’s wake-up.", Badge("", "Removed", "–")),
         "webhook_approve": ("You approved an assistant’s new wake-up address.", _DONE),
         "webhook_decline": (
-            "You declined an assistant’s new wake-up address.",
-            Badge("", "Declined", "–"),
+            "You denied an assistant’s new wake-up address.",
+            Badge("", "Denied", "–"),
         ),
         "webhook_move": ("You gave a wake-up to another assistant.", _DONE),
         "drop_opened": ("You let your assistants open a file someone sent you.", _ALLOWED),

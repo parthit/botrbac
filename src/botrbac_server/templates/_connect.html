@@ -36,7 +36,7 @@
 {% macro x_reconnect(missing, account, next, ended=False) -%}
 {% if ended %}<p>X ended this connection, so your assistants can’t reach X until you reconnect.</p>
 {% else %}<p>X hasn’t let Bot RBAC {{ missing[:-1] | join(", ") }}{% if missing | length > 1 %} or {% endif %}{{ missing[-1] }} yet. Reconnect to approve it on X’s screen. You don’t need to disconnect first.</p>{% endif %}
-<p class="small">Reconnecting {% if account %}<b>@{{ account }}</b>{% else %}the same X account{% endif %} keeps what you allowed and what assistants may do; anything new stays off until you tick it on Files, X. <b>Connecting a different X account clears your allowed list</b> and sets assistants back to reading only, so check which account X’s screen shows.</p>
+<p class="small">Reconnecting {% if account %}<b>@{{ account }}</b>{% else %}the same X account{% endif %} keeps what you allowed and what assistants may do; anything new stays off until you tick it on Files, X. <b>Connecting a different X account clears your Allowed list</b> and sets assistants back to reading only, so check which account X’s screen shows.</p>
 <form class="actions" method="post" action="/connect/twitter" id="twitter-reconnect-form">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="next" value="{{ next }}">
@@ -61,7 +61,7 @@
 </div>
 {% elif key == "onedrive" and row.missing %}
 <div class="reconnect" id="onedrive-reconnect">
-<p class="small">Connected for reading only. To let assistants that may edit add and change files, reconnect and approve editing. The same Microsoft account keeps your allowed list; <b>a different one clears it</b>.</p>
+<p class="small">Connected for reading only. To let assistants that may edit add and change files, reconnect and approve editing. The same Microsoft account keeps your Allowed list; <b>a different one clears it</b>.</p>
 <form class="actions" method="post" action="/connect/onedrive">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="next" value="{{ next }}">
@@ -91,7 +91,7 @@
   {% if row.connected and conn.whole %}<p class="muted small">{{ conn.whole }}</p>{% endif %}
   {% if row.detail %}<p class="small">{{ row.detail }}</p>{% endif %}
   {% if row.needs_reconnect %}
-  <p class="warn" id="drive-ended">Google ended this connection, so your assistants can’t open your files until you connect again. Your allowed list is kept.</p>
+  <p class="warn" id="drive-ended">Google ended this connection, so your assistants can’t open your files until you connect again. Your Allowed list is kept.</p>
   <form class="inline" method="post" action="/connect/{{ conn.key }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="next" value="{{ next }}">

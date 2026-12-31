@@ -1153,7 +1153,7 @@ def test_activity_page(owner_c) -> None:
     # A denied read names the file from the access request it filed.
     assert (
         "Your assistant (viewer token) tried to read “payroll.txt”. "
-        "Blocked: it isn’t on your list." in page
+        "Blocked: it isn’t on your Allowed list." in page
     )
     assert "TOP SECRET" not in page
     # Raw tool names, reasons and UTC milliseconds are not shown as text.

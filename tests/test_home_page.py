@@ -184,3 +184,10 @@ def test_signed_in_owners_keep_their_own_header_and_footer(c) -> None:
     for gone in ('href="/docs"', 'href="/faq"', 'href="/about"', 'href="/login"'):
         assert gone not in footer, gone
     assert '<a href="/privacy">Privacy policy</a>' in footer
+
+
+def test_both_sign_in_buttons_say_the_same_about_what_is_shared(p2_app) -> None:
+    page = client(p2_app).get("/").text
+    notes = re.findall(r'<p class="disclosure">(.*?)</p>', page, re.S)
+    assert len(notes) == 2
+    assert all(note.startswith("Signing in shares only your email. ") for note in notes)

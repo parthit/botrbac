@@ -3,9 +3,10 @@
 {% from "_icons.html" import icon %}
 {% from "_connect.html" import connect_form with context %}
 {% from "_waiting.html" import waiting_banner %}
-{% from "_connect_assistant.html" import connect_assistant %}
+{% from "_connect_assistant.html" import connect_assistant_form %}
 {% block content %}
 <h1>Overview</h1>
+<p class="muted lead" id="overview-lead">Choose what your AI assistants can open, answer when they ask for more, and see what they did.</p>
 {% if notice %}
 <div class="warn" role="status" id="site-notice"><p><b>Notice.</b> {{ notice.text }}</p><p class="muted small">Posted {{ notice.at | when }}</p></div>
 {% endif %}
@@ -36,7 +37,8 @@
         <p><a class="btn primary" href="/files">Pick files and folders</a></p>{% endif %}</div></li>
     <li class="{{ 'done' if step_connect }}"><span class="tick" aria-hidden="true">{{ "✓" if step_connect else "3" }}</span>
       <div><b>Connect an assistant</b>{% if step_connect %} <span class="sr-only">(done)</span>{% elif step_allow %}
-        <p><a class="btn primary" href="#mcp-address">Connect an assistant</a></p>{% endif %}</div></li>
+        
+        <div class="connect-link" id="mcp-address">{{ connect_assistant_form(mcp_url) }}</div>{% endif %}</div></li>
     {% endif %}
     <li class="{{ 'done' if step_own }}" id="own-connector"><span class="tick" aria-hidden="true">{{ "✓" if step_own else ("1" if last_step else "4") }}</span>
       <div><b>Turn off the assistant’s own Google Drive connector</b>{% if step_own %} <span class="sr-only">(done)</span>{% else %}
@@ -47,7 +49,7 @@
         </ul>{% endif %}
         {% if step_connect %}<form method="post" action="/setup/own-connector">
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="{{ 'primary' if steps_done == 3 }}" type="submit">It’s off</button>
+          <button class="{{ 'primary' if steps_done == 3 and not pending_count }}" type="submit">It’s off</button>
         </form>{% endif %}{% endif %}</div></li>
   </ol>
 </section>
@@ -112,12 +114,8 @@
 </div>
 {% endif %}
 
-{#- Before anything is allowed an assistant would have nothing to open: the steps above come first. -#}
-{% if step_allow or step_connect %}
+{#- The first assistant is connected in step 3 above. -#}
 {% if step_connect %}
 <p class="add-assistant"><a class="btn" href="/connections#mcp-address">Connect another assistant</a></p>
-{% else %}
-{{ connect_assistant(mcp_url) }}
-{% endif %}
 {% endif %}
 {% endblock %}
