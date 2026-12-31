@@ -39,6 +39,9 @@ ACTS = {
     "more": ("It goes on.", frozenset[str]()),
     "file_yes": ("Added for this task.", frozenset({"task"})),
     "file_no": ("Not added. The task was cancelled.", frozenset({"task"})),
+    # A task that was taken again and again, and nothing came of it.
+    "again": ("It can be taken again.", frozenset({"task"})),
+    "end": ("Cancelled.", frozenset({"task"})),
     "held_send": ("Sent.", frozenset({"id"})),
     "held_drop": ("Not sent.", frozenset({"id"})),
     "cancel": ("Cancelled.", frozenset({"task"})),
@@ -65,7 +68,7 @@ def list_items(lists: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
         if not list_waits(one):
             continue
         reasons = [
-            ("A file to decide", one["asked"]),
+            ("A task to decide", one["asked"]),
             ("To check", one["held"]),
             ("Paused", one["paused"]),
         ]
@@ -78,9 +81,7 @@ def list_items(lists: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
                 # The key the notifications name (handoffs/shared.py `_tell`).
                 key=f"list:{one['link_id']}",
                 kind="handoff",
-                title=f"{one['person']} wants to share a task list with you"
-                if one["invited"]
-                else title,
+                title=title,
                 kind_label="Shared task list",
                 at=one["at"],
                 href=f"/handoffs/list/{one['link_id']}",
@@ -191,7 +192,7 @@ def shared_list_pages(kit: Kit) -> SharedListPages:
         tasks = task_rows([{**one, "files": []} for one in view["tasks"]], {})
         opens = {one["task_id"]: opened(one) for one in view["tasks"]}
         for one in tasks:
-            if one["state"] == "held" and not one["asked_files"]:
+            if one["state"] == "held" and not one["asked_files"] and not one["stuck"]:
                 one["words"] = f"Waiting for {view['person']}"
             one["opened_files"] = opens[one["task_id"]]
             one["checked"] = proof_parts({"return": one["proof"]} if one["proof"] else {})
@@ -203,6 +204,7 @@ def shared_list_pages(kit: Kit) -> SharedListPages:
             "mine": mine,
             "working": [one for one in mine if one["id"] in (you.get("grants") or ())],
             "asked": [one for one in tasks if one["asked_files"]],
+            "stuck": [one for one in tasks if one["stuck"] and not one["asked_files"]],
             # A list that does not run has no open work, only what was done.
             "open": [one for one in tasks if not one["over"] and view["state"] == "on"],
             "over": [one for one in tasks if one["over"]],
@@ -276,8 +278,8 @@ def shared_list_pages(kit: Kit) -> SharedListPages:
             shared.stop(email, link)
         elif action == "more":
             shared.allow_more(email, link)
-        elif action in ("file_yes", "file_no"):
-            shared.settle(email, link, task, action == "file_yes")
+        elif action in ("file_yes", "file_no", "again", "end"):
+            shared.settle(email, link, task, action in ("file_yes", "again"))
         elif action == "held_send":
             shared.send_held(email, link, one)
         elif action == "held_drop":

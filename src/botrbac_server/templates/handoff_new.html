@@ -33,13 +33,10 @@
     <label>Title
       <input type="text" name="title" value="{{ form.get("title", "") }}" maxlength="200" autocomplete="off" dir="auto"></label>
     <label>What to do
-      <textarea name="brief" rows="4" maxlength="8000" dir="auto">{{ form.get("brief", "") }}</textarea></label>
+      <textarea name="brief" rows="3" maxlength="8000" dir="auto">{{ form.get("brief", "") }}</textarea></label>
   </fieldset>
   {{ choose_files(files, missing, q, may) }}
-  <fieldset>
-    <legend>How long</legend>
-    {{ time("hours", "Ends after") }}
-  </fieldset>
+  {{ time("hours", "Ends after") }}
   <fieldset>
     <legend>Between the assistants</legend>
     <label class="check"><input type="radio" name="mode" value=""{% if form.get("mode") not in ("ask", "free") %} checked{% endif %}> <span>As you set for this person <span class="muted hint">Ask me, unless both of you turned on Run freely.</span></span></label>
@@ -50,6 +47,7 @@
       <select name="assistant"><option value="">None, only me</option>{% for one in mine %}<option value="{{ one.id }}"{% if form.get("assistant") == one.id %} selected{% endif %}>{{ one.name }}{% if one.turns_on %} ({{ one.turns_on }}){% endif %}</option>{% endfor %}</select></label>
     {% endif %}
   </fieldset>
+  <div class="actions"><button class="primary" type="submit" name="action" value="save">Continue</button> <a class="btn" href="{{ "/handoffs/" ~ draft if draft else "/handoffs" }}">Cancel</a></div>
   <fieldset class="hand-limits">
     <legend>Limits</legend>
     {% for name, label in limits %}{{ number(name, label, "200" if name == "messages" else "No limit") }}{% endfor %}
@@ -63,6 +61,6 @@
     {% endfor %}
     {{ time("accept_hours", "Time for each to accept") }}
   </fieldset>
-  <div class="actions"><button class="primary" type="submit" name="action" value="save">Continue</button> <a class="btn" href="{{ "/handoffs/" ~ draft if draft else "/handoffs" }}">Cancel</a></div>
+  <div class="actions"><button type="submit" name="action" value="save">Continue</button></div>
 </form>
 {% endblock %}

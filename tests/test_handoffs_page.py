@@ -8,6 +8,7 @@ import re
 import pytest
 
 from botrbac_cli.handoffs import bundle, report, seal
+from botrbac_server.events.log import app_tag
 from botrbac_server.handoffs.code import CHECKS
 from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
@@ -598,7 +599,8 @@ def test_a_sealed_handoff_takes_no_words_on_any_page(both):
         found["questions"] = [{**asked, "draft": "", "answer": "", "found": []}]
 
     both.book.book.change(one, back)
-    pages((ada, f"botrbac handoff again {one}"), (ada, ">Accept result</button>"))
+    pages((ada, f"botrbac handoff again {one}"), (ada, f"botrbac handoff apply {one}"))
+    assert ">Accept result<" not in read(ada.page, path)
     both.book.book.change(one, lambda found: found.update(state="working"))
     pages()
 
@@ -796,3 +798,84 @@ def test_a_field_that_a_button_does_not_send_is_refused(both):
     assert both.book.book.get(one) == before
     do(both.ada, one, "stop")
     assert both.state(one) == "cancelled"
+
+
+def test_code_that_came_back_is_accepted_by_the_command_that_puts_it_in_place(both):
+    ada, eve = both.ada, both.eve
+    laptop, pc = Computer(both, ada, "laptop"), Computer(both, eve, "eve-pc")
+    one = laptop.create(EVE)
+    path = f"/handoffs/{one}"
+    post(ada.page, f"{path}/send", digest=digest(ada.page, path))
+    pc.ask("accept", id=one, turn=1)
+    pc.give(one)
+    do(eve, one, "result_send")
+    page = read(ada.page, path)
+    assert f"botrbac handoff apply {one}" in page and "That also accepts it." in page
+    assert "Accept result" not in page and ">Send back</button>" in page
+    # The one way to end it here says what is lost, and asks first.
+    assert ">Close without it</button>" in page
+    assert 'data-confirm="Close it without what came back?"' in page
+    assert "botrbac handoff apply" not in read(eve.page, path)
+
+
+def test_a_result_names_the_files_that_were_changed(both):
+    ada, eve = both.ada, both.eve
+    one = both.open()
+    path = f"/handoffs/{one}"
+    eve.call("Eve Claude", "edit_handoff_file", handoff_id=one, file_id=NOTES, content="beta")
+    # It says nothing of it: the page names the file all the same.
+    eve.call("Eve Claude", "return_handoff", handoff_id=one, summary="Done.", changed=[])
+    do(eve, one, "result_send")
+    hers = read(ada.page, path)
+    assert f'<a href="https://drive.google.com/open?id={NOTES}"' in hers
+    assert "drive.google.com" not in read(eve.page, path)
+
+    other = both.open()
+    eve.call("Eve Claude", "return_handoff", handoff_id=other, summary="Read it.", changed=[])
+    do(eve, other, "result_send")
+    page = read(ada.page, f"/handoffs/{other}")
+    assert "No file was changed." in page and "drive.google.com" not in page
+
+
+def test_an_assistant_that_hears_nothing_is_told_by_its_person(both):
+    ada, eve = both.ada, both.eve
+    path = f"/handoffs/{(one := both.open())}"
+    words = "Work on the handoff “Fix the notes” in Bot RBAC."
+    page = read(eve.page, path)
+    assert f'data-copy="{words}"' in page and words not in read(ada.page, path)
+    log = both.app.state.dashboard.events.log
+    tag = app_tag(eve.grants["Eve Claude"])
+    log.note_listening(EVE, tag, "mail.received")
+    assert words in read(eve.page, path)
+    log.note_listening(EVE, tag, "handoff.offered")
+    assert words not in read(eve.page, path)
+    log.forget_listener(EVE, tag)
+    assert words in read(eve.page, path)
+    eve.call("Eve Claude", "read_handoff_file", handoff_id=one, file_id=NOTES)
+    assert words not in read(eve.page, path)
+
+
+def test_run_freely_is_not_called_off_before_it_was_accepted(both):
+    both.run_free()
+    one = both.draft()
+    both.send(one)
+    assert "Starts when they accept." in read(both.ada.page, f"/handoffs/{one}")
+    assert "Off. Each of you" not in read(both.ada.page, f"/handoffs/{one}")
+    both.accept(one)
+    assert "On. They work without asking" in read(both.ada.page, f"/handoffs/{one}")
+    # Taken back before anyone accepted, it is Ask me.
+    two = both.draft()
+    both.send(two)
+    do(both.ada, two, "ask")
+    assert "Starts when they accept" not in read(both.ada.page, f"/handoffs/{two}")
+    both.accept(two)
+    assert both.by(EVE, "view", two)["mode"] == "ask"
+
+
+def test_continue_comes_before_what_few_people_fill_in(both):
+    """Nothing is folded away: limits and backups are on the page, after the button."""
+    page = read(both.ada.page, "/handoffs/new")
+    order = ['name="email"', 'name="title"', 'name="q"', 'name="hours"', 'name="mode"']
+    order += [">Continue<", 'name="reads"', 'name="backup1"', 'name="accept_hours"']
+    places = [page.index(one) for one in order]
+    assert places == sorted(places) and "<details" not in page.split("<main", 1)[1]

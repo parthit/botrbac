@@ -640,6 +640,13 @@ class Handoffs:
                     | {"what": "secret" if one["found"] else "note"}
                 )
         out["held"] = waiting
+        # The files that were changed through this handoff, whatever anyone says about it.
+        written = {row["item"] for row in record["ledger"]}
+        out["edited"] = [
+            {"id": item["id"], "name": item["name"]}
+            for item in record["items"]
+            if item["id"] in written
+        ]
         if side == "from" or own(record):
             out["found"] = record["found"]
         if side == "from":

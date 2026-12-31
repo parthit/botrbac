@@ -5,6 +5,7 @@ import re
 
 import pytest
 
+from botrbac_server.handoffs.shared import IN_VAIN
 from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import post
@@ -149,10 +150,10 @@ def test_a_file_from_outside_waits_for_its_person(w):
     page = read(w, w.ada)
     assert "A task asks for a file" in page and "payroll.txt" in page
     inbox = w.ada.page.get("/inbox").text
-    assert f"Shared task list with {EVE}" in inbox and "A file to decide" in inbox
+    assert f"Shared task list with {EVE}" in inbox and "A task to decide" in inbox
     theirs = read(w, w.eve)
     assert "payroll.txt" not in theirs and f"Waiting for {OWNER_EMAIL}" in theirs
-    assert "A file to decide" not in w.eve.page.get("/inbox").text
+    assert "A task to decide" not in w.eve.page.get("/inbox").text
     act(w, w.eve, "file_yes", task=task_id)
     act(w, w.third(), "file_yes", task=task_id)
     assert "A task asks for a file" in read(w, w.ada)
@@ -242,3 +243,20 @@ def test_drive_that_does_not_answer_is_not_the_persons_mistake(w, monkeypatch):
     r = save(w, w.ada)
     assert r.status_code == 400 and "Google Drive did not answer. Try again." in r.text
     assert w.by_list(OWNER_EMAIL, "setup")["state"] == "off"
+
+
+def test_a_task_that_gets_nowhere_waits_for_its_person(w):
+    both_on(w)
+    task_id = w.add(NOTES)["task_id"]
+    for _ in range(IN_VAIN):
+        claim = w.eve.call(HERS, "claim_task", task_id=task_id)["claim"]
+        w.eve.call(HERS, "release_task", task_id=task_id, claim=claim)
+    w.eve.raw(HERS, "claim_task", task_id=task_id)
+    page = read(w, w.ada)
+    assert "A task gets nowhere" in page and "A task to decide" in w.ada.page.get("/inbox").text
+    assert "A task gets nowhere" not in read(w, w.eve)
+    act(w, w.eve, "again", task=task_id)
+    assert "A task gets nowhere" in read(w, w.ada)
+    act(w, w.ada, "again", task=task_id)
+    assert "A task gets nowhere" not in read(w, w.ada)
+    assert w.eve.call(HERS, "claim_task", task_id=task_id)["claim"]

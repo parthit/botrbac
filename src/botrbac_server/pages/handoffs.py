@@ -48,7 +48,8 @@ HOURS = (
 MAY = (("", "Don’t send"), ("read", "Read"), ("edit", "Edit"))
 LIMITS = (("reads", "Reads"), ("changes", "Changes"), ("messages", "Messages"))
 # What a handoff's page has beside the handoff itself, before there is any of it.
-NO_TALK = {"digest": "", "talk": (), "older": 0, "takers": (), "every": False, "no_drive": False}
+NO_TALK = {"digest": "", "talk": (), "older": 0, "takers": (), "every": False, "no_drive": False,
+           "tell_it": ""}  # fmt: skip
 PAUSED = {
     "limit": "Paused: a limit is used up.",
     "time": "Paused: the time is over.",
@@ -366,6 +367,14 @@ def handoff_pages(kit: Kit) -> HandoffPages:
         # The first one is chosen as the page opens: one that needs nothing turned on.
         return sorted(out, key=lambda one: bool(one["turns_on"]))
 
+    def hears(email: str, grant: str) -> bool:
+        """Whether this assistant listens for handoffs, so that it starts by itself."""
+        if ctx.events is None:
+            return False
+        rows = [one for one in ctx.events.subscriptions(email) if one["grant"] == grant]
+        rows += ctx.events.polls(email, [grant]).get(grant, [])
+        return any(one["event"] == "handoff.offered" and one.get("working", True) for one in rows)
+
     def files_for(form: Mapping[str, str], q: str) -> tuple[list[dict[str, Any]], str]:
         """What the form lists: the chosen ones first, then what was searched for, or else
         what changed last in Drive. And why there is no more: "off" while Google Drive is not
@@ -513,6 +522,10 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             page["takers"] = takers(email, view)
             # An assistant works only while its person's Drive is connected.
             page["no_drive"] = view["kind"] == "files" and not ctx.drive_connected()
+        if view["state"] == "accepted" and view["kind"] == "files":
+            grant = view["to"].get("assistant")  # of this person's own assistant only
+            if grant and not hears(email, grant):
+                page["tell_it"] = f"Work on the handoff “{view['title']}” in Bot RBAC."
         limits = ctx.limits_of(email) if view.get("paused") == "limit" and ctx.limits else {}
         return {"h": view, "row": handoff_row(view, limits), **page}
 
@@ -575,17 +588,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
         links = view.pop("invite_links", None)
         if not links:
             return action_done(request, "ok", "Sent.", at(one))
-        page = {
-            "h": view,
-            "row": handoff_row(view, {}),
-            "digest": "",
-            "talk": [],
-            "older": 0,
-            "takers": [],
-            "every": False,
-            "no_drive": False,
-        }
-        return shown(request, page, links)
+        return shown(request, {**NO_TALK, "h": view, "row": handoff_row(view, {})}, links)
 
     async def act(request: Request, form: dict[str, str]) -> Response:
         one = str(request.path_params["handoff_id"])
