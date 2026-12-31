@@ -840,6 +840,10 @@ def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
         ),
         "handoff_held_sent": (f"You sent what was waiting for {it}.", _DONE),
         "handoff_paused": (f"{this} is paused: {_PAUSED.get(reason, 'it needs you')}.", asks),
+        "handoff_more_asked": (
+            f"{person or 'Someone'} asks for more than you let your assistant accept by itself.",
+            asks,
+        ),
         "handoff_more": (f"You allowed more time or use for {it}.", _ALLOWED),
         "handoff_files": (
             f"You added {_files(record.get('count'))} to {it}.",
