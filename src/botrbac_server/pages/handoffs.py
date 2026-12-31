@@ -253,6 +253,11 @@ def dated(text: str) -> Markup:
     return Markup("").join(when(one) if n % 2 else escape(one) for n, one in enumerate(parts))
 
 
+def said(exc: MailboxError) -> str:
+    """The service's own words, but for the ones that name a tool."""
+    return "That is no longer there." if exc.code == "not_found" else exc.message
+
+
 def number(form: Mapping[str, str], name: str) -> int | None:
     """A whole number as typed, None when the box is empty, 0 for anything else, which the
     service refuses by its own rule."""
@@ -338,10 +343,6 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             title="Not here",
             actions=[{"href": HOME, "label": "Handoffs", "primary": True}],
         )
-
-    def said(exc: MailboxError) -> str:
-        """The service's own words, but for the ones that name a tool."""
-        return "That is no longer there." if exc.code == "not_found" else exc.message
 
     # ---- who and which files a person can choose -------------------------------------------
 

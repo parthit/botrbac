@@ -226,8 +226,8 @@ class Handoffs:
         self.connection: Callable[[str], tuple[str, Role, dict[str, bool], str | None] | None]
         self.connection = lambda _grant: None
         self.grants: Callable[[str], Iterable[Any]] = lambda _email: ()
-        # Turns Handoffs on or off for one app of this person.
-        self.switch: Callable[[str, str, bool], bool] = lambda _email, _grant, _on: False
+        # Turns one part on or off for one app of this person.
+        self.switch: Callable[[str, str, str, bool], bool] = lambda *_: False
         self.computer: Callable[[str], Any] = lambda _terminal: None
         self.computers: Callable[[str], Iterable[Any]] = lambda _email: ()
         # Notes that a person has handoffs now, so that their assistants list the tools.
@@ -289,29 +289,32 @@ class Handoffs:
             )
         return found[0]
 
-    def is_on(self, agent_id: str) -> bool:
-        """Whether Handoffs are on for this app. A computer has no such switch."""
+    def is_on(self, agent_id: str, part: str = "handoffs") -> bool:
+        """Whether this part is on for this app. A computer has no such switch."""
         if is_computer_id(agent_id):
             return True
         connection = self.connection(agent_id)
-        return connection is not None and connection[2].get("handoffs") is True
+        return connection is not None and connection[2].get(part) is True
 
     @contextmanager
-    def turned_on(self, email: str, agents: Iterable[Agent]) -> Iterator[None]:
-        """The person picked these on a page, which said that it turns Handoffs on for them.
-        Off again when what they were picked for does not come about."""
+    def turned_on(
+        self, email: str, agents: Iterable[Agent], parts: tuple[str, ...] = ("handoffs",)
+    ) -> Iterator[None]:
+        """The person picked these on a page, which said that it turns these parts on for
+        them. Off again when what they were picked for does not come about."""
         person_only()
-        off = [one.id for one in dict.fromkeys(agents) if not self.is_on(one.id)]
-        done: list[str] = []
+        ids = dict.fromkeys(one.id for one in agents)
+        off = [(one, part) for one in ids for part in parts if not self.is_on(one, part)]
+        done: list[tuple[str, str]] = []
         try:
-            for one in off:
-                if not self.switch(email, one, True):
+            for one, part in off:
+                if not self.switch(email, one, part, True):
                     raise invalid("That assistant is not connected any more.")
-                done.append(one)
+                done.append((one, part))
             yield
         except BaseException:
-            for one in done:
-                self.switch(email, one, False)
+            for one, part in done:
+                self.switch(email, one, part, False)
             raise
 
     def could_receive(self, email: str, agent_id: str, kind: str) -> bool:

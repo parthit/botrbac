@@ -46,10 +46,12 @@ from ..limits import (
     Subject,
     may_have_happened,
     metering,
+    more_text,
     size_of,
 )
 from ..limits import used_text as limit_used_text
 from ..scope import ForbiddenError, InvalidInputError, validate_drive_id
+from ..store import read_many
 from ..store.change import KeepsChangingError, change_key
 from ..tasks import WORKED, Member, Task, TaskError, TaskList, Tasks, What, is_task_id, quote
 from ..untrusted import wrap
@@ -82,6 +84,8 @@ TASKS_OPEN, TASKS_A_DAY = 20, 50
 MOST_OPEN, MOST_A_DAY = 200, 1000
 MAX_HELD = 20
 MAX_ASSISTANTS = 20
+# What an assistant needs on to work on a list. Choosing it for one turns them on.
+PARTS = ("handoffs", "tasks")
 MAX_EDITS = 200
 MAX_NAMED = 2000
 SIDES = ("a", "b")
@@ -247,6 +251,10 @@ class ListTasks(TaskList):
             view["their_title"] = view.pop("title")
         return view
 
+    def on_hold(self) -> list[str]:
+        """The tasks that wait for a person, from the index alone."""
+        return [one for one, row in self._rows().items() if row["state"] == "held"]
+
     def _row(self, action: str) -> None:
         self.shared.row(self.space.record, action, assistant=self.space.caller().name)
 
@@ -335,6 +343,8 @@ class Shared:
         self.store = service.store
         self.box = service.mailbox
         self.limits: Limits = service.limits
+        # Notes that this person has a shared list to look at (server.py).
+        self.listed: Callable[[str], None] | None = None
 
     # ---- the record ----------------------------------------------------------------------
 
@@ -372,7 +382,10 @@ class Shared:
             now = self._load(link_id, raw)
             if now is None:
                 raise not_found()
-            return None if edit(now) is False else self._dump(now)
+            if edit(now) is False:
+                return None
+            now["at"] = int(self.service.clock())  # for the Inbox: when it last changed
+            return self._dump(now)
 
         try:
             change_key(self.store, self.key(link_id), again)
@@ -437,6 +450,8 @@ class Shared:
             "them": self._side_view(record, other(side), mine=False, named=runs),
             "paused": self._paused_view(record, side) if runs else None,
             "used_text": self._used(record, side) if record is not None and runs else "",
+            # The words on the button that goes on after a limit ran out.
+            "more": self._more(record, side) if record is not None and runs else "",
         }
 
     @staticmethod
@@ -483,6 +498,15 @@ class Shared:
             out.update(folder=one["folder"], grants=one["grants"])
         return out
 
+    def _more(self, record: List, side: str) -> str:
+        if not record["paused"] or record["paused"]["why"] != "limit":
+            return ""
+        try:
+            limit = self.limits.read(self._subject(record, side))
+        except LimitError:
+            return ""
+        return more_text(limit) if limit is not None and limit.out else ""
+
     def _used(self, record: List, side: str) -> str:
         subject = self._subject(record, side)
         try:
@@ -523,7 +547,8 @@ class Shared:
             if type(value) is not int or not 1 <= value <= most:
                 raise invalid(f"Choose a number from 1 to {most:,}.", field=name)
         seconds, end = self.service.time(hours, ends_at)
-        chosen = self._assistants(email, grants)
+        agents = self._assistants(email, grants)
+        chosen = [one.id for one in agents]
         folder_id, folder_name = self._folder(email, folder)
         amounts = self.service.amounts(limits)
         wanted = {
@@ -562,7 +587,8 @@ class Shared:
                 one = found["sides"][name]
                 found["members"].update(dict.fromkeys(one["grants"] if one["on"] else [], name))
 
-        record = self._change(link_id, edit)
+        with self.service.turned_on(email, agents, PARTS):
+            record = self._change(link_id, edit)
         if old:
             self._clear(old, (email, them))
         if began:
@@ -575,6 +601,9 @@ class Shared:
             self._let_go(record, set(before["grants"]) - set(chosen))
         if self.service.used is not None:
             self.service.used(email)
+        if self.listed is not None:
+            for one in (email, them):
+                self.listed(one)
         self._row_for(email, them, "handoff_list_on", link_id)
         if began:
             self.row(record, "handoff_list_began")
@@ -618,18 +647,14 @@ class Shared:
 
         change_key(self.store, self.key(link_id), first)
 
-    def _assistants(self, email: str, grants: object) -> list[str]:
+    def _assistants(self, email: str, grants: object) -> "list[Agent]":
         if not isinstance(grants, list) or not grants or len(grants) > MAX_ASSISTANTS:
             raise invalid("Choose which of your assistants work on it.", field="grants")
         chosen = [self.service.agent_for(email, one) for one in grants]
         for one in chosen:
             if one.is_computer:
                 raise invalid("Choose assistants that are connected by signing in.", field="grants")
-            if not self._may_work(email, one.id):
-                raise invalid(
-                    f"Turn on Shared tasks and Handoffs for {one.name} first.", field="grants"
-                )
-        return list(dict.fromkeys(one.id for one in chosen))
+        return list({one.id: one for one in chosen}.values())
 
     def _folder(self, email: str, folder: object) -> tuple[str, str]:
         try:
@@ -637,6 +662,8 @@ class Shared:
         except InvalidInputError as exc:
             raise invalid(str(exc), field="folder") from None
         found = self.service.files.marks(email, [folder_id])[folder_id]
+        if isinstance(found, str):  # why it could not be asked
+            raise invalid(f"{found} Try again.", field="folder")
         if folder_id == "root" or not isinstance(found, dict) or found["mime"] != FOLDER_MIME:
             raise invalid("Choose a folder in your Google Drive.", field="folder")
         return folder_id, one_line(found["name"], 300)
@@ -688,7 +715,7 @@ class Shared:
         found = self.service.connection(grant)
         if found is None or found[0] != email or found[3] is not None:
             return False
-        return found[2].get("handoffs", True) is True and found[2].get("tasks") is True
+        return all(found[2].get(part) is True for part in PARTS)
 
     @staticmethod
     def _is_on(record: List, agent: "Agent") -> bool:
@@ -1310,6 +1337,47 @@ class Shared:
             "found": row["found"],
             "text": "\n\n".join(one for one in words if one),
         }
+
+    def glance(self, email: str) -> list[dict[str, Any]]:
+        """What of each shared list waits for this person, from as few reads as every page
+        may cost: `paused` (why, or ""), `held` and `asked` (how many), and `invited`: the
+        other one turned their half on and this person did not."""
+        person_only()
+        links = list(self.box._user_link_ids(email))
+        raws = read_many(self.store, [(self.key(one), None) for one in links])
+        out = []
+        for link_id, raw in zip(links, raws, strict=True):
+            record = self._load(link_id, raw)
+            sides = record["sides"] if record is not None else {}
+            side = next((s for s in sides if sides[s]["email"] == email), None)
+            if record is None or side is None:
+                continue
+            runs, them = self._runs(record), sides[other(side)]
+            stopped = record["paused"] if runs else None
+            out.append(
+                {
+                    "link_id": link_id,
+                    "person": them["email"],
+                    "at": _iso(record.get("at", 0)),
+                    "on": runs,
+                    "paused": stopped["why"] if stopped and side in stopped["sides"] else "",
+                    "held": len([h for h in record["held"] if h["side"] == side]) if runs else 0,
+                    "asked": self._asked_of(record, side) if runs else 0,
+                    "invited": bool(
+                        them["on"]
+                        and not sides[side]["on"]
+                        and self.service.clock() < them["ends_at"]
+                    ),
+                }
+            )
+        return out
+
+    def _asked_of(self, record: List, side: str) -> int:
+        """How many tasks wait for this side to decide about a file."""
+        held = ListTasks(self, self._space(record, None)).on_hold()
+        raws = read_many(self.store, [(self._work_key(record, one), None) for one in held])
+        works = [self._open_work(record, one, raw) for one, raw in zip(held, raws, strict=True)]
+        return len([work for work in works if side in work["asked"].values()])
 
     def lists_for(self, email: str) -> list[dict[str, Any]]:
         """Each pairing that has a set-up, for the pages, the Inbox and a copy of the data."""
