@@ -98,6 +98,7 @@ from .records import (
     _limit,
     gone,
     invalid,
+    looks_like_id,
     move,
     new_id,
     not_found,
@@ -124,7 +125,6 @@ TIME_WAITS = 3 * DAY
 MAX_QUESTIONS = 5
 MAX_STATUS = 500
 MAX_LEDGER = 500
-MAX_CLAIMED = 100
 MAX_RESULT_FILES = 5
 RESULT_BYTES = 3 * 1024 * 1024
 # New handoffs one person's assistants and computers may write in a day.
@@ -226,8 +226,8 @@ class Handoffs:
         self.connection: Callable[[str], tuple[str, Role, dict[str, bool], str | None] | None]
         self.connection = lambda _grant: None
         self.grants: Callable[[str], Iterable[Any]] = lambda _email: ()
-        # Turns Handoffs on or off for one app of this person.
-        self.switch: Callable[[str, str, bool], bool] = lambda _email, _grant, _on: False
+        # Turns one part on or off for one app of this person.
+        self.switch: Callable[[str, str, str, bool], bool] = lambda *_: False
         self.computer: Callable[[str], Any] = lambda _terminal: None
         self.computers: Callable[[str], Iterable[Any]] = lambda _email: ()
         # Notes that a person has handoffs now, so that their assistants list the tools.
@@ -289,29 +289,32 @@ class Handoffs:
             )
         return found[0]
 
-    def is_on(self, agent_id: str) -> bool:
-        """Whether Handoffs are on for this app. A computer has no such switch."""
+    def is_on(self, agent_id: str, part: str = "handoffs") -> bool:
+        """Whether this part is on for this app. A computer has no such switch."""
         if is_computer_id(agent_id):
             return True
         connection = self.connection(agent_id)
-        return connection is not None and connection[2].get("handoffs") is True
+        return connection is not None and connection[2].get(part) is True
 
     @contextmanager
-    def turned_on(self, email: str, agents: Iterable[Agent]) -> Iterator[None]:
-        """The person picked these on a page, which said that it turns Handoffs on for them.
-        Off again when what they were picked for does not come about."""
+    def turned_on(
+        self, email: str, agents: Iterable[Agent], parts: tuple[str, ...] = ("handoffs",)
+    ) -> Iterator[None]:
+        """The person picked these on a page, which said that it turns these parts on for
+        them. Off again when what they were picked for does not come about."""
         person_only()
-        off = [one.id for one in dict.fromkeys(agents) if not self.is_on(one.id)]
-        done: list[str] = []
+        ids = dict.fromkeys(one.id for one in agents)
+        off = [(one, part) for one in ids for part in parts if not self.is_on(one, part)]
+        done: list[tuple[str, str]] = []
         try:
-            for one in off:
-                if not self.switch(email, one, True):
+            for one, part in off:
+                if not self.switch(email, one, part, True):
                     raise invalid("That assistant is not connected any more.")
-                done.append(one)
+                done.append((one, part))
             yield
         except BaseException:
-            for one in done:
-                self.switch(email, one, False)
+            for one, part in done:
+                self.switch(email, one, part, False)
             raise
 
     def could_receive(self, email: str, agent_id: str, kind: str) -> bool:
@@ -391,7 +394,9 @@ class Handoffs:
             move(record, EXPIRED, SERVER, now)
             return "ended"
         if state in OPEN and now >= record["ends_at"]:
-            if record["mode"] != "free" or now >= record["ends_at"] + TIME_WAITS:
+            if record["mode"] != "free" or now >= min(
+                record["ends_at"] + TIME_WAITS, record["created_at"] + LONGEST
+            ):
                 move(record, EXPIRED, SERVER, now)
                 return "ended"
             if record["paused"] is None:
@@ -649,7 +654,7 @@ class Handoffs:
                 k: result[k]
                 for k in ("summary", "changed", "tests", "found", "parts", "size", "code")
                 if k in result
-            } | {"files": [{"name": f["name"], "size": f["size"]} for f in result["files"]]}
+            } | {"files": [{k: f[k] for k in ("name", "mime", "size")} for f in result["files"]]}
         for row, question in zip(
             out["questions"],
             [q for q in record["questions"] if q["by"] == side or q["state"] in _ASKED],
@@ -920,8 +925,8 @@ class Handoffs:
 
     @staticmethod
     def _fix_times(record: Record, now: float) -> None:
-        if record["ends_at"] is None:
-            record["ends_at"] = int(now) + (record["lasts"] or LASTS)
+        end = record["ends_at"] or int(now) + (record["lasts"] or LASTS)
+        record["ends_at"] = min(end, record["created_at"] + LONGEST)
         record["accept_by"] = (
             min(int(now) + record["accept_within"], record["ends_at"])
             if record["backups"] or not own(record) and record["invites"]
@@ -1080,8 +1085,10 @@ class Handoffs:
                   late it is accepted"""
         email, to = record["from"]["email"], record["to"].get("email")
         runs = not own(record) and self.free.will_run(record, self.free.between(email, to))
-        typed = record["ends_at"]
+        typed, last = record["ends_at"], record["created_at"] + LONGEST
         whole = None if typed else record["lasts"] or LASTS
+        if (typed or self._now() + (whole or 0)) > last:
+            typed, whole = last, None  # a draft that waited: 30 days count from its writing
         out: dict[str, Any] = {
             "mode": "free" if runs else "ask",
             "messages": record["limits"].get("messages"),
@@ -1544,8 +1551,9 @@ class Handoffs:
             elif found["paused"] == "limit":
                 found["given"] += 1
             if found["paused"] is not None and (found["paused"] == "time" or ends_at is None):
+                if found["paused"] == "loop":
+                    talk.begin_again(found)
                 found["paused"] = None
-                talk.begin_again(found)
                 note(found, "resumed", SENDER, now)
             return True
 
@@ -2308,18 +2316,14 @@ class Handoffs:
         record = self._stands(record)
         said = talk.clean(summary, what="summary")
         tested = talk.clean(tests, what="tests") if tests else ""
-        if changed is not None and (
-            not isinstance(changed, list) or not all(isinstance(one, str) for one in changed)
-        ):
-            raise invalid("changed must be a list of file ids.")
+        ids = talk.claimed(changed, [item["id"] for item in record["items"]])
         kept, texts = self._result_files(record, files)
-        found = [] if own(record) else talk.secrets_in(summary=said, tests=tested, **texts)
+        crosses = {"summary": said, "changed": ids, "tests": tested, **texts}
+        found = [] if own(record) else talk.secrets_in(**crosses)
         now = self._now()
         result = {
             "summary": said,
-            "changed": [one[:300] for one in changed[: MAX_CLAIMED + 1]]
-            if changed is not None
-            else None,
+            "changed": ids,
             "tests": tested,
             "files": [{k: f[k] for k in ("name", "mime", "size", "n")} for f in kept],
             "at": int(now),
@@ -2329,7 +2333,7 @@ class Handoffs:
 
         def keep(one: Record) -> None:
             for f in kept:
-                self.put_part(one["id"], one["turn"], "file", f["n"], f["data"])
+                self.put_part(one, one["turn"], "file", f["n"], f["data"])
 
         record = self._returned(record, result, keep)
         if record["state"] != RETURNED:
@@ -2395,7 +2399,7 @@ class Handoffs:
             if total > RESULT_BYTES:
                 raise invalid("The files are too large to send back.")
             kept.append({"n": n, "name": name, "mime": mime, "size": len(data), "data": data.hex()})
-            texts[f"file {n}"] = f"{name}\n{data.decode('utf-8', 'replace')}"
+            texts[f"file {n}"] = f"{name}\n{mime}\n{data.decode('utf-8', 'replace')}"
         return kept, texts
 
     def _hand_in(self, record: Record, who: str) -> Record:
@@ -2473,13 +2477,14 @@ class Handoffs:
     def _part_key(handoff_id: str, turn: int, direction: str, seq: int) -> str:
         return f"handoff:part:{handoff_id}:{turn}.{direction}.{seq}"
 
-    def put_part(self, handoff_id: str, turn: int, direction: str, seq: int, data: str) -> None:
+    def put_part(self, record: Record, turn: int, direction: str, seq: int, data: str) -> None:
         """One piece, encrypted and tied to its place. A piece is written once."""
+        handoff_id = record["id"]
         place = f"{turn}.{direction}.{seq}"
         sealed = self.book.seal(handoff_id, place, data)
         row = json.dumps({"id": handoff_id, "place": place, "data": sealed})
         key = self._part_key(handoff_id, turn, direction, seq)
-        new = self.store.set_if_absent(key, row, ex=2 * LONGEST)
+        new = self.store.set_if_absent(key, row, ex=self.book.left(record))
         if not new and self.get_part(handoff_id, turn, direction, seq) != data:
             raise HandoffError("invalid_state", "That piece was sent already.")
 
@@ -2506,6 +2511,22 @@ class Handoffs:
 
     def drop_part(self, handoff_id: str, place: str) -> None:
         self.store.delete(f"handoff:part:{handoff_id}:{place}")
+
+    def forget_old(self) -> None:
+        """Once a day: what is left of handoffs whose record is gone. The record and the
+        pieces run out by themselves; a list in the store cannot."""
+        for key in self.store.scan_keys("handoff:of:"):
+            email = key.removeprefix("handoff:of:")
+            for handoff_id in self.store.lrange(key, 0, -1):
+                if self.store.get(self.book.key(handoff_id)) is None:
+                    self.store.lrem(key, handoff_id)
+                    self.limits.forget(Subject(email, "handoff", handoff_id))
+        for key in self.store.scan_keys("handoff:talk:"):
+            subject = key.removeprefix("handoff:talk:")
+            if looks_like_id(subject) and self.store.get(self.book.key(subject)) is None:
+                self.talks.forget(subject)
+        if self.shared is not None:
+            self.shared.forget_old()
 
     # ---- things that end -----------------------------------------------------------------
 

@@ -73,7 +73,8 @@ MOVES: dict[tuple[str, str], frozenset[str]] = {
 }
 
 DAY = 24 * 3600
-# The longest a handoff can run, from when it was written. Its record lives 30 days longer.
+# The longest a handoff can run, from when it was written. All that is kept of it goes at KEEP
+# after the same moment, so that is never sooner than 30 days after its end.
 LONGEST = 30 * DAY
 KEEP = 60 * DAY
 MAX_FILES = 20
@@ -274,6 +275,10 @@ class Book:
             ) from None
         assert now is not None
         return now
+
+    def left(self, record: Record) -> int:
+        """For how many seconds this handoff is still kept."""
+        return max(int(record["created_at"] + KEEP - self.clock()), 1)
 
     # ---- whose --------------------------------------------------------------------------
 

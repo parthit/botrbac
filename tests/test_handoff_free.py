@@ -605,3 +605,40 @@ def test_a_refused_call_uses_nothing_up(w: World) -> None:
     w.by(OWNER_EMAIL, "allow_more", handoff_id)
     sent = [_say(w, handoff_id, ADA, f"more {n}").get("status") for n in range(6)]
     assert sent == ["sent"] * 5 + [None]
+
+
+def test_a_key_in_the_changed_files_of_a_result_is_not_taken(w: World) -> None:
+    w.run_free()
+    hid = w.open()
+    back = {"handoff_id": hid, "summary": "ok"}
+    out = w.eve.refused(HERS, "return_handoff", changed=[SECRET], **back)
+    assert out["error"] == "invalid_input" and SECRET not in json.dumps(out)
+    got = w.ada.call("Ada Claude", "get_handoff", handoff_id=hid)
+    assert SECRET not in json.dumps(got)
+
+
+def test_every_argument_of_a_handoff_tool_is_looked_at(w: World) -> None:
+    """A key in any of them stays on its own side. The arguments come from the tools."""
+    w.run_free()
+    w.open()  # the tools are listed once there is one
+    base = {
+        "message_handoff": {"kind": "message", "text": "Hello"},
+        "return_handoff": {"summary": "Done", "changed": []},
+    }
+    file = {"name": "a.txt", "mime_type": "text/plain", "content_text": "a"}
+    tried = 0
+    for tool, given in base.items():
+        for name in w.eve.arguments(HERS, tool):
+            if name == "handoff_id":
+                continue
+            values = [f"x {SECRET}", [SECRET]]
+            if name == "files":
+                values = [[{**file, one: f"x {SECRET}"}] for one in file]
+            for value in values:
+                hid = w.open()
+                w.eve.raw(HERS, tool, handoff_id=hid, **{**given, name: value})
+                tried += 1
+                got = w.ada.call(ADA, "get_handoff", handoff_id=hid)
+                shown = str(w.by(OWNER_EMAIL, "view", hid))
+                assert SECRET not in json.dumps(got) + shown, (tool, name)
+    assert tried >= 12

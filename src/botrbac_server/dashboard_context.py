@@ -37,7 +37,7 @@ from .store import (
     TokenVault,
     read_many,
 )
-from .store.keys import HANDOFFS_USED_KEY
+from .store.keys import HANDOFFS_USED_KEY, SHARED_LISTS_KEY
 
 
 @dataclass
@@ -491,13 +491,15 @@ class DashboardContext:
             self.vault.clear_owner()
         return True
 
-    def first_look(self) -> tuple[bool, bool, bool]:
+    def first_look(self) -> tuple[bool, bool, bool, bool]:
         """Whether this person's waiting requests are listed (AccessRequests.pending_count),
-        whether they ever set a limit, and whether they ever had a handoff: one round trip,
-        asked by every page."""
-        keys = (PENDING_READY, ANY_KEY, HANDOFFS_USED_KEY)
-        ready, limited, handed = read_many(self.requests.store, [(key, None) for key in keys])
-        return ready is not None, limited is not None, handed is not None
+        whether they ever set a limit, ever had a handoff, and ever had a shared task list:
+        one round trip, asked by every page."""
+        keys = (PENDING_READY, ANY_KEY, HANDOFFS_USED_KEY, SHARED_LISTS_KEY)
+        ready, limited, handed, listed = read_many(
+            self.requests.store, [(key, None) for key in keys]
+        )
+        return ready is not None, limited is not None, handed is not None, listed is not None
 
     def limits_of(self, email: str) -> dict[str, Limit | None]:
         """The limits this person set, by who they are on. No store call without any."""
@@ -513,21 +515,31 @@ class DashboardContext:
     def _handoffs(self, email: str, handed: bool) -> list[dict[str, Any]]:
         return self.handoffs.list_for(email) if self.handoffs is not None and handed else []
 
+    def shared_lists_of(self, email: str) -> list[dict[str, Any]]:
+        """What of this person's shared task lists waits. No store call without any."""
+        return self._shared_lists(email, self.first_look()[3]) if self.handoffs else []
+
+    def _shared_lists(self, email: str, listed: bool) -> list[dict[str, Any]]:
+        shared = self.handoffs.shared if self.handoffs is not None and listed else None
+        return shared.glance(email) if shared is not None else []
+
     def waiting_here(self, email: str | None) -> int:
         """Requests, limits and handoffs that wait for this person."""
         from .pages.handoffs import waits  # the pages import this module
+        from .pages.shared_list import list_waits
 
-        ready, limited, handed = self.first_look()
+        ready, limited, handed, listed = self.first_look()
         waiting = self.requests.pending_count(ready)
         if not email:
             return waiting
         limits = self._limits(email, limited)
-        # A limit on a handoff waits as that handoff does.
+        # A limit on a handoff or a shared list waits as that one does.
         waiting += sum(
             1
             for name, limit in limits.items()
-            if limit is not None and limit.waiting and not name.startswith("handoff:")
+            if limit is not None and limit.waiting and not name.startswith(("handoff:", "list:"))
         )
+        waiting += sum(1 for one in self._shared_lists(email, listed) if list_waits(one))
         return waiting + sum(1 for view in self._handoffs(email, handed) if waits(view))
 
     def reconsent_needed(self) -> bool:

@@ -1,7 +1,7 @@
 {% extends "site/_layout.html" %}
 {%- set on_github = site.repo_url.startswith("https://github.com/") -%}
 {% block h1 %}Hand off a task{% endblock %}
-{% block lede %}Give a task to another agent, yours or someone else’s, with only these files, these limits and this end time. It wakes up, does the work, and you see what changed.{% endblock %}
+{% block lede %}Give a task to another agent, yours or someone else’s, with only these files, these limits and this end time. It does the work, and you see what changed. An app that takes events can start on it by itself.{% endblock %}
 {% block body %}
 <h2 id="dashboard">Hand over Google Drive files</h2>
 <p class="answer">Write it yourself on <b>Handoffs, New handoff</b>, or let your assistant write it. Nothing goes to another person before you press <b>Send</b>, unless you <a href="#freely">turned that off</a> for them.</p>
@@ -10,6 +10,7 @@
   <li>Tell it, with your own names: <pre class="guide-code"><code>Hand this to maya@example.com with Bot RBAC: mark what is missing in the launch checklist. She may edit "Launch checklist" and read "Meeting notes". Nothing else.</code></pre></li>
   <li>Open it under <b>Handoffs</b>. The page lists every file with <b>Read</b> or <b>Edit</b>, the limits, the end and who can open it. Choose <b>Change</b> or <b>Send</b>.</li>
   <li>The other person picks one of their assistants and accepts. Only that assistant can open the files, and only through the handoff.</li>
+  <li>Most apps do not start by themselves. Then the other person tells that assistant, in a new chat: <pre class="guide-code"><code>Look at the handoff I accepted in Bot RBAC, do the task and return it.</code></pre></li>
   <li>The result waits for them, then for you: <b>Accept result</b>, or say what should change and choose <b>Send back</b>.</li>
 </ol>
 <p>Someone you are not paired with gets a link that you send them. It works once, for the address you typed, for up to 7 days. They can read the task right after signing in, and connect Google Drive before an assistant of theirs can accept.</p>
@@ -25,13 +26,15 @@ botrbac handoff list
 botrbac handoff accept ID
 
 # Maya, in the new folder, when it is done
-botrbac handoff return --note "Done, tests pass"
+botrbac handoff return --changed calc.py --note "Done, tests pass"
 
 # you
 botrbac handoff apply ID</code></pre>
 <ul class="pts">
+  <li><b><code>--changed</code></b> says which files Maya says she changed, once for each file. <code>apply</code> compares that with what came back. Without it she is shown the list and asked whether it is right.</li>
   <li><b>Each command shows everything and asks first.</b> <code>create</code> and <code>return</code> also print a link: you press <b>Send</b> there, and Maya <b>Send result</b>.</li>
-  <li><b>Her own folder is not touched.</b> The work goes into a new folder on a new branch. Add <code>-- claude</code> to <code>accept</code> to start Claude Code in it.</li>
+  <li><b>Her own folder is not touched.</b> The work goes into a new folder on a new branch. Add <code>-- claude</code> to <code>accept</code> to start Claude Code in it. That needs the hook: <code>botrbac hooks install claude-code --user --allow-unguarded</code>.</li>
+  <li><b>A new computer is Look only.</b> You can run all of these commands yourself. An agent there can read the work, but not change it or send it back, until you give the computer a wider role under <b>Terminal, Terminals</b>.</li>
   <li><b>Your folder changes only after your yes to <code>apply</code>.</b> It runs nothing and commits nothing. With <code>--run-tests</code> it runs your own test command on a copy, after asking.</li>
   <li><b>The newest commit both of you have</b> has to be on the remote, and in her copy.</li>
   <li><b>Talk while it runs.</b> <code>botrbac handoff message ID "…"</code> sends a line, <code>botrbac handoff messages ID</code> shows the conversation. A question or an answer waits for your OK on the website, unless you both run freely. In a sealed handoff to another person, messages work only then.</li>
@@ -65,14 +68,14 @@ botrbac handoff keys show t_…</code></pre>
 <p class="answer">Once both people turn it on under <b>Sharing, Pairings, Run freely</b>, the two agents write to each other and send work back and forth without asking. Files, limits, the end and the check for keys stay as they are.</p>
 <ul class="pts">
   <li><b>A new handoff still waits for your tap.</b> Only <b>Send without asking me</b>, a box of its own for that one person, skips it, for sealed ones too.</li>
-  <li><b>It pauses</b> at 200 messages, after 24 hours, or when the two go round in circles. You can choose another end or limit.</li>
+  <li><b>It pauses</b> at 200 messages, after 24 hours or at the end you chose, whichever is sooner, or when the two go round in circles.</li>
   <li><b>Both of you read along</b>, and either can press <b>Stop</b>.</li>
 </ul>
 
 <h2 id="shared-list">A task list for two people</h2>
 <p class="answer">Your assistants and one other person’s can give each other work from one list. Each of you chooses one folder, the assistants, the limits and an end. It starts when both have turned it on.</p>
 <ul class="pts">
-  <li><b>A file opens only if its own side named it.</b> It has to be in that person’s folder too. If the other side names one of your files first, the task waits for you.</li>
+  <li><b>A file opens only if its own side named it.</b> It has to be in that person’s folder too, unless they add it for that one task, for reading. If the other side names one of your files first, the task waits for you.</li>
   <li><b>Limits count for the whole list.</b> Many small tasks get no further than one big one. When a limit is used up, the list pauses and asks.</li>
   <li><b>Stop</b>, by either of you, ends all of it on the next call.</li>
 </ul>
@@ -80,7 +83,12 @@ botrbac handoff keys show t_…</code></pre>
 <h2 id="isolated">What “isolated” means</h2>
 <p class="answer">With <code>-- claude</code>, Docker or Podman set up and the agent’s API key, <code>botrbac</code> starts the agent in a sandbox. It cannot reach the person’s other connections, files, shell or logins.</p>
 <p>Text can still leave in two ways: to the agent’s own model service, and in messages to the other side. It is the other person’s computer that says “isolated”, and we cannot check it.</p>
-<p>An agent may accept code with nobody at the keyboard only if the handoff is sealed, you compared the words with that computer, and you allowed it on yours.</p>
+<h2 id="alone">With nobody at the keyboard</h2>
+<p class="answer">An agent may accept code without you only if it is sealed and comes from a computer you allowed on yours. Compare the words first, then run <code>botrbac handoff keys allow t_…</code>.</p>
+<ul class="pts">
+  <li>From another person, <b>Accept by itself</b> also has to have taken it. That is a setting under <b>Sharing, Pairings, Run freely</b>.</li>
+  <li>An agent has to write a <code>botrbac</code> command out. The hook refuses one with a variable, like <code>$A</code>, in place of the action.</li>
+</ul>
 
 <h2 id="status">How far along this is</h2>
 <p class="answer">Handing work to another person, Run freely and the list for two people are <b>Experimental</b>: new, and they may change. {% if on_github %}The rest of the details are in the <a href="{{ site.repo_url }}/blob/main/docs/handoffs.md" rel="noopener">handoff documentation</a>.{% endif %}</p>

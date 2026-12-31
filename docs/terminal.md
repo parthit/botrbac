@@ -92,6 +92,9 @@ terminal. The same steps can be done by hand. Each way ends with you approving o
   3. `botrbac add-gateway --agent claude-code` (it runs `claude mcp add`; run again, it says whether the entry is right), or `--agent cursor`, `codex` or
      `gemini`, which adds the gateway to that agent's file in your home directory, keeps the
      other servers and a backup, and does nothing when it is already there.
+  4. `botrbac hooks install claude-code --user --allow-unguarded` (or `cursor`, `codex`, `gemini`): the hook that makes the agent's
+     own shell and file edits follow the role. `botrbac handoff accept … -- claude` does not start without it. With it, the agent
+     on a new computer can only look until you give the computer a wider role.
 
 Then put MCP servers behind the gateway so their tools follow the role:
 
@@ -294,7 +297,7 @@ Start with `botrbac doctor`. Each `✗` line is followed by a `fix:` line with t
 | One tool you want is blocked | Open **Terminal → Agent activity** and use the call's "To allow it" link ([what a blocked agent is told](#what-a-blocked-agent-is-told)) |
 | `✗ … is not behind botrbac` | Run the `botrbac wrap …` command doctor prints, then restart the agent |
 | `✗ <agent> hook is missing` | `botrbac hooks install <agent> --user --allow-unguarded` (`--allow-unguarded` checks MCP tools outside the gateway against the role rather than blocking them; it turns no check off). In Codex, also run `/hooks` once to trust it |
-| Hooks stopped working after reinstalling or moving botrbac | The hook holds botrbac's full path. Run `botrbac hooks install <agent> --user` again, then `botrbac doctor` |
+| Hooks stopped working after reinstalling or moving botrbac | The hook holds botrbac's full path. Run `botrbac hooks install <agent> --user --allow-unguarded` again (leave out the last part only if you did before), then `botrbac doctor` |
 | Changed the role on the website, nothing changed here | An online terminal checks in about once a minute. `botrbac sync` fetches it now; `botrbac status` shows the role in force |
 
 ## Out of tokens: hand the work over
@@ -304,9 +307,13 @@ When your coding agent stops at its usage limit, someone else can go on with the
 ```bash
 botrbac handoff create --to ben@example.com --note "sub() is half done"   # you
 botrbac handoff accept ho_abc123 -- claude                                # Ben, in his copy
-botrbac handoff return ho_abc123 --note "Done, tests pass"                # Ben, or his agent
+botrbac handoff return ho_abc123 --changed calc.py --note "Done, tests pass"   # Ben, or his agent
 botrbac handoff apply ho_abc123                                           # you
 ```
+
+`--changed` names a file Ben says he changed, once for each file. `apply` compares that with what came back. Without it
+Ben is shown the list and asked whether it is right, and his agent is told to say it. `accept … -- claude` needs [the hook](terminal-reference.md#an-agents-own-tools-hooks), and a role that may edit
+and run commands: on a **Look only** computer Ben can run every command himself, but his agent can only read.
 
 Each step shows everything first and asks. To another person, `create` and `return` also print a link: press **Send** or **Send result** there.
 Handing work to another person is Experimental. Your files stay as they are until you say yes to `apply`. What is

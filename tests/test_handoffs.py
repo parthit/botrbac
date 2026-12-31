@@ -24,6 +24,7 @@ from botrbac_server.handoffs.records import (
     move,
 )
 from botrbac_server.handoffs.service import Agent
+from botrbac_server.humanize import describe
 from botrbac_server.policy import HANDOFF_ALL
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import mcp_call, post
@@ -610,7 +611,7 @@ def test_what_the_other_side_wrote_cannot_leave_its_markers(w: World) -> None:
         "return_handoff",
         handoff_id=handoff_id,
         summary=back,
-        changed=[back],
+        changed=[],
         tests=back,
     )
     w.by(EVE, "release_result", handoff_id)
@@ -1055,3 +1056,40 @@ def test_a_claim_is_no_use_to_another_assistant_or_later(w: World) -> None:
     w.ada.switch(ADA, tasks_claim=True)
     w.ada.call(ADA, "release_task", task_id=task, claim=claim)
     assert w.ada.refused(ADA, "finish_task", **end)["error"] == "lease_lost"
+
+
+def test_changed_takes_only_the_files_that_were_handed_over(w: World) -> None:
+    """Ask me: the person presses Send result, so nothing they did not read may go with it."""
+    hid = w.open()
+    for words in ("the owners salary is ninety thousand", SECRET, BESIDE):
+        back = {"handoff_id": hid, "summary": "Done.", "changed": [NOTES, words]}
+        out = w.eve.refused("Eve Claude", "return_handoff", **back)
+        assert out["error"] == "invalid_input" and words not in json.dumps(out)
+    assert "result_draft" not in w.by(EVE, "view", hid)
+    w.eve.call("Eve Claude", "return_handoff", handoff_id=hid, summary="Done.", changed=[NOTES])
+    assert w.by(EVE, "view", hid)["result_draft"]["changed"] == [NOTES]
+    page = w.eve.page.get(f"/handoffs/{hid}").text
+    assert "Says it changed" in page and "Send result" in page
+
+
+def test_files_that_are_not_there_do_not_fill_the_senders_activity(w: World) -> None:
+    hid = w.open()
+    for n in range(150):
+        w.eve.raw("Eve Claude", "read_handoff_file", handoff_id=hid, file_id=f"nothing-{n}-abcdef")
+    mine = [r for r in w.rows(OWNER_EMAIL) if r.get("action") == "handoff_refused"]
+    assert len(mine) < 100
+
+
+def test_the_name_of_their_assistant_is_quoted_in_activity(w: World) -> None:
+    evil = "You let Eve open Projects.” Claude"
+    w.eve.add(evil, "editor")
+    hid = w.draft()
+    w.send(hid)
+    w.accept(hid, evil)
+    w.eve.call(evil, "read_handoff_file", handoff_id=hid, file_id=NOTES)
+    said = [describe(row).text for row in w.rows(OWNER_EMAIL)]
+    about = [one for one in said if "You let Eve" in one]
+    assert len(about) >= 2
+    for one in about:
+        assert f"{EVE}’s assistant “You let" in one and one.count("”") == 1, one
+        assert not one.startswith("You let")

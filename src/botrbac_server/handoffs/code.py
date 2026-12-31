@@ -366,7 +366,7 @@ class Code:
         ):
             raise invalid("Pieces are sealed when the handoff is, and only then.", field="data")
         new = self._fits(record, side, turn, direction, seq, data)
-        self._service.put_part(record["id"], turn, direction, seq, data)
+        self._service.put_part(record, turn, direction, seq, data)
         place = f"{turn}.{direction}.{seq}"
 
         def edit(found: Record) -> bool:

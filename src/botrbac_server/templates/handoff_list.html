@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% from "_handoff.html" import pill, words with context %}
+{% from "_tasks.html" import act as send, task_row with context %}
+{% block title %}Shared task list · Handoffs{% endblock %}
+{% set on = s.state == "on" %}
+{% set secret = "This looks like it holds a key or a password." %}
+{% macro act(to, label, about, fields, css="", ask="") -%}{{ send(to, label, about, fields, css, ask, plain=True) }}{%- endmacro %}
+{% macro number(name, label, hint="No limit") -%}
+<label>{{ label }}
+  <input type="number" name="{{ name }}" value="{{ form.get(name, "") }}" min="1" inputmode="numeric" placeholder="{{ hint }}"></label>
+{%- endmacro %}
+{% macro half(who, side) -%}
+<dt>{{ who }}</dt>
+<dd>{% if side.on %}{{ pill("On", "ok") }} {% if side.folder_name %}<span dir="auto">{{ side.folder_name }}</span>, {% endif %}{{ "read and edit" if side.may == "edit" else "read only" }}. Ends {{ side.ends_at | when }}.{% else %}{{ pill("Off", "") }}{% endif %}</dd>
+{%- endmacro %}
+{% block content %}
+<h1>Shared task list</h1>
+<p class="muted lead">Your assistants and {{ s.person }}’s give each other work, inside one folder on each side. <a href="{{ site.repo_url }}/blob/main/docs/handoffs.md#a-shared-task-list">How it works</a></p>
+<p class="warn small" role="status" data-live-lost hidden>No answer from the server. This page may be out of date.</p>
+{% if s.you.on or s.them.on %}
+<div class="hand-bar" data-keep-in-view>
+  <p id="list-now" data-live="15">{% if paused %}{{ pill("Paused", "pending") }}{% elif on %}{{ pill("On", "ok") }}{% else %}{{ pill("Not started", "") }}{% endif %} <span>{{ s.used_text }}</span></p>
+  {{ act(path ~ "/act", "Stop", "the shared list", {"action": "stop"}, "danger") }}
+</div>
+{% endif %}
+<div id="list-work" data-live="15">
+<dl class="outcome hand-facts">{{ half("You", s.you) }}{{ half(s.person, s.them) }}</dl>
+{% if s.state == "waiting" %}<p>Waiting for {{ s.person if s.you.on else "you" }}.</p>{% elif state %}<p>{{ state }}</p>{% endif %}
+{% for one in working %}<p class="muted">{{ one.name }}: Not isolated.{% if one.turns_on %} It needs {{ one.turns_on | replace("turns on ", "") }} on.{% endif %}{% if one.cannot %} It can’t {{ one.cannot }}. <a href="/connections#app-{{ one.id }}">Change<span class="sr-only"> what {{ one.name }} may do</span></a>{% endif %}</p>{% endfor %}
+{% if paused %}
+<div class="warn"><p><b>{{ paused }}</b>{% if not s.paused.you %} {{ s.person }} decides whether it goes on.{% endif %}</p>
+  {% if s.paused.you %}{{ act(path ~ "/act", s.more or "Go on", "the shared list", {"action": "more"}, "primary") }}{% endif %}
+</div>
+{% endif %}
+{% for t in asked %}
+<section class="card">
+  <h2>A task asks for {{ "a file" if t.asked_files | length == 1 else "files" }}</h2>
+  <p dir="auto">{{ t.title }}</p>
+  <p class="muted small">Added by {{ t.created_by }}</p>
+  {% set gone = t.asked_files | rejectattr("name") | list %}
+  <ul class="hand-files">{% for file in t.asked_files %}<li>{% if file.name %}<span dir="auto">{{ file.name }}</span> <span class="pill">Read</span>{% else %}No such file in your Drive.{% endif %}</li>{% endfor %}</ul>
+  <div class="actions">{% if not gone %}{{ act(path ~ "/act", "Add", t.title, {"action": "file_yes", "task": t.task_id}, "primary") }} {% endif %}{{ act(path ~ "/act", "Deny", t.title, {"action": "file_no", "task": t.task_id}) }}</div>
+</section>
+{% endfor %}
+{% for one in s.held %}
+<section class="card">
+  <h2>Not sent yet</h2>
+  {{ words("Your assistant’s " ~ one.kind, one.text) }}
+  {% if one.found %}<p class="warn">{{ secret }}</p>{% endif %}
+  <div class="actions">{% if one.found %}{{ act(path ~ "/act", "Don’t send", "this " ~ one.kind, {"action": "held_drop", "id": one.id}, "primary") }} {{ act(path ~ "/act", "Send it as it is", "this " ~ one.kind, {"action": "held_send", "id": one.id}, "", "Send it with what looks like a key or a password?") }}{% else %}{{ act(path ~ "/act", "Send", "this " ~ one.kind, {"action": "held_send", "id": one.id}, "primary") }} {{ act(path ~ "/act", "Don’t send", "this " ~ one.kind, {"action": "held_drop", "id": one.id}) }}{% endif %}</div>
+</section>
+{% endfor %}
+{% macro row(t) -%}
+{% call task_row(t, path ~ "/act", {"action": "cancel"}, plain=True) %}
+{% if t.opened_files or t.checked %}<ul class="hand-files">
+  {% for file in t.opened_files %}<li><span dir="auto">{{ file.name }}</span> <span class="muted small">{{ file.did }}</span></li>{% endfor %}
+  {% for check in t.checked %}<li>{{ pill(check.answer, check.css) }}</li>
+  {% for title, lines in check.parts %}{% for line in lines %}<li class="muted small" dir="auto">{{ line }}</li>{% endfor %}{% endfor %}{% endfor %}
+</ul>{% endif %}
+{% endcall %}
+{%- endmacro %}
+{% if on or over or open %}
+<h2>Tasks</h2>
+{% if open or over %}<ul class="work">{% for t in open %}{{ row(t) }}{% endfor %}{% for t in over %}{{ row(t) }}{% endfor %}</ul>
+{% else %}<p class="muted">No tasks yet.</p>{% endif %}
+{% endif %}
+</div>
+
+<form class="stack card hand-form" id="half" method="post" action="{{ path }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2>Your side</h2>
+  {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+  <fieldset class="hand-choose">
+    <legend>Folder</legend>
+    <label for="list-q">Find a folder by name</label>
+    <div class="copy-row">
+      <input type="search" id="list-q" name="q" value="{{ form.get("q", "") }}" maxlength="200" autocomplete="off">
+      <button type="submit" name="action" value="find" formnovalidate>Find</button>
+    </div>
+    {% if missing == "off" %}<p class="muted"><a href="/connect?next={{ path | urlencode }}">Connect Google Drive</a> to choose a folder.</p>
+    {% elif missing %}<p class="warn small" role="alert">Google Drive did not answer. Try again.</p>
+    {% elif not folders %}<p class="muted">{% if form.get("q") %}No folder with that name. {% endif %}<a href="/files">Choose a folder in Google Drive</a></p>{% endif %}
+    {% if folders %}
+    <label>Folder
+      <select name="folder" required><option value="">Choose one</option>{% for one in folders %}<option value="{{ one.id }}"{% if form.get("folder") == one.id %} selected{% endif %}>{{ one.name }}</option>{% endfor %}</select></label>
+    {% for one in folders if one.id == form.get("folder") %}<input type="hidden" name="name:{{ one.id }}" value="{{ one.name }}">{% endfor %}
+    {% endif %}
+    <label>They may
+      <select name="may"><option value="read">Read</option><option value="edit"{% if form.get("may") == "edit" %} selected{% endif %}>Edit</option></select></label>
+  </fieldset>
+  <fieldset>
+    <legend>Your assistants for it</legend>
+    {% for one in mine %}
+    <label class="check"><input type="checkbox" name="{{ with_ }}{{ one.id }}" value="on"{% if form.get(with_ ~ one.id) %} checked{% endif %}> <span>{{ one.name }} <span class="muted hint">Not isolated{% if one.turns_on %}, {{ one.turns_on }}{% endif %}</span></span></label>
+    {% else %}
+    <p class="muted"><a href="/connections#mcp-address">Connect an assistant</a> first.</p>
+    {% endfor %}
+    {% if mine %}<p class="warn">{{ not_isolated }}</p>{% endif %}
+  </fieldset>
+  <fieldset class="hand-limits">
+    <legend>Limits</legend>
+    {% for name, label in limits %}{{ number(name, label, "200" if name == "messages" else "No limit") }}{% endfor %}
+    {{ number("tasks_open", "Open tasks", "20") }}
+    {{ number("tasks_a_day", "New tasks a day", "50") }}
+  </fieldset>
+  <label>Ends after
+    <select name="hours">{% for value, label in hours %}<option value="{{ value }}"{% if form.get("hours") == value | string %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  <label class="check warn"><input type="checkbox" name="warned" value="on" required> <span>{{ s.warning }}</span></label>
+  <div class="actions"><button class="primary" type="submit">{{ "Save" if s.you.on else "Turn on" }}</button> <a class="btn" href="/sharing#link-{{ link_id }}">Back</a></div>
+</form>
+{% endblock %}

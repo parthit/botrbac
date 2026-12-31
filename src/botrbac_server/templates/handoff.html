@@ -3,7 +3,7 @@
 {% block title %}{{ h.title }} · Handoffs{% endblock %}
 {% macro facts(h) -%}
 <dl class="outcome hand-facts">
-  <dt>{{ "To" if sent else "From" }}</dt><dd>{{ other }}{% if not own and them.name and them.name != them.email %} ({{ them.name }}){% endif %}</dd>
+  <dt>{{ "To" if sent else "From" }}</dt><dd>{{ other }}{% if not own and them.name and them.name != them.email %} (“{{ them.name }}”){% endif %}</dd>
   {% if h.state == "draft" and h.backups %}<dt>Backups</dt><dd>{% for one in h.backups %}{{ one.email }}{% if not loop.last %}, then {% endif %}{% endfor %}. Each has {{ span(h.accept_within) }} to accept.</dd>{% endif %}
   <dt>Files</dt><dd>{{ items(h) }}</dd>
   {% if h.size %}<dt>Size</dt><dd>{{ human_size(h.size) }}</dd>{% endif %}
@@ -182,6 +182,7 @@
   {% if h.sealed %}<p class="muted">{{ closed }}</p>{% else %}{{ words("Your assistant’s summary", h.result_draft.summary) }}{% endif %}
   {% if h.result_draft.tests %}{{ words("Tests", h.result_draft.tests) }}{% endif %}
   {{ result_files(h.result_draft.files) }}{{ changed_files(h.result_draft.code) }}
+  {% if h.kind == "files" and h.result_draft.changed is not none %}<p>Says it changed: {% for one in h["items"] if one.id in h.result_draft.changed %}<span dir="auto">{{ one.name }}</span>{% if not loop.last %}, {% endif %}{% else %}nothing{% endfor %}</p>{% endif %}
   {% if h.result_draft.found %}<div class="warn"><p>{{ secret }}</p>{{ found_in(h.result_draft.found) }}</div>{% endif %}
   <div class="actions">{{ act(h.id, "result_send", "Send result", "primary") }} {{ act(h.id, "result_drop", "Not good enough") }}</div>
 </section>
@@ -230,13 +231,13 @@
 <div id="hand-talk" data-live="{{ live }}">
 {% if talk or (running and h.mode == "free") %}
 <h2>Conversation</h2>
-{% if h.sealed and talk %}<p class="muted">Only the two computers can open sealed messages. Read them with <code>botrbac handoff messages {{ h.id }}</code></p>{% endif %}
+{% if h.sealed and talk %}<p class="muted">Only the two computers can read this. On yours: <code>botrbac handoff messages {{ h.id }}</code></p>{% endif %}
 {% if older %}<p><a href="{{ path }}?all=1#hand-talk">Show {{ older }} older</a></p>{% endif %}
 {% if talk %}
 <ol class="hand-talk" id="hand-said" tabindex="0" aria-label="Conversation" data-keep-end>
   {% for row in talk %}
   <li{% if row.yours %} class="yours"{% endif %}>
-    <p class="small muted">{{ "Your side" if row.yours else other }}{% if row.name and row.name != other %}, {{ row.name }}{% endif %} · {{ row.at | when }}{% if row.kind == "again" %} · sent back{% elif row.kind != "message" %} · {{ row.kind }}{% endif %}</p>
+    <p class="small muted">{{ "Your side" if row.yours else other }}{% if row.name and row.name != other %}, “{{ row.name }}”{% endif %} · {{ row.at | when }}{% if row.kind == "again" %} · sent back{% elif row.kind != "message" %} · {{ row.kind }}{% endif %}</p>
     <p class="work-text" dir="auto">{{ "Sealed message" if h.sealed else row.text }}</p>
   </li>
   {% endfor %}
