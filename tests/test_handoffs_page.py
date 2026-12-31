@@ -7,12 +7,13 @@ import re
 
 import pytest
 
-from botrbac_cli.handoffs import bundle
+from botrbac_cli.handoffs import bundle, report, seal
 from botrbac_server.handoffs.code import CHECKS
 from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, connect_drive, post, sign_in
 from tests.handoff_world import BESIDE, NOTES, PATCH, SECRET, Computer, World
+from tests.test_handoff_code import _sealed
 from tests.test_mcp_oauth import CLAUDE, connect
 from tests.test_multi_user import CAROL
 
@@ -510,3 +511,57 @@ def test_a_new_person_connects_a_drive_and_comes_back_to_the_task(both):
     [grant] = both.app.state.dashboard.mcp_oauth.list_grants(CAROL)
     post(carol, f"{path}/act", action="accept", turn="1", grant=grant.id)
     assert both.state(path.rsplit("/", 1)[1]) == "accepted"
+
+
+def test_no_page_prints_what_is_sealed(both):
+    """Neither the boxes nor what a check found in them: who, when and the answer are there."""
+    ada, eve = both.ada, both.eve
+    laptop, pc = Computer(both, ada, "laptop"), Computer(both, eve, "eve-pc")
+    one, last = _sealed(both, laptop, pc, EVE)
+    path, box = f"/handoffs/{one}", seal.PREFIX + "QUJD"
+    assert last["state"] == "draft"
+
+    def pages():
+        out = ""
+        for person in (ada, eve):
+            for at in (path, f"{path}?all=1", "/handoffs", "/inbox", "/activity", "/overview"):
+                page = person.page.get(at)
+                assert page.status_code == 200 or (person is eve and path in at), at
+                # The styles and scripts of a page are named by a hash, which may hold anything.
+                main = page.text.split("<main", 1)[1].split("</main>")[0]
+                assert seal.PREFIX not in main and "quartz.py" not in main, at
+                out += main
+        return out
+
+    assert "Only the two computers can see them" in pages()
+    post(ada.page, f"{path}/send", digest=digest(ada.page, path))
+    pc.ask("accept", id=one, turn=1)
+    for person in (ada, eve):
+        do(person, one, "free")
+    laptop.ask("message", id=one, kind="message", box=box)
+    pc.ask("message", id=one, kind="question", box=box)
+    assert '<p class="work-text" dir="auto">Sealed message</p>' in pages()
+    for person in (ada, eve):
+        page = read(person.page, path)
+        assert page.count(">Sealed message</p>") == 2
+        assert page.count(f"botrbac handoff messages {one}") == 1
+
+    # A box that was put where words belong is not printed as words either.
+    def odd(found):
+        found["again"] = [{"at": 1, "note": box}]
+        found["held"] = [
+            {"id": "h", "by": "from", "name": "x", "kind": "again", "text": box, "found": []}
+        ]
+
+    both.book.book.change(one, odd)
+    assert "To send back" in pages()
+
+    checked = report.Report.of([report.Difference("changed_not_claimed", item="quartz.py")], [])
+    both.book.book.change(one, lambda found: found["proof"].update({"return": checked.as_dict()}))
+    page = pages()
+    assert "Doesn’t match" in page and "The details are on your computer." in page
+
+    # An assistant of the same people, and so a chat app, is not told of it at all.
+    for person, name in ((ada, "Ada Claude"), (eve, "Eve Claude")):
+        assert person.call(name, "list_handoffs")["handoffs"] == []
+        assert person.refused(name, "get_handoff", handoff_id=one)["error"] == "not_found"

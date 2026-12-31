@@ -15,11 +15,12 @@ from urllib.parse import urlencode
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from botrbac_cli.handoffs import report
+from botrbac_cli.handoffs import report, seal
 
 from ..auth import current_actor
 from ..bridge.common import MailboxError
 from ..drive_client import FOLDER_MIME, SHORTCUT_MIME
+from ..handoffs.records import SEALED
 from ..humanize import human_size, parse_ts
 from ..limits import Limit, more_text
 from ..scope import clean_search_text
@@ -217,6 +218,16 @@ def proof_parts(proof: Mapping[str, Any]) -> list[dict[str, Any]]:
         css = {"matches": "ok", "differs": "bad", "unknown": "pending"}[found.answer]
         out.append({"about": about, "answer": parts[0][0], "css": css, "parts": parts})
     return out
+
+
+def unboxed(value: Any) -> Any:
+    """What a sealed handoff's page may print: a box that only the two computers open is no
+    text to read, wherever it stands."""
+    if isinstance(value, str):
+        return "Sealed message" if value.startswith(seal.PREFIX) else value
+    if isinstance(value, Mapping):
+        return {name: unboxed(one) for name, one in value.items()}
+    return [unboxed(one) for one in value] if isinstance(value, list | tuple) else value
 
 
 def number(form: Mapping[str, str], name: str) -> int | None:
@@ -472,6 +483,8 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             page["takers"] = takers(email, view)
             # An assistant works only while its person's Drive is connected.
             page["no_drive"] = view["kind"] == "files" and not ctx.drive_connected()
+        if view["protection"] == SEALED:
+            view, page["talk"] = unboxed(view), unboxed(page["talk"])
         limits = ctx.limits_of(email) if view.get("paused") == "limit" and ctx.limits else {}
         return {"h": view, "row": handoff_row(view, limits), **page}
 
@@ -484,6 +497,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             status_words=row["words"],
             css=row["css"],
             own=row["own"],
+            sealed=view["protection"] == SEALED,
             sent=view["yours"] == "sent",
             them=view["to" if view["yours"] == "sent" else "from"],
             other=row["other"],
