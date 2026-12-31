@@ -26,7 +26,7 @@ Inbox lists what waits as well.
   or **Couldn’t check**.
 - **Isolated** is what the other person's computer says about itself. We cannot check it.
 
-**Run freely** for all handoffs with one person is on its own page: **Sharing → Pairings → Run freely**. Each of
+**[Run freely](#run-freely)** for all handoffs with one person is on its own page: **Sharing → Pairings → Run freely**. Each of
 you turns on your half. There you also choose **Send without asking me**, and one assistant that accepts by
 itself, with the most it may take.
 
@@ -59,6 +59,8 @@ the next. Only one person can hold it.
 
 A short status goes straight away. Up to five questions can be asked, and each question and each
 answer waits for the person whose assistant wrote it. The result does too.
+
+### Run freely
 
 If both of you turn on **Run freely**, for one handoff or for your pairing, the assistants message each
 other, return results and send them back without either of you. It takes away those taps and nothing

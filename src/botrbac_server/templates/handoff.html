@@ -116,10 +116,10 @@
 {% if not over %}
 {% for one in h.held %}
 <section class="card">
-  <h2>Not sent yet</h2>
-  <p>{{ secret }}</p>
+  <h2>{{ "To send back" if one.kind == "again" else "Not sent yet" }}</h2>
   {{ words("Your assistant’s message", one.text) }}
-  <div class="actions">{{ act(h.id, "held_drop", "Don’t send", "primary", one=one.id) }} {{ act(h.id, "held_send", "Send it as it is", ask="Send it with what looks like a key or a password?", one=one.id) }}</div>
+  {% if one.found %}<p class="warn">{{ secret }}</p>{% endif %}
+  <div class="actions">{% if one.found %}{{ act(h.id, "held_drop", "Don’t send", "primary", one=one.id) }} {{ act(h.id, "held_send", "Send it as it is", ask="Send it with what looks like a key or a password?", one=one.id) }}{% else %}{{ act(h.id, "held_send", "Send", "primary", one=one.id) }} {{ act(h.id, "held_drop", "Don’t send", one=one.id) }}{% endif %}</div>
 </section>
 {% endfor %}
 {% for one in h.questions if running %}
