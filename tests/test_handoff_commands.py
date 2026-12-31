@@ -115,6 +115,8 @@ class Website:
     def pairing(self, email: str, **form: str) -> None:
         """This person's page about the other one: free, send, out, accept."""
         numbers = {"reads": "1", "changes": "1", "hours": "72", "open": "5"}
+        if form.get("free") == "on":  # these desks have no sandbox
+            numbers |= {"where": "any", "warned": "on"}
         self._post(email, f"/handoffs/with/{self.link}", **numbers, **form)
 
     def ok(self, email: str, handoff_id: str) -> None:
@@ -901,6 +903,20 @@ def test_a_result_accepted_on_the_website_still_gets_into_the_folder(desks, proj
     assert web.record(handoff_id)["proof"]["return"]["answer"] == "matches"
     code, said = ann("apply", handoff_id)
     assert code == 0 and "applied already" in said
+
+
+def test_applied_though_the_website_deleted_it_in_between(desks, project):  # noqa: F811
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    sent_back(web, eve, handoff_id, "--changed", "src/add.py")
+    assert ann("apply", handoff_id, say="n")[0] == 1  # opened, and so kept on this computer
+    web._post(OWNER_EMAIL, f"/handoffs/{handoff_id}/act", action="close")
+    for place in web.record(handoff_id)["pieces"]:
+        web.app.state.handoffs.drop_part(handoff_id, place)
+    code, said = ann("apply", handoff_id)
+    assert code == 0 and "Applied: 1 file" in said, said
+    assert (project / "src" / "add.py").read_text() == FINISHED
 
 
 def test_too_late_is_said_plainly(desks, project):  # noqa: F811

@@ -829,7 +829,12 @@ def cmd_apply(args: argparse.Namespace) -> int:
     kept["proof"] = report.as_dict()
     carry.keep(handoff_id, applied=view["turn"], proof=kept["proof"])
     print(f"Applied: {_files(len(done))}. Nothing was run or committed.")
-    return _close(api, handoff_id, kept)
+    try:
+        return _close(api, handoff_id, kept)
+    except ApiError as exc:
+        if where != "closed" or exc.status != 409:
+            raise
+        return 0  # the website had deleted the files in between, and it is over there already
 
 
 def _close(api: Api, handoff_id: str, kept: dict[str, Any]) -> int:
