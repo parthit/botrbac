@@ -52,12 +52,12 @@ listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 | `get_plan(plan_id)` | ✓ | ✓ | ✓ |
 | `update_step(plan_id, step, status, result?)` | ✓ | ✓ | ✓ |
 | `change_plan(plan_id, add_steps?, cancel?, reason?)` | ✓ | ✓ | ✓ |
-| `find_tasks(task_id?, state?)` (the list your assistants share; only for an app connected by signing in with **Shared tasks** on, [tasks.md](tasks.md)) | ✓ | ✓ | ✓ |
-| `add_task(title, detail?, needs?, files?)` (also needs **Add tasks**) | ✓ | ✓ | ✓ |
+| `find_tasks(task_id?, state?, with_person?)` (the list your assistants share; only for an app connected by signing in with **Shared tasks** on, [tasks.md](tasks.md)) | ✓ | ✓ | ✓ |
+| `add_task(title, detail?, needs?, files?, with_person?)` (also needs **Add tasks**) | ✓ | ✓ | ✓ |
 | `cancel_task(task_id)` (one it added itself; also needs **Add tasks**) | ✓ | ✓ | ✓ |
 | `claim_task(task_id)` (this and the next three also need **Work on tasks without asking you at each step**) | ✓ | ✓ | ✓ |
 | `update_task(task_id, claim, note?, blocked?, renew?)` | ✓ | ✓ | ✓ |
-| `finish_task(task_id, claim, result, outcome?)` | ✓ | ✓ | ✓ |
+| `finish_task(task_id, claim, result, outcome?, changed?)` | ✓ | ✓ | ✓ |
 | `release_task(task_id, claim, note?)` | ✓ | ✓ | ✓ |
 | `set_alarm(note, zone, when? \| every_minutes? \| at?, days?)` (only for an app connected by signing in with **Alarms and watches** on, [alarms.md](alarms.md)) | ✓ | ✓ | ✓ |
 | `list_alarms()` | ✓ | ✓ | ✓ |
@@ -66,7 +66,7 @@ listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 | `list_watches()` | ✓ | ✓ | ✓ |
 | `stop_watch(watch_id)` | ✓ | ✓ | ✓ |
 | `create_handoff(to, title, brief, files?, hours?)` (work for another assistant with the files it needs; only for an app connected by signing in with **Hand work over** on, [handoffs.md](handoffs.md)) | ✓ | ✓ | ✓ |
-| `list_handoffs()`, `get_handoff(handoff_id, after?)`, `read_handoff_file(handoff_id, file_id, offset?)` (listed once you have a handoff) | ✓ | ✓ | ✓ |
+| `list_handoffs()`, `get_handoff(handoff_id, after?)`, `read_handoff_file(handoff_id, file_id, offset?)` (listed once you have a handoff; a task you hold on a [shared list](handoffs.md#a-shared-task-list) goes in `handoff_id` too) | ✓ | ✓ | ✓ |
 | `message_handoff(handoff_id, kind, text)`, `return_handoff(handoff_id, summary, changed, tests?, files?)` | ✓ | ✓ | ✓ |
 | `edit_handoff_file(handoff_id, file_id, content)` (a file handed over for editing) | | ✓ | ✓ |
 | `list_checkouts()` (what your assistants hold, [mailbox.md](mailbox.md#checkouts-one-assistant-at-a-time-on-a-file)) | ✓ | ✓ | ✓ |
