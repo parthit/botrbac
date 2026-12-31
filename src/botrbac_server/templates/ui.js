@@ -303,7 +303,8 @@
     for (var fold = field.closest("details"); fold; fold = fold.parentNode.closest("details")) fold.open = true;
     // data-needs="use=api": the field shows only with that choice made, so make it.
     var needs = (field.getAttribute("data-needs") || "").split("=");
-    if (needs[1]) field.form.elements[needs[0]].value = needs[1];
+    var choice = needs[1] && field.form && field.form.elements[needs[0]];
+    if (choice) choice.value = needs[1];
     var note = document.getElementById(id + "-error");
     if (!note) {
       note = document.createElement("p");
