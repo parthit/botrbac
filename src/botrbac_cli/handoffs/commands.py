@@ -20,7 +20,7 @@ from typing import Any
 
 import httpx
 
-from .. import state
+from .. import policy, state
 from ..api import Api, ApiError
 from ..queue import AuditQueue
 from ..secretfiles import secret_file
@@ -407,11 +407,12 @@ def cmd_auto(args: argparse.Namespace) -> int:
         return 0
     repo = Repo.at(Path.cwd())
     # Nobody looks at this one, so the website's word alone is not enough: it goes sealed, to a
-    # computer of theirs that this one has met.
-    if auto["to"].lower() not in {c.email for c, _ in known.remembered()}:
-        raise Stopped(f"This computer has met no computer of {brief.one_line(auto['to'])}, so "
-                      "nothing goes there by itself. Hand something over to them once")  # fmt: skip
-    args.to, args.yes, args.sealed = auto["to"], True, True
+    # computer of theirs that a person here compared the words with and let in.
+    theirs = [c.id for c in known.let_in() if c.email == auto["to"].lower()]
+    if len(theirs) != 1:
+        raise Stopped(f"Nothing goes to {brief.one_line(auto['to'])} by itself: it takes one "
+                      f"computer of theirs that you allowed. {keys.HOW_TO_ALLOW}")  # fmt: skip
+    args.to, args.to_computer, args.yes, args.sealed = auto["to"], theirs[0], True, True
     made, _ahead = _pack(args, repo)
     before = state.read_json("handoffs/auto.json", {}).get(str(repo.top))
     if before == [made.base, made.tree]:
@@ -453,6 +454,8 @@ def cmd_accept(args: argparse.Namespace) -> int:
         print(f"You accepted this already. The work is in {kept['place']}")
         for note in talk.notes(api, view)[-1:]:
             print(f"They sent it back: {brief.clean(note)}")
+        if kept.get("sealed"):
+            _say_if_recording()
         return _start(args, api, handoff_id, kept) if args.command_line else 0
     if view.get("yours") != "received":
         raise Stopped("You sent this one. What came back: botrbac handoff apply " + handoff_id)
@@ -485,6 +488,7 @@ def cmd_accept(args: argparse.Namespace) -> int:
     print(f"\n{SEALED if sender else ENCRYPTED}")
     if sender:
         print(sender.said())
+        _say_if_recording()
     else:
         _warn_unsealed(view, "from")
     print(f"Check code: {bundle.check_code(text)}")
@@ -494,7 +498,7 @@ def cmd_accept(args: argparse.Namespace) -> int:
         print(f"Starts there: {shlex.join(args.command_line)}\n"
               f"Its role: this computer's, and no wider than: {role}")  # fmt: skip
         print("In the sandbox." if inside else start.WITHOUT_SANDBOX)
-    if not _agent_may(view, sender) and not _ask(args, "Accept it?"):
+    if not _agent_may(args, view, sender) and not _ask(args, "Accept it?"):
         print("Not accepted.")
         return 1
     if view["state"] == "offered":
@@ -526,12 +530,26 @@ def _from(api: Api, handoff_id: str, kept: dict[str, Any], view: dict[str, Any])
     return them
 
 
-def _agent_may(view: dict[str, Any], sender: Peer | None) -> bool:
-    """May this be accepted with no one asked: the person's own, or by their own rule."""
-    from .. import main
+def _say_if_recording() -> None:
+    """The words of the handoff are never recorded (unrecorded.py). What an agent here runs is."""
+    if policy.command_key():
+        print("Record commands is on: what your agent runs on these files, their names too, is "
+              "kept where our server can read it.")  # fmt: skip
 
-    mine = carry.own_work(view, sender) or view.get("auto_accepted") is True
-    return mine and not main._interactive()
+
+def _agent_may(args: argparse.Namespace, view: dict[str, Any], sender: Peer | None) -> bool:
+    """May this be accepted with nobody at the keyboard? Only sealed, from a computer whose words
+    a person here compared and that they let in; and it is the person's own, or their rule on the
+    website took it. The website's word is never enough: it could have written the work."""
+    if _person() or args.yes:
+        return False  # `_ask` settles it
+    if sender and sender.compared and sender.them in known.let_in():
+        if carry.by_itself(view, sender):
+            return True
+        raise Stopped("This waits for a person: Accept by itself did not take it on the website. "
+                      "Run it yourself in a terminal")  # fmt: skip
+    raise Stopped(f"This needs a person to say yes: run it yourself in a terminal. "
+                  f"{keys.HOW_TO_ALLOW}")  # fmt: skip
 
 
 def _no_secrets_in(sent: Bundle, allowed: list[str]) -> None:

@@ -99,6 +99,16 @@ ACTS: dict[str, tuple[str, str, Callable[[Mapping[str, str]], tuple[Any, ...]]]]
     "result_send": ("Result sent.", "release_result", _nothing),
     "result_drop": ("Not sent. Your assistant goes on with it.", "drop_result", _nothing),
 }
+# And the fields each of them may come with, beside the ones every form has.
+EVERY_FORM = frozenset({"csrf", "action", "next"})
+TAKES: dict[str, frozenset[str]] = {
+    "accept": frozenset({"turn", "grant"}),
+    "again": frozenset({"note"}),
+    "extend": frozenset({"hours"}),
+    "answer": frozenset({"id", "text"}),
+    "file_add": frozenset({"id", "may"}),
+    **{name: frozenset({"id"}) for name, (_, _, values) in ACTS.items() if values is _one},
+}
 
 
 _MOMENT = re.compile(r"(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|\+00:00))")
@@ -339,18 +349,21 @@ def handoff_pages(kit: Kit) -> HandoffPages:
         grants = ctx.mcp_oauth.list_grants(current_actor.get()) if ctx.mcp_oauth else []
         return [grant for grant in grants if not grant.agent_role]
 
+    def pick(grant: Any) -> dict[str, Any]:
+        """An assistant to choose, and what choosing it does."""
+        turns_on = "" if ctx.handoffs.is_on(grant.id) else "turns on Handoffs"
+        return {"id": grant.id, "name": grant.client_name, "turns_on": turns_on}
+
     def takers(email: str, view: Mapping[str, Any]) -> list[dict[str, Any]]:
         """Which of this person's assistants can take it, and why another cannot."""
         edits = any(item["may"] == "edit" for item in view["items"])
         out = []
         for grant in assistants():
-            why = ""
-            if not ctx.handoffs.can_receive(email, grant.id, view["kind"]):
-                why = "Handoffs are off"
-            elif edits and grant.role == "viewer":
-                why = "Read only"
-            out.append({"id": grant.id, "name": grant.client_name, "why": why})
-        return out
+            if ctx.handoffs.could_receive(email, grant.id, view["kind"]):
+                why = "Read only" if edits and grant.role == "viewer" else ""
+                out.append({**pick(grant), "why": why})
+        # The first one is chosen as the page opens: one that needs nothing turned on.
+        return sorted(out, key=lambda one: bool(one["turns_on"]))
 
     def files_for(form: Mapping[str, str], q: str) -> tuple[list[dict[str, Any]], str]:
         """What the form lists: the chosen ones first, then what was searched for, or else
@@ -400,9 +413,9 @@ def handoff_pages(kit: Kit) -> HandoffPages:
                 "missing": missing,
                 "people": people,
                 "mine": [
-                    {"id": g.id, "name": g.client_name}
+                    pick(g)
                     for g in assistants()
-                    if ctx.handoffs.can_receive(me(request), g.id, "files")
+                    if ctx.handoffs.could_receive(me(request), g.id, "files")
                 ],
             }
 
@@ -576,7 +589,8 @@ def handoff_pages(kit: Kit) -> HandoffPages:
     async def act(request: Request, form: dict[str, str]) -> Response:
         one = str(request.path_params["handoff_id"])
         known = ACTS.get(form.get("action") or "")
-        if known is None:
+        # A form with more in it than its button sends is not one of ours: nothing is guessed.
+        if known is None or set(form) - EVERY_FORM - TAKES.get(form["action"], frozenset()):
             return action_done(request, "error", "That action is not available.", at(one))
         done, change, values = known
         # The Inbox has two of these buttons, and is where they lead back to.
@@ -638,9 +652,9 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             return {
                 "free": ctx.handoffs.free.pairing(me(request), link),
                 "mine": [
-                    {"id": g.id, "name": g.client_name}
+                    pick(g)
                     for g in assistants()
-                    if ctx.handoffs.can_receive(me(request), g.id, "files")
+                    if ctx.handoffs.could_receive(me(request), g.id, "files")
                 ]
                 + [
                     {"id": one.id, "name": f"{one.name} (code)"}

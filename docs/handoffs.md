@@ -5,9 +5,14 @@ nothing else. When the work comes back, or either of you stops it, the files clo
 
 ## Turn it on
 
-An assistant can always follow and work on a handoff that was given to it. To let one of your
-assistants write handoffs, turn on **Hand work over** on its card in **Connections → Assistants**. It
-starts off. You can write one yourself on the Handoffs page without it.
+Both switches are on the card of each assistant in **Connections → Assistants**, and start off:
+
+- **Handoffs**: it can work on what it is given, and follow it. Choosing an assistant for a handoff turns
+  this on for that assistant, and the page says so beside its name.
+- **Hand work over**: it can write handoffs. You can write one yourself on the Handoffs page without it.
+
+An assistant cannot turn on either. If it sends work to one of yours that has Handoffs off, it is told
+to ask you.
 
 An API token and an assistant on a [file list](roles.md) never get these tools.
 
@@ -29,7 +34,8 @@ Inbox lists what waits as well.
 
 **[Run freely](#run-freely)** for all handoffs with one person is on its own page: **Sharing → Pairings → Run freely**. Each of
 you turns on your half. There you also choose **Send without asking me**, and one assistant that accepts by
-itself, with the most it may take.
+itself, with the most it may take. If that one is a computer with `botrbac`, an agent there starts without you only on sealed
+work from a computer you [allowed there](security-details.md#sealed-handoffs).
 
 ## Between your own assistants
 

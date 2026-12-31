@@ -210,6 +210,7 @@ _VALUE_OPTIONS = frozenset(
 # Words may be split by spaces, quotes or commas (`pty.spawn(['botrbac','login'])`).
 _LOGIN_COMMAND = (r"\bbotrbac(?:_cli)?\b", r"\b(?:login|logout)\b")
 _ACCEPT_KEYS_COMMAND = (r"\bbotrbac(?:_cli)?\b", r"\bhandoff\b", r"\bkeys\b", r"\baccept\b")
+_ALLOW_KEYS_COMMAND = (*_ACCEPT_KEYS_COMMAND[:3], r"\ballow\b")
 _SEARCH_TOOLS = frozenset({"Grep", "search_file_content", "grep", "grep_search"})
 # Read tools that only give names back (`Glob`, `LS`, `list_directory`): they may look
 # at a folder that holds the login. Every other read tool gives file contents back, and
@@ -258,6 +259,8 @@ _COMMANDS: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...] = (
     # The person compares the words with the other person. An agent cannot, and the website
     # in the middle is exactly what the words are there to find (handoffs/known.py).
     ("botrbac handoff keys accept", (_ACCEPT_KEYS_COMMAND,)),
+    # Lets agents take a computer's handoffs with nobody here: not for an agent to say.
+    ("botrbac handoff keys allow", (_ALLOW_KEYS_COMMAND,)),
     ("uninstall botrbac", (_UNINSTALL_COMMAND, _UNINSTALL_ALL, _UNINSTALL_EACH)),
     ("reinstall botrbac", (_REINSTALL_COMMAND,)),
     # Named for what it is: the command may have nothing to do with botrbac.
@@ -323,10 +326,11 @@ def _handoff_refusal(text: str) -> str | None:
 
             if not accept[1] or not agent_may_accept(accept[1]):
                 return (
-                    "an agent accepts only its own person's handoffs, or those that accept by "
-                    "itself took. If this is one, run botrbac handoff show ID first, then "
-                    "botrbac handoff accept ID, with the id written out right after accept. "
-                    "Otherwise the person accepts it, in their own terminal"
+                    "an agent accepts only a sealed handoff from a computer that the person "
+                    "allowed (botrbac handoff keys allow, in their own terminal): their own, or "
+                    "one that accept by itself took. If this is one, run botrbac handoff show ID "
+                    "first, then botrbac handoff accept ID, with the id written out right after "
+                    "accept. Otherwise the person accepts it, in their own terminal"
                 )
     return None
 

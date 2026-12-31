@@ -903,7 +903,7 @@ def test_switches_that_are_missing_or_unreadable_turn_every_part_off() -> None:
         "tasks_create": False,
         "tasks_claim": False,
         "alarms": False,
-        "handoffs": True,
+        "handoffs": False,
         "handoffs_send": False,
     }
     everything = None
@@ -944,7 +944,7 @@ def test_switches_that_are_missing_or_unreadable_turn_every_part_off() -> None:
         "tasks_create": False,
         "tasks_claim": False,
         "alarms": False,
-        "handoffs": True,
+        "handoffs": False,
         "handoffs_send": False,
     }
     assert not any(o.features_of("no-such-grant-id").values())
@@ -981,7 +981,7 @@ def test_an_app_from_before_the_switches_has_them_all_as_they_were() -> None:
         "tasks_create": False,
         "tasks_claim": False,
         "alarms": False,
-        "handoffs": True,
+        "handoffs": False,
         "handoffs_send": False,
     }
 

@@ -45,6 +45,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
   the work and sends it back. You see everything before it leaves, and nothing changes in your folder until you say yes
   ([docs/terminal.md](docs/terminal.md#out-of-tokens-hand-the-work-over)). Run `botrbac hooks install claude-code --user` again to be
   offered the command when Claude Code reaches its usage limit.
+- `botrbac handoff message` and `messages`: the two sides of a handoff of code talk while it runs, people and agents. In a sealed
+  handoff the messages are sealed too. An agent in the sandbox can use them for its own handoff once you build the sandbox's image again
+  ([docs/terminal-reference.md](docs/terminal-reference.md#talking-while-it-runs)).
 - `botrbac login` makes a second key, the one others will seal handoffs to so that our server cannot read them. A computer
   that is logged in already gets it at its next sync. `botrbac handoff keys` shows the twelve words two people compare, and
   accepting a key takes a person at the keyboard ([docs/security-details.md](docs/security-details.md#sealed-handoffs)).
