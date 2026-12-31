@@ -43,6 +43,7 @@ PURPOSES = (
     "peer request text",
     "ask words",
     "oauth redirect",
+    "event cursor",  # held by assistants, never stored: an old one opens while its key is known
 )
 # A Fernet token: version byte 0x80 and a timestamp, so it always starts like this.
 _TOKEN = re.compile(r"gAAAA[A-Za-z0-9_-]{60,}={0,2}")

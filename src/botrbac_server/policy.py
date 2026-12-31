@@ -612,7 +612,8 @@ SENDING_TOOLS: frozenset[str] = frozenset(
 def changes_something(tool: str) -> bool:
     if tool == ATTACHMENT_SEND:
         return True
-    if tool == ATTACHMENT_READ:
+    if tool in (ATTACHMENT_READ, "events_deliver"):
+        # The second is an event sent to an assistant's web address (events/webhooks.py).
         return False
     return tool != "append_chunk" and (tool not in VIEWER_TOOLS or tool in SENDING_TOOLS)
 

@@ -63,6 +63,8 @@ class DashboardContext:
     sharer_of: Callable[[str, str], str | None] | None = None
     # The first read by each paired person's assistant, shown on Overview.
     first_reads: Any = None
+    # What assistants listen for (events/feature.py). None with EVENTS_ENABLED=0.
+    events: Any = None
     # Items removed from Bot RBAC on Files (store.HiddenFiles). None keeps every item listed.
     hidden: Any = None
     # Notion (notion.NotionService), when its OAuth client is configured. None hides it.

@@ -203,6 +203,8 @@ class AccessRequests:
         self.clock = clock
         # Told each new request id, so the server can note whose it is (see OWNER_INDEX).
         self.on_create = on_create
+        # Told each request the person has just approved or denied, once that is saved.
+        self.on_decide: Callable[[AccessRequest], None] | None = None
 
     def recent_denial(
         self,
@@ -406,6 +408,8 @@ class AccessRequests:
                 f"{req.id} {self.clock():.3f}",
                 ex=DENIAL_WINDOW,
             )
+        if status != PENDING and self.on_decide is not None:
+            self.on_decide(req)
         return req
 
     def pending_from(self, token_name: str | None, app: str | None = None) -> int:
