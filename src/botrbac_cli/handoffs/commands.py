@@ -555,6 +555,10 @@ def _start(args: argparse.Namespace, api: Api, handoff_id: str, kept: dict[str, 
     prompt = brief.for_agent(sent, str(kept["from"]), handoff_id)
     command = start.with_prompt(agent, command, prompt)
     code = start.start(handoff_id, sent.may, place, command, api, inside, main.main)
+    if inside and code == 127:  # what the sandbox ends with when there is no such program
+        print(f"The sandbox's image may not have {command[0]} in it. To build it with the agents: "
+              "docker build --build-arg INSTALL_AGENTS=1 (docs/sandbox-vm.md). Then run the "
+              "same accept again.", file=sys.stderr)  # fmt: skip
     print(f"To send it back: botrbac handoff return {handoff_id}", file=sys.stderr)
     return code
 

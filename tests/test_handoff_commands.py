@@ -728,6 +728,9 @@ def test_the_sandbox_is_asked_for_with_rules_of_its_own(desks, monkeypatch, caps
     rules = Path(argv[argv.index("--rules") + 1]).read_text(encoding="utf-8")
     assert rules == "fs/write:**\nnet/allow:api.anthropic.com\n"
     assert web.record(handoff_id)["where"] == "isolated"
+    monkeypatch.setattr(cli, "main", lambda argv: 127)  # an image without the agents
+    code, said = eve("accept", handoff_id, "--", "claude")
+    assert code == 127 and "INSTALL_AGENTS=1" in said
     # The real command takes exactly these words.
     cut = argv.index("--")
     dry = [word for word in argv[:cut] if word != "--use-role"]
