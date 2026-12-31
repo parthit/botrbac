@@ -344,6 +344,7 @@ try {
     await guest.context().close();
   }));
 
+  if (PART !== "desktop") await step("The page for chat apps", () => import("../apps.mjs"));
   if (PART !== "desktop") await step("Without JavaScript the phone's menu still opens", async () => {
     const page = await signedIn(base, { ...SIZES[3][1], javaScriptEnabled: false });
     await page.goto(`${base}/files`);

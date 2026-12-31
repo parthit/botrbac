@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Tasks</title>
+<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 12px; font: 15px/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: 10px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+h1, h2 { font-size: 16px; line-height: 1.35; margin: 0 0 2px; }
+p { margin: 0; }
+.small { font-size: 13px; opacity: .8; }
+.text { white-space: pre-wrap; margin-top: 6px; }
+.bar { display: flex; gap: 8px; margin-top: 12px; }
+button { font: inherit; min-height: 44px; padding: 0 16px; border: 1px solid currentColor; border-radius: 22px; background: transparent; color: inherit; cursor: pointer; }
+li button { display: block; width: 100%; border: 0; border-radius: 6px; padding: 4px 0; text-align: start; font-weight: 600; }
+button:focus-visible { outline: 2px solid; outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<main id="work" aria-live="polite"><p>Loading.</p></main>
+<div class="bar"><button type="button" id="back" hidden>All tasks</button><button type="button" id="again" hidden>Refresh</button></div>
+<script>
+// Shows what find_tasks answered. Everything comes from the assistant's own tool results,
+// handed over by the app that shows this page; it opens no connection. What others wrote is
+// only ever put on the page as text.
+(function () {
+  "use strict";
+  var main = document.getElementById("work");
+  var back = document.getElementById("back");
+  var again = document.getElementById("again");
+  var host = window.parent;
+  var asked = {};
+  var last = 0;
+  var one = null;
+  var WORDS = {
+    waiting: "Needs another task first", open: "Open", working: "Working", blocked: "Blocked",
+    held: "Waiting for your human", done: "Done", failed: "Failed", cancelled: "Cancelled"
+  };
+
+  function send(message) {
+    message.jsonrpc = "2.0";
+    host.postMessage(message, "*");
+  }
+  function ask(method, params, then) {
+    last += 1;
+    asked[last] = then;
+    send({ id: last, method: method, params: params });
+  }
+  function el(tag, text, css) {
+    var node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (css) node.className = css;
+    return node;
+  }
+  function said(value) { return typeof value === "string" ? value : ""; }
+  // The text itself, without the markers around it that tell an assistant it is data.
+  function quoted(value) {
+    return said(value).replace(/^<<<[^\n]*>>>\n/, "").replace(/\n<<<END [^\n]*>>>$/, "");
+  }
+  function time(value) {
+    var at = new Date(said(value));
+    return isNaN(at) ? "" : at.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  }
+  function about(task) {
+    var state = Object.prototype.hasOwnProperty.call(WORDS, task.state) ? WORDS[task.state] : said(task.state);
+    var who = said(task.holder) || "Added by " + said(task.created_by);
+    var until = task.state === "working" ? time(task.lease_until) : "";
+    return state + " \u00b7 " + who + (until ? ", until " + until : "");
+  }
+  function size() {
+    send({ method: "ui/notifications/size-changed", params: {
+      width: document.documentElement.scrollWidth, height: document.body.scrollHeight } });
+  }
+  function draw(nodes) {
+    main.replaceChildren.apply(main, nodes);
+    back.hidden = !one;
+    again.hidden = false;
+    size();
+  }
+  function list(tasks) {
+    one = null;
+    if (!tasks.length) return draw([el("p", "No tasks.")]);
+    var ul = el("ul");
+    tasks.forEach(function (task) {
+      var li = el("li");
+      var name = el("button", said(task.title) || "Task");
+      name.type = "button";
+      name.dir = "auto";
+      name.addEventListener("click", function () { look({ task_id: said(task.task_id) }); });
+      li.append(name, el("p", about(task), "small"));
+      ul.append(li);
+    });
+    draw([ul]);
+  }
+  function whole(task) {
+    one = said(task.task_id);
+    var title = el("h1", said(task.title) || "Task");
+    title.dir = "auto";
+    var nodes = [title, el("p", about(task), "small")];
+    function text(label, words) {
+      words = quoted(words);
+      if (!words) return;
+      var body = el("p", words, "text");
+      body.dir = "auto";
+      nodes.push(el("h2", label, "text"), body);
+    }
+    text("What to do", task.detail);
+    text("Result", task.result);
+    (Array.isArray(task.notes) ? task.notes : []).forEach(function (note) {
+      text(said(note.author) + ", " + time(note.at), note.text);
+    });
+    draw(nodes);
+  }
+  function show(result) {
+    var data = result && result.structuredContent;
+    if (!result || result.isError || !data) {
+      var part = result && Array.isArray(result.content) ? result.content[0] : null;
+      return draw([el("p", said(data && data.message) || said(part && part.text) || "That could not be read.", "text")]);
+    }
+    if (Array.isArray(data.tasks)) return list(data.tasks);
+    if (data.task && typeof data.task === "object") return whole(data.task);
+    draw([el("p", "Nothing to show.")]);
+  }
+  function look(args) {
+    [back, again].forEach(function (b) { b.disabled = true; });
+    ask("tools/call", { name: "find_tasks", arguments: args }, function (result, error) {
+      [back, again].forEach(function (b) { b.disabled = false; });
+      show(error ? null : result);
+    });
+  }
+  function theme(context) {
+    if (context && (context.theme === "dark" || context.theme === "light")) {
+      document.documentElement.style.colorScheme = context.theme;
+    }
+  }
+
+  back.addEventListener("click", function () { look({}); });
+  again.addEventListener("click", function () { look(one ? { task_id: one } : {}); });
+  window.addEventListener("message", function (event) {
+    var message = event.data;
+    if (event.source !== host || !message || message.jsonrpc !== "2.0") return;
+    if (!message.method) {
+      var then = asked[message.id];
+      delete asked[message.id];
+      if (then) then(message.result, message.error);
+    } else if (message.method === "ui/notifications/tool-result") {
+      show(message.params);
+    } else if (message.method === "ui/notifications/host-context-changed") {
+      theme(message.params);
+    } else if (message.id !== undefined) {
+      if (message.method === "ping" || message.method === "ui/resource-teardown") send({ id: message.id, result: {} });
+      else send({ id: message.id, error: { code: -32601, message: "Method not found" } });
+    }
+  });
+  ask("ui/initialize", {
+    protocolVersion: "2026-01-26", appInfo: { name: "Bot RBAC tasks", version: "1" }, appCapabilities: {}
+  }, function (result) {
+    theme(result && result.hostContext);
+    send({ method: "ui/notifications/initialized", params: {} });
+    size();
+  });
+})();
+</script>
+</body>
+</html>
