@@ -1,0 +1,73 @@
+{#- Parts of the Handoffs pages. -#}
+{% from "_request.html" import status_pill with context %}
+
+{% macro pill(words, css) -%}
+{% if css %}{{ status_pill(words, css) }}{% else %}<span class="pill">{{ words }}</span>{% endif %}
+{%- endmacro %}
+
+{#- A button of its own that does one thing to one handoff. -#}
+{% macro act(id, action, label, css="", ask="", one="") -%}
+<form class="inline" method="post" action="/handoffs/{{ id }}/act"{% if ask %} data-confirm="{{ ask }}" data-confirm-action="{{ label }}"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  {% if one %}<input type="hidden" name="id" value="{{ one }}">{% endif %}
+  <button{% if css %} class="{{ css }}"{% endif %} type="submit">{{ label }}</button>
+</form>
+{%- endmacro %}
+
+{#- Somebody's words, set apart, with whose they are. -#}
+{% macro words(label, text) -%}
+<blockquote class="inbox-quote">
+  <p class="small muted">{{ label }}</p>
+  <p class="work-text" dir="auto">{{ text }}</p>
+</blockquote>
+{%- endmacro %}
+
+{#- Each file with what may be done to it. -#}
+{% macro items(h) -%}
+{% if h["items"] %}
+<ul class="hand-files">
+  {% for item in h["items"] %}
+  <li><span dir="auto">{{ item.name }}</span> <span class="pill">{{ "Edit" if item.may == "edit" else "Read" }}</span></li>
+  {% endfor %}
+</ul>
+{% elif h.files %}
+<ul class="hand-files">
+  {% for file in h.files %}
+  <li><span class="hand-path" dir="ltr">{{ file.path }}</span>{% if file.change %} <span class="muted small">{{ file.change }}</span>{% endif %}</li>
+  {% endfor %}
+</ul>
+{% elif h.kind == "code" %}Only their computer can see them{% else %}None{% endif %}
+{%- endmacro %}
+
+{#- Files to choose from. Find sends the whole form, so nothing typed is lost. -#}
+{% macro choose_files(files, missing, q, may) -%}
+<fieldset class="hand-choose">
+  <legend>Files</legend>
+  <label for="hand-q">Find a file by name</label>
+  <div class="copy-row">
+    <input type="search" id="hand-q" name="q" value="{{ q }}" maxlength="200" autocomplete="off">
+    <button type="submit" name="action" value="find" formnovalidate>Find</button>
+  </div>
+  {% if missing == "off" %}
+  <p class="muted"><a href="/connect">Connect Google Drive</a> to add files.</p>
+  {% elif missing %}
+  <p class="warn small" role="alert">Google Drive did not answer. Try again.</p>
+  {% elif not files %}
+  <p class="muted">{% if q %}No file with that name. {% endif %}<a href="/files">Choose files in Google Drive</a></p>
+  {% endif %}
+  {% if files %}
+  <ul class="hand-files">
+    {% for file in files %}
+    <li>
+      <label for="file-{{ file.id }}" dir="auto">{{ file.name }}{% if file.kind %} <span class="muted small">{{ file.kind }}</span>{% endif %}</label>
+      <input type="hidden" name="name:{{ file.id }}" value="{{ file.name }}">
+      <select id="file-{{ file.id }}" name="file:{{ file.id }}">
+        {% for value, label in may %}<option value="{{ value }}"{% if file.may == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</fieldset>
+{%- endmacro %}

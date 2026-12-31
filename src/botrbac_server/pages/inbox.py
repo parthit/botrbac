@@ -17,6 +17,7 @@ from ..inbox import (
     drop_items,
     event_items,
     gather,
+    handoff_items,
     limit_items,
     mail_items,
     pairing_items,
@@ -24,6 +25,7 @@ from ..inbox import (
     request_items,
     wake_items,
 )
+from .handoffs import handoff_row
 from .kit import FormHandler, Handler, Kit
 from .settings import group_conversations
 
@@ -59,8 +61,11 @@ def inbox_pages(kit: Kit) -> InboxPages:
             groups.append(peer_items(*peer_requests.inbox(email)))
         if ctx.asks is not None:
             groups.append(ask_items(ctx.asks.views(email)))
+        mine = ctx.limits_of(email)
+        if ctx.handoffs is not None:
+            rows = [handoff_row(view, mine) for view in ctx.handoffs_of(email)]
+            groups.append(handoff_items(rows))
         if ctx.limits is not None:
-            mine = ctx.limits_of(email)
             names = {f"app:{g.id}": apps.get(f"app:{app_tag(g.id)}", g.client_name) for g in grants}
             names |= {n: n.partition(":")[2] for n in mine if n.startswith("peer:")}
             groups.append(limit_items(mine, names))

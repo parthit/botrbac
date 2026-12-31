@@ -72,6 +72,8 @@ class InboxItem:
     who: str = ""
     # A limit that ran out (limits.py): what its two buttons send.
     limit: Mapping[str, Any] | None = None
+    # A handoff whose limit ran out: its id, and what the button that goes on says.
+    handoff: Mapping[str, str] | None = None
     # What the one-click Approve asks before it allows `request`'s item.
     approve_confirm: str = ""
     unread: bool = False
@@ -293,6 +295,42 @@ def limit_items(limits: Mapping[str, Any], names: Mapping[str, str]) -> list[Inb
                 status_class="pending",
                 facts=[("Limit", text(limit)), ("Reached", when(at))],
                 limit={"subject": subject, "period": limit.period, "more": more_text(limit)},
+            )
+        )
+    return out
+
+
+def handoff_items(rows: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
+    """Handoffs, as the Handoffs page lists them (pages/handoffs.py `row`). What the other
+    side wrote is read on the handoff's own page."""
+    out: list[InboxItem] = []
+    for row in rows:
+        waits = bool(row["waits"])
+        if row["over"] and len(out) >= HISTORY:
+            continue
+        name = f"“{_clip(row['title'], 100)}”"
+        who = row["other"]
+        if row["state"] == "draft":
+            title = f"{name} for {who} is not sent yet"
+        elif row["yours"] == "sent":
+            title = f"{name} for {who}"
+        else:
+            title = f"{name} from {who}"
+        out.append(
+            InboxItem(
+                # The key the notifications name (handoffs/service.py `_tell_person`).
+                key=f"handoff:{row['id']}",
+                kind="handoff",
+                title=title,
+                kind_label="Handoff",
+                at=row["history"][-1]["at"],
+                href=f"/handoffs/{row['id']}",
+                href_label="Review" if waits else "Open",
+                waiting=waits,
+                version=row["words"],
+                status=row["words"],
+                status_class=row["css"],
+                handoff={"id": row["id"], "more": row["more"]} if row.get("more") else None,
             )
         )
     return out

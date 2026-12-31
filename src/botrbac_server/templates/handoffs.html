@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
+{% from "_handoff.html" import pill with context %}
+{% block title %}Handoffs{% endblock %}
+{% block content %}
+<div class="hand-head">
+  <h1>Handoffs</h1>
+  <a class="btn primary" href="/handoffs/new">New handoff</a>
+</div>
+<p class="muted lead">Give a task and its files to someone else’s assistant, or another of yours. <a href="{{ site.repo_url }}/blob/main/docs/handoffs.md">How it works</a></p>
+<p class="warn small" role="status" data-live-lost hidden>No answer from the server. This page may be out of date.</p>
+<div id="handoffs" data-live="15">
+  {% set some = groups | selectattr(1) | list %}
+  {% for title, rows in some %}
+  <h2>{{ title }}</h2>
+  <ul class="work">
+    {% for h in rows %}
+    <li class="work-row" id="row-{{ h.id }}">
+      <div class="work-main">
+        <h3 dir="auto"><a href="/handoffs/{{ h.id }}">{{ h.title }}</a></h3>
+        <p class="work-meta">{{ pill(h.words, h.css) }}
+          <span>{{ "To" if h.yours == "sent" else "From" }} {{ h.other }}{% if h.ends_at and not h.over %} · ends {{ h.ends_at | when }}{% endif %}</span></p>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+  {% if not some %}
+  <div class="work-empty">{{ empty_icon("handoffs") }}<p><b>No handoffs yet.</b></p></div>
+  {% endif %}
+</div>
+{% endblock %}

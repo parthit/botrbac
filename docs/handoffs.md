@@ -11,6 +11,25 @@ starts off. You can write one yourself on the Handoffs page without it.
 
 An API token and an assistant on a [file list](roles.md) never get these tools.
 
+## The Handoffs page
+
+**Handoffs** in the menu lists what waits for you, what is in progress and what is done. Your
+Inbox lists what waits as well.
+
+- **New handoff**: who it is for, what to do, which files with Read or Edit, how long, the limits, and up to
+  three backups. **Continue** shows everything that will leave. **Send** sends exactly that.
+- **While it runs**, its page shows how much of the limits is used, the time left and what the two
+  assistants said. The page looks for news every 5 seconds in a free run and every 15 seconds otherwise. **Stop** stays in
+  view as you scroll. You can move the end, and add files.
+- **When a limit is used up**, choose **Allow 20 more** (or whatever the limit was) or **Stop here**.
+- **When the work is back**, the page shows the result and what was checked: **Matches**, **Doesn’t match**
+  or **Couldn’t check**.
+- **Isolated** is what the other person's computer says about itself. We cannot check it.
+
+**Run freely** for all handoffs with one person is on its own page: **Sharing → Pairings → Run freely**. Each of
+you turns on your half. There you also choose **Send without asking me**, and one assistant that accepts by
+itself, with the most it may take.
+
 ## Between your own assistants
 
 `create_handoff` with the other assistant's name hands the work over at once. The other one gets a

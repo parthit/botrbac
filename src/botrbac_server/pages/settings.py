@@ -339,6 +339,7 @@ def settings_pages(
                 ),
                 "tasks_feature": ctx.tasks is not None,
                 "alarms_feature": ctx.clocks is not None,
+                "handoffs_feature": ctx.handoffs is not None,
                 "roles_on": ctx.agent_roles is not None,
                 "wag_on": ctx.mcp_oauth is not None and ctx.mcp_oauth.wag_on,
                 "wag_hosts": ctx.mcp_oauth.wag_keys.hosts
@@ -383,6 +384,8 @@ def settings_pages(
                         ("tasks_create", ctx.tasks is not None),
                         ("tasks_claim", ctx.tasks is not None),
                         ("alarms", ctx.clocks is not None),
+                        ("handoffs", ctx.handoffs is not None),
+                        ("handoffs_send", ctx.handoffs is not None),
                     )
                     if shown
                 ),

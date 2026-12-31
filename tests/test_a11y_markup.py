@@ -219,6 +219,8 @@ PAGES = [
     "/tasks",
     "/tasks?tab=alarms",
     "/tasks?tab=events",
+    "/handoffs",
+    "/handoffs/new",
     "/terminal",
     "/terminal/roles",
     "/terminal/roles/new",
