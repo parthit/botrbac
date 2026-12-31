@@ -16,8 +16,15 @@ Handing work to **another person**, **Run freely** and [a task list shared with 
    ```
 
 3. Open it under **Handoffs**, read what will leave, and choose **Send**.
-4. Maya picks one of her assistants and accepts. Her assistant works, and she sends you the result.
-5. The page shows which files changed. Choose **Accept result** or **Send back**.
+4. Maya picks one of her assistants and accepts.
+5. An app that takes [events](events.md) hears of it. With any other, Maya tells her assistant, in a new chat:
+
+   ```text
+   Look at the handoff I accepted in Bot RBAC, do the task and return it.
+   ```
+
+6. Her assistant works, and she sends you the result.
+7. The page shows the answer of the [check](#proof). Choose **Accept result** or **Send back**.
 
 Without an assistant, start at **Handoffs → New handoff**.
 
@@ -30,10 +37,19 @@ botrbac handoff create --to maya@example.com --note "sub() is half done"   # you
 
 botrbac handoff list                                                       # Maya, in her copy
 botrbac handoff accept ID                                                  # the same; makes a new folder
-botrbac handoff return --note "Done, tests pass"                           # Maya, in the new folder
+botrbac handoff return --changed calc.py --note "Done, tests pass"         # Maya, in the new folder
 
 botrbac handoff apply ID                                                   # you
 ```
+
+`--changed` names a file Maya says she changed, once for each file. `apply` compares that with what came back; without it the
+answer is **Couldn't check**.
+
+`accept ID -- claude` also starts Claude Code in the new folder. That needs its hook
+(`botrbac hooks install claude-code --user --allow-unguarded`). A new computer is **Look only**: you can run all of these commands
+yourself, but an agent there can only read the work until you give the computer a wider role on **Terminal → Terminals**. With nobody
+at the keyboard an agent accepts only sealed work from a computer you [allowed](security-details.md#sealed-handoffs)
+(`botrbac handoff keys allow t_…`).
 
 Each one shows everything and asks. `create` and `return` print a link: you press **Send** there, and Maya **Send result**.
 `apply` changes your folder only after your yes, and runs your tests only with `--run-tests` and another yes. All of it:
