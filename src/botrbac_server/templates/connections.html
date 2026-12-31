@@ -173,7 +173,7 @@
   </dl>
   {% endif %}
   <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %} on its file list <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View<span class="sr-only"> what {{ a.name }} can open</span></a>{% else %} · <a href="/files?tab=allowed">View<span class="sr-only"> what {{ a.name }} can open</span></a>{% endif %}</p>
-  {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature or google_calendar_feature or outlook_feature or vault_feature or keys_feature) %}
+  {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature or google_calendar_feature or outlook_feature or vault_feature or keys_feature or tasks_feature or alarms_feature) %}
   {#- One form, one Save: the level ("Can") and the extras go together. The features
       endpoint checks the role the same way /oauth/grants/role does. -#}
   <form class="role-form" method="post" action="{{ '/oauth/grants/features' if with_features else '/oauth/grants/role' }}" id="role-{{ a.id }}">
@@ -209,6 +209,10 @@
       {% if keys_feature %}<label class="check"><input type="checkbox" name="feature_keys" value="on"{% if a.features["keys"] %} checked{% endif %}> <span>Keys</span></label>{% endif %}
       {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault" value="on"{% if a.features.vault %} checked{% endif %}> <span>Vault</span></label>{% endif %}
       {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault_save" value="on"{% if a.features.vault_save %} checked{% endif %}> <span>Save to Vault{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if tasks_feature %}<label class="check"><input type="checkbox" name="feature_tasks" value="on"{% if a.features.tasks %} checked{% endif %}> <span>Shared tasks</span></label>{% endif %}
+      {% if tasks_feature %}<label class="check"><input type="checkbox" name="feature_tasks_create" value="on"{% if a.features.tasks and a.features.tasks_create %} checked{% endif %}> <span>Add tasks</span></label>{% endif %}
+      {% if tasks_feature %}<label class="check"><input type="checkbox" name="feature_tasks_claim" value="on"{% if a.features.tasks and a.features.tasks_claim %} checked{% endif %}> <span>Work on tasks without asking you at each step</span></label>{% endif %}
+      {% if alarms_feature %}<label class="check"><input type="checkbox" name="feature_alarms" value="on"{% if a.features.alarms %} checked{% endif %}> <span>Alarms and watches</span></label>{% endif %}
     </fieldset>
     {% endif %}
     <div class="actions"><button class="soft" type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>
@@ -288,6 +292,17 @@
 {% else %}
 <p class="muted" id="no-assistants">No assistants connected yet.</p>
 {% endfor %}
+{% if lease_minutes %}
+<div class="card" id="lease">
+  <h3>Shared tasks</h3>
+  <form class="feature-form" method="post" action="/tasks/lease">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Minutes an assistant holds a task before another may take it
+      <input type="number" name="minutes" value="{{ lease_minutes }}" min="{{ lease_least }}" max="{{ lease_most }}" required></label>
+    <button type="submit">Save<span class="sr-only"> how long a task is held</span></button>
+  </form>
+</div>
+{% endif %}
 {% if assistants %}
 <div class="card" id="disconnect-all">
   <h3>Disconnect everything</h3>

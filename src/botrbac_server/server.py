@@ -18,6 +18,7 @@ import os
 import re
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
+from time import time
 from typing import Any
 
 import anyio.to_thread
@@ -60,6 +61,7 @@ from .auth import (
 )
 from .bodylimit import DEFAULT_LIMIT, SMALL_LIMIT, BodyLimitMiddleware
 from .bridge import Mailbox
+from .clocks import Clocks
 from .config import Settings, setting_name
 from .dashboard import build_dashboard
 from .dashboard_context import DashboardContext
@@ -96,6 +98,9 @@ from .limits import Limits, Subject
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
 from .metrics import Metrics, prometheus_route, usable_metrics_token
+from .monitors import FILE as FILE_CHANGED
+from .monitors import MAIL as MAIL_ARRIVED
+from .monitors import Monitors, Source
 from .notify import MailSettings, RequestNotifier, send_smtp
 from .notify import Sender as MailSender
 from .notion.client import HttpNotionApi, NotionApi, NotionOAuth
@@ -130,7 +135,7 @@ from .public_site import legal_routes
 from .ratelimit import AuthFailureLimitApp, RateLimitApp
 from .rendering import render_plain
 from .request_memo import RequestMemoMiddleware
-from .scope import FileRef, ScopeGuard
+from .scope import NOT_IN_SCOPE, FileRef, ScopeGuard
 from .security_headers import SecurityHeadersMiddleware, TimingMiddleware
 from .server_card import server_card_routes
 from .service import DriveService
@@ -162,6 +167,7 @@ from .store import (
     build_store,
     signing_key,
 )
+from .tasks import Tasks
 from .terminal import TerminalFeature
 from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
 from .tool_families import FAMILIES, FOLDED, as_called, asked_as, left_out, merged, route
@@ -180,6 +186,8 @@ from .tools import notion as notion_tools
 from .tools import onedrive as onedrive_tools
 from .tools import outlook as outlook_tools
 from .tools import shared as shared_tools
+from .tools import tasks as task_tools
+from .tools import time as time_tools
 from .tools import twitter as twitter_tools
 from .tools import uploads as upload_tools
 from .tools import vault as vault_tools
@@ -699,6 +707,9 @@ def create_mcp(
     base_url: str = "",
     google_calendar: CalendarService | None = None,
     extensions: Sequence[Extension] = (),
+    tasks: Tasks | None = None,
+    clocks: Clocks | None = None,
+    monitors: Monitors | None = None,
 ) -> ScopedMCP:
     """The server with its tools. A tool that comes with an extension passes the same role
     check at registration (`ScopedMCP.add_tool`). A request method of its own does not: its
@@ -774,6 +785,10 @@ def create_mcp(
     outlook_tools.register(mcp, outlook, outlook_calendar)
     keys_tools.register(mcp, keys)
     vault_tools.register(mcp, item_vault)
+    if tasks is not None:
+        task_tools.register(mcp, guarded, tasks)
+    if clocks is not None and monitors is not None:
+        time_tools.register(mcp, guarded, clocks, monitors)
 
     return mcp
 
@@ -1802,6 +1817,34 @@ def build_app(
     )
     if asks is not None:
         mailbox.on_link_ended = asks.forget
+
+    def access_to_named_file(
+        file_id: str, tool: str, token_name: str | None
+    ) -> dict[str, Any] | None:
+        """For claim_task: None when the caller can open the file, or the refusal it would
+        get for opening it, with the same access request. A task gives no access."""
+        if not may_call_now(current_principal.get(), "read_file"):
+            return {"error": "forbidden", "message": "You cannot open Drive files now."}
+        if guard.is_in_scope(file_id):
+            return None
+        if access is None:
+            return {"error": "forbidden", "message": NOT_IN_SCOPE}
+        return access.handle_denial(file_id, tool, token_name)
+
+    tasks = Tasks(actor_kv, clock=time, encryption_key=enc_key, check_file=access_to_named_file)
+    mailbox.lease_minutes = tasks.lease_minutes
+    clocks = Clocks(actor_kv, clock=time, encryption_key=enc_key)
+    # What can be watched, each through its own service's check (monitors.py).
+    sources = {"drive": Source(FILE_CHANGED, "get_metadata", service.revision)}
+    if onedrive is not None:
+        sources["onedrive"] = Source(FILE_CHANGED, "onedrive_read_file", onedrive.revision)
+    if notion is not None:
+        sources["notion"] = Source(FILE_CHANGED, "notion_read_page", notion.revision)
+    if gmail is not None:
+        sources["gmail"] = Source(MAIL_ARRIVED, "gmail_search", gmail.newest)
+    if outlook is not None:
+        sources["outlook"] = Source(MAIL_ARRIVED, "outlook_search", outlook.newest)
+    monitors = Monitors(actor_kv, clock=time, encryption_key=enc_key, sources=sources)
     mcp = create_mcp(
         service,
         access,
@@ -1826,6 +1869,9 @@ def build_app(
         ),
         asks=asks,
         base_url=settings.app_base_url or "",
+        tasks=tasks,
+        clocks=clocks,
+        monitors=monitors,
     )
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
@@ -1870,8 +1916,24 @@ def build_app(
     if mcp_oauth is not None:
         if item_vault is not None:
             item_vault.standing = mcp_oauth.may_read_vault
-        # Disconnecting an app (or its grant being dropped) ends its own-assistant pairings.
-        mcp_oauth.on_revoke = mailbox.end_assistant_links
+        monitors.principal_now = mcp_oauth.principal_now
+
+        def assistant_gone(email: str, grant_id: str) -> None:
+            """Disconnecting an app (or its grant being dropped) ends its own-assistant
+            pairings, puts its tasks back on the list, and ends its alarms and watches."""
+            ends = (
+                mailbox.end_assistant_links,
+                tasks.forget_assistant,
+                clocks.forget_assistant,
+                monitors.forget_assistant,
+            )
+            for end in ends:
+                try:
+                    end(email, grant_id)
+                except Exception:  # noqa: BLE001 - the others still have to end
+                    logger.exception("clean-up after an ended connection failed")
+
+        mcp_oauth.on_revoke = assistant_gone
         # Whether "work without asking" covers a message depends on what each side may do.
         mailbox.access_of = mailbox_tools.access_lookup(mcp_oauth.connection, agent_roles)
     # A download link checks its reader's attachment rights again when it is opened. With
@@ -1916,6 +1978,9 @@ def build_app(
         drive_router=routed,
         mailbox=mailbox,
         teamwork=teamwork,
+        tasks=tasks,
+        clocks=clocks,
+        monitors=monitors,
         agent_roles=agent_roles,
         ext_allowlist=ext_allowlist,
         on_ext_change=invalidate_ext_guards,

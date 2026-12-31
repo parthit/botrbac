@@ -32,6 +32,8 @@ Open the page for your task; each can be followed on its own.
 | [limits.md](limits.md) | Limits: letting an assistant or a person use only so much |
 | [sharing.md](sharing.md) | Pairing with people, sharing and sending files |
 | [mailbox.md](mailbox.md) | Your own assistants writing to each other: messages, tasks, plans |
+| [tasks.md](tasks.md) | A task list your assistants share, where work goes on when one of them stops |
+| [alarms.md](alarms.md) | Alarms and watches: telling an assistant at a time, or when a file or mailbox changes |
 | [tools.md](tools.md) | Every MCP tool and the level that may use it |
 | [notion.md](notion.md), [onedrive.md](onedrive.md), [gmail.md](gmail.md), [google-calendar.md](google-calendar.md), [outlook.md](outlook.md), [twitter.md](twitter.md) | The optional connections |
 | [keys.md](keys.md) | Keys: letting an assistant call an API with a key it never holds |

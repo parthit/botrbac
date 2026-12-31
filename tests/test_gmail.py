@@ -988,9 +988,8 @@ def test_consent_offers_gmail_unticked(c) -> None:
 
     client_id = register(c, GROK).json()["client_id"]
     page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
-    assert (
-        'name="features_shown" value="mailbox,shared,gmail,gmail_drafts,vault,vault_save"' in page
-    )
+    shown = 'name="features_shown" value="mailbox,shared,gmail,gmail_drafts,vault,vault_save,'
+    assert shown + 'tasks,tasks_create,tasks_claim,alarms"' in page
     assert 'name="feature_gmail_drafts" value="on">' in page
     assert 'name="feature_gmail" value="on">' in page
 

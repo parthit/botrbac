@@ -689,6 +689,14 @@ class DriveService:
     def get_metadata(self, file_id: str) -> dict[str, Any]:
         return self._public(self._get_readable(file_id))
 
+    def revision(self, file_id: str) -> str:
+        """What changes when this file does, for a watch (monitors.py): checked as a read is,
+        and nothing of the file is fetched."""
+        meta = self._get_in_scope(file_id)
+        if meta.get("mimeType") == FOLDER_MIME:
+            raise InvalidInputError("Watch a file, not a folder.")
+        return str(meta.get("modifiedTime") or "")
+
     def read_file(
         self,
         file_id: str,

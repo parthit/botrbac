@@ -24,6 +24,7 @@ from ..audit import app_tag, audit_owner
 from ..auth import current_actor
 from ..bridge import MailboxError
 from ..bridge.attachments import GROUP_LABELS
+from ..leases import LEASE_LEAST, LEASE_MOST
 from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE
 from ..policy import TEAMWORK_TICKED, chosen_features, switches_off
 from ..wag import WagError
@@ -112,6 +113,7 @@ class SettingsPages:
     oauth_grant_role: FormHandler
     oauth_grant_features: FormHandler
     notifications_save: FormHandler
+    lease_save: FormHandler
     role_save: FormHandler
     role_delete: FormHandler
     oauth_grant_rename: FormHandler
@@ -328,10 +330,23 @@ def settings_pages(
                             ("outlook_calendar", ctx.outlook_calendar is not None),
                             ("keys", ctx.keys is not None),
                             ("vault", ctx.item_vault is not None),
+                            ("tasks", ctx.tasks is not None),
+                            ("alarms", ctx.clocks is not None),
                         )
                         if shown
                     ),
                 ),
+                "tasks_feature": ctx.tasks is not None,
+                "alarms_feature": ctx.clocks is not None,
+                "lease_minutes": (
+                    ctx.tasks.lease_minutes(email)
+                    if ctx.tasks is not None
+                    and not on_settings
+                    and any(a["features"].get("tasks") for a in assistants["assistants"])
+                    else None
+                ),
+                "lease_least": LEASE_LEAST,
+                "lease_most": LEASE_MOST,
                 "roles_on": ctx.agent_roles is not None,
                 "wag_on": ctx.mcp_oauth is not None and ctx.mcp_oauth.wag_on,
                 "wag_hosts": ctx.mcp_oauth.wag_keys.hosts
@@ -372,6 +387,10 @@ def settings_pages(
                         ("attachments_send", ctx.mailbox is not None),
                         ("attachments_read", ctx.mailbox is not None),
                         ("teamwork", ctx.mailbox is not None),
+                        ("tasks", ctx.tasks is not None),
+                        ("tasks_create", ctx.tasks is not None),
+                        ("tasks_claim", ctx.tasks is not None),
+                        ("alarms", ctx.clocks is not None),
                     )
                     if shown
                 ),
@@ -982,6 +1001,21 @@ def settings_pages(
         )
         return action_done(request, "ok", message, back)
 
+    async def lease_save(request: Request, form: dict[str, str]) -> Response:
+        """The person chooses how long an assistant keeps a task it does not renew."""
+        back = "/connections#lease"
+        if ctx.tasks is None:
+            return action_done(request, "error", "Tasks are not set up on this server.", back)
+        email = str(request.session.get("owner") or "")
+        typed = (form.get("minutes") or "").strip()
+        minutes = int(typed) if typed.isascii() and typed.isdigit() and len(typed) < 6 else 0
+        try:
+            await blocking(ctx.tasks.set_lease_minutes, email, minutes)
+        except MailboxError as exc:
+            return action_done(request, "error", exc.message, back)
+        audit_owner("task_lease", minutes=str(minutes))
+        return action_done(request, "ok", f"Saved. A task is held for {minutes} minutes.", back)
+
     async def role_save(request: Request, form: dict[str, str]) -> Response:
         """The owner creates a named role, or replaces the one with the same name."""
         back = "/connections#roles"
@@ -1245,6 +1279,7 @@ def settings_pages(
         oauth_grant_role=oauth_grant_role,
         oauth_grant_features=oauth_grant_features,
         notifications_save=notifications_save,
+        lease_save=lease_save,
         role_save=role_save,
         role_delete=role_delete,
         oauth_grant_rename=oauth_grant_rename,

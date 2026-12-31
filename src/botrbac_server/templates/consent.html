@@ -68,7 +68,7 @@
         <span><b>Full</b>
           <span class="muted">Also move files inside allowed folders to Drive trash (recoverable for 30 days).</span></span></label>
     </fieldset>
-    {% if mailbox_on or shared_on or x_on or gmail_on or google_calendar_on or outlook_on or vault_on or keys_on %}
+    {% if mailbox_on or shared_on or x_on or gmail_on or google_calendar_on or outlook_on or vault_on or keys_on or tasks_on or alarms_on %}
     <fieldset class="features" id="consent-features">
       <legend>May it also use anything else?</legend>
       <input type="hidden" name="features_shown" value="{{ features_shown }}">
@@ -134,6 +134,22 @@
       <label class="role"><input type="checkbox" name="feature_vault_save" value="on">
         <span><b>Save to Vault</b>
           <span class="muted">Add items and read back what it saved. Needs Read and edit.</span></span></label>
+      {% endif %}
+      {% if tasks_on %}
+      <label class="role"><input type="checkbox" name="feature_tasks" value="on">
+        <span><b>Shared tasks</b>
+          <span class="muted">See the task list your assistants share.</span></span></label>
+      <label class="role"><input type="checkbox" name="feature_tasks_create" value="on">
+        <span><b>Add tasks</b>
+          <span class="muted">Put work on that list. Needs Shared tasks.</span></span></label>
+      <label class="role"><input type="checkbox" name="feature_tasks_claim" value="on">
+        <span><b>Work on tasks without asking</b>
+          <span class="muted">Take tasks and work on them without asking you at each step. Needs Shared tasks.</span></span></label>
+      {% endif %}
+      {% if alarms_on %}
+      <label class="role"><input type="checkbox" name="feature_alarms" value="on">
+        <span><b>Alarms and watches</b>
+          <span class="muted">Be told at a time, or when an item it may read changes.</span></span></label>
       {% endif %}
     </fieldset>
     {% endif %}

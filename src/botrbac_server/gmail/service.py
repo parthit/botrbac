@@ -476,6 +476,35 @@ class GmailService:
             ),
         }
 
+    def newest(self, label: str) -> str:
+        """When the newest message under one allowed label came, and its id, for a watch
+        (monitors.py), or "" when there is none. Its labels are checked as for a read, and
+        nothing else of it is kept."""
+        text = label.strip()
+        wanted = valid_id(text[6:] if text.startswith("label:") else text)
+        allowed = self._start(text)
+        if wanted is None or wanted not in allowed:
+            raise self._not_allowed(text)
+        only = {wanted: allowed[wanted]}
+
+        def look(api: GmailApi) -> str:
+            try:
+                rows = api.list_messages("", wanted, 1).get("messages")
+            except GmailNotFoundError:
+                raise self._not_allowed(text) from None  # the label was deleted
+            first = rows[0] if isinstance(rows, list) and rows else None
+            if not isinstance(first, dict) or not first.get("id"):
+                return ""
+            try:
+                message = api.message(str(first["id"]), metadata_only=True)
+            except GmailNotFoundError:
+                return ""  # deleted since it was listed
+            if not self._readable(message, only):
+                return ""
+            return f"{message.get('internalDate') or ''} {message.get('id') or ''}"
+
+        return self._run(look)
+
     def search(
         self, query: str = "", max_results: int = 10, label: str | None = None
     ) -> dict[str, Any]:

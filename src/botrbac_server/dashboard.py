@@ -758,6 +758,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             csrf_protected(prefs.notifications_save),
             methods=["POST"],
         ),
+        Route("/tasks/lease", csrf_protected(prefs.lease_save), methods=["POST"]),
         Route("/roles/save", csrf_protected(prefs.role_save), methods=["POST"]),
         Route("/roles/delete", csrf_protected(prefs.role_delete), methods=["POST"]),
         Route("/oauth/grants/rename", csrf_protected(prefs.oauth_grant_rename), methods=["POST"]),

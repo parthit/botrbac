@@ -145,14 +145,14 @@ working, blocked --release, or the lease ends--> open
 any unfinished --cancel--> cancelled                     (the creator, or the person)
 ```
 
-`done`, `failed` and `cancelled` are final. A task whose need failed or was cancelled stays `waiting` and says why.
+`done`, `failed` and `cancelled` are final. A task whose need failed or was cancelled stays `waiting` and says why; a new one may not need such a task.
 
 **Record:** `{id, title, detail, needs[], files[], state, by, holder, claim, lease_until, notes[≤20], result, outcome, created_at, updated_at}`.
 `files` holds Drive ids. Title 120 characters, detail and result 2 000 each, a note 500, 200 open tasks a person.
 
 **Lease.** 30 minutes, 5 to 1440 by the person's choice. `claim` is a random id, new at each claim, returned to the holder. Renew, update,
 block, release and finish need the caller to be the holder **and** to send the current `claim`; otherwise `lease_lost`, and nothing
-is written. An ended lease is worked out when the record is read, so it needs no worker. Whoever claims next gets the last note.
+is written. An ended lease is worked out when the record is read, so it needs no worker, and is `lease_lost` even when nobody has claimed the task since. Whoever claims next gets the last note.
 
 **Files.** Naming a file gives nothing. `claim_task` checks each named file against the caller's own reach and files one ordinary access
 request for each it lacks (the existing 24-hour rule for refused ones holds).
@@ -178,7 +178,9 @@ Tools: `set_alarm`, `list_alarms`, `delete_alarm`.
 **Monitor:** `{id, grant, service, item, seen, next_check, paused}`. `service` is `drive`, `onedrive`, `notion` (`file.changed`), `gmail` or `outlook` (`message.arrived`).
 Every check asks that service's own allowlist check first, as that assistant (its level, switches and file list). Not allowed any more: the
 monitor is stopped and says so. Nothing is fetched but a revision marker or the newest message id. Checked at most every 5 minutes.
-20 a person. Tools: `watch_item`, `list_watches`, `stop_watch`.
+20 a person. A stopped watch does not start again; the assistant sets a new one. Tools: `watch_item`, `list_watches`, `stop_watch`.
+
+Alarms and watches need the switch `alarms`, off for every assistant until ticked. Tasks and alarms are each a part for Hours.
 
 **The tick.** `events.due` holds the parts that can have something due (`Due` in `events/__init__.py`) and finds what is due for one person: clocks, monitors, ending leases, handoff ends and backups, webhook retries,
 late wake-ups. Each thing it does is claimed first (`events:once`, or a compare-and-swap on `next`), so running twice does it once.

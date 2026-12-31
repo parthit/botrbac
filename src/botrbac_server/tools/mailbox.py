@@ -291,6 +291,12 @@ _COMPARED_PARTS = frozenset(FEATURE_TOOLS) - {
     "attachments_read",
     "teamwork",
     TEAMWORK_TICKED,
+    # The task list has switches and rules of its own: being on it lets nobody have more
+    # done for them than those say, so it does not count here. An alarm reaches only its owner.
+    "tasks",
+    "tasks_create",
+    "tasks_claim",
+    "alarms",
 }
 
 

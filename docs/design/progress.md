@@ -8,7 +8,7 @@ Research: scratchpad `research-events-sdk.md`. ChatGPT's docs host is blocked he
 - [x] Design doc
 - [x] Store: `incr(by)`, signed key kinds (7fbfd67c)
 - [x] Step 1: SDK 2, merged (one known failure until the parts exist: test_every_name_in_code_type_is_in_the_code)
-- [ ] Step 2 started: wt/events, wt/tasks, wt/gateway, wt/limits, wt/crypto (branches wip/<same>, demo ports 8101..8105). Merged: gateway, limits. Test Postgres now lives in /var/lib/postgresql/wt-test (port 5490), start as user postgres
+- [ ] Step 2 started: wt/events, wt/tasks, wt/gateway, wt/limits, wt/crypto (branches wip/<same>, demo ports 8101..8105). Merged: gateway, limits, tasks (Events must wire emit/on_waiting + bridge.plans.StepLeases; task.available needs tasks_claim). Test Postgres now lives in /var/lib/postgresql/wt-test (port 5490), start as user postgres
 - [ ] Step 3: handoff server, handoff CLI, proof, interface, site+docs
 - [ ] Step 4: red teams (access, injection, races+crypto), new user, truth check
 - [ ] 14 runs, scripts/check, browser, sandbox, PR
