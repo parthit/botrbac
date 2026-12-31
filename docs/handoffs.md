@@ -84,7 +84,7 @@ Inbox lists what waits as well.
 - **When a limit is used up**, choose **Allow 20 more** (or whatever the limit was) or **Stop here**.
 - **When the work is back**, the page shows the result and what was checked: **Matches**, **Doesn’t match**
   or **Couldn’t check**.
-- **Isolated** is said only of a run that `botrbac` started in its sandbox. The agent in there cannot reach that person's
+- **Isolated** is said only of a run that `botrbac` starts in its sandbox. The agent in there cannot reach that person's
   other connections, files, shell or logins. It still reaches its own model's service, and the other side through messages, so
   text can leave those two ways. It is that person's computer that says it. We cannot check it.
 
@@ -167,7 +167,7 @@ of you sets up your own half and turns it on, and it starts only when both have:
 From then on an assistant on either side can add a task with `add_task` and `with_person`, and one of the
 chosen assistants on either side claims it. While it holds the task it can open the files the task names,
 with `read_handoff_file` and `edit_handoff_file`, and only if they are in one of the two folders at that
-moment. When the task is finished, put back or cancelled, or its time runs out, they are closed.
+moment, or their own person added them for this one task, for reading. When the task is finished, put back or cancelled, or its time runs out, they are closed.
 
 - Only your own side hands over your files. A file in your folder opens for a task when one of your
   assistants named it, in that task or in an earlier one on this list. An id written in a title, note or result

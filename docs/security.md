@@ -116,7 +116,7 @@ allowed list, so Bot RBAC's list is the only limit there.
 | Outlook (experimental) | `Mail.Read`, `User.Read`, `offline_access`; `Mail.ReadWrite` instead only if you allow drafts: Microsoft has no per-folder permission | Whole mailbox ([outlook.md](outlook.md)). Nothing sends mail, and Bot RBAC never asks for `Mail.Send` |
 | Outlook Calendar (experimental) | `Calendars.Read`, `User.Read`, `offline_access`; `Calendars.ReadWrite` instead only if you allow adding events | Every calendar ([outlook.md](outlook.md#calendar)). Nothing changes or deletes events, or invites anyone |
 | Keys (experimental, off unless the server turns it on) | none: you paste an API key and the base URL it is for | Whatever that key can do at that API ([keys.md](keys.md)). Bot RBAC's limits are the only check on assistants, and nothing limits the server |
-| X (experimental) | `tweet.read`, `users.read`, `list.read`, `follows.read`, `offline.access`; posting scopes only if the server enables posting | Whole account ([twitter.md](twitter.md)) |
+| X (experimental) | `tweet.read`, `users.read`, `list.read`, `follows.read`, `offline.access`; posting scopes only if the server enables posting | All posts, accounts and lists your account can see, no direct messages ([twitter.md](twitter.md)) |
 
 **What the server stores.** In its database (Upstash Redis or Postgres, chosen by whoever runs it):
 
@@ -139,8 +139,9 @@ allowed list, so Bot RBAC's list is the only limit there.
   encrypted. Shared notes last at most 30 days, and plans
   30 days after their last change.
 - If your assistants share tasks: the title, details, notes and result, **encrypted**, and who added, holds or finished
-  each, not encrypted. Kept for 30 days after a task ended ([tasks.md](tasks.md)).
-- Handoffs: the title, brief, file names, messages, questions and result, **encrypted**, and who it is from and to. Code that
+  each, not encrypted. Finished or not, a task goes once nobody changed it for 30 days, unless an unfinished task
+  still needs it ([tasks.md](tasks.md)).
+- Handoffs (Experimental between people): the title, brief, file names, messages, questions and result, **encrypted**, and who it is from and to. Code that
   is handed over is **encrypted** too; sealed code is closed to the server. Gone 60 days after the last change
   ([handoffs.md](handoffs.md)).
 - A task list shared with another person (Experimental): the tasks, notes, results, both people's folder and limits, and what each
@@ -150,7 +151,8 @@ allowed list, so Bot RBAC's list is the only limit there.
   encrypted ([alarms.md](alarms.md)).
 - Events an assistant may wait for: which kind, an id and the time, for 7 days, never a name or text. If an app has them
   sent to a web address, that address and an **encrypted** secret ([events.md](events.md)).
-- If you set limits: how much was used of each, for up to 40 days ([limits.md](limits.md)).
+- If you set limits: how much was used of each, until 30 days after the limit ends. A limit without an end keeps its count until
+  you change or remove it; then the count goes within a day ([limits.md](limits.md)).
 - If you use Keys: the API keys you save, **encrypted** the same way as Vault items, and the endpoints and notes
   your assistants save about them ([keys.md](keys.md)).
 - If you turn on push notifications: the address and keys your browser gives for them.

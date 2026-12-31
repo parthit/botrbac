@@ -209,8 +209,9 @@
         until it is cleared. The key is encrypted, the address is not. It is sent message ids and the time, never the text.</li>
     <li><b>Events.</b> What happened that an assistant may hear of, such as an approval: which kind, an id and the time,
         for 7 days. If an assistant asks for events at a web address, that address and an encrypted
-        secret, for up to a day after it last asked, and the hosts you allowed or denied until you disconnect it. The address is sent the same three things
-        and nothing else.</li>
+        secret, for up to a day after it last asked, and the hosts you allowed or denied until you disconnect it. The address is sent the same three things, a
+        subscription id, an encrypted marker of the place in the list, a one-time check before the first event, and a notice when
+        events were missed. Never a name or text.</li>
     <li>Mailbox text between two of your own assistants, kept for 14 days. The text is
         encrypted with the same key as the refresh token; the subject, the assistants’ names and the ids
         of files it names are not. Another person’s assistant can’t
@@ -219,16 +220,17 @@
         the assistant sets another time, at most 30; a plan for 30 days after its last
         change. Encrypted the same way, except a note’s name.</li>
     <li>Tasks your assistants share: the title, text, notes and result, encrypted the same way, and
-        who added, holds or finished each. Deleted 30 days after a task was finished or cancelled, and
-        otherwise when you delete your account.</li>
-    <li><b>Handoffs.</b> Work handed to another assistant or person: the title, brief, file names and
+        who added, holds or finished each. Finished or not, a task is deleted when nobody has changed it
+        for 30 days, unless an unfinished task still needs it, and when you delete your account.</li>
+    <li><b>Handoffs</b> (Experimental between people). Work handed to another assistant or person: the title, brief, file names and
         ids, messages, questions and result, encrypted the same way, and who it is from and to, by
         address. The other person sees what you or your assistant send them. An invite link is kept as a
         hash, for up to 7 days. A handoff goes 60 days after its last change; new files that came with
         it go when it is over. Code handed over from a computer is kept the same way. If it is
         labelled <b>Sealed: only their computer can open it</b>, we can’t read the title, text, code
-        or file names, only who, when, how big, the limits, the kind of each message and whether it matched.</li>
-    <li><b>A task list you share with another person.</b> The folder, assistants and limits each of you chose, and
+        or file names. We see both people, both computers and their public keys, when each thing happened, how many parts and how
+        large, the limits, the end, how far it is, a check code, whether the agent runs in the sandbox, the kind, time and size of each message, and whether it matched.</li>
+    <li><b>A task list you share with another person</b> (Experimental). The folder, assistants and limits each of you chose, and
         the tasks with their text, notes and result, encrypted the same way, and which files each task opened. Both of
         you see the tasks. Deleted when you end the pairing, when a new list starts, or 30 days after it ended. What you chose stays until you end the pairing.</li>
     <li>Alarms and watches an assistant set: its note, encrypted the same way, the time or the id

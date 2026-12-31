@@ -68,8 +68,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
   folders you allow and events only in the calendars you allow. If you let them, they save drafts you send yourself, and add
   events without guests. Nothing sends, changes or deletes. Both need a Microsoft app registration of their own,
   `OUTLOOK_OAUTH_CLIENT_ID` and `OUTLOOK_OAUTH_CLIENT_SECRET` ([docs/outlook.md](docs/outlook.md)).
-- **Events.** An app that speaks MCP Events, such as Claude Code, can wait for your approval, a message or its turn in a
-  plan, and carry on by itself. An event is an id and a time, never a name or text. An app may have events sent to a web
+- **Events.** An app that speaks MCP Events can wait for your approval, a message or its turn in a
+  plan, and carry on by itself. Claude Code has it as a beta that we
+  have not tested signed in. An event is an id and a time, never a name or text. An app may have events sent to a web
   address; one this server does not know waits in your Inbox first. If you run your own copy: a once-a-minute call to
   `/internal/tick` with `CRON_SECRET` keeps retries on time (`botrbac serve` does it by itself), and `EVENTS_ENABLED=0`
   turns events off ([docs/events.md](docs/events.md)).

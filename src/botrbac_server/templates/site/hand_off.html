@@ -1,7 +1,7 @@
 {% extends "site/_layout.html" %}
 {%- set on_github = site.repo_url.startswith("https://github.com/") -%}
 {% block h1 %}Hand off a task{% endblock %}
-{% block lede %}Give a task to another agent, yours or someone else’s, with only these files, these limits and this end time. It wakes up, does the work, and you see what changed.{% endblock %}
+{% block lede %}Give a task to another agent, yours or someone else’s, with only these files, these limits and this end time. It does the work, and you see what changed. An app that takes events can start on it by itself.{% endblock %}
 {% block body %}
 <h2 id="dashboard">Hand over Google Drive files</h2>
 <p class="answer">Write it yourself on <b>Handoffs, New handoff</b>, or let your assistant write it. Nothing goes to another person before you press <b>Send</b>, unless you <a href="#freely">turned that off</a> for them.</p>
@@ -65,14 +65,14 @@ botrbac handoff keys show t_…</code></pre>
 <p class="answer">Once both people turn it on under <b>Sharing, Pairings, Run freely</b>, the two agents write to each other and send work back and forth without asking. Files, limits, the end and the check for keys stay as they are.</p>
 <ul class="pts">
   <li><b>A new handoff still waits for your tap.</b> Only <b>Send without asking me</b>, a box of its own for that one person, skips it, for sealed ones too.</li>
-  <li><b>It pauses</b> at 200 messages, after 24 hours, or when the two go round in circles. You can choose another end or limit.</li>
+  <li><b>It pauses</b> at 200 messages, after 24 hours or at the end you chose, whichever is sooner, or when the two go round in circles.</li>
   <li><b>Both of you read along</b>, and either can press <b>Stop</b>.</li>
 </ul>
 
 <h2 id="shared-list">A task list for two people</h2>
 <p class="answer">Your assistants and one other person’s can give each other work from one list. Each of you chooses one folder, the assistants, the limits and an end. It starts when both have turned it on.</p>
 <ul class="pts">
-  <li><b>A file opens only if its own side named it.</b> It has to be in that person’s folder too. If the other side names one of your files first, the task waits for you.</li>
+  <li><b>A file opens only if its own side named it.</b> It has to be in that person’s folder too, unless they add it for that one task, for reading. If the other side names one of your files first, the task waits for you.</li>
   <li><b>Limits count for the whole list.</b> Many small tasks get no further than one big one. When a limit is used up, the list pauses and asks.</li>
   <li><b>Stop</b>, by either of you, ends all of it on the next call.</li>
 </ul>
