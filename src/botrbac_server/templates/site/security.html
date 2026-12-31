@@ -27,7 +27,7 @@
 <h2 id="checked">What is checked on each call</h2>
 <p class="answer">Bot RBAC fetches the requested item fresh from the service and walks up its parent folders until it reaches an allowed item; otherwise the call is refused. Searches only look inside allowed folders, and each result is checked again. An access level or item that cannot be read refuses the call rather than allowing it.</p>
 <ul class="pts">
-  <li><b>No risky tools.</b> There is no tool to move, share, change permissions or permanently delete. Trash needs Full access and can be undone for 30 days.</li>
+  <li><b>No risky tools.</b> There is no tool to move or share a file, change who may open it, or delete it for good. Trash needs Full access and can be undone for 30 days.</li>
   <li><b>No widening by structure.</b> Shortcuts are never followed, parents can never be changed, and a file with several parents is in scope only through a parent chain that reaches an allowed item.</li>
   <li><b>No probing.</b> An unknown id gets the same approval link as an unpicked file, carrying no name or content.</li>
   <li><b>Strict web pages.</b> Pages are served with a strict Content-Security-Policy and cannot be framed; dashboard cookies do not work on the MCP address and assistant tokens do not work on the dashboard.</li>
