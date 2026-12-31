@@ -58,6 +58,7 @@ them. An assistant should get the items its person allowed, at the level they ch
 | --- | --- |
 | An assistant that misbehaves or was steered by a document | The two checks above. No tool moves or shares a file or deletes it for good. A refusal becomes a request the person decides ([prompt injection](security-details.md#prompt-injection)) |
 | Another user of the same server | Each person's records sit under their own key prefix, and records that decide access are signed, so one cannot be copied to another person ([signed records](security-details.md#signed-records), [architecture](architecture.md#data-model)). Paired people see only a separate Sharing list ([requests between people](security-details.md#requests-between-people)), and a question or answer goes only when a person sends it ([Ask](security-details.md#ask)) |
+| Someone you handed a task to | Their one assistant opens only the named files, looked up again on each call, until the work is back, the time is up or either of you stops it ([handoffs](handoffs.md#what-ends-it)). Code that comes back is read as if an enemy wrote it, and changes your folder only after your yes ([handoffs of code](security-details.md#handoffs-of-code)) |
 | An attacker on the network or another website | HTTPS with HSTS, a strict Content-Security-Policy, CSRF tokens on every form, exact OAuth redirect matching with PKCE ([security headers](security-details.md#security-headers), [OAuth for assistants](security-details.md#oauth-for-assistants)) |
 | Someone holding a leaked assistant token | The token carries one app's access level and that person's list and is stored only as a hash. An OAuth token expires and is ended by Disconnect ([tokens](security-details.md#tokens)). A leaked Drive token opens only picked files ([stored secrets](security-details.md#stored-secrets)) |
 | Someone who can write to the store but has no `ENCRYPTION_KEY` | A record that fails its signature reads as missing, and missing never means allowed ([signed records](security-details.md#signed-records)) |
@@ -67,7 +68,8 @@ them. An assistant should get the items its person allowed, at the level they ch
 - **Whoever operates the server.** They hold `ENCRYPTION_KEY` and can read every item a person
   connected: for Drive, the picked files and no more ([stored secrets](security-details.md#stored-secrets)). They can
   read what is stored encrypted too, such as messages, tasks and Vault values: encryption protects a stolen database, not
-  against the server that has the key. On botrbac.com that is the maintainer. Run your own copy to be the operator.
+  against the server that has the key. The one exception is a handoff labelled
+  **Sealed: only their computer can open it** ([sealed handoffs](security-details.md#sealed-handoffs)). On botrbac.com that is the maintainer. Run your own copy to be the operator.
 - **Prompt injection inside allowed files.** A document on the list can still tell an assistant
   what to do with the other allowed files, or have it [pass one](mailbox.md#passing-a-file) to another of that
   person's assistants, which may be on a narrower file list. Read only access limits the damage; nothing removes it
@@ -83,6 +85,14 @@ them. An assistant should get the items its person allowed, at the level they ch
 - **Secret files on your computer, under a tool role.** A role says which tools run, not which files they open, so an agent
   that may read can open `.env`. Only the experimental sandbox hides such files by itself
   ([where it applies](terminal.md#secret-files)).
+- **What another person's agent does with what it read.** A [handoff](handoffs.md) (Experimental) opens the named files to one
+  assistant until it ends. What was read cannot be taken back, and that assistant may have other things connected, like
+  email. **Isolated** keeps that
+  person's other connections, files, shell and logins out of the run. Text can still leave through the agent's own model service
+  and through messages. It is the word of the other person's computer, not something we checked.
+  With **Run freely**, [each person chooses](handoffs.md#run-freely) whether only an isolated run of their own goes on without them.
+- **A key hidden on purpose.** What goes to another person is checked for known kinds of keys and passwords. The check is for
+  accidents ([what it finds](security-details.md#secrets-in-what-is-handed-over)).
 - **What an agent on your computer reaches around the gateway.** A server at a local address answers any program there
   ([Croncierge](croncierge.md#what-the-gateway-cannot-hold)).
 - **The owner of the computer, for Terminal.** The `botrbac` CLI limits agents, not the person
@@ -107,7 +117,7 @@ allowed list, so Bot RBAC's list is the only limit there.
 | Outlook (experimental) | `Mail.Read`, `User.Read`, `offline_access`; `Mail.ReadWrite` instead only if you allow drafts: Microsoft has no per-folder permission | Whole mailbox ([outlook.md](outlook.md)). Nothing sends mail, and Bot RBAC never asks for `Mail.Send` |
 | Outlook Calendar (experimental) | `Calendars.Read`, `User.Read`, `offline_access`; `Calendars.ReadWrite` instead only if you allow adding events | Every calendar ([outlook.md](outlook.md#calendar)). Nothing changes or deletes events, or invites anyone |
 | Keys (experimental, off unless the server turns it on) | none: you paste an API key and the base URL it is for | Whatever that key can do at that API ([keys.md](keys.md)). Bot RBAC's limits are the only check on assistants, and nothing limits the server |
-| X (experimental) | `tweet.read`, `users.read`, `list.read`, `follows.read`, `offline.access`; posting scopes only if the server enables posting | Whole account ([twitter.md](twitter.md)) |
+| X (experimental) | `tweet.read`, `users.read`, `list.read`, `follows.read`, `offline.access`; posting scopes only if the server enables posting | All posts, accounts and lists your account can see, no direct messages ([twitter.md](twitter.md)) |
 
 **What the server stores.** In its database (Upstash Redis or Postgres, chosen by whoever runs it):
 
@@ -130,12 +140,21 @@ allowed list, so Bot RBAC's list is the only limit there.
   encrypted. Shared notes last at most 30 days, and plans
   30 days after their last change.
 - If your assistants share tasks: the title, details, notes and result, **encrypted**, and who added, holds or finished
-  each, not encrypted. Kept for 30 days after a task ended ([tasks.md](tasks.md)).
+  each, not encrypted. Finished or not, a task goes once nobody changed it for 30 days, unless an unfinished task
+  still needs it ([tasks.md](tasks.md)).
+- Handoffs (Experimental between people): the title, brief, file names, messages, questions and result, **encrypted**, and who it is from and to. Code that
+  is handed over is **encrypted** too; sealed code is closed to the server. All of it goes 60 days after it was written, the messages
+  with the next daily clean-up; code and new files go as soon as it is over
+  ([handoffs.md](handoffs.md)).
+- A task list shared with another person (Experimental): the tasks, notes, results, both people's folder and limits, and what each
+  task opened, **encrypted**. Our server can open it. Gone when you end the pairing, when a new list starts or 30 days after it ended
+  ([handoffs.md](handoffs.md#a-shared-task-list)).
 - Alarms and watches your assistants set: the note, **encrypted**, and the time or the id of the watched item, not
   encrypted ([alarms.md](alarms.md)).
 - Events an assistant may wait for: which kind, an id and the time, for 7 days, never a name or text. If an app has them
   sent to a web address, that address and an **encrypted** secret ([events.md](events.md)).
-- If you set limits: how much was used of each, for up to 40 days ([limits.md](limits.md)).
+- If you set limits: how much was used of each, until 30 days after the limit ends. A limit without an end keeps its count until
+  you change or remove it; then the count goes within a day ([limits.md](limits.md)).
 - If you use Keys: the API keys you save, **encrypted** the same way as Vault items, and the endpoints and notes
   your assistants save about them ([keys.md](keys.md)).
 - If you turn on push notifications: the address and keys your browser gives for them.

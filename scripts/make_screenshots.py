@@ -75,6 +75,7 @@ CURSOR = ("Cursor", "cursor://anysphere.cursor-mcp/oauth/callback")
 
 # The made-up Drive. Ids look like Drive ids; none is real.
 ROOT = "demoRootMyDrive0001"
+MAYAS = "demoFolderMaya00001"
 PLANNING = "demoFolderPlanning01"
 BRIEFS = "demoFolderBriefs0001"
 FINANCE = "demoFolderFinance001"
@@ -100,8 +101,10 @@ def demo_drive() -> FakeDrive:
     """One person's Drive: a few folders and files, some of them private."""
     d = FakeDrive()
     d.roots[OWNER] = ROOT
+    d.roots[MAYA] = "demoRootMaya000001"
     o = {"owner": OWNER}
     d.add(PLANNING, "Q1 planning", FOLDER_MIME, [ROOT], **o)
+    d.add(MAYAS, "Launch, with Sam", FOLDER_MIME, ["demoRootMaya000001"], owner=MAYA)
     d.add(BRIEFS, "Client briefs", FOLDER_MIME, [ROOT], **o)
     d.add(FINANCE, "Finance", FOLDER_MIME, [ROOT], **o)
     d.add(CHECKLIST, "Launch checklist", DOC_MIME, [PLANNING], b"1. Freeze the copy\n", **o)
@@ -169,6 +172,7 @@ def serve(
         drive.as_user(OWNER),
         store=MemoryStore(),
         owner_drive_factory=lambda token: drive.as_user(token.removeprefix("rt-")),
+        bot_drive_factory=lambda token: drive.as_user(token.removeprefix("rt-")),
         oauth=oauth,
     )
     if connect_services:
@@ -406,7 +410,14 @@ def handoffs(sam: Person, claude: str) -> None:
         person.post(f"/bridge/{pairing}/approve", peer=peer)
     for person in (sam, maya):
         person.post(
-            f"/handoffs/with/{pairing}", free="on", reads="100", changes="20", hours="24", open="2"
+            f"/handoffs/with/{pairing}",
+            free="on",
+            where="any",
+            warned="on",
+            reads="100",
+            changes="20",
+            hours="24",
+            open="2",
         )
 
     def ask(token: str, tool: str, **arguments: object) -> dict:
@@ -457,6 +468,8 @@ def handoffs(sam: Person, claude: str) -> None:
             "Finish the launch checklist",
             brief,
             mode="free",
+            where="any",
+            warned="on",
             assistant=follows[1],
             reads="40",
             **checklist,
@@ -479,6 +492,8 @@ def handoffs(sam: Person, claude: str) -> None:
         maya, write(maya, OWNER, "Check my renewal dates", "Are these dates right? 3 March, 9 May.")
     )
 
+    shared_list(sam, maya, pairing, claude, hers)
+
     # Code from a computer, with one file that looks like it holds a key.
     example = bundle.Untracked("config.example", "100644", b'user = "sam"\ntoken = "%s"\n' % KEY)
     code_brief = "The tests in tests/test_add.py say what is missing."
@@ -488,6 +503,33 @@ def handoffs(sam: Person, claude: str) -> None:
             "a" * 40, "b" * 40, PATCH, (example,), title="Finish the parser", brief=code_brief
         ),
     )
+
+
+def shared_list(sam: Person, maya: Person, pairing: str, claude: str, hers: str) -> None:
+    """A task list the two share: one task done, one under way, and one that asks Sam for a
+    file from outside the folder."""
+    half = {"hours": "168", "tasks_open": "20", "tasks_a_day": "50", "warned": "on"}
+    for person, folder, may in ((sam, PLANNING, "edit"), (maya, MAYAS, "read")):
+        path = f"/handoffs/list/{pairing}"
+        mine = re.search(
+            r'name="(with:[^"]+)" value="on"[^>]*> <span>Claude', person.c.get(path).text
+        )
+        assert mine, "no assistant for the shared list"
+        r = person.post(path, folder=folder, may=may, reads="40", **{mine[1]: "on"}, **half)
+        assert r.status_code == 303, r.text[-3000:]
+
+    def do(token: str, tool: str, **arguments: object) -> dict:
+        return dict(call_tool(sam.base, token, tool, **arguments)["structuredContent"])
+
+    def add(title: str, *files: str) -> str:
+        return str(do(claude, "add_task", title=title, files=[*files], with_person=MAYA)["task_id"])
+
+    done, now = add("Check the dates in the checklist", CHECKLIST), add("Collect open questions")
+    claim = do(hers, "claim_task", task_id=done)["claim"]
+    do(hers, "read_handoff_file", handoff_id=done, file_id=CHECKLIST)
+    do(hers, "finish_task", task_id=done, claim=claim, result="All dates are right.", changed=[])
+    do(hers, "claim_task", task_id=now)
+    add("Compare with last year’s budget", BUDGET)
 
 
 class Backdate:

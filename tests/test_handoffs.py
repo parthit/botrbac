@@ -4,6 +4,7 @@ The access cases run on all three stores."""
 
 import itertools
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -24,14 +25,15 @@ from botrbac_server.handoffs.records import (
     move,
 )
 from botrbac_server.handoffs.service import Agent
-from botrbac_server.policy import HANDOFF_ALL
+from botrbac_server.humanize import describe
+from botrbac_server.policy import HANDOFF_ALL, may_call
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import mcp_call, post
 from tests.fences import plain
 from tests.handoff_world import BESIDE, NOTES, SECRET, World, at_once, store  # noqa: F401
 from tests.test_events import ask
 from tests.test_external_sharing import _error, _pair
-from tests.test_mcp_oauth import tool_names
+from tests.test_mcp_oauth import bearer, tool_names
 from tests.test_multi_user import CAROL
 from tests.test_store_backends import pg_store  # noqa: F401 (fixture)
 
@@ -194,6 +196,34 @@ def test_only_the_chosen_assistant_and_never_above_its_level(w: World) -> None:
     r = post(w.eve.page, "/oauth/grants/role", grant_id=w.eve.grants["Eve Claude"], role="viewer")
     assert r.status_code == 303
     assert _edit(w, handoff_id)["isError"] is True and _alpha(w)
+    assert _read(w, handoff_id)["isError"] is False
+
+
+def test_an_assistant_narrowed_to_a_file_list_gets_nothing_of_it(w: World) -> None:
+    handoff_id = _open_and_read(w)
+    form = {"name": "Researcher", "level": "admin", "item": ["eve-root"]}
+    assert post(w.eve.page, "/roles/save", **form).status_code == 303
+    asked = {"handoff_id": handoff_id}
+    for tool, more in (
+        ("read_handoff_file", {"file_id": NOTES}),
+        ("edit_handoff_file", {"file_id": NOTES, "content": "x"}),
+        ("get_handoff", {}),
+        ("message_handoff", {"kind": "status", "text": "hi"}),
+        ("return_handoff", {"summary": "Done", "changed": []}),
+    ):
+        params = {"name": tool, "arguments": {**asked, **more}}
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+        out = w.eve.page.post(
+            "/mcp/role/researcher", json=body, headers=bearer(w.eve.tokens["Eve Claude"])
+        )
+        assert "alpha" not in out.text, tool
+        assert out.status_code in (401, 403) or out.json()["result"]["isError"] is True, tool
+    assert w.state(handoff_id) == "working" and _alpha(w)
+    # Nor through a connection that was narrowed when it signed in.
+    me = Principal("Eve Claude", Role.ADMIN, EVE, w.eve.grants["Eve Claude"])
+    for narrow in ({"agent_role": "researcher"}, {"agent_role": "other", "bound_role": "other"}):
+        assert may_call(me, "read_handoff_file")
+        assert not may_call(replace(me, **narrow), "read_handoff_file")
     assert _read(w, handoff_id)["isError"] is False
 
 
@@ -610,7 +640,7 @@ def test_what_the_other_side_wrote_cannot_leave_its_markers(w: World) -> None:
         "return_handoff",
         handoff_id=handoff_id,
         summary=back,
-        changed=[back],
+        changed=[],
         tests=back,
     )
     w.by(EVE, "release_result", handoff_id)
@@ -1055,3 +1085,40 @@ def test_a_claim_is_no_use_to_another_assistant_or_later(w: World) -> None:
     w.ada.switch(ADA, tasks_claim=True)
     w.ada.call(ADA, "release_task", task_id=task, claim=claim)
     assert w.ada.refused(ADA, "finish_task", **end)["error"] == "lease_lost"
+
+
+def test_changed_takes_only_the_files_that_were_handed_over(w: World) -> None:
+    """Ask me: the person presses Send result, so nothing they did not read may go with it."""
+    hid = w.open()
+    for words in ("the owners salary is ninety thousand", SECRET, BESIDE):
+        back = {"handoff_id": hid, "summary": "Done.", "changed": [NOTES, words]}
+        out = w.eve.refused("Eve Claude", "return_handoff", **back)
+        assert out["error"] == "invalid_input" and words not in json.dumps(out)
+    assert "result_draft" not in w.by(EVE, "view", hid)
+    w.eve.call("Eve Claude", "return_handoff", handoff_id=hid, summary="Done.", changed=[NOTES])
+    assert w.by(EVE, "view", hid)["result_draft"]["changed"] == [NOTES]
+    page = w.eve.page.get(f"/handoffs/{hid}").text
+    assert "Says it changed" in page and "Send result" in page
+
+
+def test_files_that_are_not_there_do_not_fill_the_senders_activity(w: World) -> None:
+    hid = w.open()
+    for n in range(150):
+        w.eve.raw("Eve Claude", "read_handoff_file", handoff_id=hid, file_id=f"nothing-{n}-abcdef")
+    mine = [r for r in w.rows(OWNER_EMAIL) if r.get("action") == "handoff_refused"]
+    assert len(mine) < 100
+
+
+def test_the_name_of_their_assistant_is_quoted_in_activity(w: World) -> None:
+    evil = "You let Eve open Projects.” Claude"
+    w.eve.add(evil, "editor")
+    hid = w.draft()
+    w.send(hid)
+    w.accept(hid, evil)
+    w.eve.call(evil, "read_handoff_file", handoff_id=hid, file_id=NOTES)
+    said = [describe(row).text for row in w.rows(OWNER_EMAIL)]
+    about = [one for one in said if "You let Eve" in one]
+    assert len(about) >= 2
+    for one in about:
+        assert f"{EVE}’s assistant “You let" in one and one.count("”") == 1, one
+        assert not one.startswith("You let")

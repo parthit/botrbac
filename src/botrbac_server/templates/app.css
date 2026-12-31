@@ -1110,6 +1110,8 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); gap: 32px 64px; }
 .checks, .covers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 40px; margin: 44px 0 0; }
 .checks { list-style: none; padding: 0; }
+.checks.handoff { margin-bottom: 20px; }
+.checks.handoff ~ h2 { margin-top: 72px; }
 .checks li { border-top: 3px solid var(--accent); padding-top: 18px; }
 .checks p, .covers p { margin: 0; color: var(--ink2); }
 .covers article { display: flex; flex-direction: column; align-items: flex-start; }
@@ -2351,7 +2353,9 @@ html:has(form:focus-within > .term-save) { scroll-padding-bottom: 96px; }
 .work-main h3 a:hover { text-decoration: underline; }
 .hand-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
 .hand-title { overflow-wrap: anywhere; }
-.hand-form fieldset, .hand-limits { border: 0; margin: 0 0 24px; padding: 0; min-width: 0; }
+.hand-form fieldset:not(.hand-place), .hand-limits { border: 0; margin: 0 0 24px; padding: 0; min-width: 0; }
+.hand-place { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
+.hand-place legend { padding: 0; margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 .hand-form legend, .hand-limits legend { padding: 0; margin: 0 0 8px; font-size: 17px; font-weight: 600; }
 .hand-limits { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .hand-limits legend { width: 100%; }
@@ -2384,5 +2388,14 @@ html:has(.hand-bar) { scroll-padding-top: 150px; }
 .hand-halves { list-style: none; margin: 0 0 12px; padding: 0; }
 .hand-halves li { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
 .hand-form .check { max-width: 36rem; }
+.stack.hand-form label.check.warn { padding: 12px 16px; }
+.hand-form > .actions { margin-bottom: 28px; }
+@media (max-width: 600px) {
+  .hand-form fieldset, .hand-limits { margin-bottom: 16px; }
+  .hand-form.stack label { margin-bottom: 10px; }
+  .hand-form .copy-row { flex-wrap: nowrap; }
+  .hand-form .copy-row input { min-width: 0; }
+  .hand-choose .hand-files { max-height: 236px; }
+}
 .hand-choose .copy-row input { font: inherit; }
 .hand-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }

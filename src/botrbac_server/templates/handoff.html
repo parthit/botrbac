@@ -1,17 +1,17 @@
 {% extends "base.html" %}
-{% from "_handoff.html" import act, changed_files, items, pill, words with context %}
+{% from "_handoff.html" import act, changed_files, items, pill, place, words with context %}
 {% block title %}{{ h.title }} · Handoffs{% endblock %}
 {% macro facts(h) -%}
 <dl class="outcome hand-facts">
-  <dt>{{ "To" if sent else "From" }}</dt><dd>{{ other }}{% if not own and them.name and them.name != them.email %} ({{ them.name }}){% endif %}</dd>
+  <dt>{{ "To" if sent else "From" }}</dt><dd>{{ other }}{% if not own and them.name and them.name != them.email %} (“{{ them.name }}”){% endif %}</dd>
   {% if h.state == "draft" and h.backups %}<dt>Backups</dt><dd>{% for one in h.backups %}{{ one.email }}{% if not loop.last %}, then {% endif %}{% endfor %}. Each has {{ span(h.accept_within) }} to accept.</dd>{% endif %}
   <dt>Files</dt><dd>{{ items(h) }}</dd>
   {% if h.size %}<dt>Size</dt><dd>{{ human_size(h.size) }}</dd>{% endif %}
   {% if h.check %}<dt>Check code</dt><dd><code>{{ h.check }}</code> <span class="muted small">The same as in your terminal.</span></dd>{% endif %}
-  <dt>Limits</dt><dd>{{ h.limits_text or "None" }}{% if h.used_text and h.mode != "free" and not over %}<br><span class="muted small">Used: {{ h.used_text }}</span>{% endif %}</dd>
+  <dt>Limits</dt><dd>{{ h.limits_text or "None" }}{% if h.used_text and not h.free.on and not over %}<br><span class="muted small">Used: {{ h.used_text }}</span>{% endif %}</dd>
   <dt>Ends</dt><dd>{% if h.will and h.will.lasts_from == "accepted" %}{{ span(h.will.lasts) }} after it is accepted, or {% if h.will.ends_at %}{{ h.will.ends_at | when }}{% else %}{{ span(h.will.at_most) }} after you send it{% endif %} if that is sooner{% elif h.ends_at %}{{ h.ends_at | when }}{% else %}{{ span(h.will.lasts) }} after you send it{% endif %}{% if h.will and h.will.lasts_from == "accepted" %}<br><span class="muted small">Run freely lasts {{ span(h.will.lasts) }} at most.</span>{% endif %}</dd>
   {% if h.state == "offered" and h.accept_by and h.accept_by != h.ends_at %}<dt>Accept by</dt><dd>{{ h.accept_by | when }}</dd>{% endif %}
-  {% if h.will and not own %}<dt>Between them</dt><dd>{% if h.will.mode == "free" %}Run freely{% elif h.wants_free %}Ask me, until {{ other }} turns on Run freely too{% else %}Ask me{% endif %}</dd>{% endif %}
+  {% if h.will and not own %}<dt>Between them</dt><dd>{% if h.will.mode == "free" %}Run freely{% elif h.wants_free %}Ask me, until {{ other }} turns on Run freely too{% else %}Ask me{% endif %}{% if h.will.note %}<br><span class="muted small">{{ h.will.note }}</span>{% endif %}</dd>{% endif %}
   {% if h.state == "draft" and h["from"].assistant %}<dt>Your assistant</dt><dd>{{ h["from"].name }}</dd>{% endif %}
   <dt>Protection</dt><dd>{{ h.protection }}</dd>
 </dl>
@@ -42,7 +42,7 @@
     outside the part that is drawn again, so a tap is never lost. -#}
 {% if not over and h.state != "draft" and (sent or h.state != "offered") %}
 <div class="hand-bar" data-keep-in-view>
-  <p id="hand-now" data-live="{{ live }}" data-live-url="{{ path }}{% if every %}?all=1{% endif %}"{% if not links %} data-live-step="{{ h.state }}"{% endif %}>{{ pill(status_words, css) }} <span>{% if h.mode == "free" and h.used_text %}{{ h.used_text }} · {% endif %}{{ left }}</span></p>
+  <p id="hand-now" data-live="{{ live }}" data-live-url="{{ path }}{% if every %}?all=1{% endif %}"{% if not links %} data-live-step="{{ h.state }}"{% endif %}>{{ pill(status_words, css) }} <span>{% if h.free.on and h.used_text %}{{ h.used_text }} · {% endif %}{{ left }}</span></p>
   {{ act(h.id, "stop", "Stop", "danger") }}
 </div>
 {% else %}
@@ -65,7 +65,7 @@
 {{ facts(h) }}
 {% if h.brief %}{{ words("What to do", h.brief) }}{% endif %}
 {% if h.kind == "code" %}<p>They can read it before they accept.</p>{% endif %}
-{% if h.wants_free or h.will.mode == "free" %}<p class="warn">Run freely. {{ h.free.warning }}</p>{% endif %}
+{% if h.wants_free or h.will.mode == "free" %}{% set any = not h.will.note if h.will.mode == "free" else h.wants_where == "any" %}{% if any %}<p class="warn">Run freely, any assistant. {{ h.free.warning }}</p>{% else %}<p>Run freely, isolated.</p>{% endif %}{% endif %}
 {% for one in h.needs_link %}<p class="muted">You get a link to send to {{ one }}.</p>{% endfor %}
 {% for one in h.cannot_sign_in %}<p class="warn">{{ one }} can’t sign in here, so they can’t accept it.</p>{% endfor %}
 {% set words_found = h.found | rejectattr("file") | list %}
@@ -93,6 +93,12 @@
 
 {% else %}
 <div id="hand-work" data-live="{{ live }}">
+{% if tell_it %}
+<section class="card">
+  <h2>Tell {{ h.to.name }}</h2>
+  <div class="copy-row"><input type="text" value="{{ tell_it }}" readonly aria-label="What to tell it"><button type="button" data-copy="{{ tell_it }}">Copy</button></div>
+</section>
+{% endif %}
 {% if h.paused and not over %}
 <div class="warn"><p><b>{{ paused }}</b>{% if not sent %} {{ other }} decides whether it goes on.{% endif %}</p>
   {% if sent and h.paused == "time" %}
@@ -105,6 +111,8 @@
 {% if h.brief %}{{ words(theirs, h.brief) }}{% endif %}
 {{ facts(h) }}
 {% set can = takers | rejectattr("why") | list %}
+{#- The other side turned Run freely on, and this person did not. -#}
+{% set asks_free = h.free.them and not h.free.you %}
 {% if h.kind == "code" %}
 <p>Accept it on your computer:</p>
 {{ command("botrbac handoff accept " ~ h.id) }}
@@ -115,8 +123,15 @@
   {{ form_open("accept") }}
   <input type="hidden" name="turn" value="{{ h.turn }}">
   <label>Which assistant takes it?
-    <select name="grant" required>{% for one in takers %}<option value="{{ one.id }}"{% if one.why %} disabled{% elif one == can[0] %} selected{% endif %}>{{ one.name }}{% if one.why or one.turns_on %} ({{ one.why or one.turns_on }}){% endif %}</option>{% endfor %}</select></label>
-  <p class="warn">{{ h.free.warning }}</p>
+    <select name="grant" required>{% for one in takers %}<option value="{{ one.id }}"{% if one.why %} disabled{% elif one == can[0] %} selected{% endif %}>{{ one.name }}{% set says = one.why or (one.says if asks_free else one.turns_on) %}{% if says %} ({{ says }}){% endif %}</option>{% endfor %}</select></label>
+  {% if asks_free %}
+  <fieldset class="hand-place">
+    <legend>Between the assistants</legend>
+    <label class="check"><input type="radio" name="mode" value="" checked> <span>Ask me <span class="muted hint">You approve questions and results.</span></span></label>
+    <label class="check"><input type="radio" name="mode" value="free"> <span>Run freely <span class="muted hint">They work without asking either of you.</span></span></label>
+  </fieldset>
+  {{ place("isolated", h.free.warning) }}
+  {% else %}<p class="warn">{{ h.free.warning }}</p>{% endif %}
 </form>
 {% elif takers %}
 <p>None of your assistants can take this. <a href="/connections#assistants">Change what they can do</a></p>
@@ -182,6 +197,7 @@
   {% if h.sealed %}<p class="muted">{{ closed }}</p>{% else %}{{ words("Your assistant’s summary", h.result_draft.summary) }}{% endif %}
   {% if h.result_draft.tests %}{{ words("Tests", h.result_draft.tests) }}{% endif %}
   {{ result_files(h.result_draft.files) }}{{ changed_files(h.result_draft.code) }}
+  {% if h.kind == "files" and h.result_draft.changed is not none %}<p>Says it changed: {% for one in h["items"] if one.id in h.result_draft.changed %}<span dir="auto">{{ one.name }}</span>{% if not loop.last %}, {% endif %}{% else %}nothing{% endfor %}</p>{% endif %}
   {% if h.result_draft.found %}<div class="warn"><p>{{ secret }}</p>{{ found_in(h.result_draft.found) }}</div>{% endif %}
   <div class="actions">{{ act(h.id, "result_send", "Send result", "primary") }} {{ act(h.id, "result_drop", "Not good enough") }}</div>
 </section>
@@ -194,6 +210,11 @@
   {% if h.sealed %}<p class="muted">{{ closed }}</p>{% else %}{{ words(theirs if sent else "What you sent", h.result.summary) }}{% endif %}
   {% if h.result.tests %}{{ words("Tests, as they said" if sent else "Tests", h.result.tests) }}{% endif %}
   {{ result_files(h.result.files) }}{{ changed_files(h.result.code) }}
+  {% if h.kind == "files" and not h.sealed %}
+  {% if h.edited %}<p class="small muted">Changed</p>
+  <ul class="hand-files">{% for file in h.edited %}<li>{% if sent %}<a href="https://drive.google.com/open?id={{ file.id | urlencode }}" target="_blank" rel="noopener noreferrer" dir="auto">{{ file.name }}</a>{% else %}<span dir="auto">{{ file.name }}</span>{% endif %}</li>{% endfor %}</ul>
+  {% elif h["items"] %}<p class="muted">No file was changed.</p>{% endif %}
+  {% endif %}
 </section>
 {% endif %}
 {% if proof %}
@@ -209,34 +230,46 @@
   {% endfor %}
 </section>
 {% endif %}
+{% if h.apply_until %}
+<p>To put this in your folder, run this on your computer by {{ h.apply_until | when }}.</p>
+{{ command("botrbac handoff apply " ~ h.id) }}
+{% endif %}
 {% if h.state == "returned" and sent %}
-{% if h.kind == "code" %}{{ command("botrbac handoff apply " ~ h.id) }}{% endif %}
+{#- What came back as code is put in the folder by the command. A button that ends the handoff
+    first would leave the person without it. -#}
+{% set to_apply = h.kind == "code" and (h.sealed or h.result.code) %}
+{% if to_apply %}
+<p>To put this in your folder, run this on your computer. That also accepts it.</p>
+{{ command("botrbac handoff apply " ~ h.id) }}
+{% else %}
 <div class="actions">{{ act(h.id, "close", "Accept result", "primary") }}</div>
-{% if h.sealed and (h.mode == "free" or not h.sent_back) %}
+{% endif %}
+{% if h.sealed and (h.free.on or not h.sent_back) %}
 {#- No words of a sealed handoff pass through a page: the server would read them. -#}
 <p>To send it back, on your computer:</p>
 {{ command("botrbac handoff again " ~ h.id) }}
-{% elif h.mode == "free" or not h.sent_back %}
+{% elif h.free.on or not h.sent_back %}
 <form class="stack" method="post" action="{{ path }}/act">
   {{ form_open("again") }}
   <label>What should change? <textarea name="note" rows="3" maxlength="8000" required dir="auto"></textarea></label>
   <div class="actions"><button type="submit">Send back</button></div>
 </form>
 {% endif %}
+{% if to_apply %}<div class="actions">{{ act(h.id, "close", "Close without it", ask="Close it? You can still put it in your folder for 7 days.") }}</div>{% endif %}
 {% endif %}
 
 </div>
 
 <div id="hand-talk" data-live="{{ live }}">
-{% if talk or (running and h.mode == "free") %}
+{% if talk or (running and h.free.on) %}
 <h2>Conversation</h2>
-{% if h.sealed and talk %}<p class="muted">Only the two computers can open sealed messages. Read them with <code>botrbac handoff messages {{ h.id }}</code></p>{% endif %}
+{% if h.sealed and talk %}<p class="muted">Only the two computers can read this. On yours: <code>botrbac handoff messages {{ h.id }}</code></p>{% endif %}
 {% if older %}<p><a href="{{ path }}?all=1#hand-talk">Show {{ older }} older</a></p>{% endif %}
 {% if talk %}
 <ol class="hand-talk" id="hand-said" tabindex="0" aria-label="Conversation" data-keep-end>
   {% for row in talk %}
   <li{% if row.yours %} class="yours"{% endif %}>
-    <p class="small muted">{{ "Your side" if row.yours else other }}{% if row.name and row.name != other %}, {{ row.name }}{% endif %} · {{ row.at | when }}{% if row.kind == "again" %} · sent back{% elif row.kind != "message" %} · {{ row.kind }}{% endif %}</p>
+    <p class="small muted">{{ "Your side" if row.yours else other }}{% if row.name and row.name != other %}, “{{ row.name }}”{% endif %} · {{ row.at | when }}{% if row.kind == "again" %} · sent back{% elif row.kind != "message" %} · {{ row.kind }}{% endif %}</p>
     <p class="work-text" dir="auto">{{ "Sealed message" if h.sealed else row.text }}</p>
   </li>
   {% endfor %}
@@ -259,12 +292,20 @@
   {% endif %}
 </section>
 {% if not own and not over %}
+{% set will_run = h.state == "offered" and h.will.mode == "free" %}
 <section class="card" id="free">
   <h2>Run freely</h2>
-  <p>{% if h.free.you and h.free.them %}On. They work without asking either of you.{% elif h.free.you %}On for you. {{ other }} has not turned it on.{% elif h.free.them %}{{ other }} turned it on. It starts when you do too.{% else %}Off. Each of you approves questions and results.{% endif %}</p>
-  {% if h.free.you %}{{ act(h.id, "ask", "Ask me again") }}{% else %}
-  <p class="warn">{{ h.free.warning }}</p>
-  {{ act(h.id, "free", "Run freely") }}{% endif %}
+  <p>{% if will_run %}Starts when they accept.{% elif h.state == "offered" and h.free.you %}Starts when they accept and turn it on too.{% elif h.free.you and h.free.them %}On. They work without asking either of you.{% elif h.free.you %}On for you. {{ other }} has not turned it on.{% elif h.free.them %}{{ other }} turned it on. It starts when you do too.{% else %}Off. Each of you approves questions and results.{% endif %}</p>
+  {% if h.free.note %}<p>{{ h.free.note }}</p>{% endif %}
+  {% if h.free.you or will_run %}<p class="muted">Your side: {{ "any assistant" if h.free.where == "any" else "isolated" }}.</p>
+  {{ act(h.id, "ask", "Ask me again") }}{% endif %}
+  {% if not h.free.you and not will_run or h.free.note %}
+  <form class="stack" method="post" action="{{ path }}/act">
+    {{ form_open("free") }}
+    {{ place(h.free.where, h.free.warning) }}
+    <div class="actions"><button type="submit">Run freely</button></div>
+  </form>
+  {% endif %}
 </section>
 {% endif %}
 {% endif %}

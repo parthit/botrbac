@@ -245,6 +245,14 @@ ONLY_IF_ALLOWED = [
     ".gitlab-ci.yml", ".circleci/config.yml", "Jenkinsfile", ".travis.yml", "azure-pipelines.yml",
     ".husky/pre-commit", ".githooks/pre-push", ".vscode/tasks.json", ".envrc",
     ".pre-commit-config.yaml", ".devcontainer/devcontainer.json",
+    "lefthook.yaml", "lefthook.toml", "lefthook-local.yaml", ".lefthook-local.json",
+    ".devcontainer.json", ".mise/config.toml", "mise.local.toml", "sub/.MISE.dev.toml",
+    ".config/mise/config.toml", "AGENT.md", "opencode.json", "opencode.jsonc",
+    ".opencode/plugin/x.js", ".kiro/settings/mcp.json", ".roo/mcp.json", "a/b/.Roo/rules/x.md",
+    ".zed/settings.json", ".gitea/workflows/a.yml", ".forgejo/workflows/a.yml", ".cirrus.yml",
+    ".gitlab-ci.yaml", "x.code-workspace", ".nvim.lua", ".exrc", ".dir-locals.el",
+    ".aider.conf.yml",
+    ".junie/guidelines.md", "deep/down/Qwen.md", ".lintstagedrc.json", ".overcommit.yml",
 ]  # fmt: skip
 
 
@@ -275,7 +283,8 @@ def test_the_shared_lists_are_all_refused():
 
 @pytest.mark.parametrize(
     "path", ["src/a.py", "a b/c-d_e.txt", "\u00e9t\u00e9.md", ".gitignore", ".env.example",
-             "config/con_figure.py", "a..b", "...x", "git/x", "console.py", "\u65e5\u672c.txt"]
+             "config/con_figure.py", "a..b", "...x", "git/x", "console.py", "\u65e5\u672c.txt",
+             "misc.toml", "agent.py", "docs/agents.txt", "rules.md", "lefthook/readme.md"]
 )  # fmt: skip
 def test_ordinary_names_are_fine(path):
     assert paths.refused(path) is None

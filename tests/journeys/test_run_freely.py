@@ -12,12 +12,17 @@ pytestmark = pytest.mark.anyio
 Saw = Callable[[str], None]
 
 
-def _free(who: Person, link: str, on: bool = True, **more: str) -> None:
+# These assistants are connected by signing in, so nobody can say that they run isolated.
+ANY = {"where": "any", "warned": "on"}
+
+
+def _free(who: Person, link: str, on: bool = True, place: dict[str, str] = ANY,
+          **more: str) -> None:  # fmt: skip
     """Sharing, Run freely: this person's half."""
     page = f"/handoffs/with/{link}"
     action, fields = who.form(page, page)
     fields.pop("free", None)
-    who.send(page, action, {**fields, **({"free": "on"} if on else {}), **more})
+    who.send(page, action, {**fields, **({"free": "on", **place} if on else {}), **more})
 
 
 async def test_run_13_run_freely(w: World, saw: Saw) -> None:
@@ -28,11 +33,14 @@ async def test_run_13_run_freely(w: World, saw: Saw) -> None:
     _free(ann, link)
     _free(ben, link, accept=bens.grant)
     async with anns.session() as a, bens.session() as b:
+        assert "handoff.offered" not in await a.events()  # off until its person turns it on
+    anns = ann.connect("Anns again", "handoffs", role="editor")
+    async with anns.session() as a, bens.session() as b:
         for agent in (a, b):
             for name in ("handoff.offered", "handoff.message", "handoff.returned", "handoff.ended"):
                 await agent.poll(name)
         handoff = hand_over(ann, "ben", {"ann-budget": "edit"}, mode="free", reads="50",
-                             changes="10", assistant=anns.grant)  # fmt: skip
+                             changes="10", assistant=anns.grant, **ANY)  # fmt: skip
         # From here to the result nobody taps anything.
         await b.until("handoff.offered", handoff)
         got = await b.do("get_handoff", handoff_id=handoff)
@@ -70,7 +78,7 @@ async def test_run_13_run_freely_needs_both_sides(w: World, saw: Saw) -> None:
             _free(who, link, who in halves, accept=bens.grant if who is ben else "")
         mode = "free" if ann in halves else "ask"
         handoff = hand_over(ann, "ben", {"ann-budget": "read"}, mode=mode, reads="5",
-                             assistant=anns.grant)  # fmt: skip
+                             assistant=anns.grant, **(ANY if mode == "free" else {}))  # fmt: skip
         async with bens.session() as b:
             if not both:
                 await b.refused("get_handoff", handoff_id=handoff)  # it was not accepted by itself
@@ -84,6 +92,37 @@ async def test_run_13_run_freely_needs_both_sides(w: World, saw: Saw) -> None:
     saw("with one side on, nothing is accepted or said without a person")
 
 
+async def test_run_13_run_freely_isolated_is_the_default(w: World, saw: Saw) -> None:
+    """As the forms stand, only an agent in the sandbox runs freely. These two do not."""
+    ann, ben = w.person("ann"), w.person("ben")
+    link = ann.pair(ben)
+    anns, bens = ann.connect("Anns", role="editor"), ben.connect("Bens", role="editor")
+    _free(ann, link)
+    _free(ben, link, place={}, accept=bens.grant)
+    handoff = hand_over(ann, "ben", {"ann-budget": "edit"}, mode="free", reads="50",
+                         assistant=anns.grant, **ANY)  # fmt: skip
+    page = f"/handoffs/{handoff}"
+    async with anns.session() as a, bens.session() as b:
+        await b.refused("get_handoff", handoff_id=handoff)  # not accepted by itself
+        accept(ben, handoff, bens)
+        await b.do("read_handoff_file", handoff_id=handoff, file_id="ann-budget")
+        ben.press(page, f"{page}/act", having={"action": "free"})  # with isolated, as it stands
+        assert "Waits for you: it does not run isolated" in ben.words(page)
+        said = await b.refused("message_handoff", handoff_id=handoff, kind="message", text="Hi")
+        assert said["error"] == "permission_denied", said
+        await b.do("return_handoff", handoff_id=handoff, summary="Quietly back", changed=[])
+        waits = await a.do("get_handoff", handoff_id=handoff)
+        assert "Quietly back" not in json.dumps(waits) and waits["state"] != "returned"
+        assert "Quietly back" not in ann.words(page)
+        # Any assistant is a choice of its own, and it takes the tick beside it.
+        ben.press(page, f"{page}/act", having={"action": "free"}, where="any")
+        assert "Your side: isolated" in ben.words(page)
+        assert "Quietly back" not in ann.words(page)
+        act(ben, handoff, "result_send")
+        assert "Quietly back" in ann.words(page)
+    saw("isolated as it stands: not accepted by itself, no message, the result waited for Ben")
+
+
 async def _running_free(w: World, **more: str) -> tuple[Person, Person, Assistant, Assistant, str]:
     ann, ben = w.person("ann"), w.person("ben")
     ann.allow("ann-work")
@@ -92,7 +131,7 @@ async def _running_free(w: World, **more: str) -> tuple[Person, Person, Assistan
     _free(ann, link)
     _free(ben, link, accept=bens.grant)
     handoff = hand_over(ann, "ben", {"ann-budget": "edit"}, mode="free", assistant=anns.grant,
-                         **{"reads": "50", "changes": "10", **more})  # fmt: skip
+                         **{"reads": "50", "changes": "10", **ANY, **more})  # fmt: skip
     return ann, ben, anns, bens, handoff
 
 

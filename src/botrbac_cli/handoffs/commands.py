@@ -48,8 +48,8 @@ def _guarded(command: Command) -> Command:
         except BadBundle as exc:
             print("Refused. Nothing was sent or changed:", file=sys.stderr)
             for problem in exc.problems[:40]:
-                print(f"  {problem}", file=sys.stderr)
-            _ways_through(exc.problems)
+                print(brief.theirs(problem), file=sys.stderr)
+            _ways_through(exc.problems, args.handoff_cmd == "return")
         except (Stopped, GitError, SealError) as exc:
             print(f"Stopped: {exc}" + ("" if str(exc).endswith(".") else "."), file=sys.stderr)
         except ApiError as exc:
@@ -61,12 +61,18 @@ def _guarded(command: Command) -> Command:
     return run
 
 
-def _ways_through(problems: list[str]) -> None:
+def _ways_through(problems: list[str], returning: bool) -> None:
     if any("runs by itself" in p for p in problems):
         print("To let one of the files that run through, after looking at it: --allow-file PATH",
               file=sys.stderr)  # fmt: skip
     if any("holds secrets" in p for p in problems):
         print("To send a file of secrets anyway: --allow-secret PATH", file=sys.stderr)
+    named = [
+        p.rsplit(": ", 1)[0] for p in problems if "runs by itself" in p or "holds secrets" in p
+    ]
+    if returning and named:
+        keep = " ".join(f"--leave-out {shlex.quote(brief.one_line(n, 400))}" for n in named[:10])
+        print(f"To keep it here: {keep}", file=sys.stderr)
 
 
 def _can_ask(args: argparse.Namespace) -> None:
@@ -434,7 +440,7 @@ def _name(view: dict[str, Any], side: str) -> str:
     who = view.get(side)
     if not isinstance(who, dict):
         return "someone"
-    return brief.one_line(who.get("email") or who.get("name") or "someone", 100)
+    return brief.one_line(who.get("email") or "someone", 100)
 
 
 def _warn_unsealed(view: dict[str, Any], side: str) -> None:
@@ -453,7 +459,7 @@ def cmd_accept(args: argparse.Namespace) -> int:
     if kept.get("side") == "received" and Path(str(kept.get("place"))).is_dir():
         print(f"You accepted this already. The work is in {kept['place']}")
         for note in talk.notes(api, view)[-1:]:
-            print(f"They sent it back: {brief.clean(note)}")
+            print(f"They sent it back:\n{brief.theirs(note)}")
         if kept.get("sealed"):
             _say_if_recording()
         return _start(args, api, handoff_id, kept) if args.command_line else 0
@@ -483,8 +489,7 @@ def cmd_accept(args: argparse.Namespace) -> int:
     inside = _sandbox(args, agent) if agent else False
 
     who = sender.them.email if sender else _name(view, "from")
-    print(f"From {who}: {brief.one_line(sent.title)}\n")
-    print(brief.clean(sent.brief))
+    print(f"From {who}:\n{brief.theirs(f'{sent.title}\n\n{sent.brief}')}")
     print(f"\n{SEALED if sender else ENCRYPTED}")
     if sender:
         print(sender.said())
@@ -498,6 +503,10 @@ def cmd_accept(args: argparse.Namespace) -> int:
         print(f"Starts there: {shlex.join(args.command_line)}\n"
               f"Its role: this computer's, and no wider than: {role}")  # fmt: skip
         print("In the sandbox." if inside else start.WITHOUT_SANDBOX)
+        if not inside and sent.may != READ and start.only_looks(agent):
+            print(f"This computer's role lets {agent} look, and it cannot change files. So it "
+                  "cannot finish this work. First give this computer a wider role on the website "
+                  "(Terminal, Terminals), then run: botrbac sync")  # fmt: skip
     if not _agent_may(args, view, sender) and not _ask(args, "Accept it?"):
         print("Not accepted.")
         return 1
@@ -555,7 +564,7 @@ def _agent_may(args: argparse.Namespace, view: dict[str, Any], sender: Peer | No
 def _no_secrets_in(sent: Bundle, allowed: list[str]) -> None:
     """The sender's computer checked too. What it let through is only said here."""
     for finding in bundle.find(sent, allowed)[:20]:
-        print(f"Looks like a key or token: {finding}")
+        print(f"Looks like a key or token:\n{brief.theirs(finding)}")
 
 
 def _get_base(repo: Repo, commit: str) -> str:
@@ -573,7 +582,14 @@ def _sandbox(args: argparse.Namespace, agent: str) -> bool:
     why = "--no-sandbox" if args.no_sandbox else start.without_sandbox(agent)
     if not why:
         return True
-    start.needs_hook(agent, Path.cwd())
+
+    def may_add(what: str) -> bool:
+        if args.yes or not _person():
+            return False
+        print(what)
+        return _ask(args, "Put it in now?")
+
+    start.needs_hook(agent, Path.cwd(), may_add)
     print(f"The sandbox is not used: {why}.")
     return False
 
@@ -585,9 +601,6 @@ def _start(args: argparse.Namespace, api: Api, handoff_id: str, kept: dict[str, 
     agent = start.agent_of(command)
     sent = bundle.load(str(kept["sent"]), allowed=kept["allow_file"], secret=kept["allow_secret"])
     inside = _sandbox(args, agent)
-    checks = {"sandbox": inside, "role": True, "network_limited": inside}
-    with contextlib.suppress(ApiError):  # it only informs the other side
-        api.handoff("where", id=handoff_id, isolated=inside, checks=checks)
     asked = talk.notes(api, carry.view(api, handoff_id))
     # Without a shell, which "look only" does not give outside the sandbox, it cannot type them.
     talks = inside or sent.may != READ
@@ -653,15 +666,20 @@ def cmd_return(args: argparse.Namespace) -> int:
     if not changes and not back.notes:
         raise Stopped("Nothing was changed. To send only words: --note TEXT.")
     _no_secrets(back, secret)
-    text = bundle.dump(back)
+    if back.claimed is None and changes and (args.yes or not _person()):
+        # Not what git found: compared with itself it would prove nothing.
+        raise Stopped("Say which files you changed, each with its own --changed: botrbac handoff "
+                      f"return {handoff_id} --changed FILE")  # fmt: skip
     api = _api(args)
     view = carry.view(api, handoff_id)
     to = carry.other_end(api, kept, view)
 
-    print(f"Back to {to.them.email if to else _name(view, 'from')}: {brief.one_line(sent.title)}")
     print(f"Changed files: {len(changes)}")
     for line in brief.file_lines(changes):
         print(f"  {line}")
+    back = _claimed(args, back, [change.path for change in changes])
+    text = bundle.dump(back)
+    print(f"Back to {to.them.email if to else _name(view, 'from')}:\n{brief.theirs(sent.title)}")
     if back.tests:
         print(f"Tests, as you say: {brief.one_line(back.tests['command'])}, "
               f"exit code {back.tests.get('exit', 'not said')}")  # fmt: skip
@@ -696,6 +714,16 @@ def cmd_return(args: argparse.Namespace) -> int:
     return 0
 
 
+def _claimed(args: argparse.Namespace, back: Bundle, changed: list[str]) -> Bundle:
+    """What the person says they changed: --changed, or a yes to the list they just saw."""
+    if back.claimed is not None:
+        return back
+    if changed and not _ask(args, "Are these the files you changed?"):
+        raise Stopped("Not sent. Say which ones you did change, each with --changed FILE. To keep "
+                      "a change here: --leave-out FILE")  # fmt: skip
+    return dataclasses.replace(back, claimed=tuple(changed))
+
+
 def _person() -> bool:
     from .. import main
 
@@ -706,7 +734,7 @@ def _person() -> bool:
 
 
 def _changed_text(exc: Changed) -> str:
-    lines = [f"  {brief.one_line(name, 400)}" for name in exc.files[:40]]
+    lines = [brief.theirs(brief.one_line(name, 400)) for name in exc.files[:40]]
     others = [name for name in exc.files if name not in exc.came]
     out = ["This folder changed since you handed it over. Nothing was applied. What differs:"]
     out += lines
@@ -715,8 +743,8 @@ def _changed_text(exc: Changed) -> str:
     if exc.came:
         out.append(
             "These also came back, so put them back as they were when you handed them over "
-            "(keep your version somewhere else first), then apply: "
-            + ", ".join(brief.one_line(n) for n in exc.came[:20])
+            "(keep your version somewhere else first), then apply:\n"
+            + "\n".join(brief.theirs(brief.one_line(n, 400)) for n in exc.came[:20])
         )
     return "\n".join(out)
 
@@ -731,13 +759,24 @@ def cmd_apply(args: argparse.Namespace) -> int:
     view = carry.view(api, handoff_id)
     if kept.get("applied") == view.get("turn"):
         print("This was applied already.")
-        return _close(api, handoff_id, view, kept)
-    result = view.get("result")
-    if view.get("state") != "returned" or not isinstance(result, dict):
-        raise Stopped(f"Nothing came back yet: it is {brief.one_line(view.get('state'))}.")
+        return 0 if view.get("state") == "closed" else _close(api, handoff_id, kept)
+    result, where = view.get("result"), brief.one_line(view.get("state"))
+    if where in ("declined", "cancelled", "expired"):
+        raise Stopped(f"Nothing came back that can be applied: it is {where}.")
+    # Closed: the person accepted the result on the website. It is still there for a while.
+    if where not in ("returned", "closed") or not isinstance(result, dict):
+        raise Stopped(f"Nothing came back yet: it is {where}.")
     them = carry.other_end(api, kept, view)
     sent = bundle.load(str(kept["sent"]), allowed=kept["allow_file"], secret=kept["allow_secret"])
-    text = carry.fetch(api, handoff_id, view["turn"], BACK, result.get("parts"), them)
+    try:
+        text = carry.fetch(api, handoff_id, view["turn"], BACK, result.get("parts"), them)
+    except ApiError as exc:
+        if where != "closed" or exc.status not in (404, 409):
+            raise
+        raise Stopped("It is too late: this was accepted on the website, which keeps the files for "
+                      f"7 days after that. Ask {_name(view, 'to')} to send it again as a new "
+                      "handoff. Their folder is still on their computer, unless they deleted "
+                      "it") from None  # fmt: skip
     allowed = [*kept["allow_file"], *args.allow_file]
     secret = [*kept["allow_secret"], *args.allow_secret]
     back = bundle.load(text, back=True, allowed=allowed, secret=secret)
@@ -753,18 +792,18 @@ def cmd_apply(args: argparse.Namespace) -> int:
             print(_changed_text(exc), file=sys.stderr)
             return 1
 
-    print(f"From {them.them.email if them else _name(view, 'to')}: {brief.one_line(sent.title)}")
+    print(f"From {them.them.email if them else _name(view, 'to')}:\n{brief.theirs(sent.title)}")
     print(SEALED if them else ENCRYPTED)
     if back.notes:
-        print(f"\nTheir note:\n{brief.clean(back.notes)}")
+        print(f"\nTheir note:\n{brief.theirs(back.notes)}")
     if back.tests:
-        print(f"\nTheir tests, as they say: {brief.one_line(back.tests['command'])}, "
-              f"exit code {back.tests.get('exit', 'not said')}")  # fmt: skip
+        print(f"\nTheir tests, as they say (exit code {back.tests.get('exit', 'not said')}):\n"
+              f"{brief.theirs(brief.one_line(back.tests['command']))}")  # fmt: skip
         if back.tests.get("output"):
-            print(brief.clean(back.tests["output"])[-4000:])
+            print(brief.theirs(back.tests["output"][-4000:]))
     print(f"\n{brief.clean(back.patch.decode('utf-8', 'replace'))}")
     for finding in bundle.find(back, secret)[:20]:
-        print(f"Looks like a key or token: {finding}")
+        print(f"Looks like a key or token:\n{brief.theirs(finding)}")
     if args.run_tests and sent.tests:
         print(f"Running your test command on a copy: {brief.one_line(sent.tests['command'])}")
         if not verify.sandbox_ready():
@@ -778,8 +817,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
     )  # fmt: skip
     print(report_text(report))
     print(f"\nChanges in {repo.top}: {_files(len(changes))}")
-    for line in brief.file_lines(changes):
-        print(f"  {line}")
+    print(brief.theirs("\n".join(brief.file_lines(changes))))
     if not _ask(args, "Apply it?"):
         print("Not applied. Nothing changed.")
         return 1
@@ -791,12 +829,16 @@ def cmd_apply(args: argparse.Namespace) -> int:
     kept["proof"] = report.as_dict()
     carry.keep(handoff_id, applied=view["turn"], proof=kept["proof"])
     print(f"Applied: {_files(len(done))}. Nothing was run or committed.")
-    return _close(api, handoff_id, view, kept)
+    try:
+        return _close(api, handoff_id, kept)
+    except ApiError as exc:
+        if where != "closed" or exc.status != 409:
+            raise
+        return 0  # the website had deleted the files in between, and it is over there already
 
 
-def _close(api: Api, handoff_id: str, view: dict[str, Any], kept: dict[str, Any]) -> int:
-    if view.get("state") == "closed":
-        return 0
+def _close(api: Api, handoff_id: str, kept: dict[str, Any]) -> int:
+    """Tell the website what the check found. It deletes the files then."""
     proof = kept.get("proof") or {}
     if kept["sealed"]:
         # The report names files, which were sealed. `show` prints it on this computer.
@@ -819,8 +861,16 @@ def cmd_list(args: argparse.Namespace) -> int:
         mine = view.get("yours") == "sent"
         who = ("to " if mine else "from ") + _name(view, "to" if mine else "from")
         print(f"{brief.one_line(view.get('id'), 64)}  {brief.one_line(view.get('state')):9}  "
-              f"{who}  {_title(view)}")  # fmt: skip
+              f"{who}\n{brief.theirs(_title(view))}")  # fmt: skip
+        _why_it_waits(view)
     return 0
+
+
+def _why_it_waits(view: dict[str, Any]) -> None:
+    """The website's sentence for when Run freely is on and this side still needs its person."""
+    free = view.get("free")
+    if isinstance(free, dict) and free.get("note"):
+        print(brief.one_line(free["note"], 300))
 
 
 def _title(view: dict[str, Any]) -> str:
@@ -836,18 +886,23 @@ def cmd_show(args: argparse.Namespace) -> int:
     kept = carry.record(args.id)
     if kept.get("side"):
         carry.other_end(api, kept, view)  # stops when it is with someone else now
-    print(f"{_title(view)}\nFrom {_name(view, 'from')} to {_name(view, 'to')}")
+    print(f"{brief.theirs(_title(view))}\nFrom {_name(view, 'from')} to {_name(view, 'to')}")
     print(f"State: {brief.one_line(view.get('state'))}")
     print(brief.one_line(view.get("protection")))
     if view.get("ends_at"):
         with contextlib.suppress(ValueError, TypeError, OverflowError, OSError):
             end = datetime.fromtimestamp(float(view["ends_at"])).astimezone()
             print(f"Ends: {end.strftime('%Y-%m-%d %H:%M')}")
+    if view.get("apply_until") and not kept.get("applied"):
+        until = brief.one_line(view["apply_until"], 40)
+        print(f"Accepted on the website. To put it in your folder, until {until}: "
+              f"botrbac handoff apply {args.id}")  # fmt: skip
+    _why_it_waits(view)
     _waits(view)
     if view.get("paused"):
         print("Paused.")
     for note in talk.notes(api, view):
-        print(f"Sent back: {brief.clean(note)}")
+        print(f"Sent back:\n{brief.theirs(note)}")
     words = view.get("brief")
     if kept.get("sent"):
         with contextlib.suppress(BadBundle):
@@ -857,10 +912,11 @@ def cmd_show(args: argparse.Namespace) -> int:
         print(f"Check code: {bundle.check_code(str(kept['sent']))}")
     if kept.get("place"):
         print(f"Folder: {kept['place']}")
-    print(f"\n{brief.clean(words or 'The brief is sealed: accept shows it before it asks.')}")
+    print(f"\nThe brief:\n{brief.theirs(words)}" if words
+          else "\nThe brief is sealed: accept shows it before it asks.")  # fmt: skip
     result = view.get("result")
     if isinstance(result, dict) and result.get("summary"):
-        print(f"\nCame back:\n{brief.clean(result['summary'])}")
+        print(f"\nCame back:\n{brief.theirs(result['summary'])}")
     if kept.get("proof"):
         print(f"\n{report_text(Report.from_dict(kept['proof']))}")
     return 0
@@ -872,7 +928,8 @@ def cmd_end(args: argparse.Namespace) -> int:
     view = carry.view(api, args.id)
     mine = view.get("yours") == "sent"
     who = _name(view, "to" if mine else "from")
-    if not _ask(args, f"{'Stop' if action == 'stop' else 'Decline'} {_title(view)!r} with {who}?"):
+    print(brief.theirs(_title(view)))
+    if not _ask(args, f"{'Stop' if action == 'stop' else 'Decline'} this handoff with {who}?"):
         print("Nothing changed.")
         return 1
     api.handoff(action, id=args.id)

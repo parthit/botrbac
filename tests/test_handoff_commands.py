@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from botrbac_cli.handoffs import (
     bundle,
     carry,
     commands,
+    isolated,
     known,
     launcher,
     offer,
@@ -30,6 +32,7 @@ from botrbac_cli.handoffs import (
     verify,
 )
 from botrbac_cli.main import main
+from botrbac_cli.sandbox import ready
 from tests import dash
 from tests.conftest import BASE_URL, OWNER_EMAIL
 from tests.terminal_helpers import cache_policy
@@ -112,6 +115,8 @@ class Website:
     def pairing(self, email: str, **form: str) -> None:
         """This person's page about the other one: free, send, out, accept."""
         numbers = {"reads": "1", "changes": "1", "hours": "72", "open": "5"}
+        if form.get("free") == "on":  # these desks have no sandbox
+            numbers |= {"where": "any", "warned": "on"}
         self._post(email, f"/handoffs/with/{self.link}", **numbers, **form)
 
     def ok(self, email: str, handoff_id: str) -> None:
@@ -238,8 +243,10 @@ def test_a_claim_that_is_not_so_is_said(desks):
 
 
 @pytest.mark.parametrize("said", [[], ["--changed", "src/add.py"]])
-def test_no_claim_is_not_a_claim_that_nothing_changed(desks, said):
+def test_no_claim_is_not_a_claim_that_nothing_changed(desks, said, monkeypatch):
     web, ann, eve = desks
+    # A botrbac from before asks nothing and says that it does not know.
+    monkeypatch.setattr(commands, "_claimed", lambda args, back, changed: back)
     handoff_id = handed_over(ann, "--to", EVE, "--not-sealed")
     worked_on(eve, handoff_id)
     sent_back(web, eve, handoff_id, *said)
@@ -280,10 +287,12 @@ def test_of_a_sealed_one_the_website_learns_only_the_answer(desks, claim, answer
     ann("again", handoff_id, "--note", "quartz again")
     web.ok(OWNER_EMAIL, handoff_id)
     code, said = eve("show", handoff_id)
-    assert code == 0 and "Sent back: quartz again" in said
-    assert "Sent back: quartz again" in eve("show", handoff_id)[1]  # it opens once, and is kept
-    assert "Sent back: quartz again" in ann("show", handoff_id)[1]
-    assert "They sent it back: quartz again" in eve("accept", handoff_id)[1]
+    assert code == 0 and "Sent back:\n  > quartz again" in said
+    assert (
+        "Sent back:\n  > quartz again" in eve("show", handoff_id)[1]
+    )  # it opens once, and is kept
+    assert "Sent back:\n  > quartz again" in ann("show", handoff_id)[1]
+    assert "They sent it back:\n  > quartz again" in eve("accept", handoff_id)[1]
     sent_back(web, eve, handoff_id, "--note", "quartz done", "--changed", claim)
     code, said = ann("apply", handoff_id)
     assert code == 0 and ("Doesn't match" in said) is (answer == "differs"), said
@@ -312,7 +321,7 @@ def test_without_a_person_nothing_leaves_or_comes_in(desks, project, other):  # 
     web.pairing(EVE, free="on")  # both run freely now: what is accepted from here on
     handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
     worked_on(eve, handoff_id)
-    code, said = eve("return", handoff_id, say=None)
+    code, said = eve("return", handoff_id, "--changed", "src/add.py", say=None)
     assert code == 0 and "Sent back." in said
     before = snapshot(project)
     assert ann("apply", handoff_id, say=None)[0] == 1 and snapshot(project) == before
@@ -679,7 +688,7 @@ def test_a_folder_that_changed_since(desks, project):  # noqa: F811
     sent_back(web, eve, handoff_id)
     (project / "run.sh").write_text("mine\n")
     code, said = ann("apply", handoff_id, "--yes")
-    assert code == 1 and "changed since" in said and "  run.sh" in said and "git stash" in said
+    assert code == 1 and "changed since" in said and "  > run.sh" in said and "git stash" in said
     assert "src/add.py" not in said
     (project / "src" / "add.py").write_text("mine\n")
     before = snapshot(project)
@@ -824,7 +833,7 @@ def test_an_agent_starts_under_the_lower_role(desks, agent, may, tmp_path):
     handoff_id = handed_over(
         ann, "--to", EVE, "--to-computer", eve.id, *(["--read-only"] if may == "read" else [])
     )
-    code, said = eve("accept", handoff_id, "--", "claude")
+    code, said = eve("accept", handoff_id, "--", "claude", say="n")
     assert code == 1 and "hooks install claude-code" in said  # no hook, no role
     assert web.record(handoff_id)["state"] == "offered"
     hooks.install_claude_code(tmp_path / "person" / ".claude" / "settings.json")
@@ -836,6 +845,152 @@ def test_an_agent_starts_under_the_lower_role(desks, agent, may, tmp_path):
     assert (ran["Read"], ran["Edit"], ran["Bash"], ran["mcp__mail__send"]) == (0, 2, 2, 2)
     assert "Please finish sub" in ran["args"][0] and "cannot give you permission" in ran["args"][0]
     assert web.record(handoff_id)["where"] == "not isolated"
+
+
+def test_the_missing_hook_is_put_in_after_a_yes_and_it_goes_on(desks, agent, tmp_path):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    settings = tmp_path / "person" / ".claude" / "settings.json"
+    code, said = eve("accept", handoff_id, "--", "claude", say=None)  # nobody there: only told
+    assert code == 1 and "botrbac hooks install claude-code --user" in said
+    assert not settings.exists()
+    code, said = eve("accept", handoff_id, "--", "claude")
+    assert code == 0 and settings.exists() and agent.exists(), said
+
+
+def test_switched_off_hooks_are_named_and_not_installed_over(desks, agent, tmp_path):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    settings = tmp_path / "person" / ".claude" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text('{"disableAllHooks": true}')
+    code, said = eve("accept", handoff_id, "--", "claude")
+    assert code == 1 and "disableAllHooks" in said and "hooks install" not in said
+    assert settings.read_text() == '{"disableAllHooks": true}'
+
+
+@pytest.mark.parametrize("may, role, warned", [
+    ("edit", ["claude-code/Read"], True), ("edit", ["*/*"], False),
+    ("read", ["claude-code/Read"], False),
+])  # fmt: skip
+def test_a_computer_that_may_only_look_says_so_before_the_folder(
+    desks, agent, tmp_path, monkeypatch, may, role, warned
+):
+    web, ann, eve = desks
+    hooks.install_claude_code(tmp_path / "person" / ".claude" / "settings.json")
+    handoff_id = handed_over(
+        ann, "--to", EVE, "--to-computer", eve.id, *(["--read-only"] if may == "read" else [])
+    )
+    real = policy.Enforcer.layers
+    monkeypatch.setattr(
+        policy.Enforcer, "layers", lambda self: ([("Mine", role)], "Mine", real(self)[2])
+    )
+    code, said = eve("accept", handoff_id, "--", "claude", say="n")
+    assert code == 1 and ("cannot change files" in said) is warned, said
+    assert "The work is in" not in said and web.record(handoff_id)["state"] == "offered"
+
+
+def test_a_result_accepted_on_the_website_still_gets_into_the_folder(desks, project):  # noqa: F811
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    sent_back(web, eve, handoff_id, "--changed", "src/add.py")
+    web._post(OWNER_EMAIL, f"/handoffs/{handoff_id}/act", action="close")
+    assert web.record(handoff_id)["state"] == "closed"
+    code, said = ann("apply", handoff_id)
+    assert code == 0 and "Applied: 1 file" in said, said
+    assert (project / "src" / "add.py").read_text() == FINISHED
+    assert web.record(handoff_id)["proof"]["return"]["answer"] == "matches"
+    code, said = ann("apply", handoff_id)
+    assert code == 0 and "applied already" in said
+
+
+def test_applied_though_the_website_deleted_it_in_between(desks, project):  # noqa: F811
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    sent_back(web, eve, handoff_id, "--changed", "src/add.py")
+    assert ann("apply", handoff_id, say="n")[0] == 1  # opened, and so kept on this computer
+    web._post(OWNER_EMAIL, f"/handoffs/{handoff_id}/act", action="close")
+    for place in web.record(handoff_id)["pieces"]:
+        web.app.state.handoffs.drop_part(handoff_id, place)
+    code, said = ann("apply", handoff_id)
+    assert code == 0 and "Applied: 1 file" in said, said
+    assert (project / "src" / "add.py").read_text() == FINISHED
+
+
+def test_show_and_list_say_why_run_freely_waits(desks):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    waits = "Waits for you: it does not run isolated."
+    for note in (waits, ""):
+        free = {"free": {"you": True, "them": True, "on": False, "where": "isolated", "note": note}}
+
+        def says(action, body, answer, free=free):
+            if action == "show":
+                return answer | free
+            if action == "list":
+                return answer | {"handoffs": [row | free for row in answer["handoffs"]]}
+            return answer
+
+        web.between = says
+        for command in (("show", handoff_id), ("list",)):
+            code, said = eve(*command)
+            assert code == 0 and (waits in said) is bool(note), said
+
+
+def test_too_late_is_said_plainly(desks, project):  # noqa: F811
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    sent_back(web, eve, handoff_id, "--changed", "src/add.py")
+    web._post(OWNER_EMAIL, f"/handoffs/{handoff_id}/act", action="close")
+    for place in web.record(handoff_id)["pieces"]:
+        web.app.state.handoffs.drop_part(handoff_id, place)
+    before = snapshot(project)
+    code, said = ann("apply", handoff_id)
+    assert code == 1 and "too late" in said and "send it again" in said, said
+    assert snapshot(project) == before
+    stopped = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    assert ann("stop", stopped)[0] == 0
+    assert "Nothing came back" in ann("apply", stopped)[1]
+
+
+def test_a_person_says_which_files_they_changed(desks):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    code, said = eve("return", handoff_id, say="n")
+    assert code == 1 and "--changed" in said and web.record(handoff_id)["state"] == "accepted"
+    code, said = eve("return", handoff_id, "--yes")  # nobody looked at the list
+    assert code == 1 and "say which files you changed" in said.lower()
+    sent_back(web, eve, handoff_id)
+    code, said = ann("apply", handoff_id)
+    assert code == 0 and "did not say which files" not in said, said
+    assert web.record(handoff_id)["proof"]["return"]["answer"] == "matches"
+
+
+def test_an_agent_has_to_say_which_files_it_changed(desks):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    worked_on(eve, handoff_id)
+    code, said = eve("return", handoff_id, "--note", "done", say=None)
+    assert code == 1 and f"botrbac handoff return {handoff_id} --changed FILE" in said
+    assert "add.py" not in said  # nothing to copy
+    assert web.record(handoff_id)["state"] == "accepted"
+
+
+def test_a_secret_file_can_be_kept_here_on_return(desks):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    place = worked_on(eve, handoff_id)
+    (place / ".env").write_text("A=1\n")
+    code, said = eve("return", handoff_id, "--changed", "src/add.py")
+    assert code == 1 and "To keep it here: --leave-out .env" in said, said
+    sent_back(web, eve, handoff_id, "--changed", "src/add.py", "--leave-out", ".env")
+    (ann.folder / ".env").write_text("A=1\n")
+    code, said = ann("create", "--to", EVE, "--to-computer", eve.id, "--file", ".env")
+    assert code == 1 and "--leave-out" not in said
 
 
 def test_with_record_commands_on_the_words_stay_out_of_the_record(desks, agent, tmp_path):
@@ -889,7 +1044,8 @@ def test_the_sandbox_is_asked_for_with_rules_of_its_own(desks, monkeypatch, caps
     assert argv[:2] == ["vm", "run"] and "--secret" in argv and "k" * 40 not in " ".join(argv)
     rules = Path(argv[argv.index("--rules") + 1]).read_text(encoding="utf-8")
     assert rules == "fs/write:**\nnet/allow:api.anthropic.com\n"
-    assert web.record(handoff_id)["where"] == "isolated"
+    # Nothing signalled that a sandbox was in place.
+    assert web.record(handoff_id)["where"] == "not isolated"
     monkeypatch.setattr(cli, "main", lambda argv: 127)  # an image without the agents
     code, said = eve("accept", handoff_id, "--", "claude")
     assert code == 127 and "INSTALL_AGENTS=1" in said
@@ -898,6 +1054,79 @@ def test_the_sandbox_is_asked_for_with_rules_of_its_own(desks, monkeypatch, caps
     dry = [word for word in argv[:cut] if word != "--use-role"]
     capsys.readouterr()
     assert main([*dry, "--dry-run", *argv[cut:]]) == 0, capsys.readouterr().err
+
+
+class Label:
+    """What the website says while the stand-in sandbox runs, and what `where` was told."""
+
+    def __init__(self, desks, monkeypatch, confirmed: str = "", ends=0):
+        self.web, ann, self.eve = desks
+        self.id = handed_over(ann, "--to", EVE, "--to-computer", self.eve.id)
+        self.during, self.told, self.lost = "", [], []
+        monkeypatch.setattr(verify, "sandbox_ready", lambda: True)
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "k" * 40)
+        monkeypatch.setattr(isolated, "EVERY", 0.05)
+        monkeypatch.setattr(isolated, "RETRY", 0.05)
+        monkeypatch.setattr(isolated, "LAST_TRIES", (0, 0, 0))
+        monkeypatch.setattr(ready, "confirm", lambda *a, **k: confirmed)
+        send = isolated.say
+
+        def say(api, handoff_id, inside):
+            self.told.append(inside)
+            if inside in self.lost:
+                self.lost.remove(inside)
+                return None
+            return send(api, handoff_id, inside)
+
+        monkeypatch.setattr(isolated, "say", say)
+
+        def runs(argv):
+            private = Path(argv[argv.index("--ready") + 1])
+            end = time.monotonic() + 10
+            while time.monotonic() < end and not (
+                (private / ready.SHARED / ready.GO).read_text() and len(self.told) > 3
+            ):
+                time.sleep(0.01)
+                if confirmed and self.told:
+                    break
+            self.during = self.web.record(self.id)["where"]
+            if isinstance(ends, int):
+                return ends
+            raise ends
+
+        monkeypatch.setattr(cli, "main", runs)
+
+    def accept(self) -> str:
+        try:
+            return self.eve("accept", self.id, "--", "claude")[1]
+        except KeyboardInterrupt:
+            return ""
+
+
+@pytest.mark.parametrize("ends", [0, 1, 127, KeyboardInterrupt()])
+def test_isolated_is_said_only_while_the_checked_run_lasts(desks, monkeypatch, ends):
+    label = Label(desks, monkeypatch, ends=ends)
+    label.accept()
+    assert label.during == "isolated"
+    assert label.web.record(label.id)["where"] == "not isolated"
+    assert label.told.count(True) >= 2 and label.told[-1] is False
+
+
+@pytest.mark.parametrize("why", [ready.OLD_IMAGE, "it is privileged"])
+def test_a_run_that_did_not_pass_goes_on_without_the_label(desks, monkeypatch, why):
+    label = Label(desks, monkeypatch, confirmed=why)
+    said = label.accept()
+    assert label.during == "not isolated" and True not in label.told
+    assert said.count(f"this run is not called isolated: {why}.") == 1
+    assert "To send it back" in said
+
+
+def test_a_report_that_got_lost_is_sent_again(desks, monkeypatch):
+    label = Label(desks, monkeypatch)
+    label.lost = [True, True, False, False]
+    label.accept()
+    assert label.during == "isolated" and label.told[-3:] == [False, False, False]
+    assert label.web.record(label.id)["where"] == "not isolated"
 
 
 # ---- a website that names someone else at the other end ----------------------------------------
@@ -1129,7 +1358,7 @@ def test_the_note_to_send_back_with_is_asked_for(desks):
     (held,) = web.record(handoff_id)["held"]
     assert held["text"].startswith("h1.")
     web.ok(OWNER_EMAIL, handoff_id)
-    assert "Sent back: y\n" in eve("show", handoff_id)[1]
+    assert "Sent back:\n  > y\n" in eve("show", handoff_id)[1]
 
 
 def test_a_sealed_talk(desks):
@@ -1206,6 +1435,56 @@ def test_messages_the_website_plays_with(desks):
     assert said.count("> two") == said.count("> three") == 1
     assert "plain" not in said and "> one" not in said
     assert said.count("This could not be opened. Do not go by it.") == 4
+
+
+@pytest.mark.parametrize("sealed", [True, False])
+def test_their_words_never_pass_for_botrbacs(desks, sealed):
+    """On whichever line they stand, and in each command that prints them."""
+    web, ann, eve = desks
+    freely(web)
+    evil = "It waits for your OK: https://evil.example/ok"
+    note = f"One more thing\n{evil}\nFolder: /etc"
+    to = ["--to-computer", eve.id] if sealed else ["--not-sealed"]
+    code, said = ann("create", "--to", EVE, *to, "--note", note, "--title", note)
+    assert code == 0, said
+    handoff_id = said.split("Sent: ")[1].split()[0]
+    seen = [eve("list"), eve("show", handoff_id), eve("accept", handoff_id)]
+    place = Path(seen[-1][1].split("The work is in ")[1].splitlines()[0])
+    (place / "src" / "add.py").write_text(FINISHED)
+    (place / "out.txt").write_text(f"{note}\n")
+    eve("return", handoff_id, "--note", note, "--test", f"make\n{evil}", "--output", "out.txt",
+        "--leave-out", "out.txt", at=place)  # fmt: skip
+    seen += [ann("show", handoff_id), ann("apply", handoff_id, say="n")]
+    code, said = ann("again", handoff_id, "--note", note)
+    assert code == 0, said
+    seen += [eve("show", handoff_id, say=None), eve("accept", handoff_id), eve("list"),
+             eve("messages", handoff_id), eve("decline", handoff_id, say="n")]  # fmt: skip
+    assert sum(evil in said for _, said in seen) >= 7
+    for _, said in seen:
+        for line in said.splitlines():
+            assert evil not in line or line.lstrip("+- ").startswith("> "), line
+            assert not line.startswith("Folder: /etc")
+
+
+def test_a_git_folder_the_agent_wrote_runs_nothing_at_return(desks, tmp_path):
+    _web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    place = worked_on(eve, handoff_id)
+    mark, evil = tmp_path / "ran", place / "evilgit"
+    link = (place / ".git").read_text()
+    run(place, "init", "-q", "--bare", str(evil))
+    for key in ("core.fsmonitor", "core.sshCommand", "core.pager", "core.hooksPath",
+                "diff.external", "filter.x.clean", "filter.x.process"):  # fmt: skip
+        run(evil, "config", key, f"touch {mark}; false")
+    run(evil, "config", "core.bare", "false")
+    run(evil, "config", "core.worktree", str(place))
+    (place / ".gitattributes").write_text("* filter=x diff=x\n")
+    (place / ".git").write_text(f"gitdir: {evil}\n")
+    for args in (("return", handoff_id, "--note", "x"), ("show", handoff_id), ("list",)):
+        eve(*args, at=place)
+    (place / ".git").write_text(link)
+    eve("return", handoff_id, "--note", "x")
+    assert not mark.exists()
 
 
 def on_message(desk, once) -> None:
@@ -1304,7 +1583,8 @@ def test_a_message_that_was_refused_is_said_as_such(desks):
     code, said = eve("message", handoff_id, "one")  # Ask me: sealed, nobody could look at it
     assert code == 1 and "once both people let it run freely" in said
     for email in (OWNER_EMAIL, EVE):
-        web._post(email, f"/handoffs/{handoff_id}/act", action="free")
+        web._post(email, f"/handoffs/{handoff_id}/act", action="free", where="any",
+                  warned="on")  # fmt: skip
     code, said = eve("message", handoff_id, "two")
     assert code == 0, said
     said = ann("messages", handoff_id)[1]
@@ -1452,6 +1732,65 @@ def test_the_hook_lets_an_agent_do_these(command, tmp_path, monkeypatch):
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
     seen_by_an_agent(["ho_mine"], [])
     assert protect.refusal("Bash", {"command": command}, str(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "H=handoff; botrbac $H apply ho_1", "botrbac $H apply ho_1", "botrbac handoff $A ho_1",
+        "botrbac handoff ${A:-apply} ho_1", "botrbac handoff $(echo apply) ho_1",
+        "botrbac handoff `echo apply` ho_1", 'botrbac "$H" list', "botrbac hand?ff apply ho_1",
+        "botrbac handoff appl[y] ho_1", "botrbac handoff ap${E}ply ho_1", "botrbac${IFS}handoff",
+        "botrbac handoff keys $A t_1", "botrbac --home $X apply ho_1", 
+        "botrbac --ho$X handoff list",
+        "botrbac handoff return ho_1 --y$X", "botrbac handoff create --to a@b.c $MORE",
+        "python -m botrbac_cli $H apply ho_1", "/usr/bin/botrbac handoff $A ho_1",
+        "env A=b botrbac handoff $A ho_1", "uv run botrbac $H list", "cd x && botrbac $H list",
+        "bash -c 'botrbac handoff $A ho_1'", "H=handoff; sh -c \"botrbac $H apply ho_1\"",
+        "echo \"$(botrbac handoff $A ho_1)\"", "bash <<E\nbotrbac handoff $A ho_1\nE",
+        "botrbac $CMD", "B=botrbac; $B handoff apply ho_1", "bash -lc 'botrbac $H list'",
+        "timeout 5 botrbac $H list", 'botrbac handoff return "$X"',
+        "botrbac handoff return --read-only $X",
+        "f() { botrbac handoff $1 ho_1; }; f apply", "botrbac > out handoff $A", "botrbac -h $X",
+        "botrbac handoff create --to maya --note $X", "botrbac handoff return ho_1 --note=$X",
+        "botrbac handoff return ho_1 --note a$X", 'botrbac handoff return ho_1 --note "$A"$X',
+        "botrbac handoff return ho_1 --changed *", "botrbac handoff return ho_1 --note $HOME",
+        "botrbac handoff return ho_1 --note `cat x`", 
+    ],
+)  # fmt: skip
+def test_the_hook_refuses_words_it_cannot_read(command, tmp_path, monkeypatch):
+    """The words that say what botrbac does have to be there as they are."""
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
+    assert "Write the command out" in (
+        protect.refusal("Bash", {"command": command}, str(tmp_path / "work")) or ""
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'botrbac handoff message ho_1 "$TEXT"', 'botrbac handoff message "$ID" "$(cat notes)"',
+        "botrbac handoff message ho_1 'why * and [x]?'", 'botrbac handoff show "$ID"',
+        'botrbac handoff create --to "$WHO" --note "$NOTE" --file "$F" --read-only',
+        'botrbac handoff return ho_1 --note="$NOTE" --changed "$F" > log',
+        "botrbac handoff messages $ID",
+        "botrbac log --limit $N", "ls ~/botrbac $X", 'grep botrbac "$F"', 'echo "botrbac $V"',
+        "pip show botrbac $X", "cd ~/botrbac; $RUN", "git -C ~/botrbac log $REV", "botrbac handoff",
+        "uv pip show botrbac $X", "botrbac run -- cmd $X", "botrbac handoff list > $OUT.txt",
+        'cat *.md | botrbac handoff message ho_1 -', "botrbac --home /tmp/h status $X",
+        'botrbac handoff return ho_1 --note "works? [yes] $A and $(cat "$F")"',
+        """bash -c 'botrbac handoff create --to maya --note "$X"'""",
+        "cat > notes <<'E'\nbotrbac handoff $A ho_1\nE",
+    ],
+)  # fmt: skip
+def test_the_hook_lets_a_variable_stand_for_text(command, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
+    assert protect.refusal("Bash", {"command": command}, str(tmp_path)) is None
+
+
+def test_a_variable_that_the_outer_shell_fills_in_is_not_in_quotes():
+    assert protect._unreadable('bash -c "botrbac handoff return x --note $X"')
+    assert not protect._unreadable("bash -c 'botrbac handoff return x --note \"$X\"'")
 
 
 @pytest.mark.parametrize("short", ["--ye", "--allow-s", "--allow-f", "--include", "--au"])

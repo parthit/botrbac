@@ -223,7 +223,15 @@ class Webhooks:
         tag = app_tag(grant)
         now = self._now()
         # Where a new one starts. For one that is live it is not used.
-        batch = self.log.read(email, name, tag, place, max_age=max_age, limit=1)
+        batch = self.log.read(
+            email,
+            name,
+            tag,
+            place,
+            max_age=max_age,
+            limit=1,
+            with_person=may_receive(principal, "handoff.offered"),
+        )
         expires = now + min(max(MAX_TTL if ttl is None else ttl, MIN_TTL), MAX_TTL)
         sealed = seal_for_target(secret, self._keks[0], sub_id, _SCHEME, url)
         before: dict[str, Any] = {}
@@ -582,7 +590,10 @@ class Webhooks:
         if closed_now(principal, EVENTS[name].tool) is not None:
             return False
         tag = app_tag(grant)
-        batch = self.log.read(email, name, tag, Place(str(sub["last"]), now), limit=1)
+        at = Place(str(sub["last"]), now)
+        batch = self.log.read(
+            email, name, tag, at, limit=1, with_person=may_receive(principal, "handoff.offered")
+        )
         if not batch.events and not batch.truncated:
             if batch.passed >= HEAD:
                 # Keep up with a log that others fill, so the place stays in it.

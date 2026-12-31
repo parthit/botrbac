@@ -58,10 +58,10 @@ and sit beside `bridge:`; code that reads one checks that the caller is a party 
 | `limits` | person | hash, `<kind>:<id>` | yes | | with its subject |
 | `limits:any` | person | string, a hint for pages only | no | | |
 | `limits:n:<digest>` | person | counter | no | | past the limit's end |
-| `handoff:rec:<id>` | shared | string | yes | words | end time + 30 days |
-| `handoff:of:<email>` | shared | list, 200 kept | no: the record says who is a party | | |
+| `handoff:rec:<id>` | shared | string | yes | words | 60 days after it was written; it ends 30 days after that moment at the latest |
+| `handoff:of:<email>` | shared | list, 200 kept | no: the record says who is a party | | each id with its record |
 | `handoff:talk:<id>` | shared | list | rows sealed to their handoff | yes | with the record |
-| `handoff:part:<id>:<n>` | shared | string | yes | yes, or sealed by the sender | with the record |
+| `handoff:part:<id>:<n>` | shared | string | yes | yes, or sealed by the sender | when it is over. The last result of code that a person accepts on the page: 7 days more, or until the sending computer closes it |
 | `handoff:invite:<hash>` | shared | string | yes | | 7 days at most, single use |
 | `handoff:list:<link_id>` | shared | string: both sides' set-up | yes | | until its end date |
 | `handoff:tasks:<list id>:…` | shared | as `tasks:*` | as `tasks:*` | text | as `tasks:*` |
@@ -230,6 +230,9 @@ long random string beside a word such as `secret`, `token` or `password`. Added 
 
 - Terminal: a match stops the send and names file and line. `--allow-secret <exact path>` lifts it for that file.
 - Server: every brief, message, task, note and result between two people. On a match the item is **held** for its own person. The other side sees nothing.
+  All that crosses is looked at, ids and file names too, after invisible characters were taken out, in `talk.secrets_in`. What waits is shown whole to its person.
+- `changed` (of `return_handoff` and `finish_task`) takes only ids of the files that were handed over. Anything else is refused and not repeated.
+- A name that the other side chose (an assistant's) is shown in quotes, after the address of whose it is.
 
 ## Handoffs
 
@@ -286,6 +289,15 @@ Result files use the held files people already send each other (`drops.py`), wit
 
 ## Run freely
 
+**Each side's `where`.** Whoever turns it on (for the pairing, in a draft, while accepting, or on one handoff) also says where
+their own side runs: `isolated` (the default, also when a form or an older record leaves it out) or `any`, which needs a tick beside
+the warning each time it is saved. With `isolated`, that side's approvals are lifted only while its holder is a run that `botrbac`
+started and checked; otherwise it is Ask me for that side and says "Waits for you: it does not run isolated." Decided on every call.
+A report of `isolated: true` counts for 120 seconds, and only while the handoff is accepted or working; the computer repeats it every
+30 seconds, and a repeat that changes nothing writes no Activity row. Only the receiving computer reports, so the sending side is
+lifted only with `any`. Accept by itself with an assistant that is not a computer needs `any`. No tool, message, terminal request or
+invite sets it. In `view`, `mode` is what holds for the viewer's side now, and `free` is `{you, them, on, where, note, warning}`.
+
 A switch each side sets on the dashboard, for a pairing (in the signed link record, as `ask` is) or for one handoff. Each side's choice is a random id, new each time. The mode is on only while both ids are there, and a
 handoff notes both when it starts: turning it off and on does not bring an old run back.
 
@@ -311,6 +323,8 @@ pairing is active. Its tasks are `TaskList` in a shared space; its limits are th
 - The grant: `HandoffGuard` with the files the claimed task names, for the holder, while the lease runs. On each call the file must also be under the folder now, by the ordinary walk up from the file. Folder listings and search are not offered.
 - Conversation, loop check, pause, Stop, ledger and proof are Run freely's own code, with the list as the subject.
 - Stop, unpairing, or either side turning off ends the list id. A new start has a new id, so no old claim or task comes back.
+- Every step counts as a message and for the loop check: add, claim, note, finish, release. After 5 claims with no file opened the task is `held` for the person whose side added it (`settle`). A release or a lapsed claim that brought nothing (no file opened, no note) sends no `task.available`.
+- Going on after a pause counts for that person's side only: each has their own cap of tasks a day, and the loop check starts again only when both said so.
 - An edit happens only where the folder's side chose edit.
 
 ## Handoffs in the terminal
@@ -404,7 +418,7 @@ For a sealed handoff `title`, `brief`, `files`, `base`, `summary`, `claimed`, `t
 - `part.data` is a piece of at most 360 KB of the bundle's ASCII JSON, or one sealed box of such a piece. `size` is the sum of the lengths: 5 MB of bundle, so about 7 MB sealed.
 - `get_part` with direction `out` works for the chosen receiver already while `offered`, so that everything is checked before accepting. The approval page says that they can read it before they accept.
 - `auto` is the one receiver the person set **send by itself when an agent runs out of tokens** for. Missing means never.
-- A `code` view has `auto_accepted`: whether **accept by itself** took it. The hook lets an agent's `accept` through only for the person's own handoffs and those.
+- A `code` view has `auto_accepted`: whether **accept by itself** took it. That alone is never enough on a computer: an agent's `accept` with nobody there needs a sealed handoff from a computer whose words were compared and that a person allowed here with `botrbac handoff keys allow`.
 
 **Order and rules the parts agreed on while building:**
 
@@ -459,3 +473,9 @@ The CLI's `verify.check(bundle_sent, bundle_back, claimed, repo, run_tests) -> R
 | Interface | `pages/{handoffs,tasks}.py`, templates, `apps.py` | `dashboard.py`, `inbox.py`, `ui.js`, `app.css` |
 
 Pages carry no stage tags (`tests/test_repo_guards.py`), so **Experimental** is said in the README, the guides and the site, not on the dashboard.
+
+## Settled while testing
+
+- Where it runs: `isolated` is said only after the sandbox signalled that everything is in place and `botrbac` checked it from outside. It is repeated every 30 seconds, holds 120 seconds from the last report, and is taken back when the run ends.
+- After a person accepts a returned result on the website, its pieces stay 7 days for `apply`, and are deleted once it is applied.
+- The claim comes from `--changed`, or from a person's yes to the list they were shown. An agent has to name the files.

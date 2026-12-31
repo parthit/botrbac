@@ -26,7 +26,6 @@ import hashlib
 import hmac
 import json
 import logging
-import re
 import secrets
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
@@ -79,11 +78,13 @@ from .records import (
     DRAFT,
     EXPIRED,
     FINAL,
+    ISOLATED,
     LONGEST,
     MAX_BACKUPS,
     MAX_BRIEF,
     MAX_FILES,
     MAX_TITLE,
+    NOT_ISOLATED,
     OFFERED,
     OPEN,
     RECEIVER,
@@ -98,6 +99,8 @@ from .records import (
     _limit,
     gone,
     invalid,
+    is_computer_id,
+    looks_like_id,
     move,
     new_id,
     not_found,
@@ -119,12 +122,13 @@ DRAFT_LASTS = 14 * DAY
 # Code whose pieces have not all come by then never will: it goes, and they do.
 PIECES_WITHIN = 3600
 INVITE_LASTS = 7 * DAY
+# How long code that a person accepted on the page waits for their computer to get it.
+APPLY_WITHIN = 7 * DAY
 # A run whose time is up waits this long for its person to add some.
 TIME_WAITS = 3 * DAY
 MAX_QUESTIONS = 5
 MAX_STATUS = 500
 MAX_LEDGER = 500
-MAX_CLAIMED = 100
 MAX_RESULT_FILES = 5
 RESULT_BYTES = 3 * 1024 * 1024
 # New handoffs one person's assistants and computers may write in a day.
@@ -175,15 +179,6 @@ def _amounts(given: object) -> dict[str, Any]:
     return out
 
 
-# As terminal/device.py makes them. The ids of apps are random and longer, and some of them
-# begin with "t_" as well.
-_COMPUTER_ID = re.compile(r"t_[0-9a-f]{16}")
-
-
-def is_computer_id(given: str) -> bool:
-    return _COMPUTER_ID.fullmatch(given) is not None
-
-
 class Handoffs:
     # The events that time alone can cause (events.Due).
     events = frozenset({"handoff.offered", "handoff.ended"})
@@ -226,8 +221,8 @@ class Handoffs:
         self.connection: Callable[[str], tuple[str, Role, dict[str, bool], str | None] | None]
         self.connection = lambda _grant: None
         self.grants: Callable[[str], Iterable[Any]] = lambda _email: ()
-        # Turns Handoffs on or off for one app of this person.
-        self.switch: Callable[[str, str, bool], bool] = lambda _email, _grant, _on: False
+        # Turns one part on or off for one app of this person.
+        self.switch: Callable[[str, str, str, bool], bool] = lambda *_: False
         self.computer: Callable[[str], Any] = lambda _terminal: None
         self.computers: Callable[[str], Iterable[Any]] = lambda _email: ()
         # Notes that a person has handoffs now, so that their assistants list the tools.
@@ -289,29 +284,32 @@ class Handoffs:
             )
         return found[0]
 
-    def is_on(self, agent_id: str) -> bool:
-        """Whether Handoffs are on for this app. A computer has no such switch."""
+    def is_on(self, agent_id: str, part: str = "handoffs") -> bool:
+        """Whether this part is on for this app. A computer has no such switch."""
         if is_computer_id(agent_id):
             return True
         connection = self.connection(agent_id)
-        return connection is not None and connection[2].get("handoffs") is True
+        return connection is not None and connection[2].get(part) is True
 
     @contextmanager
-    def turned_on(self, email: str, agents: Iterable[Agent]) -> Iterator[None]:
-        """The person picked these on a page, which said that it turns Handoffs on for them.
-        Off again when what they were picked for does not come about."""
+    def turned_on(
+        self, email: str, agents: Iterable[Agent], parts: tuple[str, ...] = ("handoffs",)
+    ) -> Iterator[None]:
+        """The person picked these on a page, which said that it turns these parts on for
+        them. Off again when what they were picked for does not come about."""
         person_only()
-        off = [one.id for one in dict.fromkeys(agents) if not self.is_on(one.id)]
-        done: list[str] = []
+        ids = dict.fromkeys(one.id for one in agents)
+        off = [(one, part) for one in ids for part in parts if not self.is_on(one, part)]
+        done: list[tuple[str, str]] = []
         try:
-            for one in off:
-                if not self.switch(email, one, True):
+            for one, part in off:
+                if not self.switch(email, one, part, True):
                     raise invalid("That assistant is not connected any more.")
-                done.append(one)
+                done.append((one, part))
             yield
         except BaseException:
-            for one in done:
-                self.switch(email, one, False)
+            for one, part in done:
+                self.switch(email, one, part, False)
             raise
 
     def could_receive(self, email: str, agent_id: str, kind: str) -> bool:
@@ -391,7 +389,9 @@ class Handoffs:
             move(record, EXPIRED, SERVER, now)
             return "ended"
         if state in OPEN and now >= record["ends_at"]:
-            if record["mode"] != "free" or now >= record["ends_at"] + TIME_WAITS:
+            if record["mode"] != "free" or now >= min(
+                record["ends_at"] + TIME_WAITS, record["created_at"] + LONGEST
+            ):
                 move(record, EXPIRED, SERVER, now)
                 return "ended"
             if record["paused"] is None:
@@ -455,16 +455,46 @@ class Handoffs:
         return self._settled(record)
 
     def is_live(self, handoff_id: str) -> bool:
+        """Not over, also when nobody has looked since its time ended."""
         record = self.book.get(handoff_id)
-        return record is not None and record["state"] not in FINAL
+        if record is None or record["state"] in FINAL:
+            return False
+        return self._lapse(copy.deepcopy(record), self._now()) != "ended"
 
     def mode(self, record: Record) -> str:
         needed = record["mode"] == "free" and record["link_id"]
         return self.free.mode(record, self._link_of(record) if needed else None)
 
-    def _direct(self, record: Record) -> bool:
-        """Whether the two assistants deal with each other without a person in between."""
-        return own(record) or self.mode(record) == "free"
+    def _direct(self, record: Record, side: str) -> bool:
+        """Whether what this side's assistant writes goes to the other side without a person."""
+        if own(record):
+            return True
+        needed = record["mode"] == "free" and record["link_id"]
+        link = self._link_of(record) if needed else None
+        return self.free.lifted(record, side, link, self._now())
+
+    def seen(self, record: Record, side: str) -> dict[str, Any]:
+        """What Run freely comes to for one side at this moment: `mode` is "free" only while
+        nobody is asked about what this side does, and `free` says who turned it on, where
+        their own side may run, and why they are asked all the same."""
+        noted, now = record["free"], self._now()
+        needed = record["link_id"] and (record["mode"] == "free" or any(noted.values()))
+        link = self._link_of(record) if needed else None
+        on = self.free.mode(record, link) == "free"
+        lifted = self.free.lifted(record, side, link, now)
+        busy = OPEN if side == "to" else (*OPEN, RETURNED)
+        them = "to" if side == "from" else "from"
+        return {
+            "mode": "free" if lifted else "ask",
+            "free": {
+                "you": self.free._stands(record, side, link),
+                "them": self.free._stands(record, them, link),
+                "on": on,
+                "where": self.free.where(record, side, link),
+                "note": free.WAITS if on and not lifted and record["state"] in busy else "",
+                "warning": free.NOT_ISOLATED,
+            },
+        }
 
     # ---- limits --------------------------------------------------------------------------
 
@@ -626,7 +656,9 @@ class Handoffs:
 
     def _shown(self, record: Record, side: str) -> dict[str, Any]:
         """One side's page of it, with what waits for this person."""
-        out = view(record, side, mode=self.mode(record), used_text=self._used(record))
+        seen = self.seen(record, side)
+        used, now = self._used(record), self._now()
+        out = view(record, side, mode=seen["mode"], now=now, used_text=used)
         waiting: list[dict[str, Any]] = []
         for one in record["held"]:
             if one["by"] == side or own(record):
@@ -635,6 +667,15 @@ class Handoffs:
                     | {"what": "secret" if one["found"] else "note"}
                 )
         out["held"] = waiting
+        # The files that were changed through this handoff, whatever anyone says about it.
+        written = {row["item"] for row in record["ledger"]}
+        out["edited"] = [
+            {"id": item["id"], "name": item["name"]}
+            for item in record["items"]
+            if item["id"] in written
+        ]
+        if side == "from" and (until := self.apply_until(record)):
+            out["apply_until"] = _iso(until)
         if side == "from" or own(record):
             out["found"] = record["found"]
         if side == "from":
@@ -642,14 +683,14 @@ class Handoffs:
             # What this person asked of the other one, over what is accepted by itself.
             out["waits_for_them"] = [h["text"] for h in record["held"] if h["kind"] == "more"]
         if record["state"] == OFFERED:
-            out["will"] = self._will(record)
+            out["will"] = self._will(record, side)
         result = record["result"]
         if result is not None and not result["sent"] and (side == "to" or own(record)):
             out["result_draft"] = {
                 k: result[k]
                 for k in ("summary", "changed", "tests", "found", "parts", "size", "code")
                 if k in result
-            } | {"files": [{"name": f["name"], "size": f["size"]} for f in result["files"]]}
+            } | {"files": [{k: f[k] for k in ("name", "mime", "size")} for f in result["files"]]}
         for row, question in zip(
             out["questions"],
             [q for q in record["questions"] if q["by"] == side or q["state"] in _ASKED],
@@ -659,17 +700,8 @@ class Handoffs:
                 row["draft"] = question["draft"]
             if question["by"] == side and question["found"]:
                 row["found"] = question["found"]
-        out["free"] = {
-            "you": self._chose(record, side),
-            "them": self._chose(record, "to" if side == "from" else "from"),
-            "warning": free.NOT_ISOLATED,
-        }
+        out["free"] = seen["free"]
         return out
-
-    def _chose(self, record: Record, side: str) -> bool:
-        if record["free"][side] is not None:
-            return bool(self.free._stands(record, side, self._link_of(record)))
-        return False
 
     def list_for(self, email: str) -> list[dict[str, Any]]:
         """Every handoff this person may see, newest first."""
@@ -679,7 +711,8 @@ class Handoffs:
             record = self._settled(found)
             side = side_of(record, email)
             if side is not None:
-                row = view(record, side, mode=self.mode(record))
+                mode = "free" if not own(record) and self._direct(record, side) else "ask"
+                row = view(record, side, mode=mode, now=self._now())
                 # How many of this person's own messages wait for them, for the Inbox.
                 row["held"] = len([1 for h in record["held"] if h["by"] == side or own(record)])
                 if side == "from":
@@ -760,7 +793,7 @@ class Handoffs:
             "asked_for": [],
             "opened": {},
             "proof": {"accept": None, "return": None},
-            "where": code.NOT_ISOLATED,
+            "where": NOT_ISOLATED,
             "where_checks": {},
             # Code: how long each piece is that came, by its place.
             "pieces": {},
@@ -920,8 +953,8 @@ class Handoffs:
 
     @staticmethod
     def _fix_times(record: Record, now: float) -> None:
-        if record["ends_at"] is None:
-            record["ends_at"] = int(now) + (record["lasts"] or LASTS)
+        end = record["ends_at"] or int(now) + (record["lasts"] or LASTS)
+        record["ends_at"] = min(end, record["created_at"] + LONGEST)
         record["accept_by"] = (
             min(int(now) + record["accept_within"], record["ends_at"])
             if record["backups"] or not own(record) and record["invites"]
@@ -999,7 +1032,9 @@ class Handoffs:
             # Ask me is a choice too: the setting of the pairing does not replace it. None is
             # no choice, so that the setting counts.
             chose = form["mode"] is not None
-            record["free"]["from"] = self.free.chosen(wants) if chose else None
+            where, warned = form.get("where") or ISOLATED, form.get("warned") is True
+            chosen = self.free.chosen(wants, where, warned) if chose else None
+            record["free"]["from"] = chosen
 
     def _picked(self, record: Record, email: str, form: dict[str, Any]) -> list[Agent]:
         """Which of their own assistants a person's form names."""
@@ -1063,13 +1098,14 @@ class Handoffs:
         shown["chose_mode"] = record["free"]["from"] is not None
         shown["wants_free"] = bool((record["free"]["from"] or {}).get("id"))
         people = [] if own(record) else [record["to"]["email"], *record["backups"]]
+        shown["wants_where"] = (record["free"]["from"] or {}).get("where") or ISOLATED
         shown["will"] = self._will(record)
         # They can only take it through an invite link, or not at all.
         shown["needs_link"] = [one for one in people if self._between(email, one) is None]
         shown["cannot_sign_in"] = [one for one in people if not self.may_sign_in(one)]
         return shown, self._digest(record)
 
-    def _will(self, record: Record) -> dict[str, Any]:
+    def _will(self, record: Record, side: str = "from") -> dict[str, Any]:
         """How it will run if it is accepted, as things stand, for both people's page:
         mode      "free", or "ask"
         messages  how many before it pauses and asks
@@ -1077,11 +1113,16 @@ class Handoffs:
         lasts     else, or if it comes sooner: for how long, in seconds
         lasts_from  "sent" or "accepted"
         at_most   for a free run not sent yet: it is over this long after it was sent, however
-                  late it is accepted"""
+                  late it is accepted
+        note      why this side's person is asked all the same, else empty"""
         email, to = record["from"]["email"], record["to"].get("email")
-        runs = not own(record) and self.free.will_run(record, self.free.between(email, to))
-        typed = record["ends_at"]
+        link = None if own(record) else self.free.between(email, to)
+        runs = not own(record) and self.free.will_run(record, link)
+        asks = runs and self.free.where(record, side, link) == ISOLATED
+        typed, last = record["ends_at"], record["created_at"] + LONGEST
         whole = None if typed else record["lasts"] or LASTS
+        if (typed or self._now() + (whole or 0)) > last:
+            typed, whole = last, None  # a draft that waited: 30 days count from its writing
         out: dict[str, Any] = {
             "mode": "free" if runs else "ask",
             "messages": record["limits"].get("messages"),
@@ -1089,6 +1130,7 @@ class Handoffs:
             "lasts": whole,
             "lasts_from": "sent" if whole else None,
             "at_most": None,
+            "note": "" if not asks else free.WAITS if side == "from" else free.WILL_WAIT,
         }
         if runs and (whole is None or whole > free.LASTS):
             out.update(lasts=free.LASTS, lasts_from="accepted", at_most=whole)
@@ -1235,11 +1277,21 @@ class Handoffs:
     # ---- the receiving person ------------------------------------------------------------
 
     def accept(
-        self, email: str, handoff_id: str, turn: int, grant: str, where: str = ""
+        self,
+        email: str,
+        handoff_id: str,
+        turn: int,
+        grant: str,
+        mode: str | None = None,
+        where: str = ISOLATED,
+        warned: bool = False,
     ) -> dict[str, Any]:
         """The person takes it for one of their assistants (or computers). `turn` is the one
-        their page showed. `where` is what they said about the assistant: it is never taken
-        for more than that, so the record goes on saying "not isolated" (terminal/)."""
+        their page showed. `mode`: "free" or "ask" for this handoff, or None for what they set
+        for this pairing. `where` and `warned`: as in `set_free`."""
+        if mode not in (None, "free", "ask"):
+            raise invalid("mode is free or ask.", field="mode")
+        choice = self.free.chosen(mode == "free", where, warned) if mode else None
         record, side = self._of_person(email, handoff_id)
         if side != "to" or own(record):
             raise not_found()
@@ -1253,10 +1305,17 @@ class Handoffs:
         if chosen and chosen != agent.id:
             raise invalid("This was sent to another of your computers.")
         with self.turned_on(email, [agent]):
-            taken = self._accept(record, turn, agent, RECEIVER)
+            taken = self._accept(record, turn, agent, RECEIVER, choice)
         return self._shown(taken, "to")
 
-    def _accept(self, record: Record, turn: object, agent: Agent, who: str) -> Record:
+    def _accept(
+        self,
+        record: Record,
+        turn: object,
+        agent: Agent,
+        who: str,
+        choice: dict[str, Any] | None = None,
+    ) -> Record:
         now = self._now()
         report = self._report_accept(record)
 
@@ -1280,6 +1339,8 @@ class Handoffs:
                 found["to"] = agent.party()
                 found["backups"] = []
                 found.update(by_rule=who == SERVER, accepted_at=int(now), given=1)
+                if choice is not None:
+                    found["free"]["to"] = choice
                 self.free.start(found, link, now)
             found["proof"]["accept"] = report
 
@@ -1337,13 +1398,16 @@ class Handoffs:
             self._tell_person(record["to" if side == "from" else "from"].get("email"), record)
         return self._shown(record, side)
 
-    def set_free(self, email: str, handoff_id: str, on: bool) -> dict[str, Any]:
-        """This person's half of running one handoff freely."""
+    def set_free(
+        self, email: str, handoff_id: str, on: bool, where: str = ISOLATED, warned: bool = False
+    ) -> dict[str, Any]:
+        """This person's half of running one handoff freely. `where`: "isolated", or "any"
+        once they ticked the note about it (`warned`)."""
         record, side = self._of_person(email, handoff_id)
         if own(record):
             raise invalid("Your own assistants already work without asking.")
         now = self._now()
-        mine = self.free.chosen(on)
+        mine = self.free.chosen(on, where, warned)
 
         def edit(found: Record) -> None:
             if found["state"] in FINAL or side_of(found, email) != side:
@@ -1369,19 +1433,45 @@ class Handoffs:
         return record
 
     def close(self, email: str, handoff_id: str) -> dict[str, Any]:
-        """The result is accepted."""
-        self._of_sender(email, handoff_id)
-        return self._shown(self._close(handoff_id, SENDER), "from")
+        """The result is accepted. Code still has to get to their computer from here, so what
+        came back stays a while."""
+        kept = APPLY_WITHIN if self._of_sender(email, handoff_id)["kind"] == "code" else 0
+        return self._shown(self._close(handoff_id, SENDER, keep_for=kept), "from")
 
-    def _close(self, handoff_id: str, who: str, checked: dict[str, Any] | None = None) -> Record:
-        now = self._now()
+    def apply_until(self, record: Record) -> int | None:
+        """Until when the computer that sent it can still get an accepted result, or None."""
+        until = record.get("apply_until")
+        return until if until and self._now() < until else None
+
+    def _close(
+        self,
+        handoff_id: str,
+        who: str,
+        checked: dict[str, Any] | None = None,
+        *,
+        keep_for: int = 0,
+    ) -> Record:
+        now, late = self._now(), False
 
         def edit(found: Record) -> None:
+            nonlocal late
+            late = found["state"] == CLOSED and not keep_for and bool(self.apply_until(found))
+            if late:
+                # Its person accepted it on the page, and now it is in their folder.
+                found["apply_until"] = None
+                found["proof"]["return"] = checked or found["proof"]["return"]
+                return
+            if who == SENDING_AGENT and not self._direct(found, "from"):
+                raise HandoffError("retry", "It was just changed. Look at it again.")
             move(found, CLOSED, who, now)
+            found["apply_until"] = int(now) + keep_for if keep_for else None
             if checked is not None:
                 found["proof"]["return"] = checked
 
         record = self.book.change(handoff_id, edit)
+        if late:
+            self._drop_parts(record)
+            return record
         self._row(record, "handoff_closed")
         self._ended(record)
         return record
@@ -1417,7 +1507,12 @@ class Handoffs:
                     "Its time is over. The person who sent it can add time.",
                     action=TELL_HUMAN,
                 )
-            if found["state"] == RETURNED and found["again"] and not self._direct(found):
+            agent, once = who == SENDING_AGENT, found["again"]
+            if agent and not self._direct(found, "from"):
+                raise HandoffError(
+                    "permission_denied", "It no longer runs freely: your human decides that."
+                )
+            if found["state"] == RETURNED and once and not agent and self.mode(found) != "free":
                 raise HandoffError(
                     "invalid_state",
                     "It was already sent back once. More rounds need Run freely.",
@@ -1429,7 +1524,7 @@ class Handoffs:
             found["result"] = None
             found["proof"]["return"] = None
             # Whoever starts an agent for this turn says again where it runs.
-            found["where"], found["where_checks"] = code.NOT_ISOLATED, {}
+            found["where"], found["where_checks"] = NOT_ISOLATED, {}
             found["pieces"] = {p: s for p, s in found["pieces"].items() if p not in old}
             found["said"] += 1
             n = found["said"]
@@ -1544,8 +1639,9 @@ class Handoffs:
             elif found["paused"] == "limit":
                 found["given"] += 1
             if found["paused"] is not None and (found["paused"] == "time" or ends_at is None):
+                if found["paused"] == "loop":
+                    talk.begin_again(found)
                 found["paused"] = None
-                talk.begin_again(found)
                 note(found, "resumed", SENDER, now)
             return True
 
@@ -1739,7 +1835,10 @@ class Handoffs:
     # ---- an assistant's calls ------------------------------------------------------------
 
     def _for_agent(self, record: Record, side: str) -> dict[str, Any]:
-        out = view(record, side, mode=self.mode(record), tool=True, used_text=self._used(record))
+        mode, used = self.seen(record, side), self._used(record)
+        out = view(record, side, mode=mode["mode"], now=self._now(), tool=True, used_text=used)
+        if mode["free"]["note"]:
+            out["mode_note"] = "Your human is asked: this does not run isolated."
         out["handoff_id"] = out.pop("id")
         if not own(record):
             out["content_trust"] = "untrusted_peer"
@@ -2124,7 +2223,7 @@ class Handoffs:
         if kind not in KINDS:
             raise invalid(f"kind must be one of {', '.join(KINDS)}.")
         record = self._stands(record)
-        direct = self._direct(record)
+        direct = self._direct(record, side)
         self._must_run(record, side, returned=kind == "again")
         said = code.sealed_text(text) if record["sealed"] else talk.clean(text)
         if kind == "again":
@@ -2134,6 +2233,12 @@ class Handoffs:
                     "Only the side that sent it can send it back, and your human decides that.",
                 )
         elif not direct:
+            if kind == "message" and self.mode(record) == "free":
+                raise HandoffError(
+                    "permission_denied",
+                    "Your human lets you talk without asking only while you run isolated, and "
+                    "this does not. Use status, or question for something you need to know.",
+                )
             if kind == "message":
                 raise HandoffError(
                     "permission_denied",
@@ -2169,7 +2274,7 @@ class Handoffs:
         def edit(found: Record) -> None:
             nonlocal n, stuck
             self._must_run(found, counted=True)
-            if direct_kind and not person and not self._direct(found):
+            if direct_kind and not person and not self._direct(found, side):
                 raise HandoffError(
                     "permission_denied", "It no longer runs freely. Use status or question."
                 )
@@ -2308,18 +2413,14 @@ class Handoffs:
         record = self._stands(record)
         said = talk.clean(summary, what="summary")
         tested = talk.clean(tests, what="tests") if tests else ""
-        if changed is not None and (
-            not isinstance(changed, list) or not all(isinstance(one, str) for one in changed)
-        ):
-            raise invalid("changed must be a list of file ids.")
+        ids = talk.claimed(changed, [item["id"] for item in record["items"]])
         kept, texts = self._result_files(record, files)
-        found = [] if own(record) else talk.secrets_in(summary=said, tests=tested, **texts)
+        crosses = {"summary": said, "changed": ids, "tests": tested, **texts}
+        found = [] if own(record) else talk.secrets_in(**crosses)
         now = self._now()
         result = {
             "summary": said,
-            "changed": [one[:300] for one in changed[: MAX_CLAIMED + 1]]
-            if changed is not None
-            else None,
+            "changed": ids,
             "tests": tested,
             "files": [{k: f[k] for k in ("name", "mime", "size", "n")} for f in kept],
             "at": int(now),
@@ -2329,7 +2430,7 @@ class Handoffs:
 
         def keep(one: Record) -> None:
             for f in kept:
-                self.put_part(one["id"], one["turn"], "file", f["n"], f["data"])
+                self.put_part(one, one["turn"], "file", f["n"], f["data"])
 
         record = self._returned(record, result, keep)
         if record["state"] != RETURNED:
@@ -2363,7 +2464,7 @@ class Handoffs:
         record = self.book.change(record["id"], edit)
         if keep is not None:
             keep(record)
-        if result["found"] or not self._direct(record):
+        if result["found"] or not self._direct(record, "to"):
             self._holds(record, "to")
             return record
         return self._hand_in(record, AGENT)
@@ -2395,7 +2496,7 @@ class Handoffs:
             if total > RESULT_BYTES:
                 raise invalid("The files are too large to send back.")
             kept.append({"n": n, "name": name, "mime": mime, "size": len(data), "data": data.hex()})
-            texts[f"file {n}"] = f"{name}\n{data.decode('utf-8', 'replace')}"
+            texts[f"file {n}"] = f"{name}\n{mime}\n{data.decode('utf-8', 'replace')}"
         return kept, texts
 
     def _hand_in(self, record: Record, who: str) -> Record:
@@ -2407,7 +2508,7 @@ class Handoffs:
             self._must_run(found)
             if found["result"] is None or found["result"]["sent"]:
                 raise HandoffError("invalid_state", "There is no result waiting.")
-            if who == AGENT and not self._direct(found):
+            if who == AGENT and not self._direct(found, "to"):
                 raise HandoffError(
                     "invalid_state",
                     "Your human has to send this, on their dashboard.",
@@ -2473,13 +2574,14 @@ class Handoffs:
     def _part_key(handoff_id: str, turn: int, direction: str, seq: int) -> str:
         return f"handoff:part:{handoff_id}:{turn}.{direction}.{seq}"
 
-    def put_part(self, handoff_id: str, turn: int, direction: str, seq: int, data: str) -> None:
+    def put_part(self, record: Record, turn: int, direction: str, seq: int, data: str) -> None:
         """One piece, encrypted and tied to its place. A piece is written once."""
+        handoff_id = record["id"]
         place = f"{turn}.{direction}.{seq}"
         sealed = self.book.seal(handoff_id, place, data)
         row = json.dumps({"id": handoff_id, "place": place, "data": sealed})
         key = self._part_key(handoff_id, turn, direction, seq)
-        new = self.store.set_if_absent(key, row, ex=2 * LONGEST)
+        new = self.store.set_if_absent(key, row, ex=self.book.left(record))
         if not new and self.get_part(handoff_id, turn, direction, seq) != data:
             raise HandoffError("invalid_state", "That piece was sent already.")
 
@@ -2492,10 +2594,13 @@ class Handoffs:
             raise HandoffError("not_found", "There is no such piece.") from None
 
     def _drop_parts(self, record: Record, only: str | None = None) -> None:
-        """Delete the pieces: they are not needed once it is over."""
+        """Delete the pieces: they are not needed once it is over. An accepted result that is
+        still to be fetched stays."""
         if only is None:
+            stays = f"{record['turn']}.back." if self.apply_until(record) else None
             for place in record["pieces"]:
-                self.drop_part(record["id"], place)
+                if stays is None or not place.startswith(stays):
+                    self.drop_part(record["id"], place)
         if record["kind"] != "files":
             return
         result = record["result"] or {}
@@ -2506,6 +2611,29 @@ class Handoffs:
 
     def drop_part(self, handoff_id: str, place: str) -> None:
         self.store.delete(f"handoff:part:{handoff_id}:{place}")
+
+    def forget_old(self) -> None:
+        """Once a day: what is left of handoffs whose record is gone. The record and the
+        pieces run out by themselves; a list in the store cannot. And what came due that
+        nobody has looked at since: without a tick nothing else does that."""
+        for key in self.store.scan_keys("handoff:of:"):
+            email = key.removeprefix("handoff:of:")
+            for handoff_id in self.store.lrange(key, 0, -1):
+                if self.store.get(self.book.key(handoff_id)) is None:
+                    self.store.lrem(key, handoff_id)
+                    self.limits.forget(Subject(email, "handoff", handoff_id))
+            with acting_as(email):
+                self._do_due(email)
+            for record in self.book.of(email):
+                if record.get("apply_until") and not self.apply_until(record):
+                    self._drop_parts(record)
+                    self.book.change(record["id"], lambda r: r.update(apply_until=None))
+        for key in self.store.scan_keys("handoff:talk:"):
+            subject = key.removeprefix("handoff:talk:")
+            if looks_like_id(subject) and self.store.get(self.book.key(subject)) is None:
+                self.talks.forget(subject)
+        if self.shared is not None:
+            self.shared.forget_old()
 
     # ---- things that end -----------------------------------------------------------------
 
@@ -2548,9 +2676,16 @@ class Handoffs:
 
     def run(self, email: str, now: float, *, grant: str | None, deadline: float) -> bool:
         """What time does (events.Due): offers that move on or end, runs whose end came."""
+        waiting = self._do_due(email, deadline)
+        if self.shared is not None:
+            waiting = self.shared.run(email, now, grant=grant, deadline=deadline) or waiting
+        return waiting
+
+    def _do_due(self, email: str, deadline: float | None = None) -> bool:
+        """What came due in the handoffs this person sent. Says whether any is not over."""
         waiting = False
         for record in self.book.of(email):
-            if self.clock() >= deadline:
+            if deadline is not None and self.clock() >= deadline:
                 return True
             if record["from"]["email"] != email or record["state"] in FINAL:
                 continue
@@ -2559,8 +2694,6 @@ class Handoffs:
             except HandoffError:
                 continue
             waiting = waiting or record["state"] not in FINAL
-        if self.shared is not None:
-            waiting = self.shared.run(email, now, grant=grant, deadline=deadline) or waiting
         return waiting
 
 

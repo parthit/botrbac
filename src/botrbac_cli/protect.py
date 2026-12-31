@@ -303,8 +303,9 @@ _HANDOFF_ACCEPT = re.compile(r"\Aaccept\b(?:[\s'\",\\]+([A-Za-z0-9_-]+))?")
 def _handoff_refusal(text: str) -> str | None:
     """Why an agent may not run the `botrbac handoff` command in `text`, or None.
 
-    It reads the command as text. A script written in one call and run in the next, or a
-    program that puts the words together itself, is not seen here. What stands behind it:
+    It reads the command as text (one that the shell fills in is refused, see _unreadable).
+    An alias, a script written in one call and run in the next, or a program that puts the
+    words together itself, is not seen here. What stands behind it:
     these commands ask at a terminal and stop where there is none, a handoff to another person
     waits for them on the website, and nothing that comes back is run by applying it."""
     if "handoff" not in text:
@@ -1210,6 +1211,144 @@ def _without_heredocs(command: str) -> str:
 
 
 # ---- copies that spill a folder's or an archive's contents somewhere ------------------
+
+
+# Text in a word that only the shell can fill in: a variable, a command, a file name pattern.
+_IN_QUOTES = "\ue002"  # _ANY inside double quotes: it stays one word
+_FILLED_IN = re.compile(rf"[$`*?\[{_ANY}{_UNPLACED}{_IN_QUOTES}]")
+_BOTRBAC = re.compile(r"botrbac(?:_cli)?(?:\.exe)?")
+# Programs that run the one named after them (`uv run botrbac`, `python -m botrbac_cli`).
+_RUNNERS = re.compile(r"-.*|uvx?|pipx|poetry|xargs|timeout|setsid|stdbuf|ionice|python[\d.]*|py")
+# These send work to somebody, and take `--yes`.
+_HANDOFF_SENDS = frozenset({"create", "return"})
+# Their options that take no value: the word after one stands by itself.
+_HANDOFF_FLAGS = frozenset({"--read-only", "--sealed", "--not-sealed", "--follow", "--help", "-h"})
+
+
+def _unreadable(command: str, depth: int = 0) -> bool:
+    """Whether a `botrbac` command in a command line hides what it does: its subcommand, the
+    handoff action or an option among them is filled in by the shell (`botrbac handoff $A`).
+    A variable that stands for text, like a message, is fine. Aliases, functions and scripts
+    written earlier are not seen."""
+    if not _FILLED_IN.search(command):
+        return False
+    # Every variable counts as unknown, also one that botrbac's own environment has.
+    known = _Known({}, {}, frozenset(re.findall(r"\$\{?(\w+)", command)))
+    segments: list[list[str]] = [[]]
+    for tok in _operators_apart(_lex(_quotes_marked(_expanded(command, known)[0]))):
+        if tok and set(tok) <= set(";&|()"):
+            segments.append([])
+        else:
+            segments[-1].append(tok)
+    for seg in segments:
+        args = _command_args(seg)
+        if not args:
+            continue
+        name = os.path.basename(args[0])
+        script = None
+        if name in _SHELLS:
+            # Also `bash -lc`, as Codex runs its commands.
+            at = next((i for i, a in enumerate(args) if re.fullmatch(r"-[a-z]*c", a)), len(args))
+            script = next(iter(args[at + 1 :]), None)
+        elif name == "eval":
+            script = " ".join(args[1:])
+        if script and depth < _MAX_DEPTH and _unreadable(script, depth + 1):
+            return True
+        said = _botrbac_words(args)
+        if said is not None and _hides_what(said):
+            return True
+    return False
+
+
+def _quotes_marked(text: str) -> str:
+    """What the shell fills in inside double quotes as _IN_QUOTES, outside any as _ANY."""
+    out: list[str] = []
+    quote, at = "", 0
+    while at < len(text):
+        char = text[at]
+        if char == "\\" and quote != "'" and at + 1 < len(text):
+            out.append(text[at : at + 2])
+            at += 2
+            continue
+        if char == quote:
+            quote = ""
+        elif not quote and char in "'\"":
+            quote = char
+        elif not quote and char in f"$`*?[{_IN_QUOTES}":
+            char = _ANY
+        elif quote == '"' and char == _ANY:
+            char = _IN_QUOTES
+        out.append(char)
+        at += 1
+    return "".join(out)
+
+
+def _splits(word: str) -> bool:
+    """Whether the shell can make several words of it, so an option can come out of it."""
+    if not word.startswith(_UNPLACED):
+        return _ANY in word
+    # As it was written, with its quotes (_expanded).
+    quoted, at = False, 1
+    while at < len(word):
+        if word[at] == '"':
+            quoted = not quoted
+        elif word[at] in "$`":
+            end, _ = _runtime(word, at)
+            if not quoted:
+                return True
+            at = max(end, at + 1)
+            continue
+        at += 1
+    return False
+
+
+def _botrbac_words(args: list[str]) -> list[str] | None:
+    """What a command gives to botrbac, or None when it does not run it."""
+    program = os.path.basename(args[0]).lower()
+    if _BOTRBAC.fullmatch(program):
+        return args[1:]
+    if match := re.match(rf"botrbac(?=[{_ANY}*?\[])", program):  # `botrbac${IFS}handoff`
+        return [program[match.end() :], *args[1:]]
+    if _FILLED_IN.search(program):  # `B=botrbac; $B handoff …`
+        return [program, *args[1:]] if "handoff" in args[1:2] else None
+    if not _RUNNERS.fullmatch(program) or (
+        program in ("uv", "pipx", "poetry") and "run" not in args
+    ):
+        return None
+    for at, word in enumerate(args):
+        path = word.lower().removesuffix("/__main__.py")
+        if at and _BOTRBAC.fullmatch(os.path.basename(path)):
+            return args[at + 1 :]
+    return None
+
+
+def _hides_what(words: list[str]) -> bool:
+    """Whether the shell fills in one of the words that say what botrbac does."""
+    said: list[str] = []  # the subcommand, then the handoff action
+    skip = False  # the word before takes this one: `--note TEXT`, `> FILE`
+    after_redirect = False
+    for word in words:
+        redirect = bool(word) and set(word) <= set("<>")
+        action = said[1] if len(said) > 1 else ""
+        if len(said) < (3 if action == "keys" else 2 if said[:1] == ["handoff"] else 1):
+            if _FILLED_IN.search(word) and not (skip and said):
+                return True
+            if not skip and not redirect and not word.startswith("-"):
+                said.append(word.lower())
+            skip = redirect or (not said and word.startswith("--h") and word in "--home")
+            continue
+        if said[0] != "handoff" or word == "--":
+            return False
+        option = word.startswith("-")
+        # A bare one could be an option too (`handoff create --to maya $MORE`).
+        may_be_option = not skip and (option or action in _HANDOFF_SENDS)
+        if may_be_option and _FILLED_IN.search(word.partition("=")[0]):
+            return True
+        if action in _HANDOFF_SENDS and not after_redirect and _splits(word):
+            return True  # `--note $X` can become `--note a --yes`; `--note "$X"` cannot
+        after_redirect = redirect
+        skip = redirect or (option and "=" not in word and word not in _HANDOFF_FLAGS)
+    return False
 
 
 class Copy(NamedTuple):
@@ -2390,6 +2529,14 @@ def refusal(
         for text in texts:
             if why := _handoff_refusal(text):
                 return why
+        read = [text for t in lines for text in (_commands_only(t), _without_heredocs(t))]
+        if any(_unreadable(text) for text in read):
+            return (
+                "the shell fills in a part of what this botrbac command does (a variable, $(…) "
+                "or a pattern where the command, the handoff action or an option goes), so "
+                "botrbac cannot read it. Write the command out. Text such as a message or a "
+                "note may be a variable, in quotes"
+            )
     if found is not None:
         return (
             f"it mentions {found!r}, which Bot RBAC protects (an agent's hook or MCP "

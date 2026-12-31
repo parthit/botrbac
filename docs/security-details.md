@@ -1190,10 +1190,11 @@ it on and cannot read or change it (`src/botrbac_cli/handoffs/`, [the commands](
   a computer you allowed. A changed key takes the leave away. The hook refuses `keys allow` to agents.
 - **What is still taken from our server's word.** The very first key, until the words are compared. Whether **Accept by itself** took a
   handoff, and within its limits: a dishonest server could say so of any sealed handoff from a computer you allowed. Whether both of
-  you **run freely**: it could say so and let your agent's messages and results go without asking, though only to the
+  you **run freely**, and where each side may run: it could say so and let your agent's messages and results go without asking, though only to the
   computer the handoff began with. And when a handoff ends or is stopped.
 - **What it does not do.** Until the words are compared, you trust our server for the first key, and the command
-  says so. Sizes, times and who hands what to whom are visible to the server. Someone who later takes a
+  says so. Sizes, times, limits, who hands work to whom, and whether what came
+  back matches are visible to the server. File names are not. Someone who later takes a
   computer's key file can open the boxes sealed to it that they kept.
 
 ### Handoffs of code
@@ -1206,8 +1207,11 @@ Work that comes from another computer is read as if an enemy had written it (`ha
   the sender gave. Only then are files written, never through a link.
 - **`apply`** compares your folder with what was sent, which is kept in botrbac's own folder. It keeps a copy of each file it
   writes and puts them back if anything fails. It runs nothing from the patch.
-- **Text from the other side** is shown with control and invisible characters written out. To an agent the brief is given
+- **Text from the other side** is shown with control and invisible characters written out and `  > ` before each line, so
+  that it can't pass for botrbac's own. The diff has its own marks. To an agent the brief is given
   between two marked lines, as a description and not as orders. An agent can still be talked into things; its role is what holds.
+- **Names that need an OK** (`secretfiles.py`, `paths.py`): files that known tools, editors, CI and agents act on by themselves. Such a list
+  can't be complete. `apply` shows the whole diff.
 - **What it does not do.** It does not judge whether the code is good. Read the diff: code you apply and then run can do
   anything you can. Outside the sandbox, the same goes for the agent's tests on the other computer.
 

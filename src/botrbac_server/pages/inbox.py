@@ -28,6 +28,7 @@ from ..inbox import (
 from .handoffs import handoff_row
 from .kit import FormHandler, Handler, Kit
 from .settings import group_conversations
+from .shared_list import list_items
 
 # Files paired people sent, as many as the Inbox lists.
 DROPS_LISTED = 50
@@ -65,6 +66,7 @@ def inbox_pages(kit: Kit) -> InboxPages:
         if ctx.handoffs is not None:
             rows = [handoff_row(view, mine) for view in ctx.handoffs_of(email)]
             groups.append(handoff_items(rows))
+            groups.append(list_items(ctx.shared_lists_of(email)))
         if ctx.limits is not None:
             names = {f"app:{g.id}": apps.get(f"app:{app_tag(g.id)}", g.client_name) for g in grants}
             names |= {n: n.partition(":")[2] for n in mine if n.startswith("peer:")}

@@ -183,7 +183,7 @@ from .store import (
     signing_key,
 )
 from .store.change import change_key
-from .store.keys import HANDOFFS_USED_KEY
+from .store.keys import HANDOFFS_USED_KEY, SHARED_LISTS_KEY
 from .tasks import Tasks
 from .terminal import TerminalFeature
 from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
@@ -1950,6 +1950,12 @@ def build_app(
     mailbox.lease_minutes = tasks.lease_minutes
     if handoffs is not None:
         handoffs.shared = SharedLists(handoffs, tasks)
+
+        def lists_noted(email: str) -> None:
+            store = directory.store_for(email)
+            change_key(store, SHARED_LISTS_KEY, lambda old: None if old == "1" else "1")
+
+        handoffs.shared.listed = lists_noted
     clocks = Clocks(actor_kv, clock=time, encryption_key=enc_key)
     # What can be watched, each through its own service's check (monitors.py).
     sources = {"drive": Source(FILE_CHANGED, "get_metadata", service.revision)}
@@ -2006,6 +2012,7 @@ def build_app(
             handoffs.emit = events.emit
             handoffs.on_waiting = events.runner.watch
             events.runner.register(handoffs)
+            events.runner.daily.append(handoffs.forget_old)
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
         assert settings.google_oauth_client_id is not None
@@ -2053,8 +2060,8 @@ def build_app(
         if handoffs is not None:
             handoffs.connection = mcp_oauth.connection
             handoffs.grants = mcp_oauth.list_grants
-            handoffs.switch = lambda email, grant, on: mcp_oauth.switch_part(
-                grant, email, "handoffs", on
+            handoffs.switch = lambda email, grant, part, on: mcp_oauth.switch_part(
+                grant, email, part, on
             )
 
         def assistant_gone(email: str, grant_id: str) -> None:
@@ -2213,6 +2220,9 @@ def build_app(
         if events is not None:
             jobs["due"] = events.runner.tick
             routes.append(tick_route(cron_secret, events.runner.tick))
+        elif handoffs is not None:
+            # With events on, the first tick of a day does this (events/due.py).
+            jobs["old_handoffs"] = handoffs.forget_old
         routes.append(sweep_route(cron_secret, jobs, note=metrics.record_job))
     metrics_token = usable_metrics_token(
         settings.metrics_token.get_secret_value() if settings.metrics_token else None

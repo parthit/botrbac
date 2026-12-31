@@ -509,14 +509,14 @@ def _next_step(
         return (
             "Approve this pairing after you check the other Google account. Nothing is shared "
             "until both of you approve. Then each of you can share documents with the other. "
-            "Your assistants never message each other."
+            "Your assistants message each other only inside a handoff or a shared list."
         )
     if status == "pending_approval":
         who = peer or "the other person"
         return f"You approved. Waiting for {who} to approve."
     return (
         "This pairing is on. Each of you can read what the other put on their Sharing list. "
-        "There is no mailbox between two people: your assistants never message each other."
+        "Your assistants message each other only inside a handoff or a shared list."
     )
 
 

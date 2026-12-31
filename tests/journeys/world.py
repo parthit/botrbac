@@ -202,7 +202,8 @@ class _Forms(html.parser.HTMLParser):
         given = dict(attrs)
         if tag == "form":
             self._open = {"action": given.get("action") or "", "fields": {}, "says": "",
-                          "ticks": set(), "names": set()}  # fmt: skip
+                          "ticks": set(), "names": set(), "named": set(),
+                          "plain": False}  # fmt: skip
             self.forms.append(self._open)
         if self._open is None:
             return
@@ -213,7 +214,7 @@ class _Forms(html.parser.HTMLParser):
             if given.get("type") in ("checkbox", "radio"):
                 self._open["ticks"].add(name)
                 if "checked" in given:
-                    self._open["fields"][name] = given.get("value") or "on"
+                    self._open["fields"][name] = "on" if given.get("value") is None else value
             else:
                 self._open["fields"][name] = value
         elif tag == "textarea" and name:
@@ -226,10 +227,17 @@ class _Forms(html.parser.HTMLParser):
         elif tag == "button":
             self._button = True
             if name:
-                self._open["fields"].setdefault(name, value)
+                if name not in self._open["fields"]:
+                    self._open["fields"][name] = value
+                    self._open["named"].add(name)
+            elif given.get("type") != "button":
+                self._open["plain"] = True
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "form":
+        if tag == "form" and self._open is not None:
+            # Only the button that is pressed is sent, and a plain one sends nothing of its own.
+            for name in self._open["named"] if self._open["plain"] else ():
+                del self._open["fields"][name]
             self._open = None
         elif tag == "button":
             self._button = False

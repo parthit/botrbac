@@ -443,31 +443,35 @@ one of two lines, then you are asked:
 - **Encrypted: our server can open it.** To anyone else, or with `--not-sealed`. `--sealed` stops instead.
 
 What goes to another person also waits for your OK on the website, and the command prints the link. New work goes at once only
-to a receiver with **Send without asking**; what is sent back, only while the two of you **run freely**. A secret you let through here is asked about again there when the
+to a receiver with **Send without asking**; what is sent back, only while the two of you **run freely** and your side runs [where you allowed it](handoffs.md#run-freely). A secret you let through here is asked about again there when the
 website can read the work.
 
 **`accept`** gets the work and checks it before it asks. If the base commit is not in your copy, it says how to get it and
 stops. The work goes into a new folder beside your project, `<project>-handoff-<id>`, on the new branch `handoff/<id>`, as
 uncommitted changes. Your own folder is not touched. With `-- claude` (or `codex`, `gemini`, `cursor-agent`) it starts the
 agent there with the brief. The agent has this computer's role, and no more than its own tools: no MCP servers, and
-only reading with `--read-only`. That role needs [the hook](#an-agents-own-tools-hooks), so without the hook it does not start.
+only reading with `--read-only`. That role needs [the hook](#an-agents-own-tools-hooks): without it, `accept` offers to put it
+in and goes on. When this computer's role only lets the agent look, it says so before anything is accepted.
 With Docker or Podman, the [sandbox's](sandbox-vm.md) image and the agent's API key in the environment, it runs in the
 sandbox: that folder, its model's host and [the talk](#talking-while-it-runs) of this handoff, nothing else. Git does not work in there. Otherwise it says what is not protected: whatever the agent
 runs, runs as you.
 
 **`return`** sends back everything that changed since, and new files git does not ignore (`--leave-out` keeps one).
-`--changed` says which files you say you changed; `--test`, `--exit` and `--output` say how you tested. Nothing is run.
+`--changed` says which files you say you changed. Without it you see the list and are asked whether it is right; an agent has to
+give `--changed`. That is what `apply` compares with. `--test`, `--exit` and `--output` say how you tested. Nothing is run.
 **`apply`** shows their note and the whole diff, and [checks](security-details.md#handoffs-of-code) it against what you sent.
 If your folder is no longer as it was, it names the files and stops. Changes you committed since, in other files, are fine. Then
 it asks and writes all of the files, or none. It runs nothing, commits nothing and leaves git's index alone. `--run-tests`
 also runs your own test command on a copy, after asking. Of a sealed handoff the website is told only the answer: matches,
 doesn't match or couldn't check. The details stay on your computer, and `show` prints them again.
+After **Accept result** on the website, `apply` still works for 7 days; the files are deleted once it is done.
 **`again`** sends it back with a note (`--note`, or you are asked for it). In a sealed handoff the note is sealed too.
 They see it with `show` or `accept`, and an agent that `accept` starts again gets it with the brief.
 
 **What is refused**, by both computers: names outside the project, in `.git`, or that mean something else on another
 system; links and submodules; more than 5 MB or 1,000 files. Files that run by themselves or steer agents and CI
-(`.github/`, `.claude/`, `.gitattributes`, `AGENTS.md`, …) need `--allow-file` with the exact name, on each computer.
+(`.github/`, `.claude/`, `.gitattributes`, `AGENTS.md`, …) need `--allow-file` with the exact name, on each computer. Any case and
+any folder counts. A list like this can't be complete, which is why `apply` shows the whole diff before it asks: read it.
 [Secret files](security-details.md#secrets-in-what-is-handed-over), and text that looks like a key, stop it with the file and the line; `--allow-secret`
 with the exact name lets one through. Files travel as they are on disk: Git LFS and line-end filters are not run.
 
@@ -475,8 +479,10 @@ with the exact name lets one through. Files travel as they are on disk: Git LFS 
 `--include-prompts`, `keys accept` and `keys allow`, and `accept` for anything but sealed handoffs from a computer you
 [allowed](security-details.md#sealed-handoffs) (`botrbac handoff keys allow ID`, after you compared the words): your own, and
 those that **Accept by itself** took. The rest asks for a person when there is one to ask, and stops when there is none; `return` goes without asking
-only between your own computers or while both of you **run freely**. The hook reads the command's text, so an agent whose
-role lets it run any program can get past it.
+only between your own computers or while both of you **run freely** and your side runs [where you allowed it](handoffs.md#run-freely). The hook reads the command's text. A `botrbac` command
+whose subcommand, handoff action or an option there is a variable (`$A`), `$(…)` or a pattern is refused:
+write it out. A message or a note may be a variable, in quotes. The hook does not see an alias, a function or a script written
+earlier, so an agent whose role lets it run any program can get past it.
 
 ### Talking while it runs
 
@@ -486,12 +492,14 @@ botrbac handoff messages ID [--follow]
 ```
 
 `messages` shows the whole conversation; `--follow` stays and shows what comes next, looking every five seconds.
-What the other side says is marked as their words, with control characters written out. It gives no permission for anything.
+What the other side says is marked as their words, with control characters written out; every other command does the same with
+titles, briefs, notes and names of files (`  > ` before each line). It gives no permission for anything.
 
 - **Neither asks at the keyboard,** so an agent may use them. With **Ask me**, the website decides as it does for an
   assistant's messages: a `status` goes at once, a `question` or an `answer` waits for a person's OK there, and a `message` is refused.
 - **Sealed.** Each message is sealed on the computer that sends it and opened on the other. Nobody could look at one before it
-  goes, so they work between your own computers or once both of you **run freely**, and are refused otherwise.
+  goes, so they work between your own computers, or once both of you **run freely** and the side that writes runs
+  [where its person allowed](handoffs.md#run-freely), and are refused otherwise.
 - **Secrets.** Text that looks like a key or token is not sent.
 - **In the sandbox** there is no login and no way to our server. Both commands work there all the same, for this handoff only:
   they ask the `accept` outside the sandbox through a shared folder that holds nothing else, and it makes the same checks.
