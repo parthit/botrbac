@@ -22,6 +22,7 @@ from typing import Any
 from cryptography.fernet import Fernet, InvalidToken
 
 from .. import leases
+from ..errors import report_exception
 from ..events import Emit
 from ..jsontext import json_object
 from ..store import KeyValueStore
@@ -41,6 +42,7 @@ from .common import (
     _limit,
     _self_addr,
     _sent_as,
+    _wake_view,
     handling_for,
     neutralize,
     no_such_pairing,
@@ -80,6 +82,8 @@ class PlansMixin:
     _mode: Callable[..., tuple[str, bool]]
     # From `MailMixin`: the hand-off mail.
     _deliver: Callable[..., dict[str, Any]]
+    _tell: Callable[..., dict[str, Any]]
+    _message: Callable[[str], dict[str, Any] | None]
     # Set by server.py (see `Mailbox.__init__`).
     emit: Emit | None
     lease_minutes: Callable[[str], int] | None
@@ -204,28 +208,45 @@ class PlansMixin:
             except Exception:
                 self._undo_plan(plan, new, old)
                 raise
-        self._report(you, plan, mine, fresh)
-        return plan, mine, sent
+        return plan, mine, self._report(you, plan, mine, fresh, sent, link)
 
     # --- leases on steps ----------------------------------------------------------------------
 
     def _report(
-        self, you: str, plan: dict[str, Any], mine: str | None, fresh: list[dict[str, Any]]
-    ) -> None:
-        """Events for the assistants a saved change concerns: the owners of the steps that
-        just became ready, and both when the plan is over. Not `mine`, which made it."""
-        if self.emit is None:
-            return
+        self,
+        you: str,
+        plan: dict[str, Any],
+        mine: str | None = None,
+        fresh: list[dict[str, Any]] | None = None,
+        sent: dict[str, Any] | None = None,
+        link: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Tell the assistants a saved change concerns: the other one of its steps that just
+        became ready, by one event or wake-up for the message `sent`, and both when the plan is
+        over. Returns `sent` with how the other one was told."""
         plan_id = str(plan["plan_id"])
-        for step in fresh:
-            if step["owner"] != mine:
-                once = f"{plan_id}:{step['n']}:{plan['updated_at']}"
-                self.emit(you, "plan.your_turn", plan_id, to=_grant_of(step["owner"]), once=once)
-        if plan["state"] != "active":
+        over = plan["state"] != "active"
+        told = None
+        message = self._message(str(sent["msg_id"])) if sent and sent["notified"] else None
+        if sent is not None and message is not None and message.get("priority") != "low":
+            told = str(message["to"])
+            says = None
+            if over:
+                says = ("plan.finished", plan_id, f"{plan_id}:{_grant_of(told)}")
+            elif any(step["owner"] != mine for step in fresh or []):
+                says = ("plan.your_turn", plan_id, f"{plan_id}:{message['msg_id']}")
+            try:
+                wake = self._tell(message, says)
+            except Exception as exc:  # noqa: BLE001 - the plan and the message are stored
+                report_exception(exc, where="plan hand-off")
+                wake = {"status": "failed", "reason": "wake_failed"}
+            sent = {**sent, "wake": _wake_view(wake, link or {}, told)}
+        if over and self.emit is not None:
             for address in dict.fromkeys([plan["creator"], *(s["owner"] for s in plan["steps"])]):
-                grant = _grant_of(address)
-                once = f"{plan_id}:{grant}"
-                self.emit(you, "plan.finished", plan_id, to=grant, once=once)
+                if address != told:
+                    grant = _grant_of(address)
+                    self.emit(you, "plan.finished", plan_id, to=grant, once=f"{plan_id}:{grant}")
+        return sent or {}
 
     def _note_lease(self, you: str, plan: dict[str, Any]) -> None:
         """Keep a short list of the plans with a step being worked on, so what is due is
@@ -538,7 +559,7 @@ class PlansMixin:
             sent = self._hand_off(you, plan, mine, lines, fresh, always=True, quiet=True)
             self._save_plan(plan)
             self.store.lpush(f"bridge:plans:{link_id}", str(plan["plan_id"]))
-        self._report(you, plan, mine, fresh)
+        sent = self._report(you, plan, mine, fresh, sent, link)
         return {**self._plan_view(plan, mine), **sent}
 
     def update_step(
@@ -713,6 +734,8 @@ class PlansMixin:
             thread_id=str(plan["plan_id"]),
             idempotency_key=None,
             meta=meta,
+            # `_report` does, once the plan is stored: its reader may look at once.
+            tell=False,
         )
         return {"notified": True, "msg_id": sent["msg_id"], "wake": sent.get("wake")}
 
@@ -753,7 +776,7 @@ class PlansMixin:
                 plan = self._change_plan(str(link["link_id"]), plan_id, cancel)[0]
             except MailboxError:
                 return False  # deleted, or over: nothing left to cancel
-        self._report(you, plan, None, [])
+        self._report(you, plan)
         return True
 
     def _purge_plans(self, link_id: str) -> None:

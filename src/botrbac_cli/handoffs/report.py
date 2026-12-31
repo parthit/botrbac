@@ -33,10 +33,9 @@ KINDS = (
     "changed_not_claimed",  # changed, and not said
     "outside",  # changed, and it was not the agent's to change
     "not_as_sent",  # not what was handed over
-    "not_as_returned",  # what came back is not what the other side says it sent
     "other_base",  # made from another commit
     "tests_failed",
-    "does_not_apply",
+    "does_not_apply",  # what came back does not fit what was sent, or is not what it says
     "changed_back",  # changed, then put back as it was
     "claimed_not_changed",
     "changed_by_others",
@@ -148,8 +147,6 @@ def sentence(d: Difference) -> str:
             return f"{d.item}: {d.found}. That was not part of the handoff."
         case "not_as_sent":
             return f"{d.item or 'The handoff'}: not what was handed over ({d.found})."
-        case "not_as_returned":
-            return f"{d.item or 'The result'}: not what they say they returned ({d.found})."
         case "other_base":
             return f"They worked from another commit: {d.found}, not {d.said}."
         case "tests_failed":
@@ -158,7 +155,7 @@ def sentence(d: Difference) -> str:
                 f"installed packages). They said: {d.said or 'nothing'}."
             )
         case "does_not_apply":
-            return f"The changes do not fit your files: {d.found}."
+            return f"What came back cannot be used: {d.found}."
         case "changed_back":
             return f"{d.item}: changed, then put back as it was. They said: {d.said}."
         case "claimed_not_changed":

@@ -287,6 +287,50 @@ def _says(text: str) -> str | None:
 
 
 _COMMAND_END = re.compile(r"[;&|\n]")
+# `botrbac handoff …` moves work between people. What an agent may not type there: a yes in
+# the person's place, or a file let through that they did not look at.
+_HANDOFF = re.compile(r"\bbotrbac(?:_cli)?\b.*?\bhandoff\b\W+(.*)", re.DOTALL)
+_HANDOFF_PERSON = re.compile(
+    r"\A(?:apply|stop|decline|again)\b"
+    r"|--(?:yes|allow-secret|allow-file|include-prompts|auto)\b"
+)
+_HANDOFF_ACCEPT = re.compile(r"\Aaccept\b(?:[\s'\",\\]+([A-Za-z0-9_-]+))?")
+
+
+def _handoff_refusal(text: str) -> str | None:
+    """Why an agent may not run the `botrbac handoff` command in `text`, or None.
+
+    It reads the command as text. A script written in one call and run in the next, or a
+    program that puts the words together itself, is not seen here. What stands behind it:
+    these commands ask at a terminal and stop where there is none, a handoff to another person
+    waits for them on the website, and nothing that comes back is run by applying it."""
+    if "handoff" not in text:
+        return None
+    for command in _COMMAND_END.split(text):
+        match = _HANDOFF.search(command)
+        if match is None:
+            continue
+        said = match[1]
+        person = _HANDOFF_PERSON.search(said)
+        if person:
+            return (
+                f"botrbac handoff with {person[0]} is for the person: they look at what leaves "
+                "or comes in and say yes, in their own terminal. Tell them the command"
+            )
+        accept = _HANDOFF_ACCEPT.search(said)
+        if accept and "--help" not in said:
+            from .handoffs.carry import agent_may_accept
+
+            if not accept[1] or not agent_may_accept(accept[1]):
+                return (
+                    "an agent accepts only its own person's handoffs, or those that accept by "
+                    "itself took. If this is one, run botrbac handoff show ID first, then "
+                    "botrbac handoff accept ID, with the id written out right after accept. "
+                    "Otherwise the person accepts it, in their own terminal"
+                )
+    return None
+
+
 _REMOVE_COMMANDS = frozenset({"rm", "rmdir", "mv", "unlink", "shred", "trash", "trash-put"})
 _COPY_COMMANDS = frozenset({"cp", "rsync", "scp", "ln", "link", "install"})
 # Commands that make a link to their sources: a link to a protected folder (made earlier
@@ -2339,6 +2383,9 @@ def refusal(
                 f"it looks like {what}. That can change botrbac's own login or "
                 "program, so only the person can do it, in their own terminal"
             )
+        for text in texts:
+            if why := _handoff_refusal(text):
+                return why
     if found is not None:
         return (
             f"it mentions {found!r}, which Bot RBAC protects (an agent's hook or MCP "

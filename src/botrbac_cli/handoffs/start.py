@@ -1,0 +1,104 @@
+"""Starting an agent on work that came from someone else.
+
+The agent gets the lower of two roles: this computer's own (or the session it is started in),
+and the handoff's, "edit" or "read". The second is a session like `botrbac run`'s, so it can
+only narrow. It holds for agents whose hook asks botrbac; another program is not started.
+
+With the sandbox set up (Docker or Podman, and its image) the agent runs in there: it sees the
+new folder and nothing else of this computer, and reaches its own model and no other host.
+Without it, `WITHOUT_SANDBOX` says what that means, before anything is accepted.
+"""
+
+import os
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from .. import agents, coverage, session, state
+from . import verify
+from .bundle import EDIT, READ
+from .carry import Stopped
+
+OWN_TOOLS = ["claude-code/*", "codex/*", "gemini/*", "cursor/*"]
+LOOKS = ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS",
+         "claude-code/ToolSearch", "gemini/read*", "gemini/glob", "gemini/list*",
+         "gemini/search*", "gemini/grep*", "cursor/Read"]  # fmt: skip
+ROLES: dict[str, dict[str, Any]] = {
+    EDIT: {"id": "handoff-edit", "name": "Handoff, may edit", "patterns": OWN_TOOLS},
+    READ: {"id": "handoff-read", "name": "Handoff, look only", "patterns": LOOKS},
+}
+PROGRAMS = {"claude": "claude-code", "codex": "codex", "gemini": "gemini", "cursor-agent": "cursor"}
+# In the sandbox: the one key each agent's model takes, and the one host it goes to.
+_MODEL = {
+    "claude-code": ("ANTHROPIC_API_KEY", "api.anthropic.com"),
+    "codex": ("OPENAI_API_KEY", "api.openai.com"),
+    "gemini": ("GEMINI_API_KEY", "generativelanguage.googleapis.com"),
+}
+WITHOUT_SANDBOX = (
+    "Not in the sandbox: what the agent runs, and what this code runs in tests or builds, runs "
+    "as you. It can read your other files and use your network and logins. The role stops the "
+    "agent's tools, not a program that they start."
+)
+
+
+def agent_of(command: list[str]) -> str:
+    """Which agent `command` starts. Stopped for a program that no role covers."""
+    agent = PROGRAMS.get(Path(command[0]).name)
+    if agent is None:
+        raise Stopped(
+            f"botrbac can start {', '.join(PROGRAMS)} on a handoff. It has no hook in "
+            f"{Path(command[0]).name}, so no role would hold there. Leave out the part after -- "
+            "to get the folder, and start it yourself."
+        )
+    return agent
+
+
+def without_sandbox(agent: str) -> str:
+    """Why the sandbox cannot be used for this agent here, or ""."""
+    if not verify.sandbox_ready():
+        return "Docker or Podman with botrbac's image is not set up here"
+    if agent not in _MODEL:
+        return f"there is no way to sign {agent} in there"
+    if not os.environ.get(_MODEL[agent][0]):
+        return f"${_MODEL[agent][0]} is not set, and the agent's own login stays outside it"
+    return ""
+
+
+def needs_hook(agent: str, folder: Path) -> None:
+    """Stopped unless this agent asks botrbac before each tool: the role needs that."""
+    if agents.any_hook_status(agent, folder) != "installed":
+        raise Stopped(
+            f"botrbac's hook is not in {agent}, so the handoff's role would not hold. Run: "
+            f"botrbac hooks install {agent} --user"
+        )
+
+
+def with_prompt(agent: str, command: list[str], prompt: str) -> list[str]:
+    return [*command, *(["--prompt-interactive"] if agent == "gemini" else []), prompt]
+
+
+def sandbox_args(handoff_id: str, agent: str, may: str, folder: Path) -> list[str]:
+    """`botrbac vm run …` for this handoff. Its rules are written to botrbac's own folder."""
+    key, host = _MODEL[agent]
+    rules = state.home() / "handoffs" / f"{handoff_id}.rules"
+    rules.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    may_do = "read" if may == READ else "write"
+    coverage.write_atomic(rules, f"fs/{may_do}:**\nnet/allow:{host}\n")
+    return ["vm", "run", "--rules", str(rules), "--folder", str(folder), "--network", "rules",
+            "--use-role", "--secret", f"{key}={host}"]  # fmt: skip
+
+
+def start(
+    handoff_id: str,
+    may: str,
+    folder: Path,
+    command: list[str],
+    api: Any,
+    sandboxed: bool,
+    cli: Callable[[list[str]], int],
+) -> int:
+    agent = agent_of(command)
+    if sandboxed:
+        return cli([*sandbox_args(handoff_id, agent, may, folder), "--", *command])
+    role = ROLES[may]
+    return session.run(str(role["name"]), command, agent, api, role=role, cwd=folder)

@@ -199,6 +199,17 @@ async def test_offline_for_too_long_blocks_events_as_it_blocks_tools() -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("number", [{"max_events": 0}, {"max_events": -1}, {"max_age_ms": -1}])
+async def test_a_number_that_is_too_small_is_refused_and_not_passed_on(number) -> None:
+    allow("event/ev/news")
+    async with rig() as r:
+        with pytest.raises(MCPError) as refused:
+            await r.poll(**number)
+        assert refused.value.error.code == events.INVALID_PARAMS
+        assert (await r.drive("state"))["asked"] == []
+
+
+@pytest.mark.anyio
 async def test_poll_passes_on_events_and_never_logs_what_they_say() -> None:
     allow("event/ev/news")
     async with rig() as r:

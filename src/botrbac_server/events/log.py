@@ -1,6 +1,6 @@
 """What happened, one short list per person, and who may hear of it.
 
-A row is `[event id, name, id, for whom, when]`: ids and a time, never a name, a title, an
+A row is `[event id, name, id, for whom, when, message]`: ids and a time, never a name, a title, an
 address or text. What an id stands for is read with an ordinary tool, which checks access
 again, so nothing here lets anyone read anything.
 
@@ -201,6 +201,8 @@ class Row:
     id: str
     to: str
     at: float
+    # The message that said the same, or "". Whichever came first woke its reader.
+    mail: str = ""
 
     def shown(self) -> dict[str, Any]:
         """The event as it leaves this server. Nothing else is ever in it."""
@@ -248,8 +250,8 @@ def canonical(arguments: dict[str, Any] | None) -> str:
 def _parse(raw: str) -> Row | None:
     try:
         row: Any = json.loads(raw)
-        event_id, name, ident, to, at = row
-        return Row(str(event_id), str(name), str(ident), str(to), float(at))
+        event_id, name, ident, to, at, mail = row
+        return Row(str(event_id), str(name), str(ident), str(to), float(at), str(mail))
     except (ValueError, TypeError):
         return None
 
@@ -272,27 +274,27 @@ class EventLog:
 
     # --- writing ---------------------------------------------------------------------------
 
-    def emit(self, email: str, name: str, id: str, *, to: str, once: str) -> None:
+    def emit(self, email: str, name: str, id: str, *, to: str, once: str, mail: str = "") -> None:
         """`Emit` in events/__init__.py."""
-        self.add(email, name, id, tag=to if to == EVERYONE else app_tag(to), once=once)
+        self.add(email, name, id, tag=to if to == EVERYONE else app_tag(to), once=once, mail=mail)
 
-    def add(self, email: str, name: str, id: str, *, tag: str, once: str) -> None:
+    def add(self, email: str, name: str, id: str, *, tag: str, once: str, mail: str = "") -> None:
         """`emit` for a caller that knows the assistant by its tag. Never raises."""
         try:
             if name not in EVENTS and name != ASKED:
                 raise ValueError("unknown event")
-            if not email or not tag or not _ID.fullmatch(id):
+            if not email or not tag or not all(map(_ID.fullmatch, (id, mail or id))):
                 raise ValueError("an event needs a person, a receiver and an id")
-            if self._write(email, name, id, tag, once) and self.on_event and name != ASKED:
+            if self._write(email, name, id, tag, once, mail) and self.on_event and name != ASKED:
                 self.on_event(email, name, tag)
         except Exception as exc:  # noqa: BLE001 - what it reports has already been saved
             report_exception(exc, where=f"event:{name}")
 
-    def _write(self, email: str, name: str, ident: str, tag: str, once: str) -> bool:
+    def _write(self, email: str, name: str, ident: str, tag: str, once: str, mail: str) -> bool:
         digest = self._id_key.copy()
         digest.update(json.dumps([email, name, once]).encode())
         event_id = digest.hexdigest()[:32]
-        row = json.dumps([event_id, name, ident, tag, round(self.clock(), 3)])
+        row = json.dumps([event_id, name, ident, tag, round(self.clock(), 3), mail])
         mark = (f"{ONCE_KEY}{event_id}", ONCE_FOR)
         return log_row(self.store_for(email), LOG_KEY, row, KEEP, once=mark) == "kept"
 
@@ -374,10 +376,16 @@ class EventLog:
     def last_listened(self, email: str, tag: str, name: str) -> float:
         return _number(self.store_for(email).hget(SEEN_KEY, f"{tag}|{name}"))
 
+    def note_address(self, email: str, tag: str, name: str, until: float) -> None:
+        """A web address hears of `name` until then, unless it is asked for again."""
+        self.store_for(email).hset(SEEN_KEY, f"{tag}|{name}|web", str(int(until)))
+
     def heard_from(self, email: str) -> list[tuple[str, str, float]]:
         """Who polls for what: (tag, event name, when it last asked)."""
         rows = self.store_for(email).hgetall(SEEN_KEY).items()
-        return [(*key.rpartition("|")[::2], _number(at)) for key, at in rows]
+        polls = [(*key.partition("|")[::2], _number(at)) for key, at in rows]
+        # Not `note_address`, nor a wake-up held back (due.py).
+        return [(tag, name, at) for tag, name, at in polls if name in EVENTS]
 
     def forget_listener(self, email: str, tag: str) -> None:
         """An assistant was disconnected."""

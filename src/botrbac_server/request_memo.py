@@ -1,4 +1,5 @@
-"""What one request may remember: a person's stored Drive sign-in, and nothing else.
+"""What one request may remember: a person's stored Drive sign-in, and which allowlists it
+already read a second time.
 
 A tool call that walks a folder chain makes several Drive calls, and a dashboard page
 asks "is Drive connected?" in several places. Within one request the first answer is
@@ -11,7 +12,8 @@ Rules this module keeps:
   context variable, never on a module, a client object or anything else a warm instance
   keeps between requests, so the next request always reads the store again.
 - Outside a request (no middleware ran) nothing is remembered: `recall` just reads.
-- Only the stored Drive sign-in goes through here. The allowlist and scope check, the
+- Of what is stored, only the Drive sign-in goes through here. For an allowlist it is only
+  noted that a refusal had it read again, never what it said. The allowlist and scope check, the
   role check, pairings, and the bearer token and its grant are read as they always were.
 - Keys carry the account, so one request can never hand one person's sign-in to another.
 - Writing or removing a sign-in calls `forget`, so the request that changed it reads the
@@ -39,6 +41,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 # What kind of thing a key is for; the first part of every key.
 DRIVE_SIGN_IN = "drive_sign_in"
+LIST_READ_AGAIN = "list_read_again"
 
 
 class _Memo:
@@ -72,6 +75,13 @@ def recall[T](
             return value
     # The request this memo belonged to is over: read, and keep nothing.
     return read()
+
+
+def first(key: tuple[Hashable, ...]) -> bool:
+    """Whether this request asks for `key` for the first time. Always, outside a request."""
+    asked: list[bool] = []
+    recall(key, lambda: asked.append(True))
+    return bool(asked)
 
 
 def forget(kind: str) -> None:

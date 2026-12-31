@@ -52,6 +52,7 @@ AUDIT_PATH = "/api/terminal/audit"
 # The Vault, for an agent on this computer (gateway.py). Signed like an audit upload.
 VAULT_LIST_PATH = "/api/terminal/vault/list"
 VAULT_READ_PATH = "/api/terminal/vault/read"
+HANDOFFS_PATH = "/api/terminal/handoffs/"
 # Sealed handoffs: registering this computer's public key, and reading another's.
 SEALING_KEY_PATH = "/api/terminal/handoffs/key"
 SEALING_KEYS_PATH = "/api/terminal/handoffs/keys"
