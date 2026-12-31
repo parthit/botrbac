@@ -7,7 +7,7 @@ Handing work to **another person**, **Run freely** and [a task list shared with 
 
 ## Start: Google Drive files
 
-1. Turn on **Hand work over** for your assistant ([below](#turn-it-on)).
+1. Turn on **Handoffs** and **Hand work over** for your assistant ([below](#turn-it-on)).
 2. Tell it, with your own names:
 
    ```text
