@@ -284,6 +284,11 @@ Below 1.0 a release can change things you rely on; such changes are called out u
   back to a version from before records were signed ([security.md](security.md)), and do not expect a
   rollback to undo the tie between an address and its Google account
   ([self-hosting.md](self-hosting.md#upgrade-note-addresses-are-tied-to-google-accounts)).
+- **To a version without handoffs** (0.5.0 or older): it does not know [limits](limits.md), so they no longer stop
+  anyone, and what an assistant's limit was may be forgotten when you come back. Take away access that rested on a limit
+  first. Stop open handoffs and shared task lists too: nobody can reach their files there, and they go on where they were
+  if you come back in time. A Terminal role with `event/` lines still works for tools, but can't be saved until those
+  lines are gone.
 - Off Vercel: `git pull && uv sync --no-dev`, then restart the server process.
 
 ## Tell people about a problem
