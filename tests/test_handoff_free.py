@@ -75,8 +75,9 @@ def test_it_needs_both_people(w: World) -> None:
     handoff_id = w.open()
     assert w.by(EVE, "view", handoff_id)["mode"] == "ask"
     assert _say(w, handoff_id, HERS, "hello")["error"] == "permission_denied"
-    # Eve turns it on for this one, and then it is both.
-    assert w.by(EVE, "set_free", handoff_id, True)["mode"] == "free"
+    # It was sent as Ask me. Eve turns it on, and it still waits for a tap of the sender.
+    assert w.by(EVE, "set_free", handoff_id, True)["mode"] == "ask"
+    assert w.by(OWNER_EMAIL, "set_free", handoff_id, True)["mode"] == "free"
     assert _say(w, handoff_id, HERS, "hello")["status"] == "sent"
 
 
@@ -363,3 +364,206 @@ def test_an_assistant_whose_id_begins_like_a_computers(store, world, oauth, monk
     handoff_id = _free(w)
     w.eve.call(HERS, "read_handoff_file", handoff_id=handoff_id, file_id=NOTES)
     assert _say(w, handoff_id, ADA, "hello")["status"] == "sent"
+
+
+@pytest.mark.parametrize("off,other", [(EVE, OWNER_EMAIL), (OWNER_EMAIL, EVE)])
+def test_ask_me_again_is_not_undone_by_the_other_person(w: World, off: str, other: str) -> None:
+    """One person chose "Ask me again" for this handoff. Only that person may take it back."""
+    w.run_free()
+    handoff_id = w.open()
+    assert w.by(off, "set_free", handoff_id, False)["mode"] == "ask"
+    # The other one presses "Run freely", which is only their own half.
+    after = w.by(other, "set_free", handoff_id, True)
+    assert after["free"]["them"] is False
+    assert after["mode"] == "ask"
+    mine, name = (w.eve, HERS) if off == EVE else (w.ada, ADA)
+    said = w.call_or_error(mine, name, handoff_id, "message", "goes out with no tap")
+    assert said.get("error") == "permission_denied"
+
+
+def test_ask_me_on_the_form_is_what_happens(w: World) -> None:
+    """The page that was approved said "Between them: Ask me"."""
+    w.run_free()
+    made = w.by(
+        OWNER_EMAIL,
+        "new_draft",
+        {
+            "to": EVE,
+            "title": "t",
+            "brief": "b",
+            "items": [{"id": NOTES, "may": "read"}],
+            "mode": "ask",
+            "assistant": w.ada.grants[ADA],
+        },
+    )
+    page = w.ada.page.get(f"/handoffs/{made['id']}").text
+    assert "Ask me</dd>" in page
+    w.send(made["id"])
+    w.accept(made["id"])
+    assert w.by(OWNER_EMAIL, "view", made["id"])["mode"] == "ask"
+
+
+# ---- accepted by a rule, and then asked for more --------------------------------------------
+
+RULE = {"reads": 5, "changes": 1, "hours": 2, "open": 1}
+
+
+def _by_rule(w: World) -> str:
+    """Eve lets one assistant accept up to RULE, and this offer was within it."""
+    _pairing(w, OWNER_EMAIL)
+    _pairing(w, EVE, accept_with=w.eve.grants[HERS], limits=RULE)
+    handoff_id = w.draft("read", limits={"reads": 5}, hours=1)
+    w.send(handoff_id)
+    assert w.state(handoff_id) == "accepted"
+    return handoff_id
+
+
+def _asked(w: World, handoff_id: str) -> dict:
+    [one] = w.by(EVE, "view", handoff_id)["held"]
+    assert one["kind"] == "more"
+    assert w.by(OWNER_EMAIL, "view", handoff_id)["waits_for_them"] == [one["text"]]
+    return one
+
+
+def test_a_later_end_than_the_rule_waits_for_its_person(w: World) -> None:
+    handoff_id = _by_rule(w)
+    w.by(OWNER_EMAIL, "extend", handoff_id, 1)  # still within two hours
+    end = w.book.book.get(handoff_id)["ends_at"]
+    w.by(OWNER_EMAIL, "extend", handoff_id, 700)
+    assert w.book.book.get(handoff_id)["ends_at"] == end
+    one = _asked(w, handoff_id)
+    # The sender cannot say yes for her, and asking twice is asking once.
+    assert w.no(OWNER_EMAIL, "send_held", handoff_id, one["id"]) == "not_found"
+    w.by(OWNER_EMAIL, "extend", handoff_id, 600)
+    again = _asked(w, handoff_id)
+    assert w.no(EVE, "send_held", handoff_id, one["id"]) == "not_found"  # not what she saw
+    w.by(EVE, "send_held", handoff_id, again["id"])
+    assert w.book.book.get(handoff_id)["ends_at"] > end + 500 * 3600
+    assert w.by(EVE, "view", handoff_id)["held"] == []
+
+
+def test_more_reads_than_the_rule_wait_for_its_person(w: World) -> None:
+    handoff_id = _by_rule(w)
+    read = {"handoff_id": handoff_id, "file_id": NOTES}
+    for _ in range(5):
+        w.eve.call(HERS, "read_handoff_file", **read)
+    assert w.eve.refused(HERS, "read_handoff_file", **read)["error"] == "limit_reached"
+    w.by(OWNER_EMAIL, "allow_more", handoff_id)
+    assert w.eve.refused(HERS, "read_handoff_file", **read)["error"] == "limit_reached"
+    # Nor by raising the limit past the handoff's own page.
+    subject = w.book._subject(w.book.book.get(handoff_id))
+    token = current_actor.set(OWNER_EMAIL)
+    try:
+        w.book.limits.allow_more(subject, w.book.limits.read(subject).period)
+    finally:
+        current_actor.reset(token)
+    assert w.eve.refused(HERS, "read_handoff_file", **read)["error"] == "limit_reached"
+    w.by(EVE, "send_held", handoff_id, _asked(w, handoff_id)["id"])
+    w.eve.call(HERS, "read_handoff_file", **read)
+
+
+def test_a_file_the_rule_does_not_take_waits_for_its_person(w: World) -> None:
+    handoff_id = _by_rule(w)
+    w.by(OWNER_EMAIL, "add_items", handoff_id, [{"id": BESIDE, "may": "read"}])
+    beside = {"handoff_id": handoff_id, "file_id": BESIDE}
+    w.eve.call(HERS, "read_handoff_file", **beside)
+    # A file to edit, with no limit on changes, is over any number of changes.
+    w.by(OWNER_EMAIL, "add_items", handoff_id, [{"id": BESIDE, "may": "edit"}])
+    edit = {**beside, "content": "x"}
+    assert w.eve.refused(HERS, "edit_handoff_file", **edit)["error"] == "read_only"
+    one = _asked(w, handoff_id)
+    w.by(EVE, "drop_held", handoff_id, one["id"])
+    assert w.eve.refused(HERS, "edit_handoff_file", **edit)["error"] == "read_only"
+    w.by(OWNER_EMAIL, "add_items", handoff_id, [{"id": BESIDE, "may": "edit"}])
+    w.by(EVE, "send_held", handoff_id, _asked(w, handoff_id)["id"])
+    w.eve.call(HERS, "edit_handoff_file", **edit)
+
+
+def test_a_rule_turned_off_takes_nothing_more(w: World) -> None:
+    handoff_id = _by_rule(w)
+    end = w.book.book.get(handoff_id)["ends_at"]
+    _pairing(w, EVE)  # still free, but nothing is accepted by itself
+    w.by(OWNER_EMAIL, "extend", handoff_id, 1)
+    assert w.book.book.get(handoff_id)["ends_at"] == end
+    _asked(w, handoff_id)
+
+
+def test_an_offer_changed_at_the_last_moment_is_not_accepted_by_the_rule(w: World) -> None:
+    _pairing(w, OWNER_EMAIL)
+    _pairing(w, EVE, accept_with=w.eve.grants[HERS], limits=RULE)
+    handoff_id = w.draft("read", limits={"reads": 5}, hours=1)
+    place, done = w.book.free.take_place, []
+
+    def meanwhile(record, link_id) -> bool:
+        took = place(record, link_id)
+        if not done:
+            done.append(w.by(OWNER_EMAIL, "extend", handoff_id, 700))
+        return took
+
+    w.book.free.take_place = meanwhile
+    w.send(handoff_id)
+    assert done and w.state(handoff_id) == "offered"
+
+
+# ---- the page says what will happen ---------------------------------------------------------
+
+
+def test_what_is_shown_before_sending_is_what_happens(w: World) -> None:
+    w.run_free()
+    handoff_id = w.draft(hours=72)
+    shown, digest = w.by(OWNER_EMAIL, "preview", handoff_id)
+    day = 86400
+    assert shown["will"] == {
+        "mode": "free",
+        "messages": 200,
+        "ends_at": None,
+        "lasts": day,
+        "lasts_from": "accepted",
+        "at_most": 3 * day,
+    }
+    w.by(OWNER_EMAIL, "approve", handoff_id, digest)
+    seen = w.by(EVE, "view", handoff_id)["will"]
+    assert (seen["mode"], seen["messages"], seen["lasts"]) == ("free", 200, day)
+    assert seen["ends_at"] == w.by(EVE, "view", handoff_id)["ends_at"]
+    w.accept(handoff_id)
+    record = w.book.book.get(handoff_id)
+    assert record["mode"] == "free" and abs(record["ends_at"] - w.book.clock() - day) < 60
+
+
+def test_a_shorter_end_is_never_made_later(w: World) -> None:
+    w.run_free()
+    handoff_id = w.draft(hours=2)
+    will = w.by(OWNER_EMAIL, "preview", handoff_id)[0]["will"]
+    assert (will["lasts"], will["lasts_from"], will["at_most"]) == (7200, "sent", None)
+    w.send(handoff_id)
+    end = w.book.book.get(handoff_id)["ends_at"]
+    w.later(600)
+    w.accept(handoff_id)
+    assert w.book.book.get(handoff_id)["ends_at"] == end
+
+
+@pytest.mark.parametrize("who", [OWNER_EMAIL, EVE])
+@pytest.mark.parametrize("before", [True, False])
+def test_a_change_of_run_freely_asks_the_sender_again(w: World, who: str, before: bool) -> None:
+    w.run_free()
+    if not before:
+        _pairing(w, who, on=False)
+    handoff_id = w.draft()
+    shown, digest = w.by(OWNER_EMAIL, "preview", handoff_id)
+    assert shown["will"]["mode"] == ("free" if before else "ask")
+    _pairing(w, who, on=not before)
+    assert w.no(OWNER_EMAIL, "approve", handoff_id, digest) == "changed"
+    assert w.state(handoff_id) == "draft"
+    w.send(handoff_id)
+
+
+def test_sent_as_ask_me_stays_that_until_the_sender_taps(w: World) -> None:
+    _pairing(w, OWNER_EMAIL)
+    handoff_id = w.draft()
+    assert w.by(OWNER_EMAIL, "preview", handoff_id)[0]["will"]["mode"] == "ask"
+    w.send(handoff_id)
+    _pairing(w, EVE)
+    assert w.by(EVE, "view", handoff_id)["will"]["mode"] == "ask"
+    w.accept(handoff_id)
+    assert w.by(EVE, "view", handoff_id)["mode"] == "ask"
+    assert w.by(OWNER_EMAIL, "set_free", handoff_id, True)["mode"] == "free"

@@ -174,6 +174,17 @@ def note(record: Record, what: str, who: str, now: float, why: str = "") -> None
     record["history"] = [*record["history"], row][-MAX_HISTORY:]
 
 
+def _history(record: Record, side: str) -> list[dict[str, Any]]:
+    """What happened, as one side may know it. A receiver is not told that it was with somebody
+    else before them."""
+    rows = record["history"]
+    offers = [n for n, row in enumerate(rows) if row["what"] == OFFERED]
+    if side == "to" and not own(record) and offers:
+        first = {"at": rows[offers[-1]]["at"], "what": OFFERED, "by": SENDER}
+        rows = [first, *rows[offers[-1] + 1 :]]
+    return [{**row, "at": _iso(row["at"])} for row in rows]
+
+
 class Book:
     """The records, in the store both people share."""
 
@@ -385,7 +396,7 @@ def view(
         "where": record["where"],
         "parts": record["bundle"].get("parts", 0),
         "size": record["bundle"].get("size", 0),
-        "history": [{**row, "at": _iso(row["at"])} for row in record["history"]],
+        "history": _history(record, side),
     }
     if tool and side == "to" and not sealed:
         # The title is their text too. It stands in front of the brief, inside the markers.

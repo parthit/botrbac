@@ -407,15 +407,21 @@ class Code:
             if not same:
                 raise invalid("What is in it is not what was said about it.")
         record["found"] = [] if own(record) else found
+        sent = False
         now, goes = service._now(), self._goes_by_itself(record)
         if goes:
             service.begin_limits(record)
 
         def edit(one: Record) -> bool:
+            nonlocal sent
+            sent = False
             if one["state"] != DRAFT or one["bundle"]["ready"]:
                 return False
-            one["found"], one["bundle"]["ready"] = record["found"], True
-            if goes:
+            # Asked again of what is stored: the person may have changed who it is for, or the
+            # rule, since this call began. Then it waits for them.
+            one["found"], one["bundle"]["ready"] = [] if own(one) else found, True
+            sent = goes and self._goes_by_itself(one)
+            if sent:
                 # The person's own rule, made beforehand on the dashboard.
                 move(one, OFFERED, SERVER, now)
                 if not own(one):
@@ -426,7 +432,7 @@ class Code:
             return True
 
         record = self.book.change(record["id"], edit)
-        if goes:
+        if sent:
             service._row(record, "handoff_sent", only="from", state="rule")
             service._offered(record)
         else:

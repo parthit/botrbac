@@ -1,6 +1,7 @@
 """Handoffs of code between computers, over the signed routes: what they do, and what they
 refuse. The two people, their assistants and the stores are those of test_handoffs.py."""
 
+import contextlib
 import itertools
 import json
 
@@ -13,6 +14,8 @@ from botrbac_server.humanize import describe
 from botrbac_server.terminal.handoffs import ACTIONS
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.handoff_world import PATCH, SECRET, Computer, World, at_once, cut, store  # noqa: F401
+from tests.test_events import ask
+from tests.test_external_sharing import _pair
 from tests.test_multi_user import CAROL
 from tests.test_store_backends import pg_store  # noqa: F401 (fixture)
 
@@ -617,3 +620,55 @@ def test_sizes_and_kinds_of_a_request(w) -> None:
     ):
         assert w.laptop.no("create", **body | wrong) == "invalid_input", wrong
     assert w.laptop.ask("list")["handoffs"] == []
+
+
+def test_a_draft_that_changed_receiver_is_not_sent_by_the_old_ones_rule(w: World) -> None:
+    """Send without asking is on for Eve only. While the last piece is being read, the person
+    changes the draft to somebody else, which needs a tap."""
+    carol = w.third()
+    _pair(w.app, OWNER_EMAIL, CAROL)
+    _rule(w, OWNER_EMAIL, on=False, send_without_asking=True)
+    laptop = Computer(w, w.ada, "Laptop")
+    begin, seen = w.book.begin_limits, []
+
+    def meanwhile(record) -> None:
+        begin(record)
+        if not seen:
+            seen.append(record["id"])
+            w.by(OWNER_EMAIL, "change_draft", record["id"], {"to": carol.email})
+
+    w.book.begin_limits = meanwhile
+    with contextlib.suppress(AssertionError):  # refusing is fine
+        laptop.create(EVE)
+    record = w.book.book.get(seen[0])
+    assert record["to"]["email"] != CAROL or record["state"] == "draft"
+
+
+def test_each_kind_of_token_works_only_where_it_belongs(w: World) -> None:
+    laptop, desk = Computer(w, w.ada, "Laptop"), Computer(w, w.eve, "Desk")
+    spare = Computer(w, w.eve, "Spare")
+    handoff_id = laptop.create(EVE)
+    piece = {"id": handoff_id, "turn": 1, "direction": "out", "seq": 1}
+    assert desk.no("get_part", **piece) == "not_found"  # a draft is not there
+    w.send(handoff_id)
+    assert desk.ask("get_part", **piece)["data"]
+    desk.ask("accept", id=handoff_id, turn=1)
+    assert spare.no("get_part", **piece) == "not_found"
+    assert spare.no("show", id=handoff_id) == "not_found"
+    desk_said = ask(w.eve.page, "events/poll", desk.token, name="handoff.offered")
+    assert "result" not in desk_said
+    for sent in (w.eve.tokens["Eve Claude"], desk.token):
+        r = w.eve.page.post(
+            "/api/terminal/handoffs/show",
+            json={"id": handoff_id},
+            headers={"Authorization": f"Bearer {sent}"},
+        )
+        assert r.status_code in (400, 401, 403)
+    # An assistant of the same person is not the computer, and the other way round.
+    assert w.eve.refused("Eve Claude", "get_handoff", handoff_id=handoff_id)["error"] == "not_found"
+    files = w.open("read")
+    assert desk.no("show", id=files) == "not_found"
+    # Taken off the account, the computer gets nothing on its next request.
+    w.app.state.dashboard.terminal.terminals.revoke(EVE, desk.id)
+    assert desk.send("get_part", **piece).status_code == 401
+    assert w.state(handoff_id) == "cancelled"
