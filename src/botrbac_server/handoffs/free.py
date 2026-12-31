@@ -291,7 +291,8 @@ class Free:
 
     def take_place(self, record: Record, link_id: str) -> bool:
         """Count this handoff against how many the rule lets be open, in one step, so that
-        two that arrive at once cannot both take the last place."""
+        two that arrive at once cannot both take the last place. It counts from here on,
+        before it is accepted, and until it is over."""
         email, taken = record["to"]["email"], False
 
         def edit(stored: dict[str, Any]) -> bool:
@@ -300,7 +301,7 @@ class Free:
             side = self.side(stored, email)
             rule = self.rules(stored, email).get("accept")
             open_now = _sides(stored, "free_open")
-            ids = [i for i in open_now.get(side) or [] if self._service.is_running(i)]
+            ids = [i for i in open_now.get(side) or [] if self._service.is_live(i)]
             if not isinstance(rule, dict) or len(ids) >= rule.get("open", 0):
                 return False
             taken = True
@@ -309,6 +310,19 @@ class Free:
 
         self._change(link_id, edit)
         return taken
+
+    def leave_place(self, record: Record, link_id: str) -> None:
+        """It was not accepted after all."""
+
+        def edit(stored: dict[str, Any]) -> bool:
+            side, open_now = self.side(stored, record["to"]["email"]), _sides(stored, "free_open")
+            ids = open_now.get(side) or []
+            if record["id"] not in ids:
+                return False
+            stored["free_open"] = {**open_now, side: [i for i in ids if i != record["id"]]}
+            return True
+
+        self._change(link_id, edit)
 
 
 def _edits(record: Record) -> bool:

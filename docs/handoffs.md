@@ -43,7 +43,7 @@ answer waits for the person whose assistant wrote it. The result does too.
 
 If both of you turn on **Run freely**, for one handoff or for your pairing, the assistants message each
 other, return results and send them back without either of you. It takes away those taps and nothing
-else: another file, more time and a higher limit still need you. At 200 messages, 24 hours or when the
+else: another file (what the assistant asked for is on the handoff's page and in your Inbox), more time and a higher limit still need you. At 200 messages, 24 hours or when the
 two go round in circles, it pauses and asks you. You can both read everything they say, and Stop
 ends it for both on the next call.
 

@@ -19,6 +19,7 @@ usual tools, if it still may: an event gives no access.
 |---|---|
 | `access.approved`, `access.denied` | You answered a request this assistant filed |
 | `mail.received` | Another of your assistants sent it a message (not one marked low) |
+| `handoff.offered`, `handoff.accepted`, `handoff.message`, `handoff.returned`, `handoff.ended` | A handoff it is part of moved, or the other side wrote |
 | `plan.your_turn` | A step of its own in a shared plan can start |
 | `plan.finished` | A plan it shares is done or was cancelled |
 | `task.available` | A task on your shared list is open, for assistants that may claim tasks |

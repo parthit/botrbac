@@ -122,8 +122,10 @@ class World:
             return exc.code
         raise AssertionError(f"{name} was not refused")
 
-    def draft(self, may: str = "edit", to: str = EVE, **more: Any) -> str:
-        """The owner's Claude writes one for Eve."""
+    def draft(
+        self, may: str = "edit", to: str = EVE, limits: dict[str, Any] | None = None, **more: Any
+    ) -> str:
+        """The owner's Claude writes one for Eve. The limits are the owner's to choose."""
         out = self.ada.call(
             "Ada Claude",
             "create_handoff",
@@ -133,6 +135,8 @@ class World:
             files=[{"id": NOTES, "may": may}],
             **more,
         )
+        if limits is not None:
+            self.by(OWNER_EMAIL, "change_draft", out["handoff_id"], {"limits": limits})
         return str(out["handoff_id"])
 
     def send(self, handoff_id: str) -> dict[str, Any]:
@@ -156,6 +160,13 @@ class World:
                 self.book.free.set_pairing(email, self.link, True)
             finally:
                 current_actor.reset(token)
+
+    def call_or_error(
+        self, who: Someone, name: str, handoff_id: str, kind: str, text: str
+    ) -> dict[str, Any]:
+        """A message by an assistant: the answer, or the refusal."""
+        out = who.raw(name, "message_handoff", handoff_id=handoff_id, kind=kind, text=text)
+        return _error(out) if out["isError"] else dict(out["structuredContent"])
 
     def state(self, handoff_id: str) -> str:
         return str(self.book._current(handoff_id)["state"])
