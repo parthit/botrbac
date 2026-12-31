@@ -2053,6 +2053,9 @@ def build_app(
         if handoffs is not None:
             handoffs.connection = mcp_oauth.connection
             handoffs.grants = mcp_oauth.list_grants
+            handoffs.switch = lambda email, grant, on: mcp_oauth.switch_part(
+                grant, email, "handoffs", on
+            )
 
         def assistant_gone(email: str, grant_id: str) -> None:
             """Disconnecting an app (or its grant being dropped) ends its own-assistant
