@@ -14,6 +14,7 @@ ordinary files only, read without following a link, at any place on the way ther
 
 import contextlib
 import os
+import secrets
 import stat
 import tempfile
 from collections.abc import Collection, Iterable
@@ -89,9 +90,10 @@ def give(
     if type(turn) is not int:
         raise Stopped("The website did not say which turn it is.")
     text = bundle.dump(back)
-    carry.send(api, handoff_id, turn, BACK, text, to)
+    upload = secrets.token_hex(16)
+    carry.send(api, handoff_id, turn, BACK, text, to, upload)
     body: dict[str, Any] = {
-        "id": handoff_id, "turn": turn, "parts": len(carry.pieces(text)),
+        "id": handoff_id, "turn": turn, "upload": upload, "parts": len(carry.pieces(text)),
         "size": carry.travels(text, to is not None),
     } | ({"run": run} if run else {})  # fmt: skip
     if to is None:

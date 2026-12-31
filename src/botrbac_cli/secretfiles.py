@@ -387,9 +387,14 @@ def _bytes(text: str) -> bytes:
     return text.encode("utf-8", errors="replace")
 
 
+# Text saved as UTF-16, as older PowerShell does: a zero byte beside every letter.
+_WIDE = re.compile(rb"(?:[\t\n\r -~]\0){4,}[\t\n\r -~]?")
+
+
 def find_secrets(text: str, name: str) -> list[Finding]:
     """Every line of `text` that holds something shaped like a secret, as file `name`."""
-    return [Finding(name, line + 1, kind) for line, kind in _lines_found(_bytes(text))]
+    data = _WIDE.sub(lambda m: m[0][::2], _bytes(text))
+    return [Finding(name, line + 1, kind) for line, kind in _lines_found(data)]
 
 
 # ---- in a diff -----------------------------------------------------------------------

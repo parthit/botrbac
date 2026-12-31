@@ -174,13 +174,13 @@ def test_a_message_at_the_moment_it_lapses(w) -> None:
     for _ in range(3):
         _there(w, handoff_id)
         assert _says(w, w.eves, handoff_id) == "sent"
-        w.later(119)
+        w.later(110)
         assert _says(w, w.eves, handoff_id) == "sent"
 
         def slow(*args: Any, **more: Any) -> Any:
             out = real(*args, **more)
             if more.get("counted"):  # inside the write itself: the two minutes end here
-                w.later(2)
+                w.later(11)
             return out
 
         w.book._must_run = slow

@@ -398,7 +398,7 @@ without asking** for this receiver, on the dashboard, and the secrets check is c
 | Route | Takes | Answers |
 | --- | --- | --- |
 | `create` | `to` (address, assistant id or terminal id), `title`, `brief`, `kind: "code"`, `sealed`, `to_terminal?`, `parts`, `size`, `files: [{path, change}]`, `base`, `patch_sha256`, `limits?`, `ends_at?`, `check` | `id, turn, state, approve_url?` |
-| `part` | `id, turn, direction, seq, data` (512 KB of text at most) | `ok` |
+| `part` | `id, turn, direction, seq, data` (512 KB of text at most), `upload?` | `ok`. `upload` is a random name (32 hex characters) for one try to send a result back. The first piece of another try, from the same computer and before that turn has a result, takes the place of all pieces of the one before; what still comes of a replaced one is refused |
 | `get_part` | `id, turn, direction, seq` | `data` |
 | `list` | | `handoffs: [view], auto: {to, name} \| null` |
 | `show` | `id` | `view` |
@@ -406,7 +406,7 @@ without asking** for this receiver, on the dashboard, and the secrets check is c
 | `decline`, `stop` | `id` | `view` |
 | `message` | `id, kind, text` (or a sealed box) | `view` |
 | `messages` | `id, after` | `messages, state` |
-| `return` | `id, turn, parts, size, summary, claimed: [path], tests?, patch_sha256` | `view` |
+| `return` | `id, turn, parts, size, summary, claimed: [path], tests?, patch_sha256, upload?` (the same name as its pieces) | `view` |
 | `again` | `id, note` (sent back; raises `turn` by one) | `view` |
 | `close` | `id, proof` | `view` |
 | `where` | `id, isolated, checks: {name: bool}` | `view` |
@@ -482,3 +482,5 @@ Pages carry no stage tags (`tests/test_repo_guards.py`), so **Experimental** is 
 - Proof: a ledger row is written before the edit with an empty revision and filled in after; `before` holds the revision it replaced. A test command that was not run again, or a claim that was not made, is a skipped check. A rename needs both paths claimed. A protected path counts as outside unless it was allowed. The server cannot tell the sender's own edit in Drive from someone else's, so it says that the file changed and not who did it.
 - The daily clean-up goes by the records; a person's list only says what to show. `handoffs_send` starts off. A shared list can be read for 30 days after it ends, or until a new one starts.
 - Each run has a random name. `where` takes `run` and `over`; `show`, `message` and `return` take `run`. Approvals are lifted only for the run that is called isolated. A run outside the sandbox ends the label of older runs, and while it goes on none is isolated. An agent in the sandbox returns its work through its launcher, with a note, `--changed`, `--test` and `--exit` only.
+- While both people run freely and the sender chose Any assistant, the sender's agent in Terminal may send work back with `botrbac handoff again ID --note TEXT`, and nothing else in the command. The website decides, again inside the change. It counts as a message for the limit, the secrets check and the circle check. Between one person's own computers a person still says yes.
+- Until a handoff is accepted, `free.where` is what the pairing says. The person who did not stop a shared list gets a notice in the Inbox.

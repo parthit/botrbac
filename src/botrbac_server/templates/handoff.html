@@ -264,7 +264,7 @@
 <div id="hand-talk" data-live="{{ live }}">
 {% if talk or (running and h.free.on) %}
 <h2>Conversation</h2>
-{% if h.sealed and talk %}<p class="muted">Only the two computers can open sealed messages. On yours: <code>botrbac handoff messages {{ h.id }}</code></p>{% endif %}
+{% if h.sealed and talk %}<p class="muted">Only the two computers can read this. On yours: <code>botrbac handoff messages {{ h.id }}</code></p>{% endif %}
 {% if older %}<p><a href="{{ path }}?all=1#hand-talk">Show {{ older }} older</a></p>{% endif %}
 {% if talk %}
 <ol class="hand-talk" id="hand-said" tabindex="0" aria-label="Conversation" data-keep-end>

@@ -466,7 +466,8 @@ also runs your own test command on a copy, after asking. Of a sealed handoff the
 doesn't match or couldn't check. The details stay on your computer, and `show` prints them again.
 After **Accept result** on the website, `apply` still works for 7 days; the files are deleted once it is done.
 **`again`** sends it back with a note (`--note`, or you are asked for it). In a sealed handoff the note is sealed too.
-They see it with `show` or `accept`, and an agent that `accept` starts again gets it with the brief.
+They see it with `show` or `accept`, and an agent that `accept` starts again gets it with the brief. It counts as a message:
+for the limit, the check for secrets, and the pause when the two go round in circles.
 
 **What is refused**, by both computers: names outside the project, in `.git`, or that mean something else on another
 system; links and submodules; more than 5 MB or 1,000 files. Files that run by themselves or steer agents and CI
@@ -475,11 +476,13 @@ any folder counts. A list like this can't be complete, which is why `apply` show
 [Secret files](security-details.md#secrets-in-what-is-handed-over), and text that looks like a key, stop it with the file and the line; `--allow-secret`
 with the exact name lets one through. Files travel as they are on disk: Git LFS and line-end filters are not run.
 
-**What an agent may do.** The hook refuses it `apply`, `stop`, `decline`, `again`, `--yes`, `--allow-file`, `--allow-secret`,
+**What an agent may do.** The hook refuses it `apply`, `stop`, `decline`, `--yes`, `--allow-file`, `--allow-secret`,
 `--include-prompts`, `keys accept` and `keys allow`, and `accept` for anything but sealed handoffs from a computer you
 [allowed](security-details.md#sealed-handoffs) (`botrbac handoff keys allow ID`, after you compared the words): your own, and
 those that **Accept by itself** took. The rest asks for a person when there is one to ask, and stops when there is none; `return` goes without asking
-only between your own computers or while both of you **run freely** and your side runs [where you allowed it](handoffs.md#run-freely). The hook reads the command's text. A `botrbac` command
+only between your own computers or while both of you **run freely** and your side runs [where you allowed it](handoffs.md#run-freely). `again` goes without asking only while both of you run freely and you chose **Any assistant** for
+your side; your own computers do not count. The hook lets it through only as `botrbac handoff again ID --note 'TEXT'`: the id
+written out, no other option, nothing else in the command. The hook reads the command's text. A `botrbac` command
 whose subcommand, handoff action or an option there is a variable (`$A`), `$(…)` or a pattern is refused:
 write it out. A message or a note may be a variable, in quotes. The hook does not see an alias, a function or a script written
 earlier, so an agent whose role lets it run any program can get past it.
