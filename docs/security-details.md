@@ -1240,7 +1240,7 @@ An agent in the sandbox has no login. Its `botrbac handoff return` asks the `acc
 One list, `src/botrbac_cli/secretfiles.py`, names the files that usually hold secrets (`.env`, private keys,
 `.ssh`, …) and finds secrets in text and diffs: private key blocks, tokens of AWS, GitHub, GitLab, Google, Slack,
 Stripe, OpenAI, Anthropic, npm, PyPI and Bot RBAC, JWTs, webhook secrets, passwords in web addresses, and a long
-random string beside a word such as `secret`, `token` or `password`. A finding says the file, the line and the
+random string beside a word such as `secret`, `token` or `password`. Files saved as UTF-16 are read too. A finding says the file, the line and the
 kind, never the value. The sandbox uses the same file names.
 
 It is there for a key sent by accident. It does not stop someone who hides one on purpose (encoded, or split

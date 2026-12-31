@@ -453,7 +453,7 @@ agent there with the brief. The agent has this computer's role, and no more than
 only reading with `--read-only`. That role needs [the hook](#an-agents-own-tools-hooks): without it, `accept` offers to put it
 in and goes on. When this computer's role only lets the agent look, it says so before anything is accepted.
 With Docker or Podman, the [sandbox's](sandbox-vm.md) image and the agent's API key in the environment, it runs in the
-sandbox: that folder, its model's host and [the talk](#talking-while-it-runs) of this handoff, nothing else. Git does not work in there. Otherwise it says what is not protected: whatever the agent
+sandbox: that folder, its model's host, and [the talk and the return](#talking-while-it-runs) of this handoff, nothing else. Git does not work in there. Otherwise it says what is not protected: whatever the agent
 runs, runs as you.
 
 **`return`** sends back everything that changed since, and new files git does not ignore (`--leave-out` keeps one).
@@ -466,8 +466,9 @@ also runs your own test command on a copy, after asking. Of a sealed handoff the
 doesn't match or couldn't check. The details stay on your computer, and `show` prints them again.
 After **Accept result** on the website, `apply` still works for 7 days; the files are deleted once it is done.
 **`again`** sends it back with a note (`--note`, or you are asked for it). In a sealed handoff the note is sealed too.
-They see it with `show` or `accept`, and an agent that `accept` starts again gets it with the brief. It counts as a message:
-for the limit, the check for secrets, and the pause when the two go round in circles.
+They see it with `show` or `accept`, and an agent that `accept` starts again gets it with the brief. The note is always
+checked for secrets. While your side [runs freely](handoffs.md#run-freely), it also counts as a message for the limit and for the pause when the two
+go round in circles, also when you type it yourself.
 
 **What is refused**, by both computers: names outside the project, in `.git`, or that mean something else on another
 system; links and submodules; more than 5 MB or 1,000 files. Files that run by themselves or steer agents and CI
@@ -508,7 +509,7 @@ titles, briefs, notes and names of files (`  > ` before each line). It gives no 
   `--test` and `--exit`, work there all the same, for this handoff only:
   they ask the `accept` outside the sandbox through a shared folder that holds nothing else, and it makes the same checks.
   So text and the work can leave the sandbox this way, to the other side of the handoff. `return` goes only while both of you
-  run freely and [this run is isolated](handoffs.md#run-freely); otherwise the person outside sends it.
+  run freely, and this run is isolated or you chose [**Any assistant**](handoffs.md#run-freely); otherwise the person outside sends it.
 - **Look only, outside the sandbox:** the agent has no shell, so it cannot type them. You can.
 - **After Stop** both are refused on the next call. What was read before stays on the computer that read it.
 

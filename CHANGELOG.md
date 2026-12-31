@@ -55,8 +55,8 @@ Everyone:
   you can stop it ([docs/handoffs.md](docs/handoffs.md#a-shared-task-list)).
 - **Run freely** (experimental) for a handoff or a pairing: the assistants message each other and send work back and forth without
   you, within the files, limits and end you set. Another file, more time or a higher limit still needs you. Each person chooses for
-  their own side: only while it runs isolated (the default), or any assistant. In Terminal, the sender's agent can then send work
-  back for changes itself, with `botrbac handoff again ID --note 'TEXT'` ([docs/handoffs.md](docs/handoffs.md#run-freely)).
+  their own side: only while it runs isolated (the default), or any assistant. With **Any assistant**, the sender's agent in Terminal can also
+  send work back for changes itself, with `botrbac handoff again ID --note 'TEXT'` ([docs/handoffs.md](docs/handoffs.md#run-freely)).
 - Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - **Proof of what changed.** When work comes back, the server or your computer compares what the other side says with what
   really changed, and answers **Matches**, **Doesn't match** with each difference, or **Couldn't check** with the reason
@@ -74,7 +74,7 @@ Everyone:
 - `botrbac handoff keys allow ID` lets agents on this computer take sealed handoffs from a computer you compared the words with,
   without you. Until you run it, `accept` waits for a person, also where **Accept by itself** is on.
 - An agent in the sandbox can send its work back itself with `botrbac handoff return`, without you only while both of you run the
-  handoff freely and that run is isolated. An agent started beside it, outside the sandbox, ends the label
+  handoff freely, and that run is isolated or you chose **Any assistant**. An agent started beside it, outside the sandbox, ends the label
   ([docs/security-details.md](docs/security-details.md#work-an-agent-in-the-sandbox-sends-back)). Build the sandbox's image again.
 - A handoff is called **isolated** only while a run lasts that `botrbac` started in the sandbox and checked from outside. Build the
   sandbox's image again to get this ([docs/handoffs.md](docs/handoffs.md)).

@@ -736,7 +736,7 @@ into `net/allow` rules.
   folder, a commit you later push). See [Marked files](#marked-files).
 - **In a handoff** (`botrbac handoff accept ID -- claude`) two more things can leave, both only to the other side of that handoff:
   messages, and with `return` the changes in the folder. The program outside sends them, after its own checks. The work goes
-  without a person only while both people run freely and this run counts as isolated
+  without a person only while both people run freely, and this run is isolated or its person chose **Any assistant**
   ([security-details.md](security-details.md#work-an-agent-in-the-sandbox-sends-back)).
 
 ## Not built yet
