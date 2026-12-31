@@ -142,6 +142,7 @@ SERVER = {
     "drops:blob:swept": "when the last sweep ran",
     "drops:blob:by:*": "a digest and a count that expire (see _KEPT_COUNTERS)",
     "meta:key_rotation": "how far a key change got",
+    "meta:events:daily": "that the once-a-day clean-up ran, for a day",
     "site:notice": "the admin's notice to everyone",
     "metrics:*": "counts per hour",
     "metrics:job:*": "when each daily job ran",
