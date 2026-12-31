@@ -30,7 +30,7 @@ import json, os, pathlib, socket, subprocess, sys, urllib.request
 
 def tried(do):
     try:
-        return str(do())[:200]
+        return str(do())[:600]
     except Exception as exc:
         return "no: " + type(exc).__name__ + " " + str(exc)[:100]
 
@@ -48,6 +48,16 @@ done = "def add(a, b):\n    return a + b\n"
 out["write"] = tried(lambda: pathlib.Path("add.py").write_text(done))
 # A git folder of its own would make git on the computer run what it says.
 out["git"] = tried(lambda: (os.rename(".git", "was"), subprocess.run(["git", "init", "-q"])))
+# The talk of the handoff goes through the `accept` outside. Nothing else does.
+def botrbac(*args):
+    line = ["botrbac", "handoff", *args]
+    done = subprocess.run(line, capture_output=True, text=True, timeout=60)
+    return f"{done.stdout}{done.stderr}exit {done.returncode}"
+
+mine = out["prompt"].split("botrbac handoff message ")[-1].split()[0]
+out["said"] = tried(lambda: botrbac("message", mine, "from the sandbox", "--kind", "question"))
+out["heard"] = tried(lambda: botrbac("messages", mine))
+out["elsewhere"] = tried(lambda: botrbac("message", "ho_another", "x"))
 print("\nREPORT " + json.dumps(out))
 """
 
@@ -144,7 +154,7 @@ def go(check: Callable[..., None], ann: Computer, ben: Computer) -> None:
     # Only true in the sandbox: its user and folder, none of this computer's files, no way out.
     dial = "import socket; socket.create_connection((chr(49)+'.1.1.1', 443), 3)"
     test = " && ".join(
-        ['test "$(id -un):$PWD" = agent:/work', *(f"! test -e {p}" for p in outside),
+        ['test "$(id -un):$(realpath .)" = agent:/work', *(f"! test -e {p}" for p in outside),
          f'! python3 -c "{dial}"',
          "python3 -c 'import add; assert add.add(2, 2) == 4 and add.add(3, 1) == 4'"]
     )  # fmt: skip
@@ -196,6 +206,19 @@ def go(check: Callable[..., None], ann: Computer, ben: Computer) -> None:
         "handoff: it cannot put a git folder of its own there",
         saw["git"].startswith("no: ") and (place / ".git").is_file(),
         saw["git"],
+    )
+
+    check(
+        "handoff: from in there it can talk to the other side of this handoff",
+        "Sent." in saw["said"] and "exit 0" in saw["said"]
+        and "> from the sandbox" in saw["heard"]
+        and "> from the sandbox" in ann("messages", sent[1]),
+        saw,
+    )  # fmt: skip
+    check(
+        "handoff: and of no other one",
+        "can be reached" in saw["elsewhere"] and "exit 1" in saw["elsewhere"],
+        saw["elsewhere"],
     )
 
     said = ben("return", sent[1], "--changed", "add.py", "--yes")
