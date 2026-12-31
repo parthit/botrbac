@@ -14,7 +14,7 @@ import logging
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 from .agent_roles import current_agent_role
 from .audit import audit
@@ -65,6 +65,9 @@ class Monitors(OwnRecords):
     most = MOST_WATCHES
     list_tool = "list_watches"
     events = frozenset({FILE, MAIL})
+    shape: ClassVar[dict[str, Any]] = {
+        "service": str, "item": str, "seen": str, "next": float, "stopped": str | None,
+    }  # fmt: skip
 
     def __init__(
         self,

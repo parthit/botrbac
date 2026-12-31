@@ -13,6 +13,7 @@ A task that waits for others is stored as open, and shown as waiting: whether it
 worked out from their records each time, so two of them finishing at once cannot leave it behind.
 """
 
+import contextlib
 import json
 import logging
 from collections.abc import Callable, Mapping
@@ -34,7 +35,7 @@ from .bridge.common import (
 )
 from .events import EVERYONE, Emit
 from .external import acting_as
-from .jsontext import json_object
+from .jsontext import json_object, shaped, texts
 from .scope import InvalidInputError, validate_drive_id
 from .store import KeyValueStore, purpose_fernet, read_many
 from .store.change import KeepsChangingError, change_field, change_key
@@ -185,7 +186,8 @@ class TaskList:
                 if self._fernet is None:
                     return None
                 words = self._fernet.decrypt(words[4:].encode()).decode()
-            task["words"] = json_object(words)
+            task["words"] = _whole_words(json_object(words))
+            _whole(task)
         except (ValueError, KeyError, InvalidToken):
             logger.warning("a stored task could not be read and was left out")
             return None
@@ -204,7 +206,7 @@ class TaskList:
         found = {}
         for task_id, raw in self.store.hgetall(self._index_key).items():
             try:
-                found[task_id] = json_object(raw)
+                found[task_id] = _whole_row(json_object(raw))
             except ValueError:
                 logger.warning("a row of the task index could not be read and was left out")
         return found
@@ -214,8 +216,11 @@ class TaskList:
         a row that was deleted stays deleted."""
 
         def newer(old: str | None) -> str | None:
-            if old is None or json_object(old)["v"] >= task["v"]:
+            if old is None:
                 return None
+            with contextlib.suppress(ValueError):  # a damaged row is written anew
+                if _whole_row(json_object(old))["v"] >= task["v"]:
+                    return None
             return json.dumps(_row(task))
 
         change_field(self.store, self._index_key, task["id"], newer)
@@ -757,6 +762,49 @@ def _cancel(task: Task) -> None:
     if task["state"] in FINAL:
         raise _refuse(f"That task is already {task['state']}.", "task_closed", state=task["state"])
     task.update(state="cancelled", outcome="cancelled", claim=None, lease_until=None)
+
+
+_TASK: dict[str, Any] = {
+    "id": str, "v": int, "needs": list, "files": list, "state": str, "by": dict,
+    "holder": dict | None, "claim": str | None, "lease_until": float | None,
+    "outcome": str | None, "created_at": float, "updated_at": float,
+}  # fmt: skip
+_ROW: dict[str, Any] = {
+    "v": int, "state": str, "needs": list, "holder": str | None, "lease_until": float | None,
+    "at": float,
+}  # fmt: skip
+
+
+def _whole(task: Task) -> None:
+    """ValueError for a stored task that is not all there: it is left out, and never half of
+    it shown or changed."""
+    shaped(task, _TASK)
+    holder = task["holder"]
+    who = [task["by"], *([holder] if holder is not None else [])]
+    ids = [*task["needs"], *task["files"]]
+    if task["state"] not in STATES or not all(isinstance(one, str) for one in ids):
+        raise ValueError("a state or an id that cannot be")
+    if not all(texts(one, "id") and isinstance(one.get("name"), str) for one in who):
+        raise ValueError("somebody without an id or a name")
+    if task["state"] in WORKED and None in (holder, task["claim"], task["lease_until"]):
+        raise ValueError("held by nobody, or for ever")
+
+
+def _whole_words(words: dict[str, Any]) -> dict[str, Any]:
+    shaped(words, {"title": str, "detail": str | None, "notes": list})
+    for note in words["notes"]:
+        if not isinstance(note, dict):
+            raise ValueError("not a note")
+        shaped(note, {"by": dict, "at": float, "text": str})
+        shaped(note["by"], {"id": str, "name": str})
+    return words
+
+
+def _whole_row(row: dict[str, Any]) -> dict[str, Any]:
+    shaped(row, _ROW)
+    if row["state"] not in STATES or not all(isinstance(one, str) for one in row["needs"]):
+        raise ValueError("a state or an id that cannot be")
+    return row
 
 
 def _row(task: Task) -> dict[str, Any]:

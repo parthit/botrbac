@@ -6,7 +6,8 @@
 text that is not JSON. scripts/mypy_json.py makes mypy refuse an unchecked `json.loads`.
 
 A record of a dataclass is read with `record_of`, which checks that each field is the type
-the class says. Elsewhere `texts` says whether the fields a record cannot do without are there.
+the class says, and one that stays a dict with `shaped`. Elsewhere `texts` says whether the
+fields a record cannot do without are there.
 """
 
 import json
@@ -41,6 +42,15 @@ def record_of[T](cls: type[T], data: dict[str, Any]) -> T:
         return cls(**known)
     except TypeError as exc:
         raise ValueError(f"{cls.__name__}: a field is missing") from exc
+
+
+def shaped(data: dict[str, Any], hints: dict[str, Any]) -> dict[str, Any]:
+    """`data`, once each field of `hints` is in it with the type named there. ValueError
+    otherwise. Fields that `hints` does not name are left as they are."""
+    for name, hint in hints.items():
+        if name not in data or not _fits(data[name], hint):
+            raise ValueError(f"{name} is missing or not what it has to be")
+    return data
 
 
 def _fits(value: Any, hint: Any) -> bool:
