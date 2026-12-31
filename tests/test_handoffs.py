@@ -313,7 +313,7 @@ def test_erasing_either_account_ends_it(w: World, who: str) -> None:
 
 def test_every_move_that_is_not_written_down_is_refused() -> None:
     for state, to, who in itertools.product(STATES, STATES, MOVERS):
-        record = {"state": state, "history": []}
+        record = {"state": state, "history": [], "from": {"email": ADA}, "to": {"email": EVE}}
         if who in MOVES.get((state, to), ()):
             move(record, to, who, 1.0)
             assert record["state"] == to

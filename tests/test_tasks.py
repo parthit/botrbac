@@ -492,6 +492,9 @@ class Between:
     def show_name(self, member: Member) -> str:
         return member.name if member.id == self.me.id else "Their assistant"
 
+    def show_text(self, text: str, by: Member, title: bool = False) -> str:
+        return text
+
     def tell(self, name: str, task_id: str, *, to: str, once: str) -> None:
         self.state["heard"].append((name, to))
 

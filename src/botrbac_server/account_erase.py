@@ -426,7 +426,8 @@ class _Records:
         # Nor one on a handoff with them.
         for name in self.raw.hgetall(limits.key(person)):
             kind, _, handoff_id = name.partition(":")
-            if kind == "handoff" and handoff_id in self.mine:
+            # A shared list's id begins with the id of its pairing.
+            if kind in ("handoff", "list") and handoff_id.partition(":")[0] in self.mine:
                 limits.forget(Subject(person, kind, handoff_id))
         for drop_id, raw in self.raw.hgetall(prefix + "drops:index").items():
             row = _record(_plain(raw))

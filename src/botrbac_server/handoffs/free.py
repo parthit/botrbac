@@ -78,7 +78,7 @@ class Free:
                 return found
         return None
 
-    def _mine(self, email: str, link_id: str) -> tuple[dict[str, Any], str, str]:
+    def mine(self, email: str, link_id: str) -> tuple[dict[str, Any], str, str]:
         """The pairing, which side of it this person is, and who the other person is."""
         link = self.box._link(link_id) if isinstance(link_id, str) else None
         if link is None or link.get("same_account") or self.box._status(link) != "active":
@@ -120,7 +120,7 @@ class Free:
     def pairing(self, email: str, link_id: str) -> dict[str, Any]:
         """Both people's setting for this pairing, as this one may see it."""
         person_only()
-        link, _side, them = self._mine(email, link_id)
+        link, _side, them = self.mine(email, link_id)
         rules = self.rules(link, email)
         yours, theirs = self.id_for(link, email), self.id_for(link, them)
         return {
@@ -149,7 +149,7 @@ class Free:
         """This person's half. `accept_with`: the assistant (or computer) that new handoffs
         from the other person go to, up to `limits` {reads, changes, hours, open}."""
         person_only()
-        _link, side, them = self._mine(email, link_id)
+        _link, side, them = self.mine(email, link_id)
         rule: dict[str, Any] | None = None
         picked: list[Any] = []
         if on and accept_with:
@@ -210,7 +210,7 @@ class Free:
                 continue
             rules = self.rules(link, email)
             if rules.get("auto") is True and rules.get("send") is True:
-                found.append(self._mine(email, link_id)[2])
+                found.append(self.mine(email, link_id)[2])
         return {"to": found[0], "name": found[0]} if len(found) == 1 else None
 
     def forget_agent(self, email: str, agent_id: str) -> None:

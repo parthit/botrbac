@@ -65,8 +65,9 @@ from ..limits import used_text as limit_used_text
 from ..policy import TELL_HUMAN
 from ..scope import ForbiddenError, InvalidInputError, OutOfScopeError, validate_drive_id
 from ..service import SHORTCUT_MIME
+from ..tasks import is_task_id
 from ..untrusted import wrap
-from . import code, free, proof, talk
+from . import code, free, proof, shared, talk
 from .guard import ALLOWED, PICKED, HandedFiles, Opening
 from .records import (
     ACCEPTED,
@@ -231,11 +232,22 @@ class Handoffs:
         self.computers: Callable[[str], Iterable[Any]] = lambda _email: ()
         # Notes that a person has handoffs now, so that their assistants list the tools.
         self.used: Callable[[str], None] | None = None
+        # The task lists two people share (shared.py). server.py makes it: it needs Tasks.
+        self.shared: shared.Shared | None = None
         self.emit: Emit | None = None
         self.on_waiting: Callable[[str], None] | None = None
 
     address = staticmethod(_address)
     amounts = staticmethod(_amounts)
+
+    @staticmethod
+    def edits(level: Role | None) -> bool:
+        """Whether an assistant of this level may change a file."""
+        return level in _EDITORS
+
+    @staticmethod
+    def handed_text(found: dict[str, Any], file_id: str, *, theirs: bool) -> dict[str, Any]:
+        return handed_text(found, file_id, theirs=theirs)
 
     def _now(self) -> float:
         return float(self.clock())
@@ -680,6 +692,8 @@ class Handoffs:
         out = []
         for row in self.list_for(email):
             out.append({**self.view(email, row["id"]), "messages": self.talk(email, row["id"])})
+        if self.shared is not None:
+            out.extend({"shared_list": one} for one in self.shared.lists_for(email))
         return out
 
     def drafts(self, email: str) -> list[dict[str, Any]]:
@@ -767,7 +781,7 @@ class Handoffs:
                 "rate_limited", f"At most {WRITTEN_PER_DAY} handoffs a day can be written."
             )
 
-    def _time(self, hours: object, ends_at: object = None) -> tuple[int | None, int | None]:
+    def time(self, hours: object, ends_at: object = None) -> tuple[int | None, int | None]:
         """(seconds, end) as chosen. Neither is over LONGEST."""
         if ends_at is not None:
             if type(ends_at) is not int or not self._now() < ends_at <= self._now() + LONGEST:
@@ -877,7 +891,7 @@ class Handoffs:
         record["title"] = " ".join(talk.clean(title, MAX_TITLE, "title").split())
         record["brief"] = talk.clean(brief, MAX_BRIEF, "brief") if brief else ""
         record["limits"] = _amounts(limits)
-        record["lasts"], record["ends_at"] = self._time(hours)
+        record["lasts"], record["ends_at"] = self.time(hours)
         record["items"] = self._items(agent.email, files or [], person=False, level=agent.level)
         self._count_written(agent.email)
         if own(record):
@@ -963,14 +977,14 @@ class Handoffs:
         if "limits" in form:
             record["limits"] = _amounts(form["limits"])
         if "hours" in form or "ends_at" in form:
-            record["lasts"], record["ends_at"] = self._time(form.get("hours"), form.get("ends_at"))
+            record["lasts"], record["ends_at"] = self.time(form.get("hours"), form.get("ends_at"))
         if "backups" in form:
             given = form["backups"] or []
             if not isinstance(given, list) or len(given) > MAX_BACKUPS:
                 raise invalid(f"Name at most {MAX_BACKUPS} backups.")
             record["backups"] = [_address(one) for one in given]
         if "accept_hours" in form and form["accept_hours"] is not None:
-            within, _ = self._time(form["accept_hours"])
+            within, _ = self.time(form["accept_hours"])
             assert within is not None
             record["accept_within"] = within
         everyone = [record["to"].get("email"), *record["backups"]]
@@ -1549,7 +1563,7 @@ class Handoffs:
     ) -> dict[str, Any]:
         """A later end, up to 30 days after it was written."""
         record = self._of_sender(email, handoff_id)
-        seconds, _ = self._time(hours, ends_at)
+        seconds, _ = self.time(hours, ends_at)
         if seconds is None:
             raise invalid("Choose how much longer.")
         end = int(self._now()) + seconds
@@ -1980,6 +1994,8 @@ class Handoffs:
             raise
 
     def read(self, agent: Agent, handoff_id: str, file_id: str, offset: int = 0) -> dict[str, Any]:
+        if self.shared is not None and is_task_id(handoff_id):
+            return self.shared.read(agent, handoff_id, file_id, offset)
         record = self._file(agent, handoff_id, file_id, edit=False)
         result = self._metered(
             record, READS, 0, lambda: self._read(record, self._opening(record), file_id, offset)
@@ -2016,6 +2032,8 @@ class Handoffs:
         self.book.change(record["id"], edit)
 
     def edit(self, agent: Agent, handoff_id: str, file_id: str, content: str) -> dict[str, Any]:
+        if self.shared is not None and is_task_id(handoff_id):
+            return self.shared.edit(agent, handoff_id, file_id, content)
         record = self._file(agent, handoff_id, file_id, edit=True)
         if not isinstance(content, str):
             raise invalid("content must be text.")
@@ -2501,6 +2519,8 @@ class Handoffs:
                 if mine and agent_id in (who.get("grant"), who.get("terminal")):
                     self.end(record["id"], "disconnected")
         self.free.forget_agent(email, agent_id)
+        if self.shared is not None:
+            self.shared.forget_assistant(email, agent_id)
 
     def forget_person(self, email: str) -> int:
         """An account goes: everything it is a side of ends."""
@@ -2509,6 +2529,8 @@ class Handoffs:
             if record["state"] not in FINAL:
                 self.end(record["id"], "disconnected")
                 ended += 1
+        if self.shared is not None:
+            self.shared.forget_person(email)
         return ended
 
     def forget_link(self, link_id: str, people: tuple[str, ...]) -> None:
@@ -2521,6 +2543,8 @@ class Handoffs:
                 between = {record["from"]["email"], record["to"]["email"]} == set(people)
                 if between or record["link_id"] == link_id:
                     self.end(record["id"], "unpaired")
+        if self.shared is not None:
+            self.shared.forget_link(link_id)
 
     def run(self, email: str, now: float, *, grant: str | None, deadline: float) -> bool:
         """What time does (events.Due): offers that move on or end, runs whose end came."""
@@ -2535,6 +2559,8 @@ class Handoffs:
             except HandoffError:
                 continue
             waiting = waiting or record["state"] not in FINAL
+        if self.shared is not None:
+            waiting = self.shared.run(email, now, grant=grant, deadline=deadline) or waiting
         return waiting
 
 

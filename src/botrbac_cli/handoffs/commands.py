@@ -20,7 +20,7 @@ from typing import Any
 
 import httpx
 
-from .. import state
+from .. import policy, state
 from ..api import Api, ApiError
 from ..queue import AuditQueue
 from ..secretfiles import secret_file
@@ -453,6 +453,8 @@ def cmd_accept(args: argparse.Namespace) -> int:
         print(f"You accepted this already. The work is in {kept['place']}")
         for note in talk.notes(api, view)[-1:]:
             print(f"They sent it back: {brief.clean(note)}")
+        if kept.get("sealed"):
+            _say_if_recording()
         return _start(args, api, handoff_id, kept) if args.command_line else 0
     if view.get("yours") != "received":
         raise Stopped("You sent this one. What came back: botrbac handoff apply " + handoff_id)
@@ -485,6 +487,7 @@ def cmd_accept(args: argparse.Namespace) -> int:
     print(f"\n{SEALED if sender else ENCRYPTED}")
     if sender:
         print(sender.said())
+        _say_if_recording()
     else:
         _warn_unsealed(view, "from")
     print(f"Check code: {bundle.check_code(text)}")
@@ -524,6 +527,13 @@ def _from(api: Api, handoff_id: str, kept: dict[str, Any], view: dict[str, Any])
     them = carry.peer(api, keys.this_computer(api), who.get("terminal"), who.get("email"))
     carry.keep(handoff_id, peer=carry.facts(them.them))
     return them
+
+
+def _say_if_recording() -> None:
+    """The words of the handoff are never recorded (unrecorded.py). What an agent here runs is."""
+    if policy.command_key():
+        print("Record commands is on: what your agent runs on these files, their names too, is "
+              "kept where our server can read it.")  # fmt: skip
 
 
 def _agent_may(view: dict[str, Any], sender: Peer | None) -> bool:

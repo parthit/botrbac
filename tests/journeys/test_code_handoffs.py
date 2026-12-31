@@ -145,6 +145,19 @@ def test_run_3_out_of_tokens(w: World, saw: Saw, tmp_path: Path) -> None:
     saw("the first folder, git included, was byte for byte the same until apply")
 
 
+def _create(ann: Person, hers: Computer, top: Path, to: str, *how: str) -> str:
+    """Her work as it is, written, and sent on the website after she read it through."""
+    said = hers.ask("handoff", "create", "--to", to, "--file", "wombat-plan.txt",
+                    "--note", "Tell nobody about the platypus", "--title", "Kangaroo release",
+                    "--test", TEST, *how, answers="y", cwd=top)  # fmt: skip
+    link = re.search(r"It waits for your OK: (\S+)", said)
+    assert link, said
+    page = urlparse(link[1]).path
+    assert "Not sent yet" in ann.words(page)
+    ann.press(page, f"{page}/send")
+    return id_of(said)
+
+
 def _to_ben(
     w: World, tmp_path: Path, *more: str
 ) -> tuple[Person, Person, Computer, Computer, Path, Path, str]:
@@ -157,21 +170,19 @@ def _to_ben(
     top, other = project(hers.folder, origin), project(his.folder, origin)
     halfway(top)
     how = more or ("--sealed", "--to-computer", his.id)
-    said = hers.ask("handoff", "create", "--to", ben.email, "--file", "wombat-plan.txt",
-                    "--note", "Tell nobody about the platypus", "--title", "Kangaroo release",
-                    "--test", TEST, *how, answers="y", cwd=top)  # fmt: skip
-    handoff = id_of(said)
-    link = re.search(r"It waits for your OK: (\S+)", said)
-    assert link, said
-    # Ben has nothing until she reads it through and sends it, on the website.
-    assert "No handoffs." in his.run("handoff", "list")
-    page = urlparse(link[1]).path
-    ann.press(page, f"{page}/send")
+    handoff = _create(ann, hers, top, ben.email, *how)
     return ann, ben, hers, his, top, other, handoff
 
 
+def _take(his: Computer, other: Path, handoff: str) -> Path:
+    return place_of(his.ask("handoff", "accept", handoff, answers="y", cwd=other))
+
+
 def _finish(his: Computer, other: Path, handoff: str, files: dict[str, str], *claims: str) -> None:
-    place = place_of(his.ask("handoff", "accept", handoff, answers="y", cwd=other))
+    _give_back(his, _take(his, other, handoff), files, *claims)
+
+
+def _give_back(his: Computer, place: Path, files: dict[str, str], *claims: str) -> None:
     for name, text in files.items():
         (place / name).write_text(text)
     said = [part for claim in claims for part in ("--changed", claim)]
@@ -197,7 +208,7 @@ def _release(ben: Person, handoff: str) -> None:
 
 # Of the brief, the title, the files' names and contents, the branch, the test, the note back.
 WORDS = ("platypus", "Kangaroo", "calc.py", "wombat", "quokka", "zebra", "marmalade", "totals",
-         "python3 test", "aardvark", "sum(rows)")  # fmt: skip
+         "readme", "python3 test", "aardvark", "sum(rows)")  # fmt: skip
 
 
 def _encoded(word: str) -> set[str]:
@@ -222,20 +233,65 @@ def test_the_search_sees_through_base64() -> None:
         assert _found_in(text) == ["marmalade"]
 
 
+def _act(who: Person, handoff: str, action: str) -> None:
+    page = f"/handoffs/{handoff}"
+    who.press(page, f"{page}/act", having={"action": action})
+
+
 def test_run_7_sealed(w: World, saw: Saw, tmp_path: Path) -> None:
     ann, ben, hers, his, top, other, handoff = _to_ben(w, tmp_path)
-    _finish(his, other, handoff, {"calc.py": DONE}, "calc.py")
-    for who in (ann, ben):
-        shown = who.words(f"/handoffs/{handoff}")
-        assert "Sealed: only their computer can open it" in shown and not _found_in(shown)
-    _release(ben, handoff)
-    said = hers.ask("handoff", "apply", handoff, answers="n", cwd=top, code=1)
-    assert "+    return sum(rows)" in said and "aardvark" in said
-    stored, heard = w.order("dump"), w.order("heard")
-    assert handoff in stored and handoff in heard
-    assert _found_in(stored) == [] and _found_in(heard) == []
-    saw("sent, finished and back: nothing of it in the whole store, or in anything ever sent there")
+    how = ("--sealed", "--to-computer", his.id)
+    declined, stopped = (_create(ann, hers, top, ben.email, *how) for _ in range(2))
+    his.ask("handoff", "decline", declined, answers="y")
+    _take(his, other, stopped)
+    hers.ask("handoff", "stop", stopped, answers="y")
 
+    place = _take(his, other, handoff)
+    for action in ("free", "ask"):  # messages go only while both let it run freely
+        for who in (ann, ben):
+            _act(who, handoff, action)
+        if action == "free":
+            said = his.run("handoff", "message", handoff, "The quokka is asleep")
+            assert "Sent." in said
+            heard_it = hers.run("handoff", "messages", handoff)
+            assert "They, message" in heard_it and "  > The quokka is asleep" in heard_it
+    his.run("handoff", "message", handoff, "The quokka is awake", code=1)  # not free any more
+    _give_back(his, place, {"calc.py": HALF + "    return 0\n"}, "calc.py")
+    _act(ben, handoff, "result_send")
+    hers.ask("handoff", "again", handoff, "--note", "The zebra rows are always nought", answers="y")
+    _act(ann, handoff, "held_send")
+    _give_back(his, place, {"calc.py": DONE, "readme.txt": "Now with ads.\n"}, "calc.py")
+    _act(ben, handoff, "result_send")
+    said = hers.ask("handoff", "apply", handoff, "--run-tests", answers="yy", cwd=top)
+    assert "\nDoesn't match\n  - readme.txt: changed, but" in said and "Applied: 2 files" in said
+    assert "aardvark" in said and (top / "calc.py").read_text() == DONE
+
+    pages = ""
+    for one, state in ((handoff, "Done"), (declined, "Declined"), (stopped, "Stopped")):
+        for who in (ann, ben):
+            shown = who.words(f"/handoffs/{one}")
+            assert state in shown and "Sealed: only their computer can open it" in shown
+            assert '"epk"' not in shown and '"ct"' not in shown  # nor is a box printed
+            pages += shown
+    everywhere = {
+        "the store": w.order("dump"), "a request": w.order("heard"),
+        "the log": w.log(), "a page": pages,
+        "her Activity": ann.activity(), "his Activity": ben.activity(),
+    }  # fmt: skip
+    assert all(handoff in everywhere[name] for name in ("the store", "a request"))
+    assert "came back with a result" in everywhere["her Activity"]
+    assert everywhere["the log"]
+    leaked = {name: found for name, text in everywhere.items() if (found := _found_in(text))}
+    assert leaked == {}
+    saw("sent, a message, back, sent back, back with a lie, applied, closed; one declined, one "
+        "stopped: nothing of it in the store, any request, Activity or the log")  # fmt: skip
+
+
+def test_run_7_sealed_another_key_stops_it(w: World, saw: Saw, tmp_path: Path) -> None:
+    ann, ben, hers, his, top, other, handoff = _to_ben(w, tmp_path)
+    _finish(his, other, handoff, {"calc.py": DONE}, "calc.py")
+    _release(ben, handoff)
+    heard = w.order("heard")
     # The server, or whoever holds it, now offers another key for Ben's computer.
     bens = his.id
     real = w.order("another_key", terminal=bens)
@@ -245,13 +301,14 @@ def test_run_7_sealed(w: World, saw: Saw, tmp_path: Path) -> None:
         said = hers.ask(*create, "--note", "x", *more, cwd=top, code=1)
         assert "has changed" in said and "Nothing was sent or opened" in said, said
         assert "Sent: " not in said and "Ready: " not in said
-    said = hers.ask("handoff", "apply", handoff, cwd=top, code=1)  # nor is anything opened
-    assert "has changed" in said
+    # What Ben sent before opens with his key, kept here since the start: the new one is not used.
+    said = hers.ask("handoff", "apply", handoff, answers="n", cwd=top, code=1)
+    assert "return sum(rows)" in said and "Not applied" in said
     assert "person" in hers.run("handoff", "keys", "accept", bens, code=1)  # not by an agent
     now = w.order("heard")
     assert now.count("/api/terminal/handoffs/part") == sent and _found_in(now) == []
     assert len(re.findall(r"^\S+  draft ", hers.run("handoff", "list"), re.M)) == 0
-    saw("another key for Ben’s computer: Ann’s sending and opening both stopped, nothing left")
+    saw("another key for Ben’s computer: Ann’s sending stopped, nothing left")
     w.order("another_key", terminal=bens, key=real)
     assert "Ready: " in hers.ask(*create, "--note", "x", answers="y", cwd=top)
 
@@ -274,7 +331,7 @@ KEY = "\n".join(
         "",
     ]
 )
-TOKEN = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+TOKEN = "ghp_" + "".join(f"{n % 10}{chr(97 + n)}{chr(65 + n)}" for n in range(12))
 
 
 @pytest.mark.parametrize("sealed", [True, False])
