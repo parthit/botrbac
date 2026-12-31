@@ -36,12 +36,12 @@ _CREATE = frozenset(
     | {"patch_sha256", "limits", "ends_at", "check"}
 )
 _RETURN = frozenset(
-    ["id", "turn", "parts", "size", "summary", "claimed", "tests", "patch_sha256", "run"]
+    ["id", "turn", "parts", "size", "summary", "claimed", "tests", "patch_sha256", "run", "upload"]
 )
 ACTIONS: dict[str, tuple[frozenset[str], Callable[[Code, Agent, Said], Said]]] = {
     "create": (_CREATE, lambda code, me, said: code.create(me, said)),
     "part": (
-        frozenset({"id", "turn", "direction", "seq", "data"}),
+        frozenset({"id", "turn", "direction", "seq", "data", "upload"}),
         lambda code, me, said: code.put(me, said),
     ),
     "get_part": (

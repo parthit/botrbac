@@ -398,7 +398,7 @@ without asking** for this receiver, on the dashboard, and the secrets check is c
 | Route | Takes | Answers |
 | --- | --- | --- |
 | `create` | `to` (address, assistant id or terminal id), `title`, `brief`, `kind: "code"`, `sealed`, `to_terminal?`, `parts`, `size`, `files: [{path, change}]`, `base`, `patch_sha256`, `limits?`, `ends_at?`, `check` | `id, turn, state, approve_url?` |
-| `part` | `id, turn, direction, seq, data` (512 KB of text at most) | `ok` |
+| `part` | `id, turn, direction, seq, data` (512 KB of text at most), `upload?` | `ok`. `upload` is a random name (32 hex characters) for one try to send a result back. The first piece of another try, from the same computer and before that turn has a result, takes the place of all pieces of the one before; what still comes of a replaced one is refused |
 | `get_part` | `id, turn, direction, seq` | `data` |
 | `list` | | `handoffs: [view], auto: {to, name} \| null` |
 | `show` | `id` | `view` |
@@ -406,7 +406,7 @@ without asking** for this receiver, on the dashboard, and the secrets check is c
 | `decline`, `stop` | `id` | `view` |
 | `message` | `id, kind, text` (or a sealed box) | `view` |
 | `messages` | `id, after` | `messages, state` |
-| `return` | `id, turn, parts, size, summary, claimed: [path], tests?, patch_sha256` | `view` |
+| `return` | `id, turn, parts, size, summary, claimed: [path], tests?, patch_sha256, upload?` (the same name as its pieces) | `view` |
 | `again` | `id, note` (sent back; raises `turn` by one) | `view` |
 | `close` | `id, proof` | `view` |
 | `where` | `id, isolated, checks: {name: bool}` | `view` |

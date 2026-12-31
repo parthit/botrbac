@@ -52,6 +52,7 @@ from .records import (
     own,
     place,
     stands,
+    upload_of,
     view,
 )
 
@@ -74,7 +75,7 @@ SEALED_FIELDS: dict[str, frozenset[str]] = {
     "create": frozenset(
         {"to", "kind", "sealed", "to_terminal", "parts", "size", "limits", "ends_at", "check"}
     ),
-    "part": frozenset({"id", "turn", "direction", "seq", "data"}),
+    "part": frozenset({"id", "turn", "direction", "seq", "data", "upload"}),
     "get_part": frozenset({"id", "turn", "direction", "seq"}),
     "list": frozenset(),
     "show": frozenset({"id", "run"}),
@@ -83,7 +84,7 @@ SEALED_FIELDS: dict[str, frozenset[str]] = {
     "stop": frozenset({"id"}),
     "message": frozenset({"id", "kind", "box", "run"}),
     "messages": frozenset({"id", "after"}),
-    "return": frozenset({"id", "turn", "parts", "size", "run"}),
+    "return": frozenset({"id", "turn", "parts", "size", "run", "upload"}),
     "again": frozenset({"id", "box"}),
     "close": frozenset({"id", "proof"}),  # and of the proof only its answer
     "where": frozenset({"id", "isolated", "checks", "run", "over"}),
@@ -92,6 +93,8 @@ _BOX = re.compile(re.escape(PREFIX) + r"[A-Za-z0-9+/]+={0,2}\Z")
 _CHECK = re.compile(r"[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}\Z")
 _RUN = re.compile(r"[0-9a-f]{32}\Z")
 MAX_RUNS = 100
+# How often one result can be started over (put).
+MAX_TRIES = 100
 _HASH = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 _SAID = ("status", "question", "answer", "message")
 # What bundle.find calls the parts that are not files. No name lets those through.
@@ -140,6 +143,34 @@ def _run_of(said: dict[str, Any]) -> str:
     if run != "" and (not isinstance(run, str) or not _RUN.match(run)):
         raise invalid("run is not the name of a run.", field="run")
     return str(run)
+
+
+def _upload_in(said: dict[str, Any]) -> str:
+    """The try to send a result back that a piece belongs to: a random name. "" for none."""
+    upload = said.get("upload", "")
+    if upload != "" and (not isinstance(upload, str) or not _RUN.match(upload)):
+        raise invalid("upload is not a name for one.", field="upload")
+    if upload and said.get("direction", "back") != "back":
+        raise invalid("Only what goes back has a name.", field="upload")
+    return str(upload)
+
+
+def _other_try() -> HandoffError:
+    return HandoffError(
+        "invalid_state", "Another try to send it back took its place. Send it again from the start."
+    )
+
+
+def _start_over(record: Record, there: str, upload: str) -> set[str]:
+    """A new try to send the result back, from its first piece on: it takes the place of the
+    one before, all of it. The places that are free now."""
+    old = {p for p in record["pieces"] if p.startswith(f"{there}.")}
+    tries = record.setdefault("uploads", {})
+    before = tries.get(there) or {"name": "", "over": []}
+    over = [*before["over"], before["name"]] if old or before["name"] else []
+    tries[there] = {"name": upload, "over": over}
+    record["pieces"] = {p: size for p, size in record["pieces"].items() if p not in old}
+    return old
 
 
 def _note_run(
@@ -384,9 +415,18 @@ class Code:
         return {int(p.removeprefix(start)): size for p, size in kept if p.startswith(start)}
 
     def _fits(
-        self, record: Record, side: str, turn: int, direction: str, seq: int, data: str
+        self,
+        record: Record,
+        side: str,
+        turn: int,
+        direction: str,
+        seq: int,
+        data: str,
+        upload: str,
     ) -> bool:
-        """Whether this piece may still come. False: it is here already."""
+        """Whether this piece may still come. False: it is here already. The first piece of
+        another try to send the result back starts over; a later one of a try that is not the
+        last is refused, so no two are ever mixed."""
         came = self._came(record, turn, direction)
         if direction == "out" and side == "from":
             most, last = record["bundle"]["size"], record["bundle"]["parts"]
@@ -401,6 +441,14 @@ class Code:
                     "invalid_state",
                     "Nothing can be sent back for that turn now. Look again: `turn` says which.",
                 )
+            there = f"{turn}.back"
+            if upload != upload_of(record, there):
+                over = ((record.get("uploads") or {}).get(there) or {}).get("over", [])
+                if seq != 1 or upload in over:
+                    raise _other_try()
+                if len(over) >= MAX_TRIES:
+                    raise HandoffError("rate_limited", "It was started over too many times.")
+                came = {}
         else:
             raise not_found()
         if seq in came:
@@ -425,13 +473,20 @@ class Code:
             record["sealed"] and not _BOX.match(data)
         ):
             raise invalid("Pieces are sealed when the handoff is, and only then.", field="data")
-        new = self._fits(record, side, turn, direction, seq, data)
-        self._service.put_part(record, turn, direction, seq, data)
-        place = f"{turn}.{direction}.{seq}"
+        upload = _upload_in(said)
+        new = self._fits(record, side, turn, direction, seq, data, upload)
+        self._service.put_part(record, turn, direction, seq, data, upload)
+        place, there = f"{turn}.{direction}.{seq}", f"{turn}.{direction}"
+        old: set[str] = set()
+        was = ""
 
         def edit(found: Record) -> bool:
-            if not self._fits(found, side, turn, direction, seq, data):
+            nonlocal old, was
+            old, was = set(), upload_of(found, there)
+            if not self._fits(found, side, turn, direction, seq, data, upload):
                 return False
+            if upload != was:
+                old = _start_over(found, there, upload)
             found["pieces"][place] = len(data)
             return True
 
@@ -440,8 +495,10 @@ class Code:
                 record = self.book.change(record["id"], edit)
             except HandoffError as exc:
                 if exc.code != "retry":  # it was ended meanwhile: nothing would delete this
-                    self._service.drop_part(record["id"], place)
+                    self._service.drop_part(record["id"], place, upload)
                 raise
+            for one in old:
+                self._service.drop_part(record["id"], one, was)
         if direction == "out" and len(self._came(record, 1, "out")) == record["bundle"]["parts"]:
             record = self._whole(record)
             waits = record["state"] == DRAFT
@@ -455,8 +512,9 @@ class Code:
         came = self._came(record, turn, direction)
         if set(came) != set(range(1, parts + 1)) or sum(came.values()) != size:
             raise invalid("Not all of it is here, or it is not as long as was said.")
+        upload = upload_of(record, f"{turn}.{direction}")
         return "".join(
-            self._service.get_part(record["id"], turn, direction, seq)
+            self._service.get_part(record["id"], turn, direction, seq, upload)
             for seq in range(1, parts + 1)
         )
 
@@ -565,7 +623,8 @@ class Code:
             place = turn
         else:
             raise HandoffError("not_found", "There is no such piece.")
-        return {"data": self._service.get_part(record["id"], place, str(direction), seq)}
+        upload = upload_of(record, f"{place}.{direction}")
+        return {"data": self._service.get_part(record["id"], place, str(direction), seq, upload)}
 
     # ---- working on it -------------------------------------------------------------------
 
@@ -702,6 +761,9 @@ class Code:
         most = MAX_PARTS * BOX if sealed else bundle.MAX_BYTES
         parts = _whole_number(said.get("parts"), MAX_PARTS, "parts")
         size = _whole_number(said.get("size"), most, "size")
+        upload = _upload_in(said)
+        if upload != upload_of(record, f"{turn}.back"):
+            raise _other_try()
         text = self._text(record, turn, "back", parts, size)
         result: dict[str, Any] = {
             "summary": "",
@@ -718,7 +780,7 @@ class Code:
             result |= self._told(text, said)
             if own(record):
                 result["found"] = []
-        return self.shown(service._returned(record, result, run=run), "to", run)
+        return self.shown(service._returned(record, result, run=run, upload=upload), "to", run)
 
     def _told(self, text: str, said: dict[str, Any]) -> dict[str, Any]:
         """What the result says of itself. The words come from the bundle: what was said
