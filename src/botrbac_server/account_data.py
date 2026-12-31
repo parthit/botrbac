@@ -152,12 +152,14 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
 
     def terminals() -> list[dict[str, Any]]:
         assert ctx.terminal is not None
+        keys = ctx.terminal.sealing_keys
         return [
             {
                 **_pick(t, "id", "name", "hostname", "os", "version"),
                 "tool_role": t.role_id,
                 "connected_at": _day(t.created_at),
                 "last_seen": _day(t.last_seen),
+                "sealing_key": (keys.read(t.id) or {}).get("seal_key"),
             }
             for t in ctx.terminal.terminals.for_person(email)
         ]

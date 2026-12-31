@@ -20,6 +20,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- `botrbac login` makes a second key, the one others will seal handoffs to so that our server cannot read them. A computer
+  that is logged in already gets it at its next sync. `botrbac handoff keys` shows the twelve words two people compare, and
+  accepting a key takes a person at the keyboard ([docs/security-details.md](docs/security-details.md#sealed-handoffs)).
 - **Google Calendar** (experimental, once the server has its own OAuth client). Allow the calendars your assistants may
   read under Files, Google Calendar. If you let them, they can also add events to calendars you own; they never invite
   anyone, or change or delete an event ([docs/google-calendar.md](docs/google-calendar.md)).

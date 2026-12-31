@@ -935,11 +935,13 @@ for you; anyone who reads the commit sees the site's address and the session id.
 | `POST /api/terminal/audit` | terminal access token, plus a signature once the terminal has a key | Up to 500 rows; tools seen; unguarded servers. Answers with the terminal's signed `checkpoint` |
 | `GET /api/terminal/checkpoint` | terminal access token | The terminal's latest signed checkpoint, or `null` |
 | `POST /api/terminal/vault/list`, `POST /api/terminal/vault/read` | terminal access token **and** a signature from the terminal's key | The [Vault](vault.md#from-a-computer-bot-rbac-terminal) for an agent behind the gateway: only items whose owner chose this computer |
+| `POST /api/terminal/handoffs/key` | the same two | Register this computer's public [sealing key](security-details.md#sealed-handoffs), once |
+| `POST /api/terminal/handoffs/keys` | the same two | The public keys of the person's own computers |
 | `GET /terminal/activity/checkpoints` | signed-in owner | Every terminal's checkpoint and chain state, as JSON |
 | `GET /terminal/activity/export?format=csv\|jsonl\|otlp` | signed-in owner | Activity as CSV, JSON lines or OTLP/JSON logs |
 | `POST /terminal/activity/webhook` | signed-in owner, CSRF | Set or remove the audit webhook (`url`, `include_commands`, `rotate`, `action=remove`) |
 
 Terminal tokens work only on `/api/terminal/*`, and `/mcp` refuses them. Every key this feature writes
-starts with `term:`; roles, terminals, tokens and revocations are signed like OAuth records. Each person's
+starts with `term:` (a computer's public sealing key: `handoff:key:`); roles, terminals, tokens and revocations are signed like OAuth records. Each person's
 terminal activity is kept for `TERMINAL_ACTIVITY_DAYS` (180), at most `TERMINAL_ACTIVITY_MAX_ROWS` (20,000)
 rows.

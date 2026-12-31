@@ -49,6 +49,7 @@ COMMANDS = {
     "hooks": [["hooks", action, agent, "--user"] for action in ("install", "remove")
               for agent in ("claude-code", "codex", "gemini", "cursor")],
     "shell-init": [["shell-init"]],
+    "handoff": [["handoff", "keys"], ["handoff", "keys", "show", "ben@example.com"]],
     "chrome-policy": [["chrome-policy", "--browser", "chrome", "--format", "json"]],
     "add-gateway": [["add-gateway", "--agent", agent]
                     for agent in ("claude-code", "cursor", "codex", "gemini")],

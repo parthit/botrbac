@@ -325,7 +325,11 @@ or matches `RUNS_LATER_GLOBS` or `SECRET_GLOBS`, unless that exact file was allo
 `botrbac_cli/handoffs/seal.py`, between two computers. Each makes an X25519 key at login, beside its signing key, and never sends the private half. The public half is registered in a signed request.
 
 - Seal: X25519 with a one-time key, HKDF-SHA256, AES-256-GCM, as `sealing.py`. Signed by the sender's Ed25519 key. Associated data: version, handoff id, sender and receiver address, both computers' ids and keys, `turn`, direction, sequence number.
-- **Words to compare:** six words from both people's keys, the same on both screens. Until compared, the CLI says so. The key is then remembered in the state folder. If the server offers another, sending and opening stop, and both words are shown. `keys accept` is the only way on.
+- **Words to compare:** twelve words (120 bits) from both computers' addresses, ids, sealing keys and signing keys, the same on both screens. A server
+  in the middle can try keys on both sides until the words agree, so N bits give only N/2: six words would take 2^30 tries, twelve take 2^60, each
+  slowed by scrypt. The first key is remembered as not compared, and the CLI says so. Another key for a known computer, or a second computer of a
+  known person, stops sending and opening until `botrbac handoff keys accept`. An agent's hook refuses that command.
+- Boxes of one handoff, turn and direction are numbered from 1 and opened in order, once each.
 - A new computer has a new key and new words. Removing a computer deletes its key and ends its open handoffs.
 - The server sees: who, both computers, when, size, state, limits, end time. Not the title, brief, paths, messages, patch, results or test output. For a sealed handoff the title field is empty and the page says **Sealed handoff**.
 - Labels, exactly: **Sealed: only their computer can open it** and **Encrypted: our server can open it**. One function decides (`protection(record)`), from the record's `sealed` flag, which is part of what is signed.
@@ -351,6 +355,49 @@ against the ledger; the ledger's last revision against the file now. A revision 
 - **Sender names.** `sender_fields` in a server's entry names tool arguments and event arguments to overwrite with this agent's name and computer; `botrbac servers add --template croncierge` sets `from`, `agent` and `unread_by`. `all: true` is refused where a sender field applies. Without a computer name from the website, a call that needs a sender is refused.
 - Role templates: *Croncierge worker* (read, claim, update, finish, its own events) and *Croncierge viewer* (read tools only).
 
+## Between the handoff parts
+
+What the handoff builders hold each other to. A change here goes through the lead.
+
+**Sending from a terminal.** A person at a keyboard and an agent running a command look the same to the CLI, so a terminal never counts as the person's
+approval towards someone else. `create` to **another person** leaves a `draft` and prints the link to approve it; the page shows what the server can see
+(files and size, or for a sealed one the size, the receiving computer and a check code that the CLI printed too). It goes at once only where that person turned on **Send
+without asking** for this receiver, on the dashboard, and the secrets check is clean. `create` to an own assistant or computer goes at once.
+`accept` of another person's handoff asks at the keyboard and is refused by the hook when an agent runs it, except under **accept by itself**.
+`apply`, `--allow-secret`, `--include-prompts` and `--yes` for another person's patch are refused by the hook too.
+
+**Routes** under `/api/terminal/handoffs/`, each a signed POST with a JSON object, answering JSON or `{"error": code, "message"}`:
+
+| Route | Takes | Answers |
+| --- | --- | --- |
+| `create` | `to` (address, assistant id or terminal id), `title`, `brief`, `kind: "code"`, `sealed`, `to_terminal?`, `parts`, `size`, `files: [{path, change}]`, `base`, `patch_sha256`, `limits?`, `ends_at?`, `check` | `id, turn, state, approve_url?` |
+| `part` | `id, turn, direction, seq, data` (512 KB of text at most) | `ok` |
+| `get_part` | `id, turn, direction, seq` | `data` |
+| `list` | | `handoffs: [view]` |
+| `show` | `id` | `view` |
+| `accept` | `id, turn` | `view` |
+| `decline`, `stop` | `id` | `view` |
+| `message` | `id, kind, text` (or a sealed box) | `view` |
+| `messages` | `id, after` | `messages, state` |
+| `return` | `id, turn, parts, size, summary, claimed: [path], tests?, patch_sha256` | `view` |
+| `again` | `id, note` (sent back) | `view` |
+| `close` | `id, proof` | `view` |
+| `where` | `id, isolated, checks: {name: bool}` | `view` |
+| `keys` (exists), `key` (exists) | | |
+
+For a sealed handoff `title`, `brief`, `files`, `base`, `summary`, `claimed`, `tests` and `patch_sha256` are refused if sent: they are inside the boxes. `create` with `sealed` needs `to_terminal`.
+
+**View:** the record as one side may see it: `id, state, turn, mode, kind, protection, title, brief, from {name, email}, to {name, email}, yours: "sent" | "received", items, limits_text, used_text, ends_at, accept_by, where, result?, proof?, parts, size, paused?, history`.
+Other parties' text is wrapped for tools, plain (and escaped by the template) for pages, plain for the CLI, which prints it with control characters removed.
+
+**Service** (`handoffs/service.py`, class `Handoffs`), for the pages; each refuses when an assistant is calling: `drafts/list_for(email)`, `view(email, id)`, `preview(email, id) -> (view, digest)`,
+`approve(email, id, digest)`, `new_draft(email, form)`, `accept(email, id, turn, grant, where)`, `decline(email, id)`, `stop(email, id)`, `close(email, id)`, `send_back(email, id, note)`, `answer(email, id, question_id, text)`,
+`release_result(email, id)`, `set_free(email, id, on)`, `allow_more`, `extend`, `add_items`, `talk(email, id)`. `handoffs/free.py`: `pairing(email, link_id)`, `set_pairing(email, link_id, on, accept_with, limits, send_without_asking)`. `handoffs/shared.py`:
+`setup(email, link_id)`, `save_side(email, link_id, ...)`, `stop(email, link_id)`. `handoffs/records.py` holds the record, `MOVES` and `protection(record)`.
+
+**Proof** is pure: `proof.at_accept(sent, now) -> Report`, `proof.at_return(sent, ledger, claimed, now) -> Report`, where `now` maps a file id to `{revision, checksum} | None` or a reason it could not be read. `Report` is `{answer: "matches" | "differs" | "unknown", differences: [{kind, item, said, found}], skipped: [reason]}`.
+The CLI's `verify.check(bundle_sent, bundle_back, claimed, repo, run_tests) -> Report` gives the same shape, so one template and one text renderer show both.
+
 ## Who may do what
 
 | | Assistant | Its person | Other person's assistant | Other person |
@@ -359,7 +406,7 @@ against the ledger; the ledger's last revision against the file now. A revision 
 | Approve a webhook host | no | yes | no | no |
 | Set lease length, task switches, limits | no | yes | no | for their own side |
 | Draft a handoff to a person | yes | yes | no | no |
-| Send it, add backups, raise a limit, add a file, extend | no | the sender | no | no |
+| Send it, add backups, raise a limit, add a file, extend | no | the sender, on the dashboard | no | no |
 | Accept, choose the assistant | no (accept-by-itself: the server, by a person's rule) | no | no | yes |
 | Open or edit a handed file | no | no | the chosen one only | no |
 | Turn on Run freely or a shared list | no | their half | no | their half |

@@ -209,6 +209,7 @@ _VALUE_OPTIONS = frozenset(
 # here: only the person does that. `botrbac [global options] login`, any spelling.
 # Words may be split by spaces, quotes or commas (`pty.spawn(['botrbac','login'])`).
 _LOGIN_COMMAND = (r"\bbotrbac(?:_cli)?\b", r"\b(?:login|logout)\b")
+_ACCEPT_KEYS_COMMAND = (r"\bbotrbac(?:_cli)?\b", r"\bhandoff\b", r"\bkeys\b", r"\baccept\b")
 _SEARCH_TOOLS = frozenset({"Grep", "search_file_content", "grep", "grep_search"})
 # Read tools that only give names back (`Glob`, `LS`, `list_directory`): they may look
 # at a folder that holds the login. Every other read tool gives file contents back, and
@@ -254,6 +255,9 @@ _REINSTALL_ANY = (
 # with the cube of the command's length, and a hook that runs out of time lets a call through.
 _COMMANDS: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...] = (
     ("botrbac login", (_LOGIN_COMMAND,)),
+    # The person compares the words with the other person. An agent cannot, and the website
+    # in the middle is exactly what the words are there to find (handoffs/known.py).
+    ("botrbac handoff keys accept", (_ACCEPT_KEYS_COMMAND,)),
     ("uninstall botrbac", (_UNINSTALL_COMMAND, _UNINSTALL_ALL, _UNINSTALL_EACH)),
     ("reinstall botrbac", (_REINSTALL_COMMAND,)),
     # Named for what it is: the command may have nothing to do with botrbac.
