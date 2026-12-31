@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from .auth import current_actor
 from .bridge.attachments import give_back_held
+from .events.due import PEOPLE_KEY
 from .store import (
     EXTERNAL_ALLOWLIST_KEY,
     SIGNED_MARK,
@@ -65,6 +66,7 @@ SHARED_PREFIXES = (
     "meta:",
     "site:",
     "drops:blob:",
+    PEOPLE_KEY,
 )
 # Counters under `rl:` that are kept per person, not per server (item_vault.py).
 _PERSON_COUNTERS = ("rl:vault:", "rl:vaultapp:", "rl:vaultsave:")
@@ -439,6 +441,7 @@ class _Records:
             for grant_id in list(self.raw.hgetall("oauth:grants")):
                 if grant_id in self.mine:
                     self.raw.hdel("oauth:grants", grant_id)
+            self.raw.hdel(PEOPLE_KEY, self.email)
 
         self._try("stored records", records)
         return self.done

@@ -265,6 +265,18 @@
   </details>
   {% endif %}
   {% endif %}
+  {% if a.events %}
+  <h4>Events</h4>
+  {% for e in a.events %}
+  <form class="inline" method="post" action="/events/action" data-async data-refresh>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="end">
+    <input type="hidden" name="id" value="{{ e.id }}">
+    <span>{{ e.title }}, sent to {{ e.host }}{% if not e.working %} <span class="muted">(not getting through)</span>{% endif %}</span>
+    <button type="submit">End<span class="sr-only"> {{ e.title }} for {{ a.name }}</span></button>
+  </form>
+  {% endfor %}
+  {% endif %}
   <div class="actions card-foot">
     <form class="inline" method="post" action="/oauth/grants/revoke" data-async data-refresh data-confirm="Disconnect {{ a.name }} (id …{{ a.short_id }})? It loses access immediately{% if a.paired_with %}, its pairing with {{ a.paired_with }} ends{% endif %}{% if a.hook and a.hook.configured %}, and its wake-up is deleted{% endif %}." data-confirm-action="Disconnect">
       <input type="hidden" name="csrf" value="{{ csrf }}">

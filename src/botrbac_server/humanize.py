@@ -13,6 +13,7 @@ from typing import Any
 from markupsafe import Markup
 
 from .audit import app_tag, caller_agent, caller_country
+from .events.log import EVENTS
 from .mcp_oauth import principal_name
 
 # ---- time ------------------------------------------------------------------------
@@ -180,6 +181,10 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "get_webhook": ("checked its wake-up setting", "check its wake-up setting"),
     "set_webhook": ("changed its wake-up setting", "change its wake-up setting"),
     "clear_webhook": ("removed its wake-up setting", "remove its wake-up setting"),
+    "events_poll": ("checked for {item}", "check for {item}"),
+    "events_subscribe": ("asked to be told of {item}", "be told of {item}"),
+    "events_unsubscribe": ("asked not to be told of {item} any more", "stop being told of {item}"),
+    "events_deliver": ("was told of {item}", "be told of {item}"),
     "list_shared_with_me": (
         "looked at what people share with you",
         "look at what people share with you",
@@ -287,7 +292,14 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
 
 # The assistant asking "anything new?" on a timer. Hidden unless asked for.
 POLLING_TOOLS = frozenset(
-    {"check_access_request", "check_messages", "list_inbox", "list_links", "get_webhook"}
+    {
+        "check_access_request",
+        "check_messages",
+        "list_inbox",
+        "list_links",
+        "get_webhook",
+        "events_poll",
+    }
 )
 _FOLDER_TOOLS = frozenset(
     {
@@ -352,6 +364,10 @@ _MAIL_BADGES: dict[str, Badge] = {
     "get_webhook": _DONE,
     "set_webhook": _DONE,
     "clear_webhook": _DONE,
+    "events_poll": _DONE,
+    "events_subscribe": _DONE,
+    "events_unsubscribe": _DONE,
+    "events_deliver": _SENT,
 }
 
 
@@ -400,6 +416,11 @@ def _item_text(
         if isinstance(method, str) and isinstance(path, str) and method and path:
             return f"{method} {path}"
         return "an API"
+    if tool.startswith("events_"):
+        event = EVENTS.get(str(record.get("about") or ""))
+        host = record.get("host")
+        what = f"an event ({event.title})" if event else "an event"
+        return f"{what} at {host}" if isinstance(host, str) and host else what
     if tool in ("attachments:send", "attachments:read") and isinstance(filename, str):
         # The file's own (cleaned) name, written on the person's Activity only.
         return _quoted(" ".join(filename.split())[:120]) if filename.strip() else "a file"
@@ -448,6 +469,8 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
         return "/connections#assistants", "Turn it on for this assistant"
     if reason == "outside_hours":
         return "/connections#hours", "Change its hours"
+    if reason == "events_host_waiting":
+        return "/activity?tab=mailbox#wake-asks", "Allow or deny it"
     if (
         reason.startswith("role ")
         or "may not call" in reason
@@ -455,6 +478,14 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
     ):
         return "/connections#assistants", "Change what this assistant can do"
     return "", ""
+
+
+_EVENT_DENIALS = {
+    "events_not_allowed": "it can’t use the tool that reads it",
+    "events_needs_app": "only an app you connected by signing in can",
+    "events_host_waiting": "you have not allowed that web address",
+    "events_access_ended": "its access ended, so nothing more is sent",
+}
 
 
 def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
@@ -466,6 +497,8 @@ def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
         return "that part is switched off for this assistant"
     if reason == "outside_hours":
         return "it was outside the hours you set"
+    if reason in _EVENT_DENIALS:
+        return _EVENT_DENIALS[reason]
     if reason in ("out_of_scope",):
         return "it isn’t on your Allowed list"
     if reason == "access_required" or reason.startswith("keys_"):
@@ -508,6 +541,7 @@ _REFUSALS = {
     "not_shared": "it isn’t shared with you",
     "not_found": "it wasn’t found",
     "webhooks_disabled": "wake-ups are turned off on this server",
+    "events_not_delivered": "its web address did not take it, so it is tried again later",
     "not_allowed": "that Notion page isn’t allowed",
     "notion_not_connected": "Notion isn’t connected",
     "notion_reconnect": "Notion needs to be connected again",
@@ -713,6 +747,7 @@ def _owner_row(
     key_endpoint = (
         f"{record.get('method') or ''} {record.get('path') or ''}".strip() or "an endpoint"
     )
+    host = str(record.get("host") or "an address")
     texts: dict[str, tuple[str, Badge]] = {
         "login": ("You signed in.", _DONE),
         "sign_out_everywhere": ("You signed out of every browser.", _DONE),
@@ -839,6 +874,12 @@ def _owner_row(
             "You denied an assistant’s new wake-up address.",
             Badge("", "Denied", "–"),
         ),
+        "events_host_approve": (f"You let an assistant get events at {host}.", _DONE),
+        "events_host_deny": (
+            f"You denied an assistant events at {host}.",
+            Badge("", "Denied", "–"),
+        ),
+        "events_end": ("You ended an assistant’s events.", Badge("", "Ended", "–")),
         "webhook_move": ("You gave a wake-up to another assistant.", _DONE),
         "drop_opened": ("You let your assistants open a file someone sent you.", _ALLOWED),
         "drops_trusted": (
