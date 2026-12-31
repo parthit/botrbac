@@ -265,6 +265,14 @@ class TaskList:
     def tidy(self, rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
         """Delete tasks nobody changed for KEEP_SECONDS, and the oldest finished ones over
         MAX_FINISHED, but none that an unfinished task still needs. Returns the rest."""
+        gone = self._old(rows)
+        for task_id in sorted(gone)[:_AT_ONCE]:
+            self.store.delete(self._item_key(task_id))
+            self.store.hdel(self._index_key, task_id)
+        return {k: row for k, row in rows.items() if k not in gone}
+
+    def _old(self, rows: dict[str, dict[str, Any]]) -> set[str]:
+        """What `tidy` deletes."""
         now = self.clock()
         fresh = {k: row for k, row in rows.items() if row["at"] > now - KEEP_SECONDS}
         needed = {n for row in fresh.values() if row["state"] not in FINAL for n in row["needs"]}
@@ -273,11 +281,7 @@ class TaskList:
             key=lambda k: fresh[k]["at"],
             reverse=True,
         )
-        gone = ({k for k in rows if k not in fresh} | set(finished[MAX_FINISHED:])) - needed
-        for task_id in sorted(gone)[:_AT_ONCE]:
-            self.store.delete(self._item_key(task_id))
-            self.store.hdel(self._index_key, task_id)
-        return {k: row for k, row in rows.items() if k not in gone}
+        return ({k for k in rows if k not in fresh} | set(finished[MAX_FINISHED:])) - needed
 
     # ---- reading ---------------------------------------------------------------------------
 
@@ -661,9 +665,11 @@ class TaskList:
 
     def overview(self) -> list[dict[str, Any]]:
         """Every unfinished task and the last finished ones, with their text as it is, for the
-        person's own page (which escapes it)."""
+        person's own page (which escapes it). It writes nothing."""
         person_only()
-        rows = self.tidy(self._rows())
+        rows = self._rows()
+        old = self._old(rows)
+        rows = {k: row for k, row in rows.items() if k not in old}
         states = self._states(rows)
         ids = sorted(rows, key=lambda k: rows[k]["at"], reverse=True)
         over = [k for k in ids if states[k] in FINAL]

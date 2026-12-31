@@ -1056,6 +1056,13 @@ def _owner_row(
             f"You set how long an assistant holds a task to {record.get('minutes')} minutes.",
             _DONE,
         ),
+        "task_cancel": ("You cancelled a shared task.", Badge("", "Cancelled", "–")),
+        "alarm_paused": ("You paused an assistant’s alarm.", Badge("", "Paused", "–")),
+        "alarm_resumed": ("You resumed an assistant’s alarm.", _DONE),
+        "alarm_deleted": ("You deleted an assistant’s alarm.", Badge("", "Deleted", "–")),
+        "watch_paused": ("You paused an assistant’s watch.", Badge("", "Paused", "–")),
+        "watch_resumed": ("You resumed an assistant’s watch.", _DONE),
+        "watch_deleted": ("You deleted an assistant’s watch.", Badge("", "Deleted", "–")),
         "role_save": (f"You saved the file list {record.get('name') or 'without a name'}.", _DONE),
         "role_delete": (
             f"You deleted the file list {record.get('name') or 'without a name'}.",

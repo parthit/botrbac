@@ -162,7 +162,7 @@ Strongly recommended:
 | Name | Value |
 | --- | --- |
 | `ALLOWED_EMAILS` | comma-separated addresses allowed to sign in. Unset means any Google account that is a test user (or anyone, once the Google app is published) can sign in and connect their own Drive. `OWNER_EMAIL` is always allowed |
-| `CRON_SECRET` | from `make_secrets.py --cron`. Turns on the daily clean-up of expired records; without it Vercel's daily call gets a 404 |
+| `CRON_SECRET` | from `make_secrets.py --cron`. Turns on the daily clean-up of expired records; without it Vercel's daily call gets a 404. The same secret opens `/internal/tick`, which keeps alarms and retries on time ([operations.md](operations.md)) |
 
 Everything else is optional; see the [reference](settings.md#reference-all-environment-variables).
 

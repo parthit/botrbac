@@ -44,7 +44,7 @@ production deploy and every 3 hours (`.github/workflows/site-check.yml`); GitHub
 
 ### Calling the tick
 
-Some things fall due when nobody calls the server: an event webhook to try again, a wake-up that was held back.
+Some things fall due when nobody calls the server: an alarm, a watched file, an event webhook to try again, a wake-up that was held back.
 `GET /internal/tick` with `Authorization: Bearer <CRON_SECRET>` does what is due. `botrbac serve` does it every minute by
 itself, and the daily clean-up does it too. On Vercel's free plan a cron runs once a day, so point any scheduler that can
 send a header at it, once a minute. Two calls at once are safe. It answers 401 without the secret, and

@@ -374,6 +374,11 @@ class EventLog:
     def last_listened(self, email: str, tag: str, name: str) -> float:
         return _number(self.store_for(email).hget(SEEN_KEY, f"{tag}|{name}"))
 
+    def heard_from(self, email: str) -> list[tuple[str, str, float]]:
+        """Who polls for what: (tag, event name, when it last asked)."""
+        rows = self.store_for(email).hgetall(SEEN_KEY).items()
+        return [(*key.rpartition("|")[::2], _number(at)) for key, at in rows]
+
     def forget_listener(self, email: str, tag: str) -> None:
         """An assistant was disconnected."""
         store = self.store_for(email)

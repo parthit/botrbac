@@ -384,7 +384,7 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   token only carries `drive.file`, a leaked one reaches only the files that person picked, not their Drive.
   The operator is in the same position: they can reach picked files, never the rest of the Drive.
 - **One key, one job.** `ENCRYPTION_KEY` itself encrypts only stored connection sign-ins: Google Drive,
-  Notion, OneDrive, X, Gmail and Outlook. Each sealed record names the slot it was saved for, so one copied into
+  Notion, OneDrive, X, Gmail, Google Calendar and Outlook. Each sealed record names the slot it was saved for, so one copied into
   another connection's slot (a Gmail sign-in put where X's goes, say) is refused rather than sent to the
   wrong service. A record saved before this names no slot and is read as before until it is next written.
   Mailbox text and the
@@ -406,7 +406,7 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   the server looks up the assistant's access again, and if that is gone it sends nothing and ends the subscription. A
   webhook address must be https on a name whose addresses are all public. It is looked up and checked for every post, the
   connection goes to exactly the address that was checked, and redirects are not followed. Its host is one this server
-  knows, once, or one you approved; until then its name is not even looked up ([how it works](mailbox.md#events-an-assistant-that-waits-by-itself)).
+  knows, once, or one you approved; until then its name is not even looked up ([how it works](events.md)).
 - **No account, no answer.** Every person's records are read through the account of the request at hand. If
   code ever ran without one, the store refuses instead of falling back to the admin's records.
 - <a id="key-rotation"></a>**`ENCRYPTION_KEY` can be replaced.** `ENCRYPTION_KEY_PREVIOUS` holds the key it
