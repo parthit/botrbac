@@ -599,7 +599,7 @@
   // another; "Answers other people" sits on a card but is set below). So after the change
   // the page is fetched again in the background and only those sections are swapped in.
   // Scroll position, other open panels and anything typed elsewhere on the page stay.
-  var REFRESH = ["assistants", "other-people"];
+  var REFRESH = ["assistants", "other-people", "work"];
 
   function postForm(form) {
     return fetch(form.getAttribute("action"), {
@@ -622,7 +622,7 @@
   }
 
   function refreshSections(keepClosed) {
-    return fetch(window.location.pathname, {
+    return fetch(window.location.pathname + window.location.search, {
       headers: { Accept: "text/html" },
       credentials: "same-origin",
       cache: "no-store"
@@ -699,7 +699,7 @@
             // Keep keyboard focus nearby when the button that had it was replaced.
             if (hadFocus && !document.contains(form)) {
               var target = cardId && document.getElementById(cardId);
-              var heading = target ? target.querySelector("h3") : sectionNow("assistants");
+              var heading = target ? target.querySelector("h3") : sectionNow("assistants") || document.querySelector("main h1");
               if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
             }
           } else {
@@ -1741,10 +1741,10 @@
   // the home page must not see a skeleton of the Overview.
   if (!main || !window.URL || !document.getElementById("site-nav")) return;
   var WAIT = 120;
-  var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|keys\/[^/.]+$|activity$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
+  var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|keys\/[^/.]+$|activity$|tasks$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
   var TITLES = {
     "/": "Overview", "/overview": "Overview", "/inbox": "Inbox", "/files": "Files", "/connections": "Connections",
-    "/files?tab=vault": "Vault", "/activity?tab=mailbox": "Mailbox", "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity",
+    "/files?tab=vault": "Vault", "/activity?tab=mailbox": "Mailbox", "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity", "/tasks": "Tasks",
     "/settings": "Settings", "/admin": "People", "/terminal": "Terminal",
     "/terminal/roles": "Terminal roles", "/terminal/activity": "Terminal activity",
     "/device": "Connect a terminal"
@@ -1859,6 +1859,7 @@
     }
     if (p.indexOf("/shared/") === 0) return [["text", 1], ["rows", 7]];
     if (p.indexOf("/keys/") === 0) return [["text", 2], ["h2", 1], ["table", 2], ["h2", 1], ["card", 3], ["h2", 1], ["table", 5]];
+    if (p === "/tasks") return [["text", 1], ["table", 5]];
     if (p === "/activity") return [["text", 1], ["table", 9]];
     if (p === "/settings") return [["card", 3], ["card", 3], ["card", 2]];
     if (p === "/admin") return [["card", 2], ["table", 6]];
@@ -2301,4 +2302,101 @@
     if (document.visibilityState === "visible" && Date.now() - last > GAP) look();
   });
   window.addEventListener("pageshow", function (event) { if (event.persisted) look(); });
+})();
+
+// A list or a conversation that moves while it is open: the page's [data-live] part is fetched
+// again every so many seconds, while the page is looked at, and drawn if it changed. Nothing
+// is held open and nothing is changed by looking. What the person opened, and the button or
+// box they are at, stays as it was.
+(function () {
+  var part = document.querySelector("[data-live][id]");
+  if (!part || !window.fetch || !window.DOMParser) return;
+  var misses = 0;
+  var asking = false;
+  var timer = 0;
+  var drawn = part.innerHTML;
+
+  function busy() {
+    if (document.querySelector('dialog[open], main[aria-busy="true"], main [aria-busy="true"]')) return true;
+    var at = document.activeElement;
+    return !!at && part.contains(at) && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName);
+  }
+
+  function nth(el) {
+    return Array.prototype.indexOf.call(part.querySelectorAll("a[href], button, summary"), el);
+  }
+
+  function draw(next) {
+    var html = next.innerHTML;
+    if (html === drawn) return;
+    var open = Array.prototype.map.call(part.querySelectorAll("details[open][id]"), function (d) { return d.id; });
+    var at = part.contains(document.activeElement) ? document.activeElement : null;
+    var row = at && at.closest("li[id]");
+    var place = at ? nth(at) : -1;
+    var words = at ? at.textContent : "";
+    drawn = html;
+    part.innerHTML = html;
+    open.forEach(function (id) {
+      var d = document.getElementById(id);
+      if (d) d.open = true;
+    });
+    window.__localTimes();
+    if (!at) return;
+    var scope = (row && document.getElementById(row.id)) || part;
+    var same = Array.prototype.filter.call(scope.querySelectorAll("a[href], button, summary"), function (el) {
+      return el.textContent === words;
+    })[0] || part.querySelectorAll("a[href], button, summary")[place];
+    if (same) same.focus({ preventScroll: true });
+  }
+
+  // The server says how often, and "0" when nothing more will come.
+  function later() {
+    window.clearTimeout(timer);
+    var seconds = Number(part.getAttribute("data-live")) || 0;
+    if (!seconds) return;
+    var every = Math.max(2, seconds) * 1000;
+    // A server that does not answer is asked less and less often, up to every two minutes.
+    timer = window.setTimeout(look, Math.min(every * Math.pow(2, misses), Math.max(every, 120000)));
+  }
+
+  // Two answers in a row that did not come: the page says that it may be out of date.
+  function lost(yes) {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-live-lost]"), function (note) {
+      note.hidden = !yes;
+    });
+  }
+
+  function look() {
+    if (document.visibilityState === "hidden" || asking || part.getAttribute("data-live") === "0") return;
+    if (busy()) { later(); return; }
+    asking = true;
+    var url = new URL(part.getAttribute("data-live-url") || location.href, location.href);
+    url.searchParams.set("peek", "1");
+    fetch(url.pathname + url.search, { headers: { Accept: "text/html" }, credentials: "same-origin", cache: "no-store" })
+      .then(function (response) {
+        if (!response.ok) throw new Error("not now");
+        return response.text();
+      })
+      .then(function (html) {
+        var next = new DOMParser().parseFromString(html, "text/html").getElementById(part.id);
+        if (!next) throw new Error("another page"); // signed out
+        misses = 0;
+        if (!busy()) draw(next);
+        part.setAttribute("data-live", next.getAttribute("data-live") || "0");
+        lost(false);
+      })
+      .catch(function () {
+        misses += 1;
+        if (misses > 1) lost(true);
+      })
+      .then(function () {
+        asking = false;
+        later();
+      });
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") look();
+  });
+  later();
 })();

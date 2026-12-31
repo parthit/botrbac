@@ -37,8 +37,8 @@ An API token and an assistant on a [file list](roles.md) never get these tools.
 
 ### When an assistant stops
 
-A claim lasts 30 minutes unless it is renewed. You can choose 5 minutes to 1 day in **Connections →
-Assistants**, under **Shared tasks** (there once an assistant has that switch on); the choice counts from the next claim or renewal, and for
+A claim lasts 30 minutes unless it is renewed. You can choose 5 minutes to 1 day on the
+**Tasks** page (there once an assistant has **Shared tasks** on); the choice counts from the next claim or renewal, and for
 [plan steps](mailbox.md#plans-work-in-several-steps) too.
 
 When the time is up the task is open again. Whoever takes it next gets the notes and a new claim id.

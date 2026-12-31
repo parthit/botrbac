@@ -29,6 +29,7 @@ const RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const PAGES = [
   "/overview", "/inbox", "/requests", "/files", "/files?tab=allowed", "/files?tab=vault",
   "/connections", "/connections#assistants", "/connections#hours", "/connections#roles", "/connect", "/terminal",
+  "/tasks", "/tasks?tab=alarms", "/tasks?tab=events",
   "/terminal/roles", "/terminal/roles/new", "/terminal/activity", "/sharing", "/sharing?tab=by-me",
   "/sharing?tab=with-me", "/activity", "/activity?tab=mailbox", "/settings", "/settings/delete",
   "/admin", "/docs", "/device", "/privacy", "/terms",
@@ -38,6 +39,7 @@ const NEW_ACCOUNT = [
   "/connect", "/overview", "/inbox", "/requests", "/files", "/files?tab=allowed", "/files?tab=vault",
   "/connections", "/connections#assistants", "/connections#hours", "/connections#roles", "/terminal", "/terminal/activity",
   "/sharing", "/sharing?tab=by-me", "/activity", "/activity?tab=mailbox", "/settings", "/device",
+  "/tasks", "/tasks?tab=alarms", "/tasks?tab=events",
 ];
 // Where the optional services show.
 const EVERY_SERVICE = [
