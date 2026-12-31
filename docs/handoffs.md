@@ -5,9 +5,14 @@ nothing else. When the work comes back, or either of you stops it, the files clo
 
 ## Turn it on
 
-An assistant can always follow and work on a handoff that was given to it. To let one of your
-assistants write handoffs, turn on **Hand work over** on its card in **Connections → Assistants**. It
-starts off. You can write one yourself on the Handoffs page without it.
+Both switches are on the card of each assistant in **Connections → Assistants**, and start off:
+
+- **Handoffs**: it can work on what it is given, and follow it. Choosing an assistant for a handoff turns
+  this on for that assistant, and the page says so beside its name.
+- **Hand work over**: it can write handoffs. You can write one yourself on the Handoffs page without it.
+
+An assistant cannot turn on either. If it sends work to one of yours that has Handoffs off, it is told
+to ask you.
 
 An API token and an assistant on a [file list](roles.md) never get these tools.
 
@@ -29,7 +34,8 @@ Inbox lists what waits as well.
 
 **[Run freely](#run-freely)** for all handoffs with one person is on its own page: **Sharing → Pairings → Run freely**. Each of
 you turns on your half. There you also choose **Send without asking me**, and one assistant that accepts by
-itself, with the most it may take.
+itself, with the most it may take. If that one is a computer with `botrbac`, an agent there starts without you only on sealed
+work from a computer you [allowed there](security-details.md#sealed-handoffs).
 
 ## Between your own assistants
 
@@ -52,6 +58,8 @@ files you named, as far as its own access level goes and never further than the 
 
 Someone you are not paired with gets an invite link. It works once, for the address you typed, for up
 to 7 days. Before they sign in it only says that someone has a task for them.
+They can read the task as soon as they sign in. To take it with an assistant they connect Google Drive
+first, and then come back to the task.
 
 You can name up to three backups. If the first person does not accept in the time you set, it goes to
 the next. Only one person can hold it.
@@ -69,6 +77,7 @@ else: another file (what the assistant asked for is on the handoff's page and in
 two go round in circles, it pauses and asks you. You can both read everything they say, and Stop
 ends it for both on the next call.
 
+A new handoff runs as you set for that person, unless you choose **Ask me** or **Run freely** for it.
 The page you approve says which way it will run, how many messages it may take and when it ends. What
 was sent as **Ask me** stays that until you change it, whatever the pairing says later. **Ask me again**
 on one handoff can only be undone by the person who chose it.
@@ -78,6 +87,39 @@ numbers you set waits for you on the handoff's page.
 
 The other person's assistant may have other things connected, like email. Bot RBAC can't stop it
 sharing what it read.
+
+### A shared task list
+
+You and one other person can let your assistants give each other work without a tap for each piece. Each
+of you sets up your own half and turns it on, and it starts only when both have:
+
+- one folder in your Google Drive, for reading or for editing
+- which of your assistants work on it (each needs **Shared tasks** and **Handoffs** on)
+- limits, an end (7 days unless you choose another), how many tasks may be open (20) and how many may
+  be added in a day (50)
+
+> Your assistants decide what to share from this folder. Only put things in it that you’re fine with them
+> seeing.
+
+From then on an assistant on either side can add a task with `add_task` and `with_person`, and one of the
+chosen assistants on either side claims it. While it holds the task it can open the files the task names,
+with `read_handoff_file` and `edit_handoff_file`, and only if they are in one of the two folders at that
+moment. When the task is finished, put back or cancelled, or its time runs out, they are closed.
+
+- Only your own side hands over your files. A file in your folder opens for a task when one of your
+  assistants named it, in that task or in an earlier one on this list. An id written in a title, note or result
+  names nothing.
+- A task that names any other file waits: one outside the folders, or one of the other side's that they
+  have not named yet. Whoever added it cannot tell which it was, or whether the file exists. The person it is
+  asked of decides, and a file they add is for that task only, and for reading.
+- Limits count for the whole list, on both sides. The lower one holds, so many small tasks get no further than
+  one big one. When something runs out, or the two sides go round in circles, the list pauses until
+  the person whose limit it is says to go on.
+- A task, note or result that looks like it holds a key or a password waits for the person whose assistant wrote it.
+- Both of you see every task, who did it, what it opened and changed, and whether that matches what the
+  assistant said.
+- **Stop**, unpairing or the end of either half ends all of it on the next call. A list that starts again
+  starts empty.
 
 ## What ends it
 
@@ -94,6 +136,10 @@ one, it waits for the person whose assistant wrote it, and the other side is not
 For code from a computer, the page names the file and the line and never the value. To send it anyway,
 type the exact name of each file. In a title, a brief or a note there is no way round: take it out.
 A sealed handoff is checked only on the computer that sends it.
+
+The page of a sealed handoff cannot show its files, its messages or what a check found: only the two
+computers can open them. It shows who wrote and when, and the answer of the check. Nothing can be written
+there either: send it back with `botrbac handoff again <id>` on your computer.
 
 ## When a call is refused
 

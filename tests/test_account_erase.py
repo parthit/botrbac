@@ -155,6 +155,7 @@ SERVER = {
 
 # Written by something the source reader cannot name the key of, and the kinds it writes.
 HELPERS = {
+    "handoffs/shared.py:_change_work": "handoff:tasks:*",
     "agent_roles.py:_save_shared": "agent_roles:shared",
     "agent_roles.py:save": "agent_roles",
     "agent_roles.py:set_audience": "agent_roles",
@@ -339,6 +340,12 @@ def shared(email: str, n: str) -> Rows:
         "handoff:invite:*": [
             (f"handoff:invite:{_digest('hi' + n)}", s, json.dumps({"handoff": f"ho_{n}"}))
         ],
+        "handoff:list:*": [(f"handoff:list:{link}", s, json.dumps({"link_id": link}))],
+        "handoff:tasks:*": [
+            (f"handoff:tasks:{link}:r{n}:index", "hash", f"tsk_{n}=1"),
+            (f"handoff:tasks:{link}:r{n}:item:tsk_{n}", s, "sealed words"),
+            (f"handoff:tasks:{link}:r{n}:work:tsk_{n}", s, "sealed words"),
+        ],
         "handoff:key:*": [(f"handoff:key:{term}", s, json.dumps({"terminal_id": term}))],
         "term:device:*": [
             (f"term:device:{device}", s, json.dumps({"user_code": f"CODE-{n}"})),
@@ -371,6 +378,7 @@ SERVER["bridge:attbytes-all:*"] = "everyone's file bytes in a day"
 SERVER["bridge:attempts:*"] = "a digest and a count that expire (bridge/common.py counted_as)"
 SERVER["bridge:boardrate:*"] = "as above"
 SERVER["rl:handoffs:*"] = "as above"
+SERVER["rl:handoffs:tasks:*"] = "a shared list's random id, a day and a count that expire"
 
 
 def put(store: MemoryStore, rows: Rows) -> None:

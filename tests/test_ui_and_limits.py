@@ -148,12 +148,13 @@ def test_privacy_covers_the_longest_kept_limit_count() -> None:
     assert days * 86400 >= max(kept)
 
 
-def test_waiting_pill_keeps_the_dark_theme_color(c) -> None:
+def test_waiting_pill_uses_the_text_color_of_the_theme(c) -> None:
     """A fixed dark text color on every theme left it unreadable (1.8:1) in dark mode."""
     css = c.get("/app.css").text
-    dark_text = re.findall(r"([^{}]*)\{\s*\.pill\.pending \{ color: #8a2f12; \}", css)
-    assert len(dark_text) == 1
-    assert dark_text[0].strip().endswith("@media (prefers-color-scheme: light)")
+    rules = re.findall(r"\.pill\.pending \{([^}]*)\}", css)
+    assert len(rules) == 1 and "color: var(--ink);" in rules[0]
+    dot = re.findall(r"\.pill\.pending > \[aria-hidden=\"true\"\] \{([^}]*)\}", css)
+    assert len(dot) == 1 and "var(--asked)" in dot[0]
 
 
 def test_opaque_drive_page_token_round_trips() -> None:

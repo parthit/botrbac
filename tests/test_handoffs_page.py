@@ -2,15 +2,19 @@
 behind them: what leaves is on the page before it does, the other side's words stay text, only
 the right person can do each thing, and looking changes nothing."""
 
+import html
 import re
 
 import pytest
 
-from botrbac_cli.handoffs import bundle
+from botrbac_cli.handoffs import bundle, report, seal
+from botrbac_server.handoffs.code import CHECKS
 from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
-from tests.dash import client, post, sign_in
+from tests.dash import client, connect_drive, post, sign_in
 from tests.handoff_world import BESIDE, NOTES, PATCH, SECRET, Computer, World
+from tests.test_handoff_code import _sealed
+from tests.test_mcp_oauth import CLAUDE, connect
 from tests.test_multi_user import CAROL
 
 HOSTILE = '<img src=x onerror="alert(1)">'
@@ -418,3 +422,377 @@ def test_a_file_the_other_side_asks_for(both):
     do(ada, one, "file_add", id=BESIDE, may="read")
     assert "They ask for a file" not in read(ada.page, path)
     eve.call("Eve Claude", "read_handoff_file", handoff_id=one, file_id=BESIDE)
+
+
+def test_run_freely_for_one_handoff(both):
+    """It takes both people, either of them takes it back, and both read what is said."""
+    ada, eve, one = both.ada, both.eve, both.open()
+    path = f"/handoffs/{one}"
+
+    def talks(text):
+        return eve.raw("Eve Claude", "message_handoff", handoff_id=one, kind="message", text=text)
+
+    assert talks("Too early.")["isError"] is True
+    do(ada, one, "free")
+    assert "has not turned it on" in read(ada.page, path)
+    assert "It starts when you do too" in read(eve.page, path)
+    assert talks("Still too early.")["isError"] is True
+    do(both.third(), one, "free")  # not a person of this handoff
+    do(eve, one, "free")
+    assert talks(HOSTILE)["isError"] is False
+    for person in (ada, eve):
+        page = read(person.page, path)
+        assert "&lt;img src=x" in page and "<img src=x" not in page
+        assert "1 of 200 messages" in page and ">Stop</button>" in page
+        assert "early" not in page and 'data-live="5"' in page
+    do(eve, one, "ask")
+    assert talks("Not any more.")["isError"] is True
+    do(ada, one, "stop")
+    assert ">Stop</button>" not in read(eve.page, path)
+
+
+def test_accept_by_itself_is_set_on_the_page(both):
+    """Up to what its person set, and only for the one they paired with."""
+    ada, eve, path = both.ada, both.eve, f"/handoffs/with/{both.link}"
+    most = {"reads": "50", "changes": "5", "hours": "24", "open": "1"}
+    post(ada.page, path, free="on", **most)
+    post(eve.page, path, free="on", accept=eve.grants["Eve Claude"], **most)
+
+    def sent(**changes):
+        form = {"mode": "free", "assistant": ada.grants["Ada Claude"], "changes": "5", **changes}
+        at = write(ada, **form)
+        post(ada.page, f"{at}/send", digest=digest(ada.page, at))
+        return at.rsplit("/", 1)[1]
+
+    assert both.state(sent(reads="51")) == "offered"  # more than she lets it take
+    first = sent()
+    assert both.state(first) == "accepted"
+    assert "They work without asking either of you" in read(eve.page, f"/handoffs/{first}")
+    assert both.state(sent()) == "offered"  # one at a time
+    post(eve.page, path, **most)
+    do(eve, first, "stop")
+    assert both.state(sent()) == "offered"
+
+
+def test_isolated_is_said_only_when_every_check_held(both):
+    """And the sender reads that it is the other computer that says so."""
+    laptop, pc = Computer(both, both.ada, "laptop"), Computer(both, both.eve, "eve-pc")
+    one = laptop.create(EVE)
+    path = f"/handoffs/{one}"
+    post(both.ada.page, f"{path}/send", digest=digest(both.ada.page, path))
+    pc.ask("accept", id=one, turn=1)
+    warning = "Not isolated. This assistant may have other things connected, like email."
+    assert warning in read(both.ada.page, path)
+    held = dict.fromkeys(CHECKS, True)
+    pc.ask("where", id=one, isolated=True, checks={**held, CHECKS[0]: False})
+    assert warning in read(both.ada.page, path) and warning in read(both.eve.page, path)
+    pc.ask("where", id=one, isolated=True, checks=held)
+    assert "Their computer says it runs isolated." in read(both.ada.page, path)
+    assert "Runs isolated." in read(both.eve.page, path)
+
+
+def test_a_new_person_connects_a_drive_and_comes_back_to_the_task(both):
+    path = write(both.ada, email=CAROL)
+    sent = post(both.ada.page, f"{path}/send", digest=digest(both.ada.page, path))
+    carol = client(both.app)
+    carol.get(re.search(r"/handoff/i/[\w-]+", sent.text)[0])
+    sign_in(carol, "carol-code", "/auth/login?next=/handoff/i")
+    assert post(carol, "/handoff/i").headers["location"] == path
+    page = read(carol, path)
+    assert "Fix the notes" in page and "Connect Google Drive first to use an assistant" in page
+    assert ">Accept</button>" not in page and ">Decline</button>" in page
+    onward = html.unescape(re.search(r'href="(/connect\?next=[^"]+)"', page)[1])
+    assert f'name="next" value="{path}"' in read(carol, onward)
+    back = connect_drive(carol, "carol-code", path)
+    assert (back.status_code, back.headers["location"]) == (303, path)
+    page = read(carol, path)
+    assert "Google Drive first" not in page and "Connect an assistant" in page
+    connect(carol, CLAUDE, "Carol Claude", role="editor")
+    [grant] = both.app.state.dashboard.mcp_oauth.list_grants(CAROL)
+    post(carol, f"{path}/act", action="accept", turn="1", grant=grant.id)
+    assert both.state(path.rsplit("/", 1)[1]) == "accepted"
+
+
+def test_no_page_prints_what_is_sealed(both):
+    """Neither the boxes nor what a check found in them: who, when and the answer are there."""
+    ada, eve = both.ada, both.eve
+    laptop, pc = Computer(both, ada, "laptop"), Computer(both, eve, "eve-pc")
+    one, last = _sealed(both, laptop, pc, EVE)
+    path, box = f"/handoffs/{one}", seal.PREFIX + "QUJD"
+    assert last["state"] == "draft"
+
+    def pages():
+        out = ""
+        for person in (ada, eve):
+            for at in (path, f"{path}?all=1", "/handoffs", "/inbox", "/activity", "/overview"):
+                page = person.page.get(at)
+                assert page.status_code == 200 or (person is eve and path in at), at
+                # The styles and scripts of a page are named by a hash, which may hold anything.
+                main = page.text.split("<main", 1)[1].split("</main>")[0]
+                assert seal.PREFIX not in main and "quartz.py" not in main, at
+                out += main
+        return out
+
+    assert "Only the two computers can see them" in pages()
+    post(ada.page, f"{path}/send", digest=digest(ada.page, path))
+    pc.ask("accept", id=one, turn=1)
+    for person in (ada, eve):
+        do(person, one, "free")
+    laptop.ask("message", id=one, kind="message", box=box)
+    pc.ask("message", id=one, kind="question", box=box)
+    assert '<p class="work-text" dir="auto">Sealed message</p>' in pages()
+    for person in (ada, eve):
+        page = read(person.page, path)
+        assert page.count(">Sealed message</p>") == 2
+        assert page.count(f"botrbac handoff messages {one}") == 1
+
+    # A box that was put where words belong is not printed as words either.
+    def odd(found):
+        found["again"] = [{"at": 1, "note": box}]
+        found["held"] = [
+            {"id": "h", "by": "from", "name": "x", "kind": "again", "text": box, "found": []}
+        ]
+
+    both.book.book.change(one, odd)
+    assert "To send back" in pages()
+
+    checked = report.Report.of([report.Difference("changed_not_claimed", item="quartz.py")], [])
+    both.book.book.change(one, lambda found: found["proof"].update({"return": checked.as_dict()}))
+    page = pages()
+    assert "Doesn’t match" in page and "The details are on your computer." in page
+
+    # An assistant of the same people, and so a chat app, is not told of it at all.
+    for person, name in ((ada, "Ada Claude"), (eve, "Eve Claude")):
+        assert person.call(name, "list_handoffs")["handoffs"] == []
+        assert person.refused(name, "get_handoff", handoff_id=one)["error"] == "not_found"
+
+
+def test_a_sealed_handoff_takes_no_words_on_any_page(both):
+    """Whatever is typed on a page can be read by the server. What a person decides stays."""
+    ada, eve = both.ada, both.eve
+    laptop, pc = Computer(both, ada, "laptop"), Computer(both, eve, "eve-pc")
+    one, _ = _sealed(both, laptop, pc, EVE)
+    path = f"/handoffs/{one}"
+
+    def pages(*said):
+        for person in (ada, eve):
+            page = person.page.get(path).text.split("<main", 1)[1]
+            assert "<textarea" not in page
+            for field in re.findall(r"<input[^>]*>", page):
+                assert re.search(r'type="(hidden|checkbox|radio)"|readonly', field), field
+        for person, words in said:
+            assert words in read(person.page, path), words
+
+    pages((ada, ">Send</button>"), (ada, ">Delete</button>"))
+    post(ada.page, f"{path}/send", digest=digest(ada.page, path))
+    pages((eve, ">Decline</button>"), (eve, f"botrbac handoff accept {one}"))
+    pc.ask("accept", id=one, turn=1)
+    pages((ada, ">Stop</button>"), (eve, ">Stop</button>"))
+
+    def back(found):
+        result = {"summary": "", "changed": None, "tests": "", "files": [], "found": []}
+        found["result"] = {**result, "at": 1, "sent": True, "parts": 1, "size": 9}
+        found["state"] = "returned"
+        # Not made for a sealed one today. If it ever is, there is still no box to type in.
+        asked = {"id": "q", "by": "to", "name": "x", "state": "asked", "text": seal.PREFIX + "QQ"}
+        found["questions"] = [{**asked, "draft": "", "answer": "", "found": []}]
+
+    both.book.book.change(one, back)
+    pages((ada, f"botrbac handoff again {one}"), (ada, ">Accept result</button>"))
+    both.book.book.change(one, lambda found: found.update(state="working"))
+    pages()
+
+
+def fact(page, name):
+    """One line of the facts at the top of a handoff's page, as words."""
+    found = re.search(rf"<dt>{name}</dt><dd>(.*?)</dd>", page, re.S)
+    return " ".join(re.sub(r"<[^>]+>", " ", found[1]).split()) if found else None
+
+
+@pytest.mark.parametrize("hers", [True, False])
+@pytest.mark.parametrize("his", [True, False])
+def test_both_read_before_they_say_yes_how_it_will_run(both, his, hers):
+    """The mode, the messages and the end, for each of who has Run freely on in the pairing."""
+    ada, eve = both.ada, both.eve
+    for person, on in ((ada, his), (eve, hers)):
+        post(person.page, f"/handoffs/with/{both.link}", **({"free": "on"} if on else {}))
+    path = write(ada, hours="72", mode="")
+    freely = his and hers
+    how = "Run freely" if freely else "Ask me"
+    messages = "200 messages"
+
+    draft = read(ada.page, path)
+    assert fact(draft, "Between them") == how
+    assert messages in fact(draft, "Limits")
+    after = "1 day after it is accepted, or 3 days after you send it if that is sooner"
+    after += " Run freely lasts 1 day at most."
+    assert fact(draft, "Ends") == (after if freely else "3 days after you send it")
+    assert ("other things connected" in draft) is freely
+
+    post(ada.page, f"{path}/send", digest=digest(ada.page, path))
+    offer = read(eve.page, path)
+    assert fact(offer, "Between them") == how
+    assert messages in fact(offer, "Limits")
+    for said in ("1 day after it is accepted, or ", "Run freely lasts 1 day at most."):
+        assert (said in fact(offer, "Ends")) is freely
+
+    # And that is what happens.
+    one = path.rsplit("/", 1)[1]
+    do(eve, one, "accept", turn="1", grant=eve.grants["Eve Claude"])
+    record = both.book.book.get(one)
+    assert record["mode"] == ("free" if freely else "ask")
+    left = record["ends_at"] - both.book.clock()
+    assert abs(left - (24 if freely else 72) * 3600) < 60
+
+
+def test_more_than_an_assistant_accepts_by_itself_waits_for_its_person(both):
+    ada, eve, pairing = both.ada, both.eve, f"/handoffs/with/{both.link}"
+    most = {"reads": "50", "changes": "5", "hours": "24", "open": "1"}
+    post(ada.page, pairing, free="on", **most)
+    post(eve.page, pairing, free="on", accept=eve.grants["Eve Claude"], **most)
+    path = write(ada, mode="free", assistant=ada.grants["Ada Claude"], changes="5")
+    post(ada.page, f"{path}/send", digest=digest(ada.page, path))
+    one = path.rsplit("/", 1)[1]
+    assert both.state(one) == "accepted"
+    end = both.book.book.get(one)["ends_at"]
+
+    def asked():
+        do(ada, one, "extend", hours="72")
+        assert both.book.book.get(one)["ends_at"] == end
+        assert f"Waits for {EVE}." in read(ada.page, path)
+        page = read(eve.page, path)
+        assert "They ask for more than you set" in page and "More time, until" in page
+        assert not re.search(r"until \d{4}-\d\d-\d\dT", page)
+        assert "Waiting for you" in read(eve.page, "/handoffs")
+        return re.search(r'value="more_yes">.*?name="id" value="([^"]+)"', page, re.S)[1]
+
+    held = asked()
+    do(ada, one, "more_yes", id=held)  # the one who asks cannot answer
+    do(both.third(), one, "more_yes", id=held)
+    assert both.book.book.get(one)["ends_at"] == end
+    do(eve, one, "more_no", id=held)
+    assert both.book.book.get(one)["ends_at"] == end
+    assert "They ask for more" not in read(eve.page, path)
+    do(eve, one, "more_yes", id=asked())
+    assert both.book.book.get(one)["ends_at"] > end
+
+
+def test_ask_me_on_the_form_is_kept_over_the_pairing(both):
+    """And the form shows again what was chosen, until the person goes back to the pairing."""
+    ada, eve = both.ada, both.eve
+    for person in (ada, eve):
+        post(person.page, f"/handoffs/with/{both.link}", free="on")
+
+    def picked(at):
+        return re.search(r'name="mode" value="(\w*)" checked', read(ada.page, at))[1]
+
+    assert picked("/handoffs/new") == ""
+    path = write(ada, mode="ask")
+    assert fact(read(ada.page, path), "Between them") == "Ask me"
+    assert picked(f"{path}/change") == "ask"
+    post(ada.page, f"{path}/change", **{**FORM, "mode": ""})
+    assert fact(read(ada.page, path), "Between them") == "Run freely"
+    assert picked(f"{path}/change") == ""
+    # What the form does not have is the stricter one, not the pairing.
+    post(ada.page, f"{path}/change", **{**FORM, "mode": "whatever"})
+    assert fact(read(ada.page, path), "Between them") == "Ask me"
+
+
+# ---- picking an assistant that has Handoffs off ---------------------------------------------
+
+
+def _is_on(who, name):
+    return who.app.state.dashboard.mcp_oauth.features_of(who.grants[name])["handoffs"]
+
+
+def _offered(both):
+    path = write(both.ada, **{f"file:{NOTES}": "read"})
+    post(both.ada.page, f"{path}/send", digest=digest(both.ada.page, path))
+    return path, path.rsplit("/", 1)[1]
+
+
+def test_accepting_with_an_assistant_turns_handoffs_on_for_it(both):
+    eve, name = both.eve, "Eve Claude"
+    path, one = _offered(both)
+    for each in eve.grants:
+        eve.switch(each, handoffs=False)
+    assert eve.raw(name, "get_handoff", handoff_id=one)["isError"] is True
+    page = read(eve.page, path)
+    assert "Eve Claude (turns on Handoffs)" in page and "Eve Grok (turns on Handoffs)" in page
+    # An acceptance that does not come about leaves it as it was.
+    do(eve, one, "accept", turn="9", grant=eve.grants[name])
+    assert both.state(one) == "offered" and not _is_on(eve, name)
+    # Nor does another person's assistant, or another person.
+    do(eve, one, "accept", turn="1", grant=both.ada.grants["Ada Grok"])
+    do(both.third(), one, "accept", turn="1", grant=eve.grants[name])
+    assert both.state(one) == "offered" and not _is_on(eve, name)
+
+    do(eve, one, "accept", turn="1", grant=eve.grants[name])
+    assert both.state(one) == "accepted"
+    assert _is_on(eve, name) and not _is_on(eve, "Eve Grok")
+    assert eve.call(name, "get_handoff", handoff_id=one)["state"] in ("accepted", "working")
+    # Only that part: writing one is another choice.
+    features = eve.app.state.dashboard.mcp_oauth.features_of(eve.grants[name])
+    assert features["handoffs_send"] is False and features["gmail"] is False
+    assert name in read(eve.page, "/activity")
+
+
+def test_the_one_that_is_on_is_offered_first(both):
+    both.eve.switch("Eve Claude", handoffs=False)
+    path, _one = _offered(both)
+    page = read(both.eve.page, path)
+    options = re.findall(r'<option value="[^"]+"( selected)?>([^<]+)</option>', page)
+    assert options[:2] == [(" selected", "Eve Grok"), ("", "Eve Claude (turns on Handoffs)")]
+
+
+def test_writing_one_turns_handoffs_on_for_whom_it_names(both):
+    ada, names = both.ada, ("Ada Claude", "Ada Grok")
+    for name in names:
+        ada.switch(name, handoffs=False)
+    assert "Ada Grok (turns on Handoffs)" in read(ada.page, "/handoffs/new")
+    # Refused, so nothing is turned on.
+    bad = {**FORM, "title": "", "assistant": ada.grants["Ada Claude"]}
+    assert post(ada.page, "/handoffs/new", **bad).status_code == 400
+    assert not _is_on(ada, "Ada Claude")
+    write(ada, assistant=ada.grants["Ada Claude"])
+    assert _is_on(ada, "Ada Claude") and not _is_on(ada, "Ada Grok")
+    write(ada, email="", to=ada.grants["Ada Grok"], **{f"file:{NOTES}": "read"})
+    assert _is_on(ada, "Ada Grok")
+
+
+def test_accept_by_itself_turns_handoffs_on_for_the_one_chosen(both):
+    eve, path = both.eve, f"/handoffs/with/{both.link}"
+    most = {"reads": "50", "changes": "5", "hours": "24", "open": "1"}
+    for name in eve.grants:
+        eve.switch(name, handoffs=False)
+    assert "Eve Claude (turns on Handoffs)" in read(eve.page, path)
+    chosen = {"accept": eve.grants["Eve Claude"], **most}
+    post(eve.page, path, **chosen)  # Run freely is not ticked, so nobody is chosen
+    post(eve.page, path, free="on", **{**chosen, "reads": "0"})
+    assert not _is_on(eve, "Eve Claude")
+    post(eve.page, path, free="on", **chosen)
+    assert _is_on(eve, "Eve Claude") and not _is_on(eve, "Eve Grok")
+
+
+def test_an_assistant_is_told_who_turns_it_on(both):
+    """Only a person does: an assistant that sends to one with Handoffs off is refused."""
+    ada = both.ada
+    ada.switch("Ada Grok", handoffs=False)
+    sent = {"to": "Ada Grok", "title": "Check it", "brief": "Please."}
+    said = ada.refused("Ada Claude", "create_handoff", **sent)["message"]
+    assert "Your human turns them on" in said and "/connections#assistants" in said
+    assert not _is_on(ada, "Ada Grok")
+    ada.switch("Ada Grok", handoffs=True)
+    assert ada.call("Ada Claude", "create_handoff", **sent)["state"] == "offered"
+
+
+def test_a_field_that_a_button_does_not_send_is_refused(both):
+    """Nothing is guessed from a form that is not one of ours."""
+    one = both.open()
+    before = both.book.book.get(one)
+    do(both.ada, one, "stop", hours="24")
+    do(both.ada, one, "extend", hours="24", note="x")
+    do(both.ada, one, "extend", hours="soon")
+    assert both.book.book.get(one) == before
+    do(both.ada, one, "stop")
+    assert both.state(one) == "cancelled"

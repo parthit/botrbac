@@ -1,4 +1,4 @@
-// The page for chat apps (src/botrbac_server/templates/apps/work.html) in a real browser, inside
+// The page for chat apps (src/botrbac_server/chat_app/work.html) in a real browser, inside
 // a sandboxed frame with a host around it that speaks MCP Apps, as a chat app has.
 // Run: node tests/browser/apps.mjs, with SHOTS=<folder> for pictures.
 import assert from "node:assert/strict";
