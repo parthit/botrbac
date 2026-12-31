@@ -132,6 +132,18 @@
   <div class="actions">{% if one.found %}{{ act(h.id, "held_drop", "Don’t send", "primary", one=one.id) }} {{ act(h.id, "held_send", "Send it as it is", ask="Send it with what looks like a key or a password?", one=one.id) }}{% else %}{{ act(h.id, "held_send", "Send", "primary", one=one.id) }} {{ act(h.id, "held_drop", "Don’t send", one=one.id) }}{% endif %}</div>
 </section>
 {% endfor %}
+{% for file in h.asked_files %}
+<section class="card">
+  <h2>They ask for a file</h2>
+  {% if file.name %}<p><span dir="auto">{{ file.name }}</span> <span class="pill">{{ "Edit" if file.may == "edit" else "Read" }}</span></p>{% else %}<p>No such file in your Drive.</p>{% endif %}
+  <div class="actions">
+    {% if file.name %}<form class="inline" method="post" action="{{ path }}/act">
+      {{ form_open("file_add", file.id) }}<input type="hidden" name="may" value="{{ file.may }}">
+      <button class="primary" type="submit">Add</button></form>{% endif %}
+    {{ act(h.id, "file_deny", "Deny", one=file.id) }}
+  </div>
+</section>
+{% endfor %}
 {% for one in h.questions if running %}
 {% if one.yours and one.state == "held" %}
 <section class="card">
