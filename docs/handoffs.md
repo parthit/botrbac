@@ -29,7 +29,8 @@ Inbox lists what waits as well.
 
 **[Run freely](#run-freely)** for all handoffs with one person is on its own page: **Sharing → Pairings → Run freely**. Each of
 you turns on your half. There you also choose **Send without asking me**, and one assistant that accepts by
-itself, with the most it may take.
+itself, with the most it may take. If that one is a computer with `botrbac`, an agent there starts without you only on sealed
+work from a computer you [allowed there](security-details.md#sealed-handoffs).
 
 ## Between your own assistants
 
