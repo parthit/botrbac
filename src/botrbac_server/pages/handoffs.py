@@ -26,10 +26,9 @@ from ..scope import clean_search_text
 from .common import OwnerNotConnectedError, describe_mime
 from .kit import FormHandler, Handler, Kit
 from .settings import is_own_pairing
-from .signin import INVITE
+from .signin import INVITE, INVITE_PAGE
 
 HOME = "/handoffs"
-INVITE_PAGE = "/handoff/i"
 FINAL = frozenset({"closed", "declined", "expired", "cancelled"})
 RUNNING = frozenset({"accepted", "working"})
 MOST_FILES = 20
@@ -118,7 +117,7 @@ def waits(view: Mapping[str, Any]) -> bool:
     sent = view["yours"] == "sent"
     state = view["state"]
     return bool(
-        state == "draft"
+        (state == "draft" and view.get("ready") is not False)
         or (state == "offered" and not sent)
         or (state == "returned" and sent)
         or (view.get("paused") and sent and state not in FINAL)
@@ -508,11 +507,18 @@ def handoff_pages(kit: Kit) -> HandoffPages:
     async def send(request: Request, form: dict[str, str]) -> Response:
         """The person sends exactly what the page showed. An invite link is shown here, once."""
         one = str(request.path_params["handoff_id"])
+        # Files that look like they hold a secret go only when each was named by hand.
+        typed = [value for name, value in form.items() if name.startswith("allow:")]
         try:
-            view = await blocking(ctx.handoffs.approve, me(request), one, form.get("digest") or "")
+            view = await blocking(
+                ctx.handoffs.approve, me(request), one, form.get("digest") or "", typed
+            )
         except MailboxError as exc:
             if exc.code == "not_found":
                 return gone(request)
+            if exc.code == "held_secret" and typed:
+                text = "Not sent. Type each file name exactly as the page shows it."
+                return action_done(request, "error", text, at(one))
             return action_done(request, "error", said(exc), at(one))
         links = view.pop("invite_links", None)
         if not links:
@@ -593,6 +599,11 @@ def handoff_pages(kit: Kit) -> HandoffPages:
                     {"id": g.id, "name": g.client_name}
                     for g in assistants()
                     if ctx.handoffs.can_receive(me(request), g.id, "files")
+                ]
+                + [
+                    {"id": one.id, "name": f"{one.name} (code)"}
+                    for one in ctx.handoffs.computers(me(request))
+                    if ctx.handoffs.can_receive(me(request), one.id, "code")
                 ],
             }
 
@@ -622,8 +633,8 @@ def handoff_pages(kit: Kit) -> HandoffPages:
                 on,
                 accept if on else None,
                 numbers,
-                on and form.get("send") == "on",
-                on and form.get("out") == "on",
+                form.get("send") == "on",
+                form.get("out") == "on",
             )
         except MailboxError as exc:
             field = str(exc.details.get("field") or "")

@@ -337,7 +337,7 @@ try {
         await step(`each handoff and its pages (${name})`, async () => {
           await page.goto(`${base}/handoffs`);
           const found = await page.locator(".work h3 a").evaluateAll((all) => all.map((a) => a.pathname));
-          assert.equal(found.length, 4, "a draft, an offer, a free run and one that is done");
+          assert.equal(found.length, 5, "two drafts, one of them code, an offer, a free run and one that is done");
           for (const at of found) await look(page, base + at);
           const run = await page.goto(`${base}/handoffs`).then(() => handoff(page, "Finish the launch checklist"));
           await look(page, `${base}${run}/files`);
