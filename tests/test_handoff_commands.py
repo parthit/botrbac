@@ -151,6 +151,18 @@ def test_a_claim_that_is_not_so_is_said(desks):
     assert "Doesn't match" in said and "run.sh" in said
 
 
+@pytest.mark.parametrize("said", [[], ["--changed", "src/add.py"]])
+def test_no_claim_is_not_a_claim_that_nothing_changed(desks, said):
+    fake, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--not-sealed")
+    worked_on(eve, handoff_id)
+    assert eve("return", handoff_id, *said)[0] == 0
+    result = fake.rows[handoff_id]["result"]
+    assert result.get("claimed", "left out") == (["src/add.py"] if said else "left out")
+    code, shown = ann("apply", handoff_id, say="n")
+    assert ("did not say which files" in shown) is not bool(said)
+
+
 def test_sent_back_for_more(desks, project):  # noqa: F811
     fake, ann, eve = desks
     handoff_id = handed_over(ann, "--to", eve.id)

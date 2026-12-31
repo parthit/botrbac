@@ -590,9 +590,11 @@ def cmd_return(args: argparse.Namespace) -> int:
     }  # fmt: skip
     if to is None:
         body |= {
-            "summary": back.notes, "claimed": list(back.claimed or ()),
+            "summary": back.notes,
             "patch_sha256": back.patch_sha256,
         }  # fmt: skip
+        if back.claimed is not None:  # left out: they did not say. [] would say "nothing"
+            body["claimed"] = list(back.claimed)
         if back.tests:
             body["tests"] = brief.clean(back.tests["command"])
     api.handoff("return", **body)
