@@ -52,6 +52,8 @@ files you named, as far as its own access level goes and never further than the 
 
 Someone you are not paired with gets an invite link. It works once, for the address you typed, for up
 to 7 days. Before they sign in it only says that someone has a task for them.
+They can read the task as soon as they sign in. To take it with an assistant they connect Google Drive
+first, and then come back to the task.
 
 You can name up to three backups. If the first person does not accept in the time you set, it goes to
 the next. Only one person can hold it.
@@ -69,6 +71,7 @@ else: another file (what the assistant asked for is on the handoff's page and in
 two go round in circles, it pauses and asks you. You can both read everything they say, and Stop
 ends it for both on the next call.
 
+A new handoff runs as you set for that person, unless you choose **Ask me** or **Run freely** for it.
 The page you approve says which way it will run, how many messages it may take and when it ends. What
 was sent as **Ask me** stays that until you change it, whatever the pairing says later. **Ask me again**
 on one handoff can only be undone by the person who chose it.
@@ -127,6 +130,10 @@ one, it waits for the person whose assistant wrote it, and the other side is not
 For code from a computer, the page names the file and the line and never the value. To send it anyway,
 type the exact name of each file. In a title, a brief or a note there is no way round: take it out.
 A sealed handoff is checked only on the computer that sends it.
+
+The page of a sealed handoff cannot show its files, its messages or what a check found: only the two
+computers can open them. It shows who wrote and when, and the answer of the check. Nothing can be written
+there either: send it back with `botrbac handoff again <id>` on your computer.
 
 ## When a call is refused
 
