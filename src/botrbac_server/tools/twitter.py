@@ -4,7 +4,7 @@ assistants (twitter.ACTIONS); the service refuses one that is off."""
 
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..policy import require
@@ -15,7 +15,7 @@ POST = Field(description="A post's id or its x.com link.")
 
 
 def register(
-    mcp: FastMCP,
+    mcp: MCPServer,
     twitter: TwitterService | None,
     twitter_post: bool,
     twitter_engage: bool = False,

@@ -5,7 +5,7 @@ import contextlib
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..agent_roles import AgentRole, AgentRoles, current_agent_role, narrowed
@@ -376,7 +376,7 @@ def audit_passed(file_id: str, reader: str) -> None:
 
 
 def register(
-    mcp: FastMCP, guarded: Guarded, box: Mailbox, uploads: UploadSessions | None = None
+    mcp: MCPServer, guarded: Guarded, box: Mailbox, uploads: UploadSessions | None = None
 ) -> None:
     box.on_attachment_event = audit_attachment
     box.on_passed = audit_passed

@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from ..paging import add_next, start_offset
 from ..service import MAX_LIST_OFFSET, MAX_SEARCH_OFFSET, DriveService
@@ -36,7 +36,7 @@ from .common import (
 )
 
 
-def register(mcp: FastMCP, guarded: Guarded, service: DriveService) -> None:
+def register(mcp: MCPServer, guarded: Guarded, service: DriveService) -> None:
     @mcp.tool(title="Drive: search files", annotations=READ_ONLY)
     @guarded("search_files")
     async def search_files(

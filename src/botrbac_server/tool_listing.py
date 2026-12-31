@@ -4,7 +4,7 @@ An assistant reads the whole tool list into its context every time it connects, 
 that can only answer "Notion is not connected" costs every session and helps none. This
 module says which features have nothing behind them for this person right now: a service
 that is not connected, a mailbox with no second assistant, sharing with nobody paired.
-`ScopedFastMCP.list_tools` leaves their tools out, the instructions leave out their text,
+`ScopedMCP.list_tools` leaves their tools out, the instructions leave out their text,
 and `list_allowed` names them with what the human does to turn each one on.
 
 Plans, the board, checkouts and wake-ups (TEAMWORK) are left out too until this person's

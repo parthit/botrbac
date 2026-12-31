@@ -13,8 +13,12 @@ from typing import Any
 
 import pytest
 from cryptography.fernet import Fernet
-from mcp.server.fastmcp.tools import base as _tool_base
-from mcp.server.fastmcp.utilities.func_metadata import ArgModelBase, FuncMetadata
+from mcp.server.mcpserver.tools import base as _tool_base
+from mcp.server.mcpserver.utilities.func_metadata import (
+    ArgModelBase,
+    FuncMetadata,
+    UntitledJsonSchema,
+)
 
 from botrbac_server import auth as _auth
 from botrbac_server import ratelimit as _ratelimit
@@ -68,14 +72,14 @@ def _remember_tool_schemas() -> None:
     _tool_base.func_metadata = func_metadata
 
     write_schema = ArgModelBase.model_json_schema.__func__
-    written: dict[tuple[Any, ...], dict[str, Any]] = {}
+    written: dict[type[ArgModelBase], dict[str, Any]] = {}
 
     def model_json_schema(cls: type[ArgModelBase], by_alias: bool = True, **options: Any) -> Any:
-        if options:
+        if not by_alias or options != {"schema_generator": UntitledJsonSchema}:
             return write_schema(cls, by_alias=by_alias, **options)
-        if (cls, by_alias) not in written:
-            written[cls, by_alias] = write_schema(cls, by_alias=by_alias)
-        return copy.deepcopy(written[cls, by_alias])
+        if cls not in written:
+            written[cls] = write_schema(cls, by_alias=True, **options)
+        return copy.deepcopy(written[cls])
 
     ArgModelBase.model_json_schema = classmethod(model_json_schema)
 

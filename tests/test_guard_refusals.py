@@ -167,9 +167,9 @@ async def refused(call: Any) -> CodedToolError:
 
 
 def payload_of(result: Any) -> dict[str, Any]:
-    assert isinstance(result, CallToolResult) and result.isError is True
-    assert result.structuredContent is not None
-    return result.structuredContent
+    assert isinstance(result, CallToolResult) and result.is_error is True
+    assert result.structured_content is not None
+    return result.structured_content
 
 
 @pytest.mark.anyio

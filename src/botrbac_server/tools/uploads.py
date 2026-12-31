@@ -6,7 +6,7 @@ import mimetypes
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..auth import current_principal
@@ -66,7 +66,7 @@ def _shared_write_allowed() -> None:
 
 
 def register(
-    mcp: FastMCP,
+    mcp: MCPServer,
     guarded: Guarded,
     service: DriveService,
     sessions: UploadSessions,

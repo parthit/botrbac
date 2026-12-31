@@ -17,7 +17,7 @@ import json
 from typing import Any
 from urllib.parse import urlsplit
 
-from mcp.shared.version import SUPPORTED_PROTOCOL_VERSIONS
+from mcp.types.version import HANDSHAKE_PROTOCOL_VERSIONS, MODERN_PROTOCOL_VERSIONS
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
@@ -71,7 +71,10 @@ def server_card(base_url: str) -> dict[str, Any]:
             {
                 "type": "streamable-http",
                 "url": f"{base}/mcp",
-                "supportedProtocolVersions": list(SUPPORTED_PROTOCOL_VERSIONS),
+                "supportedProtocolVersions": [
+                    *HANDSHAKE_PROTOCOL_VERSIONS,
+                    *MODERN_PROTOCOL_VERSIONS,
+                ],
             }
         ],
     }

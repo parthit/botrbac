@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-from mcp.shared.version import SUPPORTED_PROTOCOL_VERSIONS
+from mcp.types.version import KNOWN_PROTOCOL_VERSIONS
 
 import botrbac_cli
 from botrbac_server.server import build_app
@@ -32,7 +32,7 @@ def test_the_card_says_who_this_is_and_where_to_connect(p2_app) -> None:
         {
             "type": "streamable-http",
             "url": f"{BASE_URL}/mcp",
-            "supportedProtocolVersions": list(SUPPORTED_PROTOCOL_VERSIONS),
+            "supportedProtocolVersions": list(KNOWN_PROTOCOL_VERSIONS),
         }
     ]
     # Only the fields the schema names: no tools, and nothing about any account.

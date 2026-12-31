@@ -90,10 +90,11 @@ sequenceDiagram
 5. **`AgentRoleMiddleware`** (agent_roles.py): on `/mcp/role/<slug>` it loads that file list from the
    caller's own account and narrows the call to it, and it refuses a connection used at an address it
    was not approved for. On plain `/mcp` it passes the call on.
-6. **`StatelessMCPEndpoint`** runs FastMCP for this one request.
+6. **`StatelessMCPEndpoint`** runs the MCP server for this one request. It answers clients on the 2026-07-28
+   protocol and on every older one the same way.
 7. **`policy.require("read_file")`** checks the role and the assistant's [hours](hours.md), writes the audit row whatever happens, and maps
    errors. Registration refuses any tool that is not wrapped this way for its own name
-   (`ScopedFastMCP.add_tool`), so there is no tool this step does not cover.
+   (`ScopedMCP.add_tool`), so there is no tool this step does not cover.
 8. **`DriveService`** asks **`ScopeGuard`** whether the file is in scope. The guard fetches the file's
    metadata fresh, walks its parents breadth-first (capped in depth and lookups, cycle-safe) and
    allows it only if it or an ancestor is on the allowlist. Out of scope becomes an
