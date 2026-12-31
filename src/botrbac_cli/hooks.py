@@ -4,7 +4,8 @@ Writes a PreToolUse hook into Claude Code's settings (the project's
 .claude/settings.json, or ~/.claude/settings.json with --user), keeping everything else
 in the file and a backup of it. Running it twice changes nothing. UserPromptSubmit,
 PostToolUse and PostToolUseFailure hooks run the same command, which records the
-prompt and each call's outcome there and never blocks.
+prompt and each call's outcome there and never blocks. StopFailure, for a usage limit, runs
+it too: it offers `botrbac handoff create` (handoffs/offer.py).
 """
 
 import json
@@ -25,6 +26,7 @@ EVENTS: dict[str, str | None] = {
     "UserPromptSubmit": None,
     "PostToolUse": "*",
     "PostToolUseFailure": "*",
+    "StopFailure": "rate_limit|billing_error",
 }
 
 

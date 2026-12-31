@@ -11,9 +11,7 @@ from .seal import Computer, Own, SealError
 from .words import show, words
 
 
-def add_parser(sub: Any) -> None:
-    p = sub.add_parser("handoff", help="the keys sealed handoffs to other computers use")
-    parts = p.add_subparsers(dest="handoff_cmd", required=True)
+def add_parser(parts: Any) -> None:
     k = parts.add_parser(
         "keys",
         help="list the computers you can seal to, show the words to compare, accept a key",

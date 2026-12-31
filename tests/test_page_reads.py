@@ -354,6 +354,8 @@ PAGE_TRIPS = {
     "/tasks": 10,
     "/tasks?tab=alarms": 11,
     "/tasks?tab=events": 10,
+    "/handoffs": 8,
+    "/handoffs/new": 13,
 }
 
 

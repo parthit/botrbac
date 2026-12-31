@@ -67,6 +67,7 @@ from .pages.drops import drop_pages
 from .pages.files import file_pages
 from .pages.gmail import gmail_pages
 from .pages.google_calendar import calendar_pages
+from .pages.handoffs import handoff_pages
 from .pages.hours import hours_pages
 from .pages.inbox import inbox_pages
 from .pages.keys import keys_pages
@@ -589,6 +590,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     times = hours_pages(kit)
     amounts = limits_pages(kit)
     work = task_pages(kit)
+    hand = handoff_pages(kit) if ctx.handoffs is not None else None
     prefs = settings_pages(
         kit,
         drive_row_connected=conn.drive_row_connected,
@@ -762,6 +764,42 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         ),
         *(
             [
+                # Before sign-in it says only that somebody has a task for you.
+                Route("/handoff/i", safely(hand.invite_page), methods=["GET"]),
+                Route("/handoff/i", csrf_protected(hand.invite_open), methods=["POST"]),
+                Route("/handoff/i/{token}", safely(hand.invite_link), methods=["GET"]),
+                Route("/handoffs", owner_only(hand.index), methods=["GET"]),
+                Route("/handoffs/new", owner_only(hand.new_page), methods=["GET"]),
+                Route("/handoffs/new", csrf_protected(hand.new_save), methods=["POST"]),
+                Route("/handoffs/with/{link_id}", owner_only(hand.pairing_page), methods=["GET"]),
+                Route(
+                    "/handoffs/with/{link_id}",
+                    csrf_protected(hand.pairing_save),
+                    methods=["POST"],
+                ),
+                Route("/handoffs/{handoff_id}", owner_only(hand.show), methods=["GET"]),
+                Route("/handoffs/{handoff_id}/send", csrf_protected(hand.send), methods=["POST"]),
+                Route("/handoffs/{handoff_id}/act", csrf_protected(hand.act), methods=["POST"]),
+                Route(
+                    "/handoffs/{handoff_id}/change", owner_only(hand.change_page), methods=["GET"]
+                ),
+                Route(
+                    "/handoffs/{handoff_id}/change",
+                    csrf_protected(hand.change_save),
+                    methods=["POST"],
+                ),
+                Route("/handoffs/{handoff_id}/files", owner_only(hand.files_page), methods=["GET"]),
+                Route(
+                    "/handoffs/{handoff_id}/files",
+                    csrf_protected(hand.files_save),
+                    methods=["POST"],
+                ),
+            ]
+            if hand is not None
+            else []
+        ),
+        *(
+            [
                 Route(
                     "/tasks",
                     owner_only(work.tasks_page, alongside=warming(my_grants)),
@@ -902,6 +940,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     app.state.owner_email = settings.owner_email
     app.state.terminal_tab = ctx.terminal is not None
     app.state.mailbox_part = ctx.mailbox is not None
+    app.state.handoffs_part = ctx.handoffs is not None
     app.state.tasks_part = ctx.tasks is not None
     app.state.vault_part = ctx.item_vault is not None
     app.state.notion_create = ctx.notion_create

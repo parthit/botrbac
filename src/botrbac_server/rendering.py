@@ -220,6 +220,7 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     tab = request.query_params.get("tab")
     ctx.setdefault("mailbox_part", getattr(request.app.state, "mailbox_part", False))
     ctx.setdefault("vault_part", getattr(request.app.state, "vault_part", False))
+    ctx.setdefault("handoffs_part", getattr(request.app.state, "handoffs_part", False))
     ctx.setdefault("tasks_part", getattr(request.app.state, "tasks_part", False))
     ctx.setdefault("in_mailbox", request.url.path == "/activity" and tab == "mailbox")
     ctx.setdefault("in_vault", request.url.path == "/files" and tab == "vault")
@@ -488,6 +489,8 @@ _EXTRA_NAMES = {
     "tasks_create": "adding tasks",
     "tasks_claim": "working on tasks without asking",
     "alarms": "alarms and watches",
+    "handoffs": "handoffs",
+    "handoffs_send": "handing work over",
 }
 # Ticked, but of no use to an assistant that may only read.
 _EXTRAS_THAT_WRITE = frozenset(

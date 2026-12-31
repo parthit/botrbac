@@ -37,6 +37,7 @@ from .store import (
     TokenVault,
     read_many,
 )
+from .store.keys import HANDOFFS_USED_KEY
 
 
 @dataclass
@@ -490,23 +491,44 @@ class DashboardContext:
             self.vault.clear_owner()
         return True
 
-    def first_look(self) -> tuple[bool, bool]:
+    def first_look(self) -> tuple[bool, bool, bool]:
         """Whether this person's waiting requests are listed (AccessRequests.pending_count),
-        and whether they ever set a limit: one round trip, asked by every page."""
-        ready, limited = read_many(self.requests.store, [(PENDING_READY, None), (ANY_KEY, None)])
-        return ready is not None, limited is not None
+        whether they ever set a limit, and whether they ever had a handoff: one round trip,
+        asked by every page."""
+        keys = (PENDING_READY, ANY_KEY, HANDOFFS_USED_KEY)
+        ready, limited, handed = read_many(self.requests.store, [(key, None) for key in keys])
+        return ready is not None, limited is not None, handed is not None
 
     def limits_of(self, email: str) -> dict[str, Limit | None]:
         """The limits this person set, by who they are on. No store call without any."""
-        if self.limits is None or not self.first_look()[1]:
-            return {}
-        return self.limits.read_all(email)
+        return self._limits(email, self.first_look()[1]) if self.limits is not None else {}
+
+    def _limits(self, email: str, limited: bool) -> dict[str, Limit | None]:
+        return self.limits.read_all(email) if self.limits is not None and limited else {}
+
+    def handoffs_of(self, email: str) -> list[dict[str, Any]]:
+        """This person's handoffs. No store call of their own without any."""
+        return self._handoffs(email, self.first_look()[2]) if self.handoffs is not None else []
+
+    def _handoffs(self, email: str, handed: bool) -> list[dict[str, Any]]:
+        return self.handoffs.list_for(email) if self.handoffs is not None and handed else []
 
     def waiting_here(self, email: str | None) -> int:
-        """Requests and limits that wait for this person."""
-        waiting = self.requests.pending_count(self.first_look()[0])
-        limits = self.limits_of(email) if email else {}
-        return waiting + sum(1 for x in limits.values() if x is not None and x.waiting)
+        """Requests, limits and handoffs that wait for this person."""
+        from .pages.handoffs import waits  # the pages import this module
+
+        ready, limited, handed = self.first_look()
+        waiting = self.requests.pending_count(ready)
+        if not email:
+            return waiting
+        limits = self._limits(email, limited)
+        # A limit on a handoff waits as that handoff does.
+        waiting += sum(
+            1
+            for name, limit in limits.items()
+            if limit is not None and limit.waiting and not name.startswith("handoff:")
+        )
+        return waiting + sum(1 for view in self._handoffs(email, handed) if waits(view))
 
     def reconsent_needed(self) -> bool:
         """True when an old sign-in is stored that this server no longer uses.

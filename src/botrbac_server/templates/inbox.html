@@ -93,6 +93,16 @@
       </form>
       {% endfor %}
       <a class="btn" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
+      {% elif chosen.handoff %}
+      {% for action, label, look in [("more", chosen.handoff.more, "primary"), ("stop", "Stop here", "")] %}
+      <form class="inline" method="post" action="/handoffs/{{ chosen.handoff.id }}/act">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="action" value="{{ action }}">
+        <input type="hidden" name="next" value="/inbox">
+        <button{% if look %} class="{{ look }}"{% endif %} type="submit">{{ label }}</button>
+      </form>
+      {% endfor %}
+      <a class="btn" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
       {% else %}
       <a class="btn{% if chosen.waiting %} primary{% endif %}" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
       {% endif %}

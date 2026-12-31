@@ -295,6 +295,21 @@ Start with `botrbac doctor`. Each `✗` line is followed by a `fix:` line with t
 | Hooks stopped working after reinstalling or moving botrbac | The hook holds botrbac's full path. Run `botrbac hooks install <agent> --user` again, then `botrbac doctor` |
 | Changed the role on the website, nothing changed here | An online terminal checks in about once a minute. `botrbac sync` fetches it now; `botrbac status` shows the role in force |
 
+## Out of tokens: hand the work over
+
+When your coding agent stops at its usage limit, someone else can go on with the work and send it back:
+
+```bash
+botrbac handoff create --to ben@example.com --note "sub() is half done"   # you
+botrbac handoff accept ho_abc123 -- claude                                # Ben, in his copy
+botrbac handoff return ho_abc123 --note "Done, tests pass"                # Ben, or his agent
+botrbac handoff apply ho_abc123                                           # you
+```
+
+Each step shows everything first and asks. Your files stay as they are until you say yes to `apply`. What is
+sent, what is refused and what an agent may do by itself: [Handing work
+over](terminal-reference.md#handing-work-over).
+
 ## Uninstall
 
 Each step undoes one thing set-up did. Do them in this order so the agent is never left pointing at a
@@ -332,6 +347,11 @@ missing program.
 | `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor`. Any other agent exits 2 and says how to set its hook up by hand |
 | `botrbac hooks remove A [--user]` | Take botrbac's hook out of that agent's file (others kept, backed up) |
 | `botrbac check --agent A [--tool T] [--format json] [--block-unguarded]` | The hook adapter (reads the tool call on stdin) |
+| `botrbac handoff create --to WHO [--note T] [--file F] [--test C --exit N] [--until 2h] [--read-only]` | Show the unfinished work here, ask, and hand it to a person, an assistant or a computer ([Handing work over](terminal-reference.md#handing-work-over)) |
+| `botrbac handoff accept ID [--into FOLDER] [-- claude]` | Put the work in a new folder on a new branch; with `-- claude`, start the agent there |
+| `botrbac handoff return [ID] [--note T] [--changed F] [--test C --exit N]` | Send it back |
+| `botrbac handoff apply ID [--run-tests]` | Show and check what came back, ask, and put it in your folder |
+| `botrbac handoff list` / `show ID` / `stop ID` / `decline ID` / `again ID --note T` | Your handoffs, one of them, ending it, saying no, and sending it back for more work |
 | `botrbac handoff keys` (`show ID`, `accept ID`) | The computers this one can seal a handoff to, the twelve words to compare with the other screen, and accepting a key after you compared them. `accept` needs a person at the keyboard ([Sealed handoffs](security-details.md#sealed-handoffs)) |
 | `botrbac sync [--retry-rejected]` | Send waiting rows and fetch the role now (`--retry-rejected` also resends rows the site refused). Exit code 1 when it could not: `Offline` means the site was not reached, `Not sent` that it answered but did not take the rows; it also says when nobody is logged in, the terminal was disconnected or the role could not be fetched |
 | `botrbac log [-n N] [--json]` | Show the last N rows (20) |
@@ -347,7 +367,7 @@ missing program.
 with (`ts`, `decision`, `tool`, `reason`, …) and `status` (`waiting`, `sent` or `rejected`).
 
 Files live in `$BOTRBAC_HOME`, by default `~/.config/botrbac`: `credentials.json` (mode 0600),
-`terminal_key.json` (the terminal's signing and sealing keys, mode 0600), `handoff_keys.json` (other computers' keys it has met), `policy.json`, `config.json`, `audit.db`,
+`terminal_key.json` (the terminal's signing and sealing keys, mode 0600), `handoff_keys.json` (other computers' keys it has met), `handoffs/` (the work you handed over or accepted), `policy.json`, `config.json`, `audit.db`,
 `handoff.db` (the hook's ids for gateway calls, mode 0600, kept two minutes), `sessions/`, `state.json`,
 `git-cache.json` and `repeats.json` (a digest of each agent session's last call and how often it failed
 in a row, mode 0600).

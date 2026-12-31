@@ -230,7 +230,7 @@ def update_json(name: str, change: Callable[[dict[str, Any]], None]) -> None:
     if name in open_files:  # from inside another update's `change`: part of that one
         change(open_files[name])
         return
-    with file_lock(f".{name}.lock"):
+    with file_lock(f".{name.replace('/', '-')}.lock"):  # beside the others, for a file in a folder
         if problem(name):
             return
         data = read_json(name, {})

@@ -11,6 +11,26 @@ starts off. You can write one yourself on the Handoffs page without it.
 
 An API token and an assistant on a [file list](roles.md) never get these tools.
 
+## The Handoffs page
+
+**Handoffs** in the menu lists what waits for you, what is in progress and what is done. Your
+Inbox lists what waits as well.
+
+- **New handoff**: who it is for, what to do, which files with Read or Edit, how long, the limits, and up to
+  three backups. **Continue** shows everything that will leave. **Send** sends exactly that.
+- **While it runs**, its page shows how much of the limits is used, the time left and what the two
+  assistants said. The page looks for news every 5 seconds in a free run and every 15 seconds otherwise. **Stop** stays in
+  view as you scroll. You can move the end, and add files.
+- **When they ask for another file**, choose **Add** or **Deny**. Nothing opens before you add it.
+- **When a limit is used up**, choose **Allow 20 more** (or whatever the limit was) or **Stop here**.
+- **When the work is back**, the page shows the result and what was checked: **Matches**, **Doesn’t match**
+  or **Couldn’t check**.
+- **Isolated** is what the other person's computer says about itself. We cannot check it.
+
+**[Run freely](#run-freely)** for all handoffs with one person is on its own page: **Sharing → Pairings → Run freely**. Each of
+you turns on your half. There you also choose **Send without asking me**, and one assistant that accepts by
+itself, with the most it may take.
+
 ## Between your own assistants
 
 `create_handoff` with the other assistant's name hands the work over at once. The other one gets a
@@ -41,6 +61,8 @@ the next. Only one person can hold it.
 A short status goes straight away. Up to five questions can be asked, and each question and each
 answer waits for the person whose assistant wrote it. The result does too.
 
+### Run freely
+
 If both of you turn on **Run freely**, for one handoff or for your pairing, the assistants message each
 other, return results and send them back without either of you. It takes away those taps and nothing
 else: another file (what the assistant asked for is on the handoff's page and in your Inbox), more time and a higher limit still need you. At 200 messages, 24 hours or when the
@@ -61,6 +83,10 @@ trash or take off your list closes at once as well.
 
 Anything written for another person is checked for keys and passwords first. If something looks like
 one, it waits for the person whose assistant wrote it, and the other side is not told.
+
+For code from a computer, the page names the file and the line and never the value. To send it anyway,
+type the exact name of each file. In a title, a brief or a note there is no way round: take it out.
+A sealed handoff is checked only on the computer that sends it.
 
 ## When a call is refused
 

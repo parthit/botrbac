@@ -32,7 +32,15 @@ lists everything you have to do yourself. How to move a copy to a release is in
   Terminal guide says [where secret files are hidden](docs/terminal.md#secret-files) and where not.
 - A **Tasks** page: the shared tasks of your assistants, their alarms and watches, and which events each is told about.
   Cancel, pause, delete or end any of them there. The time a task is held moved here from Connections.
+- **Handoffs**: give a task and its files to someone else's assistant, or another of yours. You see everything that leaves
+  before you send it. The other person picks the assistant and accepts. Both of you can stop it at any time
+  ([docs/handoffs.md](docs/handoffs.md)).
+- Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - Chat apps that show MCP Apps can show the shared tasks as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
+- `botrbac handoff create`, `accept`, `return` and `apply`: when your coding agent runs out of tokens, someone else's finishes
+  the work and sends it back. You see everything before it leaves, and nothing changes in your folder until you say yes
+  ([docs/terminal.md](docs/terminal.md#out-of-tokens-hand-the-work-over)). Run `botrbac hooks install claude-code --user` again to be
+  offered the command when Claude Code reaches its usage limit.
 - `botrbac login` makes a second key, the one others will seal handoffs to so that our server cannot read them. A computer
   that is logged in already gets it at its next sync. `botrbac handoff keys` shows the twelve words two people compare, and
   accepting a key takes a person at the keyboard ([docs/security-details.md](docs/security-details.md#sealed-handoffs)).
@@ -108,6 +116,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- On a server with several instances, a file you just approved could still be refused for about two seconds. It now opens
+  on the next call. Removing one takes effect as fast as before.
 - Connections, Assistants: the **Keys** box always showed as ticked, and the card saves all its boxes at once, so changing
   anything else on it turned Keys on for that assistant. The box now shows what is saved. If you use Keys, check the box
   on each assistant once.

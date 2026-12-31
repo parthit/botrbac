@@ -60,6 +60,8 @@ How the allowlist is applied to folders, parents and shortcuts, and what no tool
 - **Revoking** removes the allowlist entry first (every server instance re-reads the allowlist at least every
   `ALLOWLIST_CACHE_TTL` seconds, default 2). If the entry still has a permission id from an older bot share,
   that permission is deleted in Drive.
+- **Approving** holds on the next call on every instance: a call that a cached list would refuse is checked once more
+  against the list as stored.
 - **Sharing is inherited.** Anything placed inside a shared folder, by you or anyone else with access, becomes
   visible to the assistant. Moving a file *out* removes access: immediately for the file itself, and within
   `SCOPE_CACHE_TTL` seconds (default 60) for files under a moved subfolder.
@@ -1137,8 +1139,7 @@ default branch.
 ### Sealed handoffs
 
 What one computer hands to another can be sealed so that only the other computer opens it: our server passes
-it on and cannot read or change it (`src/botrbac_cli/handoffs/`). Today this is the key, the words and the
-sealing itself; the command that sends a handoff is not there yet.
+it on and cannot read or change it (`src/botrbac_cli/handoffs/`, [the commands](terminal-reference.md#handing-work-over)).
 
 - **Keys.** `botrbac login` makes an X25519 key beside the signing key, in the same file (`terminal_key.json`,
   0600). The private half never leaves the computer. A computer that logged in before gets one at its next sync.
@@ -1166,6 +1167,21 @@ sealing itself; the command that sends a handoff is not there yet.
 - **What it does not do.** Until the words are compared, you trust our server for the first key, and the command
   says so. Sizes, times and who hands what to whom are visible to the server. Someone who later takes a
   computer's key file can open the boxes sealed to it that they kept.
+
+### Handoffs of code
+
+Work that comes from another computer is read as if an enemy had written it (`handoffs/bundle.py`, `paths.py`, `worktree.py`).
+
+- **The patch** is read line by line before git sees it: ordinary files only, each once, no renames, and packed parts that say
+  truthfully how big they are. Git then applies it in an empty git folder of our own that has no hooks, filters, aliases or config
+  and only borrows the project's objects. The files git changed there must be the ones that were read, and the result must have the id
+  the sender gave. Only then are files written, never through a link.
+- **`apply`** compares your folder with what was sent, which is kept in botrbac's own folder. It keeps a copy of each file it
+  writes and puts them back if anything fails. It runs nothing from the patch.
+- **Text from the other side** is shown with control and invisible characters written out. To an agent the brief is given
+  between two marked lines, as a description and not as orders. An agent can still be talked into things; its role is what holds.
+- **What it does not do.** It does not judge whether the code is good. Read the diff: code you apply and then run can do
+  anything you can. Outside the sandbox, the same goes for the agent's tests on the other computer.
 
 ### Secrets in what is handed over
 

@@ -5,15 +5,21 @@ from typing import Protocol
 
 # Every assistant of the person that may receive the event, and not one of them.
 EVERYONE = "*"
+# The event of a message in the mailbox.
+MAIL = "mail.received"
 
 
 class Emit(Protocol):
     """Reports that something happened. Call it after the change itself is stored."""
 
-    def __call__(self, email: str, name: str, id: str, *, to: str, once: str) -> None:
+    def __call__(
+        self, email: str, name: str, id: str, *, to: str, once: str, mail: str = ""
+    ) -> None:
         """`email` is whose log it goes in, `name` the event, `id` what the assistant hands to
         an ordinary tool. `to` is the grant id of one assistant, or EVERYONE. `once` names the
-        happening: the same person, name and `once` again adds nothing. It never raises: the
+        happening: the same person, name and `once` again adds nothing. `mail` is the message
+        that says the same, if there is one, so that only one of the two wakes its reader. It
+        never raises: the
         change it reports has already been made. It reads and writes the store, so call it
         from a thread, never on the event loop."""
 

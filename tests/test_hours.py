@@ -13,6 +13,7 @@ from botrbac_server.config import Role
 from botrbac_server.hours import ALL, Hours, HoursError, Window, item, new_window
 from botrbac_server.mcp_oauth import GRANTS_KEY, _hours_key
 from botrbac_server.oauth_records import OAuthGrant
+from botrbac_server.pages.hours import PART_WORDS
 from botrbac_server.policy import (
     ADMIN_TOOLS,
     ATTACHMENT_READ,
@@ -173,6 +174,10 @@ def test_an_unreadable_record_closes_everything() -> None:
 
 
 # ---- the check every tool goes through -----------------------------------------------
+
+
+def test_every_part_has_a_name_on_the_page() -> None:
+    assert set(HOUR_PARTS) | {ALL} <= set(PART_WORDS)
 
 
 def test_every_tool_is_in_a_part_that_can_have_hours() -> None:

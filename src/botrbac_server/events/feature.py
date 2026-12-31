@@ -66,8 +66,11 @@ class Events:
         """Let the mailbox's wake-ups and mail events wake an assistant once between them."""
         held = HeldWakes(self.log, mailbox.wake_mark, mailbox.wake_late, self.runner.watch)
         mailbox.told = held.told
+        mailbox.choose = held.choose
         self.runner.register(held)
         if self.webhooks is not None:
+            held.heard_by = self.webhooks.heard_by
+            held.may_hear = self.webhooks.may_hear
             self.webhooks.claim_mark = mailbox.claim_wake
             self.webhooks.end_mark = mailbox.end_wake
 

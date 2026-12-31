@@ -2382,3 +2382,42 @@ html:has(form:focus-within > .term-save) { scroll-padding-bottom: 96px; }
   .work-row { flex-direction: column; align-items: stretch; }
   .work-do { justify-content: flex-start; }
 }
+.work-main h3 a { color: inherit; text-decoration: none; }
+.work-main h3 a:hover { text-decoration: underline; }
+.hand-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
+.hand-title { overflow-wrap: anywhere; }
+.hand-form fieldset, .hand-limits { border: 0; margin: 0 0 24px; padding: 0; min-width: 0; }
+.hand-form legend, .hand-limits legend { padding: 0; margin: 0 0 8px; font-size: 17px; font-weight: 600; }
+.hand-limits { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.hand-limits legend { width: 100%; }
+.hand-limits label { flex: 1 1 7rem; max-width: 12rem; }
+.stack .hand-limits input { width: 100%; }
+.hand-form textarea, .hand-form .copy-row { max-width: 36rem; }
+.hand-files { list-style: none; margin: 0; padding: 0; }
+.hand-files li { display: flex; align-items: center; gap: 4px 10px; padding: 4px 0; min-width: 0; }
+.hand-files li > :first-child { overflow-wrap: anywhere; min-width: 0; }
+.hand-files .pill { flex: none; }
+.hand-choose .hand-files { max-width: 36rem; max-height: 420px; overflow-y: auto; border-top: 1px solid var(--line); }
+.hand-choose .hand-files li { justify-content: space-between; gap: 12px; padding: 8px 4px 8px 0; border-bottom: 1px solid var(--line); }
+.hand-choose .hand-files label { flex: 1; margin: 0; font-weight: 500; }
+.hand-choose .hand-files label .muted { display: block; font-weight: 400; }
+.stack .hand-choose .hand-files select { flex: none; width: 8.5rem; }
+.hand-path { font-family: var(--mono); font-size: 13px; }
+.hand-facts { margin: 16px 0 20px; }
+.hand-facts dt { font-weight: 600; font-size: 14px; }
+.hand-facts dd { margin: 0; }
+/* Under the site's own header, so Stop is in reach wherever the page is scrolled to. */
+.hand-bar { position: sticky; top: 64px; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 20px; padding: 10px 0; background: var(--paper); border-bottom: 1px solid var(--line); }
+.hand-bar > p { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 0; min-width: 0; font-size: 14px; }
+html:has(.hand-bar) { scroll-padding-top: 150px; }
+.hand-talk { list-style: none; margin: 0 0 24px; padding: 4px; max-height: min(60vh, 560px); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 12px; }
+.hand-talk li { margin: 8px 24px 8px 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.hand-talk li.yours { margin: 8px 8px 8px 24px; background: var(--accent-wash); }
+.hand-talk p { margin: 0; }
+.hand-line { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin: 0 0 16px; }
+.hand-line label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-weight: 600; }
+.hand-halves { list-style: none; margin: 0 0 12px; padding: 0; }
+.hand-halves li { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.hand-form .check { max-width: 36rem; }
+.hand-choose .copy-row input { font: inherit; }
+.hand-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
