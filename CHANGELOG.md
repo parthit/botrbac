@@ -84,6 +84,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 - Plans: a step an assistant is working on goes back to ready when the assistant stops for 30 minutes, so the plan no
   longer waits for it ([docs/mailbox.md](docs/mailbox.md#plans-work-in-several-steps)).
+- Every page is now white and dark blue, like the new home page: the dashboard, sign-in, the guides, the app icon and the
+  picture shown when a link is shared. Buttons and cards have squarer corners, and a yellow dot marks what waits for you.
 - The home page has a new look, white and dark blue. It opens on the activity log and a waiting request, says which three
   checks a Drive request passes, lists what each access level can and never can do, and links the code, the self-hosting
   guide and the threat model.
