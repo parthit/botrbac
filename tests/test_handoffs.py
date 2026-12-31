@@ -4,6 +4,7 @@ The access cases run on all three stores."""
 
 import itertools
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -25,14 +26,14 @@ from botrbac_server.handoffs.records import (
 )
 from botrbac_server.handoffs.service import Agent
 from botrbac_server.humanize import describe
-from botrbac_server.policy import HANDOFF_ALL
+from botrbac_server.policy import HANDOFF_ALL, may_call
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import mcp_call, post
 from tests.fences import plain
 from tests.handoff_world import BESIDE, NOTES, SECRET, World, at_once, store  # noqa: F401
 from tests.test_events import ask
 from tests.test_external_sharing import _error, _pair
-from tests.test_mcp_oauth import tool_names
+from tests.test_mcp_oauth import bearer, tool_names
 from tests.test_multi_user import CAROL
 from tests.test_store_backends import pg_store  # noqa: F401 (fixture)
 
@@ -195,6 +196,34 @@ def test_only_the_chosen_assistant_and_never_above_its_level(w: World) -> None:
     r = post(w.eve.page, "/oauth/grants/role", grant_id=w.eve.grants["Eve Claude"], role="viewer")
     assert r.status_code == 303
     assert _edit(w, handoff_id)["isError"] is True and _alpha(w)
+    assert _read(w, handoff_id)["isError"] is False
+
+
+def test_an_assistant_narrowed_to_a_file_list_gets_nothing_of_it(w: World) -> None:
+    handoff_id = _open_and_read(w)
+    form = {"name": "Researcher", "level": "admin", "item": ["eve-root"]}
+    assert post(w.eve.page, "/roles/save", **form).status_code == 303
+    asked = {"handoff_id": handoff_id}
+    for tool, more in (
+        ("read_handoff_file", {"file_id": NOTES}),
+        ("edit_handoff_file", {"file_id": NOTES, "content": "x"}),
+        ("get_handoff", {}),
+        ("message_handoff", {"kind": "status", "text": "hi"}),
+        ("return_handoff", {"summary": "Done", "changed": []}),
+    ):
+        params = {"name": tool, "arguments": {**asked, **more}}
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+        out = w.eve.page.post(
+            "/mcp/role/researcher", json=body, headers=bearer(w.eve.tokens["Eve Claude"])
+        )
+        assert "alpha" not in out.text, tool
+        assert out.status_code in (401, 403) or out.json()["result"]["isError"] is True, tool
+    assert w.state(handoff_id) == "working" and _alpha(w)
+    # Nor through a connection that was narrowed when it signed in.
+    me = Principal("Eve Claude", Role.ADMIN, EVE, w.eve.grants["Eve Claude"])
+    for narrow in ({"agent_role": "researcher"}, {"agent_role": "other", "bound_role": "other"}):
+        assert may_call(me, "read_handoff_file")
+        assert not may_call(replace(me, **narrow), "read_handoff_file")
     assert _read(w, handoff_id)["isError"] is False
 
 

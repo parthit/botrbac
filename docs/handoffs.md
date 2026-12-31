@@ -17,14 +17,15 @@ Handing work to **another person**, **Run freely** and [a task list shared with 
 
 3. Open it under **Handoffs**, read what will leave, and choose **Send**.
 4. Maya picks one of her assistants and accepts.
-5. An app that takes [events](events.md) hears of it. With any other, Maya tells her assistant, in a new chat:
+5. An app that takes [events](events.md) hears of it. For any other, the page has a sentence for Maya to copy
+   and send to her assistant, in a new chat:
 
    ```text
-   Look at the handoff I accepted in Bot RBAC, do the task and return it.
+   Work on the handoff “Launch checklist” in Bot RBAC.
    ```
 
 6. Her assistant works, and she sends you the result.
-7. The page shows the answer of the [check](#proof). Choose **Accept result** or **Send back**.
+7. The page names the files that were changed and shows the answer of the [check](#proof). Choose **Accept result** or **Send back**.
 
 Without an assistant, start at **Handoffs → New handoff**.
 
@@ -246,8 +247,11 @@ opening the link.
 ## How long it is kept
 
 A handoff ends at most 30 days after it was written. All that is kept of it goes 60 days after it was written, the messages with
-the next daily clean-up. Code and new files that came with it go as soon as it is over. An invite link lasts 7 days. The lines in Activity stay
+the next daily clean-up. Code and new files that came with it go as soon as it is over, except code you still have to get. An invite link lasts 7 days. The lines in Activity stay
 as long as Activity's others.
+
+Code that you accept on the page can still be put in your folder for 7 days, with
+`botrbac handoff apply <id>` on the computer that sent it. After that, or once it is there, the server's copy is gone.
 
 A shared task list goes 30 days after it ended, when a new one starts or when you end the pairing. What each of you chose for it stays until you end the pairing.
 

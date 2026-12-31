@@ -122,6 +122,8 @@ DRAFT_LASTS = 14 * DAY
 # Code whose pieces have not all come by then never will: it goes, and they do.
 PIECES_WITHIN = 3600
 INVITE_LASTS = 7 * DAY
+# How long code that a person accepted on the page waits for their computer to get it.
+APPLY_WITHIN = 7 * DAY
 # A run whose time is up waits this long for its person to add some.
 TIME_WAITS = 3 * DAY
 MAX_QUESTIONS = 5
@@ -672,6 +674,8 @@ class Handoffs:
             for item in record["items"]
             if item["id"] in written
         ]
+        if side == "from" and (until := self.apply_until(record)):
+            out["apply_until"] = _iso(until)
         if side == "from" or own(record):
             out["found"] = record["found"]
         if side == "from":
@@ -1429,21 +1433,45 @@ class Handoffs:
         return record
 
     def close(self, email: str, handoff_id: str) -> dict[str, Any]:
-        """The result is accepted."""
-        self._of_sender(email, handoff_id)
-        return self._shown(self._close(handoff_id, SENDER), "from")
+        """The result is accepted. Code still has to get to their computer from here, so what
+        came back stays a while."""
+        kept = APPLY_WITHIN if self._of_sender(email, handoff_id)["kind"] == "code" else 0
+        return self._shown(self._close(handoff_id, SENDER, keep_for=kept), "from")
 
-    def _close(self, handoff_id: str, who: str, checked: dict[str, Any] | None = None) -> Record:
-        now = self._now()
+    def apply_until(self, record: Record) -> int | None:
+        """Until when the computer that sent it can still get an accepted result, or None."""
+        until = record.get("apply_until")
+        return until if until and self._now() < until else None
+
+    def _close(
+        self,
+        handoff_id: str,
+        who: str,
+        checked: dict[str, Any] | None = None,
+        *,
+        keep_for: int = 0,
+    ) -> Record:
+        now, late = self._now(), False
 
         def edit(found: Record) -> None:
+            nonlocal late
+            late = found["state"] == CLOSED and not keep_for and bool(self.apply_until(found))
+            if late:
+                # Its person accepted it on the page, and now it is in their folder.
+                found["apply_until"] = None
+                found["proof"]["return"] = checked or found["proof"]["return"]
+                return
             if who == SENDING_AGENT and not self._direct(found, "from"):
                 raise HandoffError("retry", "It was just changed. Look at it again.")
             move(found, CLOSED, who, now)
+            found["apply_until"] = int(now) + keep_for if keep_for else None
             if checked is not None:
                 found["proof"]["return"] = checked
 
         record = self.book.change(handoff_id, edit)
+        if late:
+            self._drop_parts(record)
+            return record
         self._row(record, "handoff_closed")
         self._ended(record)
         return record
@@ -2566,10 +2594,13 @@ class Handoffs:
             raise HandoffError("not_found", "There is no such piece.") from None
 
     def _drop_parts(self, record: Record, only: str | None = None) -> None:
-        """Delete the pieces: they are not needed once it is over."""
+        """Delete the pieces: they are not needed once it is over. An accepted result that is
+        still to be fetched stays."""
         if only is None:
+            stays = f"{record['turn']}.back." if self.apply_until(record) else None
             for place in record["pieces"]:
-                self.drop_part(record["id"], place)
+                if stays is None or not place.startswith(stays):
+                    self.drop_part(record["id"], place)
         if record["kind"] != "files":
             return
         result = record["result"] or {}
@@ -2593,6 +2624,10 @@ class Handoffs:
                     self.limits.forget(Subject(email, "handoff", handoff_id))
             with acting_as(email):
                 self._do_due(email)
+            for record in self.book.of(email):
+                if record.get("apply_until") and not self.apply_until(record):
+                    self._drop_parts(record)
+                    self.book.change(record["id"], lambda r: r.update(apply_until=None))
         for key in self.store.scan_keys("handoff:talk:"):
             subject = key.removeprefix("handoff:talk:")
             if looks_like_id(subject) and self.store.get(self.book.key(subject)) is None:

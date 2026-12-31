@@ -61,7 +61,7 @@ and sit beside `bridge:`; code that reads one checks that the caller is a party 
 | `handoff:rec:<id>` | shared | string | yes | words | 60 days after it was written; it ends 30 days after that moment at the latest |
 | `handoff:of:<email>` | shared | list, 200 kept | no: the record says who is a party | | each id with its record |
 | `handoff:talk:<id>` | shared | list | rows sealed to their handoff | yes | with the record |
-| `handoff:part:<id>:<n>` | shared | string | yes | yes, or sealed by the sender | with the record |
+| `handoff:part:<id>:<n>` | shared | string | yes | yes, or sealed by the sender | when it is over. The last result of code that a person accepts on the page: 7 days more, or until the sending computer closes it |
 | `handoff:invite:<hash>` | shared | string | yes | | 7 days at most, single use |
 | `handoff:list:<link_id>` | shared | string: both sides' set-up | yes | | until its end date |
 | `handoff:tasks:<list id>:…` | shared | as `tasks:*` | as `tasks:*` | text | as `tasks:*` |

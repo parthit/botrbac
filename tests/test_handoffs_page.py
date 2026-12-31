@@ -823,8 +823,14 @@ def test_code_that_came_back_is_accepted_by_the_command_that_puts_it_in_place(bo
     assert "Accept result" not in page and ">Send back</button>" in page
     # The one way to end it here says what is lost, and asks first.
     assert ">Close without it</button>" in page
-    assert 'data-confirm="Close it without what came back?"' in page
+    assert "still put it in your folder for 7 days" in page
     assert "botrbac handoff apply" not in read(eve.page, path)
+    do(ada, one, "close")
+    page = read(ada.page, path)
+    assert "run this on your computer by" in page and f"botrbac handoff apply {one}" in page
+    assert "botrbac handoff apply" not in read(eve.page, path)
+    both.later(8 * 86400)
+    assert "botrbac handoff apply" not in read(ada.page, path)
 
 
 def test_a_result_names_the_files_that_were_changed(both):
