@@ -28,7 +28,6 @@ from mcp import Client, MCPError, Method, types
 from mcp.client import NotificationFilter
 from mcp.server import Extension
 from mcp.server.context import ServerRequestContext
-from pydantic import ConfigDict, Field, ValidationError
 
 from . import envfile, identity, policy, senders
 from .patterns import EVENT_SERVER, event_id, safe_tool
@@ -74,16 +73,16 @@ class PollParams(types.RequestParams):
     name: str
     arguments: dict[str, Any] | None = None
     cursor: str | None = None
-    max_age_ms: int | None = Field(default=None, ge=0)
-    max_events: int | None = Field(default=None, ge=1)
+    max_age_ms: int | None = None
+    max_events: int | None = None
 
 
 class StreamParams(types.RequestParams):
     name: str
     arguments: dict[str, Any] | None = None
     cursor: str | None = None
-    max_age_ms: int | None = Field(default=None, ge=0)
-    heartbeat_ms: int | None = Field(default=None, ge=1)
+    max_age_ms: int | None = None
+    heartbeat_ms: int | None = None
 
 
 class ListResult(types.Result):
@@ -108,7 +107,14 @@ class StreamResult(types.Result):
 class Note(types.NotificationParams):
     """The params of one `notifications/events/<kind>`, as they are on the wire."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = {"extra": "allow"}
+
+
+def _check_numbers(params: PollParams | StreamParams) -> None:
+    """MCPError for a number no server could follow."""
+    most = params.max_events if isinstance(params, PollParams) else params.heartbeat_ms
+    if (params.max_age_ms or 0) < 0 or (most is not None and most < 1):
+        raise MCPError(code=INVALID_PARAMS, message="A number is too small.")
 
 
 LIST = Method("events/list", ListParams, ListResult)
@@ -314,7 +320,7 @@ async def types_of(server: str, client: Client, web: bool) -> list[EventType]:
             cursor = page.next_cursor
             if not cursor or len(found) >= MAX_TYPES:
                 break
-    except (MCPError, ValidationError, RuntimeError) as exc:
+    except (MCPError, ValueError, RuntimeError) as exc:
         print(
             f"botrbac: {server} did not list its events: {_clip(type(exc).__name__)}",
             file=sys.stderr,
@@ -593,6 +599,7 @@ class Events:
     def _admit(self, params: PollParams | StreamParams, way: str) -> _Subscription:
         """The subscription asked for, or MCPError: in this order, an event that exists,
         that the role allows, with arguments the agent may use, delivered this way."""
+        _check_numbers(params)
         route = self.routes.get(params.name)
         typed = dict(params.arguments or {})
         if route is None:

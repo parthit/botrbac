@@ -350,6 +350,9 @@ against the ledger; the ledger's last revision against the file now. A revision 
 
 **Code** (`botrbac_cli/handoffs/verify.py`): base commit there; patch hash as sent; files in the patch against files claimed; files outside what was handed over; `git apply --check`; the test command, only if the person agrees, in the sandbox when it is set up.
 
+A ledger row is written before the edit with an empty revision and filled in after; `before` holds the revision it
+replaced. A test command that was not run again, or a claim that was not made, is a skipped check.
+
 ## Events through the gateway
 
 - Pattern `event/<server>/<name>`, wildcards as for tools. The Look only role holds none and gets none: `*/read*` and the like never match an id that starts `event/`. `*` (No limits) matches all. Not listed: hidden, refused, logged, with the "To allow it" link.
