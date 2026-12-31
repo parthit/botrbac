@@ -40,10 +40,12 @@ class KeyChanged(NotLoggedIn):
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, code: str):
+    def __init__(self, status: int, code: str, message: str = ""):
         super().__init__(f"{status} {code}")
         self.status = status
         self.code = code
+        # The website's own words for a person, where it sent some.
+        self.message = message
 
 
 class NotTheWebsite(ApiError):
@@ -197,7 +199,8 @@ class Api:
             if r.status_code == 401 and attempt == 0:
                 continue
             if r.status_code != 200:
-                raise ApiError(r.status_code, _code(r))
+                said = (_object(r) or {}).get("message")
+                raise ApiError(r.status_code, _code(r), said if isinstance(said, str) else "")
             return self._answer(r)
         raise ApiError(401, "invalid_token")
 
@@ -239,6 +242,12 @@ class Api:
         body = json.dumps({"terminal_id": terminal_id}, separators=(",", ":")).encode()
         found = self._call("POST", identity.SEALING_KEYS_PATH, sign=body).get("computers")
         return [row for row in found if isinstance(row, dict)] if isinstance(found, list) else []
+
+    def handoff(self, action: str, **body: Any) -> dict[str, Any]:
+        """One of the handoff routes (`create`, `part`, `show` …), signed by this computer."""
+        content = json.dumps(body, separators=(",", ":")).encode()
+        path = identity.HANDOFFS_PATH + action
+        return self._call("POST", path, sign=content, timeout=UPLOAD_TIMEOUT)
 
     def checkpoint(self) -> dict[str, Any]:
         """The website's signed checkpoint of this terminal's chain (chain.py)."""

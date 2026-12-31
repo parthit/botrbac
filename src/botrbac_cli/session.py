@@ -64,8 +64,11 @@ def start(
     agent: str | None = None,
     command: list[str] | None = None,
     task: str | None = None,
+    role: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """`task` (from --task) is what the person says the session is for. Like the
+    """`role`: narrow to this one instead of a role of the person's (a handoff's own).
+
+    `task` (from --task) is what the person says the session is for. Like the
     command line, it is recorded only sealed, with "Record commands" on."""
     cached = policy.load_cached()
     if cached is None:
@@ -77,7 +80,7 @@ def start(
     if why:
         # Roles to narrow to come only from a policy this computer trusts.
         raise SessionError(why)
-    role = find_role(pol, role_name)
+    role = role or find_role(pol, role_name)
     if role is None:
         names = ", ".join(str(r.get("name")) for r in pol.get("roles") or [])
         raise SessionError(f"No role called {role_name!r}. Your roles: {names}")
@@ -122,13 +125,19 @@ def start(
 
 
 def run(
-    role_name: str, command: list[str], agent: str | None, api: Any, task: str | None = None
+    role_name: str,
+    command: list[str],
+    agent: str | None,
+    api: Any,
+    task: str | None = None,
+    role: dict[str, Any] | None = None,
+    cwd: Path | None = None,
 ) -> int:
     if not command:
         raise SessionError("Give the command to run after --, e.g. botrbac run --role X -- claude")
     if api is not None:
         policy.refresh(api)  # best effort: a fresh role list, or the cached one offline
-    session = start(role_name, command[0], agent, command, task)
+    session = start(role_name, command[0], agent, command, task, role)
     terminal_role = (policy.load_cached() or {}).get("policy", {}).get("role", {}).get("name")
     note = f" within this terminal's role {terminal_role!r}" if terminal_role else ""
     outer = session["role_names"][:-1]
@@ -146,7 +155,7 @@ def run(
         "BOTRBAC_ROLE": str(session["role_name"]),
     }
     try:
-        code = child.call(command, env)
+        code = child.call(command, env, cwd)
     except FileNotFoundError:
         print(f"botrbac: {command[0]} not found", file=sys.stderr)
         code = 127
