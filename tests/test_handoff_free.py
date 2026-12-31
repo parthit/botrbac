@@ -664,6 +664,15 @@ def _isolated(w: World, email: str, **more) -> None:
         current_actor.reset(token)
 
 
+def test_before_it_is_accepted_the_pairing_says_where(w: World) -> None:
+    _pairing(w, OWNER_EMAIL)
+    _pairing(w, EVE, where="isolated")
+    handoff_id = w.draft()
+    w.send(handoff_id)
+    assert w.by(OWNER_EMAIL, "view", handoff_id)["free"]["where"] == "any"
+    assert w.by(EVE, "view", handoff_id)["free"]["where"] == "isolated"
+
+
 def test_an_assistant_that_is_not_isolated_is_asked_about_by_default(w: World) -> None:
     _isolated(w, OWNER_EMAIL)
     _isolated(w, EVE)
