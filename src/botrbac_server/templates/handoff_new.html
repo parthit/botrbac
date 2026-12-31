@@ -25,7 +25,7 @@
     <datalist id="hand-people">{% for one in people %}<option value="{{ one }}">{% endfor %}</datalist>
     {% if mine %}
     <label>Or one of your assistants
-      <select name="to"><option value="">None</option>{% for one in mine %}<option value="{{ one.id }}"{% if form.get("to") in (one.id, one.name) %} selected{% endif %}>{{ one.name }}</option>{% endfor %}</select></label>
+      <select name="to"><option value="">None</option>{% for one in mine %}<option value="{{ one.id }}"{% if form.get("to") in (one.id, one.name) %} selected{% endif %}>{{ one.name }}{% if one.turns_on %} ({{ one.turns_on }}){% endif %}</option>{% endfor %}</select></label>
     {% endif %}
   </fieldset>
   <fieldset>
@@ -47,7 +47,7 @@
     <label class="check"><input type="radio" name="mode" value="free"{% if form.get("mode") == "free" %} checked{% endif %}> <span>Run freely <span class="muted hint">They talk without asking, once both of you turn it on. This assistant may have other things connected, like email. Bot RBAC can’t stop it sharing those.</span></span></label>
     {% if mine %}
     <label>Your assistant for it
-      <select name="assistant"><option value="">None, only me</option>{% for one in mine %}<option value="{{ one.id }}"{% if form.get("assistant") == one.id %} selected{% endif %}>{{ one.name }}</option>{% endfor %}</select></label>
+      <select name="assistant"><option value="">None, only me</option>{% for one in mine %}<option value="{{ one.id }}"{% if form.get("assistant") == one.id %} selected{% endif %}>{{ one.name }}{% if one.turns_on %} ({{ one.turns_on }}){% endif %}</option>{% endfor %}</select></label>
     {% endif %}
   </fieldset>
   <fieldset class="hand-limits">

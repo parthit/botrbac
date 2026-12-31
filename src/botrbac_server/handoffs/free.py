@@ -151,8 +151,10 @@ class Free:
         person_only()
         _link, side, them = self._mine(email, link_id)
         rule: dict[str, Any] | None = None
+        picked: list[Any] = []
         if on and accept_with:
             agent = self._service.agent_for(email, accept_with)
+            picked = [agent]
             rule = {"to": agent.id, "name": agent.name}
             for name, most in _MOST.items():
                 value = (limits or {}).get(name)
@@ -172,7 +174,8 @@ class Free:
             stored["free"], stored["free_rules"] = ids, all_rules
             return before != (ids.get(side), rules)
 
-        self._change(link_id, edit)
+        with self._service.turned_on(email, picked):
+            self._change(link_id, edit)
         if send_when_out:
             self._only_one(email, link_id)
         with acting_as(email):

@@ -51,8 +51,7 @@ class Someone:
         for grant in self.app.state.dashboard.mcp_oauth.list_grants(self.email):
             if grant.client_name == name:
                 self.grants[name] = grant.id
-        if on:
-            self.switch(name, **dict.fromkeys(on, True))
+        self.switch(name, **dict.fromkeys(("handoffs", *on), True))
 
     def switch(self, name: str, **features: bool) -> None:
         form = {f"feature_{k}": "on" for k, v in features.items() if v}

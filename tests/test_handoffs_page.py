@@ -696,3 +696,103 @@ def test_ask_me_on_the_form_is_kept_over_the_pairing(both):
     # What the form does not have is the stricter one, not the pairing.
     post(ada.page, f"{path}/change", **{**FORM, "mode": "whatever"})
     assert fact(read(ada.page, path), "Between them") == "Ask me"
+
+
+# ---- picking an assistant that has Handoffs off ---------------------------------------------
+
+
+def _is_on(who, name):
+    return who.app.state.dashboard.mcp_oauth.features_of(who.grants[name])["handoffs"]
+
+
+def _offered(both):
+    path = write(both.ada, **{f"file:{NOTES}": "read"})
+    post(both.ada.page, f"{path}/send", digest=digest(both.ada.page, path))
+    return path, path.rsplit("/", 1)[1]
+
+
+def test_accepting_with_an_assistant_turns_handoffs_on_for_it(both):
+    eve, name = both.eve, "Eve Claude"
+    path, one = _offered(both)
+    for each in eve.grants:
+        eve.switch(each, handoffs=False)
+    assert eve.raw(name, "get_handoff", handoff_id=one)["isError"] is True
+    page = read(eve.page, path)
+    assert "Eve Claude (turns on Handoffs)" in page and "Eve Grok (turns on Handoffs)" in page
+    # An acceptance that does not come about leaves it as it was.
+    do(eve, one, "accept", turn="9", grant=eve.grants[name])
+    assert both.state(one) == "offered" and not _is_on(eve, name)
+    # Nor does another person's assistant, or another person.
+    do(eve, one, "accept", turn="1", grant=both.ada.grants["Ada Grok"])
+    do(both.third(), one, "accept", turn="1", grant=eve.grants[name])
+    assert both.state(one) == "offered" and not _is_on(eve, name)
+
+    do(eve, one, "accept", turn="1", grant=eve.grants[name])
+    assert both.state(one) == "accepted"
+    assert _is_on(eve, name) and not _is_on(eve, "Eve Grok")
+    assert eve.call(name, "get_handoff", handoff_id=one)["state"] in ("accepted", "working")
+    # Only that part: writing one is another choice.
+    features = eve.app.state.dashboard.mcp_oauth.features_of(eve.grants[name])
+    assert features["handoffs_send"] is False and features["gmail"] is False
+    assert name in read(eve.page, "/activity")
+
+
+def test_the_one_that_is_on_is_offered_first(both):
+    both.eve.switch("Eve Claude", handoffs=False)
+    path, _one = _offered(both)
+    page = read(both.eve.page, path)
+    options = re.findall(r'<option value="[^"]+"( selected)?>([^<]+)</option>', page)
+    assert options[:2] == [(" selected", "Eve Grok"), ("", "Eve Claude (turns on Handoffs)")]
+
+
+def test_writing_one_turns_handoffs_on_for_whom_it_names(both):
+    ada, names = both.ada, ("Ada Claude", "Ada Grok")
+    for name in names:
+        ada.switch(name, handoffs=False)
+    assert "Ada Grok (turns on Handoffs)" in read(ada.page, "/handoffs/new")
+    # Refused, so nothing is turned on.
+    bad = {**FORM, "title": "", "assistant": ada.grants["Ada Claude"]}
+    assert post(ada.page, "/handoffs/new", **bad).status_code == 400
+    assert not _is_on(ada, "Ada Claude")
+    write(ada, assistant=ada.grants["Ada Claude"])
+    assert _is_on(ada, "Ada Claude") and not _is_on(ada, "Ada Grok")
+    write(ada, email="", to=ada.grants["Ada Grok"], **{f"file:{NOTES}": "read"})
+    assert _is_on(ada, "Ada Grok")
+
+
+def test_accept_by_itself_turns_handoffs_on_for_the_one_chosen(both):
+    eve, path = both.eve, f"/handoffs/with/{both.link}"
+    most = {"reads": "50", "changes": "5", "hours": "24", "open": "1"}
+    for name in eve.grants:
+        eve.switch(name, handoffs=False)
+    assert "Eve Claude (turns on Handoffs)" in read(eve.page, path)
+    chosen = {"accept": eve.grants["Eve Claude"], **most}
+    post(eve.page, path, **chosen)  # Run freely is not ticked, so nobody is chosen
+    post(eve.page, path, free="on", **{**chosen, "reads": "0"})
+    assert not _is_on(eve, "Eve Claude")
+    post(eve.page, path, free="on", **chosen)
+    assert _is_on(eve, "Eve Claude") and not _is_on(eve, "Eve Grok")
+
+
+def test_an_assistant_is_told_who_turns_it_on(both):
+    """Only a person does: an assistant that sends to one with Handoffs off is refused."""
+    ada = both.ada
+    ada.switch("Ada Grok", handoffs=False)
+    sent = {"to": "Ada Grok", "title": "Check it", "brief": "Please."}
+    said = ada.refused("Ada Claude", "create_handoff", **sent)["message"]
+    assert "Your human turns them on" in said and "/connections#assistants" in said
+    assert not _is_on(ada, "Ada Grok")
+    ada.switch("Ada Grok", handoffs=True)
+    assert ada.call("Ada Claude", "create_handoff", **sent)["state"] == "offered"
+
+
+def test_a_field_that_a_button_does_not_send_is_refused(both):
+    """Nothing is guessed from a form that is not one of ours."""
+    one = both.open()
+    before = both.book.book.get(one)
+    do(both.ada, one, "stop", hours="24")
+    do(both.ada, one, "extend", hours="24", note="x")
+    do(both.ada, one, "extend", hours="soon")
+    assert both.book.book.get(one) == before
+    do(both.ada, one, "stop")
+    assert both.state(one) == "cancelled"

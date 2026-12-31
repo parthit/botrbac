@@ -28,7 +28,8 @@ import json
 import logging
 import re
 import secrets
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -224,6 +225,8 @@ class Handoffs:
         self.connection: Callable[[str], tuple[str, Role, dict[str, bool], str | None] | None]
         self.connection = lambda _grant: None
         self.grants: Callable[[str], Iterable[Any]] = lambda _email: ()
+        # Turns Handoffs on or off for one app of this person.
+        self.switch: Callable[[str, str, bool], bool] = lambda _email, _grant, _on: False
         self.computer: Callable[[str], Any] = lambda _terminal: None
         self.computers: Callable[[str], Iterable[Any]] = lambda _email: ()
         # Notes that a person has handoffs now, so that their assistants list the tools.
@@ -274,15 +277,39 @@ class Handoffs:
             )
         return found[0]
 
-    def can_receive(self, email: str, agent_id: str, kind: str) -> bool:
-        """Whether this one of theirs can take a handoff of this kind now."""
-        found = self.agent(agent_id)
-        if found is None or found.email != email or found.is_computer != (kind == "code"):
-            return False
-        if found.is_computer:
+    def is_on(self, agent_id: str) -> bool:
+        """Whether Handoffs are on for this app. A computer has no such switch."""
+        if is_computer_id(agent_id):
             return True
         connection = self.connection(agent_id)
-        return connection is not None and connection[2].get("handoffs", True) is True
+        return connection is not None and connection[2].get("handoffs") is True
+
+    @contextmanager
+    def turned_on(self, email: str, agents: Iterable[Agent]) -> Iterator[None]:
+        """The person picked these on a page, which said that it turns Handoffs on for them.
+        Off again when what they were picked for does not come about."""
+        person_only()
+        off = [one.id for one in dict.fromkeys(agents) if not self.is_on(one.id)]
+        done: list[str] = []
+        try:
+            for one in off:
+                if not self.switch(email, one, True):
+                    raise invalid("That assistant is not connected any more.")
+                done.append(one)
+            yield
+        except BaseException:
+            for one in done:
+                self.switch(email, one, False)
+            raise
+
+    def could_receive(self, email: str, agent_id: str, kind: str) -> bool:
+        """`can_receive`, whether Handoffs are on for it or not: what a person may pick."""
+        found = self.agent(agent_id)
+        return found is not None and found.email == email and found.is_computer == (kind == "code")
+
+    def can_receive(self, email: str, agent_id: str, kind: str) -> bool:
+        """Whether this one of theirs can take a handoff of this kind now."""
+        return self.could_receive(email, agent_id, kind) and self.is_on(agent_id)
 
     def _connected(self, who: dict[str, Any]) -> bool:
         """The assistant or computer a side works with is still connected. A side with none
@@ -838,7 +865,12 @@ class Handoffs:
             if other.id == agent.id:
                 raise invalid("That is you. Name another assistant.")
             if not self.can_receive(agent.email, other.id, "files"):
-                raise invalid("That assistant cannot receive handoffs. Your human can allow it.")
+                if self.could_receive(agent.email, other.id, "files"):
+                    raise invalid(
+                        "Handoffs are off for that assistant. Your human turns them on, on its "
+                        f"card: {self.base_url}/connections#assistants. Then call this again."
+                    )
+                raise invalid("That assistant cannot receive handoffs.")
             receiver = other.party()
         record = self._blank(agent.party(), receiver, "files")
         record["drafted_by"] = agent.id
@@ -955,6 +987,12 @@ class Handoffs:
             chose = form["mode"] is not None
             record["free"]["from"] = self.free.chosen(wants) if chose else None
 
+    def _picked(self, record: Record, email: str, form: dict[str, Any]) -> list[Agent]:
+        """Which of their own assistants a person's form names."""
+        # One that an assistant wrote stays with that assistant (`_fill`).
+        named = [form.get("to"), None if record["drafted_by"] else form.get("assistant")]
+        return [self.agent_for(email, one) for one in named if one and "@" not in str(one)]
+
     def new_draft(self, email: str, form: dict[str, Any]) -> dict[str, Any]:
         """A person writes one on the dashboard. `form`: to (an address, or one of their own
         assistants), title, brief, items [{id, may}], and optional limits, hours or ends_at,
@@ -964,10 +1002,11 @@ class Handoffs:
         if not form.get("to") or not form.get("title"):
             raise invalid("Say who it is for and what the work is.")
         record = self._blank({"email": email, "name": ""}, {"email": None, "name": ""}, "files")
-        self._fill(record, email, form)
-        record["found"] = [] if own(record) else self._secrets_of(record)
-        self._count_written(email)
-        self._save_draft(record, "handoff_drafted")
+        with self.turned_on(email, self._picked(record, email, form)):
+            self._fill(record, email, form)
+            record["found"] = [] if own(record) else self._secrets_of(record)
+            self._count_written(email)
+            self._save_draft(record, "handoff_drafted")
         return self._shown(record, "from")
 
     def change_draft(self, email: str, handoff_id: str, form: dict[str, Any]) -> dict[str, Any]:
@@ -976,15 +1015,17 @@ class Handoffs:
         if side != "from" or record["state"] != DRAFT:
             raise HandoffError("invalid_state", "This was already sent.")
         version = record["v"]
-        self._fill(record, email, form)
-        record["found"] = [] if own(record) else self._secrets_of(record)
 
         def edit(found: Record) -> None:
             if found["v"] != version or found["state"] != DRAFT:
                 raise HandoffError("retry", "It was just changed. Read it again.")
             found.update(record)
 
-        return self._shown(self.book.change(handoff_id, edit), "from")
+        with self.turned_on(email, self._picked(record, email, form)):
+            self._fill(record, email, form)
+            record["found"] = [] if own(record) else self._secrets_of(record)
+            saved = self.book.change(handoff_id, edit)
+        return self._shown(saved, "from")
 
     # ---- sending it ----------------------------------------------------------------------
 
@@ -1189,17 +1230,17 @@ class Handoffs:
         if side != "to" or own(record):
             raise not_found()
         agent = self.agent_for(email, grant)
-        if not self.can_receive(email, agent.id, record["kind"]):
-            raise invalid(
-                "That assistant cannot take this. Turn Handoffs on for it, or choose another."
-            )
+        if not self.could_receive(email, agent.id, record["kind"]):
+            raise invalid("That assistant cannot take this. Choose another.")
         edits = record["kind"] == "files" and any(i["may"] == "edit" for i in record["items"])
         if edits and agent.level not in _EDITORS:
             raise invalid("That assistant may only read, and this has files to edit.")
         chosen = record["to"].get("terminal")
         if chosen and chosen != agent.id:
             raise invalid("This was sent to another of your computers.")
-        return self._shown(self._accept(record, turn, agent, RECEIVER), "to")
+        with self.turned_on(email, [agent]):
+            taken = self._accept(record, turn, agent, RECEIVER)
+        return self._shown(taken, "to")
 
     def _accept(self, record: Record, turn: object, agent: Agent, who: str) -> Record:
         now = self._now()
