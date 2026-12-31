@@ -450,18 +450,21 @@ website can read the work.
 stops. The work goes into a new folder beside your project, `<project>-handoff-<id>`, on the new branch `handoff/<id>`, as
 uncommitted changes. Your own folder is not touched. With `-- claude` (or `codex`, `gemini`, `cursor-agent`) it starts the
 agent there with the brief. The agent has this computer's role, and no more than its own tools: no MCP servers, and
-only reading with `--read-only`. That role needs [the hook](#an-agents-own-tools-hooks), so without the hook it does not start.
+only reading with `--read-only`. That role needs [the hook](#an-agents-own-tools-hooks): without it, `accept` offers to put it
+in and goes on. When this computer's role only lets the agent look, it says so before anything is accepted.
 With Docker or Podman, the [sandbox's](sandbox-vm.md) image and the agent's API key in the environment, it runs in the
 sandbox: that folder, its model's host and [the talk](#talking-while-it-runs) of this handoff, nothing else. Git does not work in there. Otherwise it says what is not protected: whatever the agent
 runs, runs as you.
 
 **`return`** sends back everything that changed since, and new files git does not ignore (`--leave-out` keeps one).
-`--changed` says which files you say you changed; `--test`, `--exit` and `--output` say how you tested. Nothing is run.
+`--changed` says which files you say you changed. Without it you see the list and are asked whether it is right; an agent has to
+give `--changed`. That is what `apply` compares with. `--test`, `--exit` and `--output` say how you tested. Nothing is run.
 **`apply`** shows their note and the whole diff, and [checks](security-details.md#handoffs-of-code) it against what you sent.
 If your folder is no longer as it was, it names the files and stops. Changes you committed since, in other files, are fine. Then
 it asks and writes all of the files, or none. It runs nothing, commits nothing and leaves git's index alone. `--run-tests`
 also runs your own test command on a copy, after asking. Of a sealed handoff the website is told only the answer: matches,
 doesn't match or couldn't check. The details stay on your computer, and `show` prints them again.
+After **Accept result** on the website, `apply` still works for 7 days; the files are deleted once it is done.
 **`again`** sends it back with a note (`--note`, or you are asked for it). In a sealed handoff the note is sealed too.
 They see it with `show` or `accept`, and an agent that `accept` starts again gets it with the brief.
 
