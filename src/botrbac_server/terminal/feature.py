@@ -27,6 +27,7 @@ from starlette.routing import Route
 from botrbac_cli import __version__, chain, sealing, signing, versions
 from botrbac_cli.api import DEFAULT_SERVER
 from botrbac_cli.identity import (
+    HANDOFFS_PATH,
     SEALING_KEY_PATH,
     SEALING_KEYS_PATH,
     VAULT_LIST_PATH,
@@ -42,7 +43,7 @@ from ..config import DEFAULT_SOURCE_REPO, clean_install_ref, clean_source_repo
 from ..item_vault import Caller, VaultError, terminal_reader
 from ..ratelimit import allow, ip_identity
 from ..untrusted import safe_labels
-from . import backtest, identity, present
+from . import backtest, handoffs, identity, present
 from . import export as otlp_export
 from .coverage import clean_coverage, unhooked
 from .device import DeviceError, Terminal, Terminals, normalize_user_code
@@ -353,6 +354,8 @@ class TerminalFeature:
     # The Vault (item_vault.ItemVault), where the deployment has one. A computer reads
     # only the items its owner chose it for (docs/vault.md).
     item_vault: Any = None
+    # Handoffs of code between computers (handoffs/code.py), where the deployment has them.
+    handoffs: Any = None
     roles: TerminalRoles = field(init=False)
     terminals: Terminals = field(init=False)
     activity: TerminalActivity = field(init=False)
@@ -661,6 +664,20 @@ class TerminalFeature:
                 found = await _run(self.sealing_keys.of_person, terminal.email)
             return JSONResponse({"computers": found}, headers={"cache-control": "no-store"})
 
+        async def handoff(request: Request) -> Response:
+            """One request about a handoff (terminal/handoffs.py). Signed, like the rest."""
+            terminal = await caller(request)
+            if isinstance(terminal, Response):
+                return terminal
+            data = await signed_body(request, terminal, handoffs.MAX_BODY)
+            if isinstance(data, Response):
+                return data
+            if self.handoffs is None:
+                return JSONResponse({"error": "handoffs_unavailable"}, status_code=404)
+            action = request.path_params["action"]
+            status, said = await _run(handoffs.answer, self.handoffs, terminal, action, data)
+            return JSONResponse(said, status_code=status, headers={"cache-control": "no-store"})
+
         async def policy(request: Request) -> Response:
             terminal = await caller(request)
             if isinstance(terminal, Response):
@@ -878,6 +895,7 @@ class TerminalFeature:
             Route(VAULT_READ_PATH, vault, methods=["POST"]),
             Route(SEALING_KEY_PATH, sealing_key, methods=["POST"]),
             Route(SEALING_KEYS_PATH, sealing_keys, methods=["POST"]),
+            Route(HANDOFFS_PATH + "{action}", handoff, methods=["POST"]),
         ]
 
     def page_routes(self, kit: Kit) -> list[Route]:

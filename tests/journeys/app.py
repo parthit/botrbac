@@ -55,7 +55,9 @@ datetime.datetime = _Datetime  # type: ignore[misc]
 
 import uvicorn  # noqa: E402
 from cryptography.fernet import Fernet  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey  # noqa: E402
 
+from botrbac_cli.identity import public_text  # noqa: E402
 from botrbac_server.config import Settings  # noqa: E402
 from botrbac_server.drive_client import FOLDER_MIME  # noqa: E402
 from botrbac_server.server import build_app  # noqa: E402
@@ -132,6 +134,39 @@ class Way:
         return self.answer(request)[0]
 
 
+class Heard:
+    """Keeps everything that was sent to the server: it cannot hold what never reached it."""
+
+    def __init__(self, app: Any) -> None:
+        self.app, self.said = app, bytearray()
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        async def listening() -> Any:
+            message = await receive()
+            self.said += message.get("body", b"")
+            return message
+
+        if scope["type"] == "http":
+            headers = b"\n".join(b": ".join(pair) for pair in scope["headers"])
+            self.said += scope["path"].encode() + b"?" + scope["query_string"] + b"\n" + headers
+        await self.app(scope, listening if scope["type"] == "http" else receive, send)
+
+
+def another_key(app: Any, terminal_id: str, key: str | None) -> str:
+    """What whoever holds the server could do: offer another sealing key for a computer. The
+    key that was there, to put back."""
+    from botrbac_server.terminal.device import SEALING_KEY
+
+    name = SEALING_KEY.format(terminal_id=terminal_id)
+    store = app.state.terminal.sealing_keys.store
+    row = json.loads(store.get(name))
+    before = str(row["key"])
+    if key is None:
+        key = public_text(X25519PrivateKey.generate())
+    store.set(name, json.dumps({**row, "key": key}))
+    return before
+
+
 def build(base: str, hook_port: int, tick_secret: str, listed: str) -> Any:
     settings = Settings(
         _env_file=None,  # type: ignore[call-arg]
@@ -170,7 +205,7 @@ def build(base: str, hook_port: int, tick_secret: str, listed: str) -> Any:
     return app, drive, store
 
 
-def obey(order: dict[str, Any], drive: FakeDrive, store: MemoryStore) -> Any:
+def obey(order: dict[str, Any], app: Heard, drive: FakeDrive, store: MemoryStore) -> Any:
     global _shift
     match order["do"]:
         case "advance":
@@ -181,6 +216,7 @@ def obey(order: dict[str, Any], drive: FakeDrive, store: MemoryStore) -> Any:
         case "write":  # what the file's owner does in Drive itself
             file = drive.files[order["file"]]
             file.content = order["text"].encode()
+            file.version += 1
             file.modified = _Datetime.now(datetime.UTC).isoformat()
             return True
         case "read":
@@ -190,6 +226,10 @@ def obey(order: dict[str, Any], drive: FakeDrive, store: MemoryStore) -> Any:
             return True
         case "dump":
             return repr(vars(store))
+        case "heard":
+            return app.said.decode("utf-8", "replace")
+        case "another_key":
+            return another_key(app.app, order["terminal"], order.get("key"))
     raise ValueError(order["do"])
 
 
@@ -208,6 +248,7 @@ def main() -> None:
     # The app writes a line for each call to standard output, which is for answers here.
     answers, sys.stdout = sys.stdout, sys.stderr
     app, drive, store = build(base, given.hook_port, given.tick_secret, given.listed)
+    app = Heard(app)
     server = uvicorn.Server(
         uvicorn.Config(app, host="127.0.0.1", port=given.port, log_level="warning")
     )
@@ -216,7 +257,7 @@ def main() -> None:
         time.sleep(0.02)
     print(json.dumps("ready"), file=answers, flush=True)
     for line in sys.stdin:
-        print(json.dumps(obey(json.loads(line), drive, store)), file=answers, flush=True)
+        print(json.dumps(obey(json.loads(line), app, drive, store)), file=answers, flush=True)
     server.should_exit = True
 
 

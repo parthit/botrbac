@@ -53,6 +53,7 @@ _REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{22,64}")
 # The token of an invite link to a handoff, from the click on it until it is opened
 # (pages/handoffs.py). It is of use only to the address it was made for.
 INVITE = "handoff_invite"
+INVITE_PAGE = "/handoff/i"
 FULLPAGE_FAILED = "pick_fullpage_failed"
 
 
@@ -496,7 +497,8 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
             connected = await blocking(ctx.drive_connected)
         finally:
             current_actor.reset(reset)
-        if not connected:
+        # A handoff is read in the sender's Drive, so taking one needs none of their own.
+        if not connected and not (invite and next_url == INVITE_PAGE):
             # Step 2 is its own page and its own click, never chained silently.
             return RedirectResponse(f"/connect?{urlencode({'next': next_url})}", status_code=303)
         return RedirectResponse(next_url, status_code=303)

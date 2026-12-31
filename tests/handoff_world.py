@@ -1,15 +1,24 @@
 """Two people with two assistants each, for the tests of handoffs/: the real pages, the real
 /mcp and any of the three stores."""
 
+import base64
+import json
+import secrets
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
+from botrbac_cli import identity
+from botrbac_cli.handoffs import bundle, seal
 from botrbac_server.auth import current_actor
+from botrbac_server.handoffs.code import PIECE
 from botrbac_server.handoffs.records import HandoffError
 from botrbac_server.store import MemoryStore, PrefixedStore, RedisStore
 from tests.conftest import EVE, OWNER_EMAIL
@@ -113,8 +122,10 @@ class World:
             return exc.code
         raise AssertionError(f"{name} was not refused")
 
-    def draft(self, may: str = "edit", to: str = EVE, **more: Any) -> str:
-        """The owner's Claude writes one for Eve."""
+    def draft(
+        self, may: str = "edit", to: str = EVE, limits: dict[str, Any] | None = None, **more: Any
+    ) -> str:
+        """The owner's Claude writes one for Eve. The limits are the owner's to choose."""
         out = self.ada.call(
             "Ada Claude",
             "create_handoff",
@@ -124,6 +135,8 @@ class World:
             files=[{"id": NOTES, "may": may}],
             **more,
         )
+        if limits is not None:
+            self.by(OWNER_EMAIL, "change_draft", out["handoff_id"], {"limits": limits})
         return str(out["handoff_id"])
 
     def send(self, handoff_id: str) -> dict[str, Any]:
@@ -147,6 +160,13 @@ class World:
                 self.book.free.set_pairing(email, self.link, True)
             finally:
                 current_actor.reset(token)
+
+    def call_or_error(
+        self, who: Someone, name: str, handoff_id: str, kind: str, text: str
+    ) -> dict[str, Any]:
+        """A message by an assistant: the answer, or the refusal."""
+        out = who.raw(name, "message_handoff", handoff_id=handoff_id, kind=kind, text=text)
+        return _error(out) if out["isError"] else dict(out["structuredContent"])
 
     def state(self, handoff_id: str) -> str:
         return str(self.book._current(handoff_id)["state"])
@@ -188,3 +208,119 @@ def store(request: Any) -> Any:
     redis = RedisStore.__new__(RedisStore)
     redis._redis = _PerThread()
     return PrefixedStore(redis, prefix=space)
+
+
+# ---- computers ---------------------------------------------------------------------------
+
+PATCH = b"""diff --git a/src/add.py b/src/add.py
+index 1111111..2222222 100644
+--- a/src/add.py
++++ b/src/add.py
+@@ -1,2 +1,2 @@
+ def add(a, b):
+-    return a - b
++    return a + b
+"""
+
+
+class Computer:
+    """A computer logged in as one person, with keys of its own. It signs what it sends."""
+
+    def __init__(self, w: "World", who: Someone, name: str) -> None:
+        self.w, self.who, self.name = w, who, name
+        self.sign_key = Ed25519PrivateKey.generate()
+        self.seal_key = X25519PrivateKey.generate()
+        c = who.page
+        started = c.post("/api/terminal/device", json={"hostname": name, "os": "Linux"}).json()
+        code = started["user_code"]
+        form = {"code": code, "role_id": "read-only", "name": name}
+        assert post(c, "/device/approve", **form).status_code == 303
+        issued = c.post(
+            "/api/terminal/token",
+            data={
+                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                "device_code": started["device_code"],
+                "public_key": identity.public_text(self.sign_key),
+            },
+        ).json()
+        self.id, self.token = issued["terminal_id"], issued["access_token"]
+        assert self.ask("key", key=identity.public_text(self.seal_key)) == {"registered": True}
+
+    def send(self, action: str, **body: Any) -> Any:
+        path, content = f"{identity.HANDOFFS_PATH}{action}", json.dumps(body).encode()
+        ts, nonce = str(int(time.time())), secrets.token_urlsafe(18)
+        kid = identity.key_id(identity.public_text(self.sign_key))
+        said = identity.canonical("POST", path, content, ts, nonce, kid)
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Content-Type": "application/json",
+            "X-Botrbac-Signature": "ed25519=" + base64.b64encode(self.sign_key.sign(said)).decode(),
+            "X-Botrbac-Key-Id": kid,
+            "X-Botrbac-Timestamp": ts,
+            "X-Botrbac-Nonce": nonce,
+        }
+        return self.who.page.post(path, content=content, headers=headers)
+
+    def ask(self, action: str, **body: Any) -> dict[str, Any]:
+        r = self.send(action, **body)
+        assert r.status_code == 200, r.text
+        return dict(r.json())
+
+    def no(self, action: str, **body: Any) -> str:
+        r = self.send(action, **body)
+        assert r.status_code >= 400, r.text
+        return str(r.json()["error"])
+
+    # As `botrbac handoff create` and `return` do it.
+    def fields(self, to: str, made: bundle.Bundle | None = None, **more: Any) -> tuple[Any, str]:
+        made = made or bundle.Bundle("a" * 40, "b" * 40, PATCH, title="Fix add", brief="Finish.")
+        text = bundle.dump(made)
+        body = {
+            "to": to, "kind": "code", "sealed": False, "title": made.title, "brief": made.brief,
+            "parts": len(cut(text)), "size": len(text), "check": bundle.check_code(text),
+            "files": [{"path": c.path, "change": c.what} for c in made.changes()],
+            "base": made.base, "patch_sha256": made.patch_sha256, **more,
+        }  # fmt: skip
+        return body, text
+
+    def upload(self, handoff_id: str, turn: int, direction: str, pieces: list[str]) -> Any:
+        last = None
+        for seq, data in enumerate(pieces, 1):
+            last = self.ask(
+                "part", id=handoff_id, turn=turn, direction=direction, seq=seq, data=data
+            )
+        return last
+
+    def create(self, to: str, made: bundle.Bundle | None = None, **more: Any) -> str:
+        body, text = self.fields(to, made, **more)
+        handoff_id = self.ask("create", **body)["id"]
+        self.upload(handoff_id, 1, "out", cut(text))
+        return str(handoff_id)
+
+    def give(self, handoff_id: str, turn: int = 1, notes: str = "Done.") -> dict[str, Any]:
+        back = bundle.Bundle(
+            "a" * 40, "c" * 40, PATCH, title="Fix add", notes=notes, over="b" * 40,
+            claimed=("src/add.py",),
+        )  # fmt: skip
+        text = bundle.dump(back)
+        self.upload(handoff_id, turn, "back", cut(text))
+        return self.ask(
+            "return", id=handoff_id, turn=turn, parts=len(cut(text)), size=len(text),
+            summary=notes, claimed=["src/add.py"], patch_sha256=back.patch_sha256,
+        )  # fmt: skip
+
+    def own(self) -> seal.Own:
+        return seal.Own(
+            seal.Computer(
+                self.who.email,
+                self.id,
+                identity.public_text(self.seal_key),
+                identity.public_text(self.sign_key),
+            ),
+            self.seal_key,
+            self.sign_key,
+        )
+
+
+def cut(text: str) -> list[str]:
+    return [text[i : i + PIECE] for i in range(0, len(text), PIECE)]

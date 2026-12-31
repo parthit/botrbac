@@ -26,6 +26,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -63,7 +64,7 @@ from ..limits import used_text as limit_used_text
 from ..scope import ForbiddenError, InvalidInputError, OutOfScopeError, validate_drive_id
 from ..service import SHORTCUT_MIME
 from ..untrusted import wrap
-from . import free, proof, talk
+from . import code, free, proof, talk
 from .guard import ALLOWED, PICKED, HandedFiles, Opening
 from .records import (
     ACCEPTED,
@@ -107,8 +108,12 @@ logger = logging.getLogger(__name__)
 
 # How long it runs when nobody said, and how long each person asked has to accept.
 LASTS = 3 * DAY
+# How many other files one handoff can ask its sender for.
+MAX_ASKED = 10
 ACCEPT_WITHIN = DAY
 DRAFT_LASTS = 14 * DAY
+# Code whose pieces have not all come by then never will: it goes, and they do.
+PIECES_WITHIN = 3600
 INVITE_LASTS = 7 * DAY
 # A run whose time is up waits this long for its person to add some.
 TIME_WAITS = 3 * DAY
@@ -137,7 +142,7 @@ class Agent:
 
     @property
     def is_computer(self) -> bool:
-        return self.id.startswith("t_")
+        return is_computer_id(self.id)
 
     def party(self) -> dict[str, Any]:
         where = "terminal" if self.is_computer else "grant"
@@ -164,6 +169,15 @@ def _amounts(given: object) -> dict[str, Any]:
         elif value is not None:
             raise invalid("Each limit is a whole number of 1 or more.", field=str(name)[:40])
     return out
+
+
+# As terminal/device.py makes them. The ids of apps are random and longer, and some of them
+# begin with "t_" as well.
+_COMPUTER_ID = re.compile(r"t_[0-9a-f]{16}")
+
+
+def is_computer_id(given: str) -> bool:
+    return _COMPUTER_ID.fullmatch(given) is not None
 
 
 class Handoffs:
@@ -203,15 +217,20 @@ class Handoffs:
         # As the sender: one more write by this guest in the hour.
         self.charge_write = charge_write
         self.free = free.Free(self)
+        self.code = code.Code(self)
         # What a connected app is now, and a person's apps and computers. server.py sets them.
         self.connection: Callable[[str], tuple[str, Role, dict[str, bool], str | None] | None]
         self.connection = lambda _grant: None
         self.grants: Callable[[str], Iterable[Any]] = lambda _email: ()
         self.computer: Callable[[str], Any] = lambda _terminal: None
+        self.computers: Callable[[str], Iterable[Any]] = lambda _email: ()
         # Notes that a person has handoffs now, so that their assistants list the tools.
         self.used: Callable[[str], None] | None = None
         self.emit: Emit | None = None
         self.on_waiting: Callable[[str], None] | None = None
+
+    address = staticmethod(_address)
+    amounts = staticmethod(_amounts)
 
     def _now(self) -> float:
         return float(self.clock())
@@ -223,7 +242,7 @@ class Handoffs:
         file list: it reaches that list and nothing else."""
         if not isinstance(agent_id, str) or not agent_id:
             return None
-        if agent_id.startswith("t_"):
+        if is_computer_id(agent_id):
             found = self.computer(agent_id)
             return Agent(found.email, found.id, one_line(found.name, 100)) if found else None
         connection = self.connection(agent_id)
@@ -240,7 +259,7 @@ class Handoffs:
             if not g.agent_role
         ]
         found = [a for a in mine if a.id == wanted]
-        if not found and wanted.startswith("t_"):
+        if not found and is_computer_id(wanted):
             computer = self.agent(wanted)
             found = [computer] if computer is not None and computer.email == email else []
         if not found:
@@ -312,7 +331,8 @@ class Handoffs:
         if state in FINAL:
             return None
         if state == DRAFT:
-            if now >= record["created_at"] + DRAFT_LASTS:
+            coming = record["kind"] == "code" and not record["bundle"]["ready"]
+            if now >= record["created_at"] + (PIECES_WITHIN if coming else DRAFT_LASTS):
                 move(record, CANCELLED, SERVER, now, "time")
                 return "ended"
             return None
@@ -384,9 +404,9 @@ class Handoffs:
             raise not_found()
         return self._settled(record)
 
-    def is_running(self, handoff_id: str) -> bool:
+    def is_live(self, handoff_id: str) -> bool:
         record = self.book.get(handoff_id)
-        return record is not None and record["state"] in OPEN
+        return record is not None and record["state"] not in FINAL
 
     def mode(self, record: Record) -> str:
         needed = record["mode"] == "free" and record["link_id"]
@@ -397,6 +417,9 @@ class Handoffs:
         return own(record) or self.mode(record) == "free"
 
     # ---- limits --------------------------------------------------------------------------
+
+    def begin_limits(self, record: Record) -> None:
+        self.limits.begin(self._subject(record), _limit(record))
 
     def _subject(self, record: Record) -> Subject:
         return Subject(record["from"]["email"], "handoff", record["id"], marked=True)
@@ -497,6 +520,14 @@ class Handoffs:
                 who["email"], name, record["id"], to=who["grant"], once=f"{record['id']}:{once}"
             )
 
+    def _wake(self, record: Record, side: str) -> None:
+        """Something was said to this side. Until its assistant read the handoff again there
+        is one event, however much is said. The record is read afresh, after the words were
+        stored: an assistant that read it before this will hear, and one after has them."""
+        now = self.book.get(record["id"])
+        if now is not None:
+            self._event(now, side, "handoff.message", f"said:{side}:{now['read'][side]}")
+
     def _wait(self, record: Record) -> None:
         if self.on_waiting is not None:
             self.on_waiting(record["from"]["email"])
@@ -550,15 +581,20 @@ class Handoffs:
         for one in record["held"]:
             if one["by"] == side or own(record):
                 waiting.append(
-                    {k: one[k] for k in ("id", "kind", "text", "found")} | {"what": "secret"}
+                    {k: one[k] for k in ("id", "kind", "text", "found")}
+                    | {"what": "secret" if one["found"] else "note"}
                 )
         out["held"] = waiting
         if side == "from" or own(record):
             out["found"] = record["found"]
+        if side == "from":
+            out["asked_files"] = self._asked_files(record)
         result = record["result"]
         if result is not None and not result["sent"] and (side == "to" or own(record)):
             out["result_draft"] = {
-                k: result[k] for k in ("summary", "changed", "tests", "found")
+                k: result[k]
+                for k in ("summary", "changed", "tests", "found", "parts", "size", "code")
+                if k in result
             } | {"files": [{"name": f["name"], "size": f["size"]} for f in result["files"]]}
         for row, question in zip(
             out["questions"],
@@ -592,6 +628,8 @@ class Handoffs:
                 row = view(record, side, mode=self.mode(record))
                 # How many of this person's own messages wait for them, for the Inbox.
                 row["held"] = len([1 for h in record["held"] if h["by"] == side or own(record)])
+                if side == "from":
+                    row["asked_files"] = self._asked_files(record)
                 out.append(row)
         return out
 
@@ -603,7 +641,13 @@ class Handoffs:
         return out
 
     def drafts(self, email: str) -> list[dict[str, Any]]:
-        return [one for one in self.list_for(email) if one["state"] == DRAFT]
+        """What waits for this person to send it. Code whose pieces are still on their way, or
+        never all came, is not among them."""
+        return [
+            one
+            for one in self.list_for(email)
+            if one["state"] == DRAFT and one.get("ready") is not False
+        ]
 
     def view(self, email: str, handoff_id: str) -> dict[str, Any]:
         return self._shown(*self._of_person(email, handoff_id))
@@ -652,10 +696,17 @@ class Handoffs:
             "result": None,
             "again": [],
             "ledger": [],
+            # Files the receiving assistant asked for that were not handed over.
+            "asked_for": [],
             "opened": {},
             "proof": {"accept": None, "return": None},
-            "where": "not isolated",
+            "where": code.NOT_ISOLATED,
+            "where_checks": {},
+            # Code: how long each piece is that came, by its place.
+            "pieces": {},
             "said": 0,
+            # Up to where each side's assistant has read what was said (_wake).
+            "read": {"from": 0, "to": 0},
             "recent": [],
             "quiet": 0,
             "created_at": now,
@@ -738,8 +789,13 @@ class Handoffs:
 
     @staticmethod
     def _secrets_of(record: Record) -> list[dict[str, Any]]:
-        names = "\n".join(item["name"] for item in record["items"])
-        return talk.secrets_in(title=record["title"], brief=record["brief"], files=names)
+        words = talk.secrets_in(title=record["title"], brief=record["brief"])
+        names = [
+            {**one, "where": item["name"]}
+            for item in record["items"]
+            for one in talk.secrets_in(name=item["name"])
+        ]
+        return [{**one, "file": False} for one in words] + [{**one, "file": True} for one in names]
 
     def create(
         self,
@@ -791,7 +847,7 @@ class Handoffs:
         record["state"] = OFFERED
         note(record, OFFERED, SENDING_AGENT, now)
         self._fix_times(record, now)
-        self.limits.begin(self._subject(record), _limit(record))
+        self.begin_limits(record)
         self.book.add(record)
         self._list_for(record["from"]["email"], record["id"])
         self._row(record, "handoff_sent")
@@ -820,6 +876,8 @@ class Handoffs:
 
     def _fill(self, record: Record, email: str, form: dict[str, Any]) -> None:
         """A person's form into a draft. Keys that are not given stay as they are."""
+        if record["sealed"] and {"to", "backups"} & set(form):
+            raise invalid("It is sealed for one computer. Write a new one for somebody else.")
         if "to" in form:
             to = form["to"]
             if isinstance(to, str) and "@" in to:
@@ -933,12 +991,17 @@ class Handoffs:
         shown["cannot_sign_in"] = [one for one in people if not self.may_sign_in(one)]
         return shown, self._digest(record)
 
-    def approve(self, email: str, handoff_id: str, digest: str) -> dict[str, Any]:
-        """The person sends it. The answer holds the invite links, once."""
+    def approve(
+        self, email: str, handoff_id: str, digest: str, allow_files: Iterable[str] = ()
+    ) -> dict[str, Any]:
+        """The person sends it. The answer holds the invite links, once. `allow_files`:
+        the files in which something looks like a secret and that go all the same, each by its
+        exact name as the person typed it."""
         record, side = self._of_person(email, handoff_id)
         if side != "from":
             raise not_found()
-        self._check_approval(record, digest)
+        allowed = frozenset(allow_files)
+        self._check_approval(record, digest, allowed)
         ids = [item["id"] for item in record["items"]]
         marks = self.files.marks(email, ids) if ids else {}
         for item in record["items"]:
@@ -959,10 +1022,12 @@ class Handoffs:
             for one in people
             if self._between(email, one) is None
         }
-        self.limits.begin(self._subject(record), _limit(record))
+        if record["to"].get("terminal") and links:
+            raise invalid("You are not paired with this person any more, so it cannot be sent.")
+        self.begin_limits(record)
 
         def edit(found: Record) -> None:
-            self._check_approval(found, digest)
+            self._check_approval(found, digest, allowed)
             move(found, OFFERED, SENDER, now)
             for item in found["items"]:
                 mark = marks[item["id"]]
@@ -975,7 +1040,8 @@ class Handoffs:
             self._fix_times(found, now)
 
         record = self.book.change(handoff_id, edit)
-        self._row(record, "handoff_sent", only="from")
+        risky = len({one["where"] for one in record["found"]})
+        self._row(record, "handoff_sent", only="from", count=str(risky) if risky else None)
         self._offered(record)
         shown = self._shown(self.book.get(handoff_id) or record, "from")
         shown["invite_links"] = [
@@ -984,17 +1050,20 @@ class Handoffs:
         ]
         return shown
 
-    def _check_approval(self, record: Record, digest: str) -> None:
+    def _check_approval(self, record: Record, digest: str, allowed: frozenset[str]) -> None:
         if record["state"] != DRAFT:
             raise HandoffError("invalid_state", "This was already sent.", state=record["state"])
         given = digest if isinstance(digest, str) else ""
         if not hmac.compare_digest(self._digest(record).encode(), given.encode()):
             raise HandoffError("changed", "It changed since you opened this page. Read it again.")
-        if record["found"]:
+        if record["kind"] == "code" and not record["bundle"]["ready"]:
+            raise HandoffError("invalid_state", "Not all of it has arrived yet.")
+        left = [one for one in record["found"] if not one["file"] or one["where"] not in allowed]
+        if left:
             raise HandoffError(
                 "held_secret",
                 "Something in it looks like a key or a password. Take it out first.",
-                found=record["found"],
+                found=left,
             )
 
     # ---- invite links --------------------------------------------------------------------
@@ -1122,7 +1191,11 @@ class Handoffs:
             agent = self.agent_for(record["to"]["email"], to) if to else None
             if agent is None or not self.free.take_place(record, record["link_id"]):
                 return False
-            self._accept(record, record["turn"], agent, SERVER)
+            try:
+                self._accept(record, record["turn"], agent, SERVER)
+            except HandoffError:
+                self.free.leave_place(record, record["link_id"])
+                raise
         except HandoffError as exc:
             logger.info("a handoff was not accepted by itself (%s)", exc.code)
             return False
@@ -1219,9 +1292,11 @@ class Handoffs:
 
     def _send_back(self, handoff_id: str, text: str, who: str, name: str) -> Record:
         now, n = self._now(), 0
+        old: set[str] = set()
 
         def edit(found: Record) -> None:
-            nonlocal n
+            nonlocal n, old
+            old = {p for p in found["pieces"] if not p.startswith("1.out.")}
             if found["state"] == RETURNED and now >= found["ends_at"]:
                 raise HandoffError("invalid_state", "Its time is over. Add time first.")
             if found["state"] == RETURNED and found["again"] and not self._direct(found):
@@ -1231,13 +1306,18 @@ class Handoffs:
             found["turn"] += 1
             found["result"] = None
             found["proof"]["return"] = None
+            # Whoever starts an agent for this turn says again where it runs.
+            found["where"], found["where_checks"] = code.NOT_ISOLATED, {}
+            found["pieces"] = {p: s for p, s in found["pieces"].items() if p not in old}
             found["said"] += 1
             n = found["said"]
 
         record = self.book.change(handoff_id, edit)
+        for place in old:
+            self.drop_part(handoff_id, place)
         self.talks.add(handoff_id, n, "from", name, "again", text, now)
         self._row(record, "handoff_again")
-        self._event(record, "to", "mail.received", str(n))
+        self._wake(record, "to")
         self._tell_person(None if own(record) else record["to"]["email"], record)
         return record
 
@@ -1274,7 +1354,7 @@ class Handoffs:
         self._row(record, "handoff_more")
         self._wait(record)
         if record["state"] in OPEN:
-            self._event(record, "to", "mail.received", f"more:{record['v']}")
+            self._event(record, "to", "handoff.message", f"more:{record['v']}")
         return record
 
     def extend(
@@ -1307,11 +1387,12 @@ class Handoffs:
             if len(kept) + len(new) > MAX_FILES:
                 raise invalid(f"A handoff holds at most {MAX_FILES} files.")
             found["items"] = [*kept, *new]
+            found["asked_for"] = [one for one in found["asked_for"] if one["id"] not in ids]
             note(found, "files", SENDER, now)
 
         record = self.book.change(handoff_id, edit)
         self._row(record, "handoff_files", count=str(len(new)))
-        self._event(record, "to", "mail.received", f"files:{record['v']}")
+        self._event(record, "to", "handoff.message", f"files:{record['v']}")
         return self._shown(record, "from")
 
     # ---- what waits for a person ---------------------------------------------------------
@@ -1339,7 +1420,7 @@ class Handoffs:
         self.talks.add(handoff_id, n, side, "", "answer", text, now)
         other = "to" if side == "from" else "from"
         self._row(record, "handoff_answered", only=side)
-        self._event(record, other, "mail.received", str(n))
+        self._wake(record, other)
         return record
 
     def send_question(self, email: str, handoff_id: str, question_id: str) -> dict[str, Any]:
@@ -1362,7 +1443,7 @@ class Handoffs:
         self.talks.add(handoff_id, n, side, "", "question", text, now)
         other = "to" if side == "from" else "from"
         self._row(record, "handoff_question", only=side)
-        self._event(record, other, "mail.received", str(n))
+        self._wake(record, other)
         self._tell_person(record[other]["email"], record)
         return self._shown(record, side)
 
@@ -1395,11 +1476,15 @@ class Handoffs:
         record, side = self._of_person(email, handoff_id)
         self._must_run(record, returned=True)
         record, one = self._pick_held(handoff_id, side, held_id)
-        if one["kind"] == "again":
-            who = SENDER
-            record = self._send_back(handoff_id, one["text"], who, one["name"])
-        else:
-            record = self._say(record, side, one["name"], one["kind"], one["text"], person=True)
+        try:
+            if one["kind"] == "again":
+                record = self._send_back(handoff_id, one["text"], SENDER, one["name"])
+            else:
+                record = self._say(record, side, one["name"], one["kind"], one["text"], person=True)
+        except HandoffError:
+            # Not sent, so it goes on waiting.
+            self.book.change(handoff_id, lambda found: found["held"].append(one))
+            raise
         self._row(record, "handoff_held_sent", only=side)
         return self._shown(record, side)
 
@@ -1421,15 +1506,20 @@ class Handoffs:
         record, side = self._of_person(email, handoff_id)
         if side != "to" and not own(record):
             raise not_found()
+        old: list[str] = []
 
         def edit(found: Record) -> None:
             if found["state"] != WORKING or found["result"] is None or found["result"]["sent"]:
                 raise HandoffError("invalid_state", "There is no result waiting.")
             found["result"] = None
+            old.extend(p for p in found["pieces"] if not p.startswith("1.out."))
+            found["pieces"] = {p: s for p, s in found["pieces"].items() if p not in old}
 
         record = self.book.change(handoff_id, edit)
         self._drop_parts(record, "file")
-        self._event(record, "to", "mail.received", f"dropped:{record['v']}")
+        for place in old:
+            self.drop_part(handoff_id, place)
+        self._event(record, "to", "handoff.message", f"dropped:{record['v']}")
         return self._shown(record, side)
 
     # ---- an assistant's calls ------------------------------------------------------------
@@ -1486,6 +1576,13 @@ class Handoffs:
         if side == "to" and own(record) and record["state"] == OFFERED:
             record = self._stands(record)
             record = self._accept(record, record["turn"], agent, AGENT)
+        if record["said"] > record["read"][side]:
+
+            def seen(found: Record) -> None:
+                found["read"][side] = found["said"]
+
+            # Before the words are read, so none can come in between unnoticed.
+            record = self.book.change(record["id"], seen)
         out = self._for_agent(record, side)
         out["messages"] = self.talks.shown(record["id"], side, after=after, tool=True)
         return out
@@ -1556,6 +1653,7 @@ class Handoffs:
         item = next((i for i in record["items"] if i["id"] == file_id), None)
         if item is None:
             self._refused(record, file_id)
+            self._ask_for(record, file_id, "edit" if edit else "read")
             raise gone()
         if edit:
             self._may_edit(record, item, agent)
@@ -1578,6 +1676,70 @@ class Handoffs:
         self._row(
             record, "handoff_refused", only="from", decision="deny", file_id=shown[:200] or None
         )
+
+    def _ask_for(self, record: Record, file_id: object, may: str) -> None:
+        """Another file waits for the sender to add it. Google is not asked here, and an id
+        that is made up is written down like any other, so the refusal says nothing more."""
+        try:
+            wanted = validate_drive_id(file_id, "file_id")
+        except InvalidInputError:
+            return
+        now, new = int(self._now()), False
+
+        def edit(found: Record) -> bool:
+            nonlocal new
+            asked = found["asked_for"]
+            new = (
+                found["state"] in OPEN
+                and len(asked) < MAX_ASKED
+                and all(one["id"] != wanted for one in asked)
+                and all(item["id"] != wanted for item in found["items"])
+            )
+            if new:
+                asked.append({"id": wanted, "may": may, "at": now, "name": None, "no": False})
+            return new
+
+        self.book.change(record["id"], edit)
+        if new:
+            self._tell_person(record["from"]["email"], record)
+
+    def _asked_files(self, record: Record) -> list[dict[str, Any]]:
+        """What waits for the sender, with the names their own Drive has for it. An empty
+        name: there is no such file."""
+        if record["state"] not in (*OPEN, RETURNED):
+            return []
+        waiting = [one for one in record["asked_for"] if not one["no"]]
+        if missing := [one["id"] for one in waiting if one["name"] is None]:
+            marks = self.files.marks(record["from"]["email"], missing)
+            names = {
+                i: one_line(mark["name"], 300) if isinstance(mark, dict) else ""
+                for i, mark in marks.items()
+                if mark is None or isinstance(mark, dict)
+            }
+
+            def edit(found: Record) -> bool:
+                for one in found["asked_for"]:
+                    if one["name"] is None and one["id"] in names:
+                        one["name"] = names[one["id"]]
+                return bool(names)
+
+            record = self.book.change(record["id"], edit)
+            waiting = [one for one in record["asked_for"] if not one["no"]]
+        return [{"id": one["id"], "name": one["name"] or "", "may": one["may"]} for one in waiting]
+
+    def refuse_file(self, email: str, handoff_id: str, file_id: str) -> dict[str, Any]:
+        """The sender does not add this file. It is not asked for again."""
+        self._of_sender(email, handoff_id)
+
+        def edit(found: Record) -> None:
+            one = next((a for a in found["asked_for"] if a["id"] == file_id and not a["no"]), None)
+            if one is None:
+                raise not_found()
+            one["no"] = True
+
+        record = self.book.change(handoff_id, edit)
+        self._row(record, "handoff_file_no", only="from", file_id=file_id)
+        return self._shown(record, "from")
 
     def _metered[T](self, record: Record, kind: str, inline: int, fn: Callable[[], T]) -> T:
         """`fn` within the handoff's own limit: counted first, given back when it failed."""
@@ -1789,7 +1951,7 @@ class Handoffs:
             return changed
 
         changed = self._metered(record, MESSAGES, len(text.encode()), send)
-        self._event(changed, "to" if side == "from" else "from", "mail.received", str(n))
+        self._wake(changed, "to" if side == "from" else "from")
         return changed
 
     def _hold(
@@ -1824,9 +1986,17 @@ class Handoffs:
     def _held_answer(
         self, record: Record, side: str, found: list[dict[str, Any]]
     ) -> dict[str, Any]:
-        """What the assistant that wrote it is told. Its person decides."""
+        self._holds(record, side)
+        return self._held_words(record, found)
+
+    def _holds(self, record: Record, side: str) -> None:
+        """Something waits for the person on this side."""
         self._row(record, "handoff_held", only=side)
         self._tell_person(record[side]["email"], record)
+
+    @staticmethod
+    def _held_words(record: Record, found: list[dict[str, Any]]) -> dict[str, Any]:
+        """What the assistant that wrote it is told. Its person decides."""
         out: dict[str, Any] = {
             "handoff_id": record["id"],
             "status": "waiting_for_human",
@@ -1915,6 +2085,26 @@ class Handoffs:
             "found": found,
         }
 
+        def keep(one: Record) -> None:
+            for f in kept:
+                self.put_part(one["id"], one["turn"], "file", f["n"], f["data"])
+
+        record = self._returned(record, result, keep)
+        if record["state"] != RETURNED:
+            return self._held_words(record, found)
+        return {"handoff_id": record["id"], "status": "sent", "state": record["state"]}
+
+    def _returned(
+        self,
+        record: Record,
+        result: dict[str, Any],
+        keep: Callable[[Record], None] | None = None,
+    ) -> Record:
+        """The receiving side is done. Its result goes to the other side where the two deal
+        with each other directly and nothing in it looks like a secret; else it waits for its
+        own person."""
+        now = self._now()
+
         def edit(one: Record) -> None:
             self._must_run(one)
             if one["result"] is not None:
@@ -1925,12 +2115,12 @@ class Handoffs:
             talk.progress(one)
 
         record = self.book.change(record["id"], edit)
-        for f in kept:
-            self.put_part(record["id"], record["turn"], "file", f["n"], f["data"])
-        if found or not self._direct(record):
-            return self._held_answer(record, "to", found)
-        record = self._hand_in(record, AGENT)
-        return {"handoff_id": record["id"], "status": "sent", "state": record["state"]}
+        if keep is not None:
+            keep(record)
+        if result["found"] or not self._direct(record):
+            self._holds(record, "to")
+            return record
+        return self._hand_in(record, AGENT)
 
     def _result_files(
         self, record: Record, files: object
@@ -2053,19 +2243,19 @@ class Handoffs:
 
     def _drop_parts(self, record: Record, only: str | None = None) -> None:
         """Delete the pieces: they are not needed once it is over."""
+        if only is None:
+            for place in record["pieces"]:
+                self.drop_part(record["id"], place)
+        if record["kind"] != "files":
+            return
         result = record["result"] or {}
-        counts = {
-            "out": record["bundle"].get("parts", 0),
-            "back": result.get("parts", 0),
-            "file": max([f["n"] for f in result.get("files", [])], default=0) or MAX_RESULT_FILES
-            if record["kind"] == "files"
-            else 0,
-        }
+        most = max([f["n"] for f in result.get("files", [])], default=0) or MAX_RESULT_FILES
         for turn in range(1, record["turn"] + 1):
-            for direction, most in counts.items():
-                if only in (None, direction):
-                    for seq in range(1, most + 1):
-                        self.store.delete(self._part_key(record["id"], turn, direction, seq))
+            for seq in range(1, most + 1):
+                self.drop_part(record["id"], f"{turn}.file.{seq}")
+
+    def drop_part(self, handoff_id: str, place: str) -> None:
+        self.store.delete(f"handoff:part:{handoff_id}:{place}")
 
     # ---- things that end -----------------------------------------------------------------
 
