@@ -481,6 +481,8 @@ try {
     await page.waitForLoadState();
     await page.waitForTimeout(500);
     assert.equal((await call("list_allowed")).status, 401);
+    // Its card goes too, without loading the page again.
+    await page.getByRole("button", { name: /^Disconnect\s+Claude/ }).waitFor({ state: "detached" });
   });
 
   await click("A signed-out visitor is sent to sign in, and back", async () => {
