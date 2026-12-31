@@ -74,6 +74,7 @@ OWN = {
     "notify:requests",
     "notify:requests:sent",
     "once:vault:*",
+    "handoffs:used",
     "limits",
     "limits:any",
     "limits:n:*",
@@ -176,6 +177,7 @@ HELPERS = {
     "item_vault.py:add": "items:index",
     "item_vault.py:replace_value": "items:index",
     "limits.py:_change": "limits",
+    "limits.py:begin": "limits",
     "limits.py:_charge_one": "limits:n:*",
     "limits.py:_close": "limits:n:*",
     "limits.py:_hit": "limits",
@@ -328,6 +330,15 @@ def shared(email: str, n: str) -> Rows:
             (f"term:terminal:{term}:rt", s, _digest("trt" + n)),
             (f"term:terminal:{term}:pubkey", s, "key"),
         ],
+        "handoff:rec:*": [
+            (f"handoff:rec:ho_{n}", s, json.dumps({"from": email, "to": "z@x.example"})),
+        ],
+        "handoff:of:*": [(f"handoff:of:{email}", "list", f"ho_{n}")],
+        "handoff:talk:*": [(f"handoff:talk:ho_{n}", "list", "sealed words")],
+        "handoff:part:*": [(f"handoff:part:ho_{n}:1.out.1", s, "sealed bytes")],
+        "handoff:invite:*": [
+            (f"handoff:invite:{_digest('hi' + n)}", s, json.dumps({"handoff": f"ho_{n}"}))
+        ],
         "handoff:key:*": [(f"handoff:key:{term}", s, json.dumps({"terminal_id": term}))],
         "term:device:*": [
             (f"term:device:{device}", s, json.dumps({"user_code": f"CODE-{n}"})),
@@ -359,6 +370,7 @@ def shared(email: str, n: str) -> Rows:
 SERVER["bridge:attbytes-all:*"] = "everyone's file bytes in a day"
 SERVER["bridge:attempts:*"] = "a digest and a count that expire (bridge/common.py counted_as)"
 SERVER["bridge:boardrate:*"] = "as above"
+SERVER["rl:handoffs:*"] = "as above"
 
 
 def put(store: MemoryStore, rows: Rows) -> None:

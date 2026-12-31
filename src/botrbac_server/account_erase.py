@@ -85,6 +85,7 @@ _VALUE_SKIP = (
     "meta:",
     "site:",
     "drops:blob:",
+    "handoff:part:",
     "bridge:attpart:",
     "bridge:note:",
     "bridge:noteclaim:",
@@ -110,6 +111,8 @@ _OWNER_FIELDS = (
     "msg_id",
     "att_id",
     "terminal_id",
+    # An invite link's handoff.
+    "handoff",
 )
 # `prefix:{id}`: once one of these is the person's, so is every record named after its id.
 # In the order they are deleted: a link leads to its messages, a message to its files.
@@ -118,6 +121,7 @@ _ID_PREFIXES = (
     "bridge:msg:",
     "bridge:peer:",
     "bridge:link:",
+    "handoff:rec:",
     "term:device:",
     "term:terminal:",
     "upload:",
@@ -369,6 +373,10 @@ class _Records:
                 for row in self.raw.lrange(key, 0, -1):
                     if set(row.split("|")) & self.mine:
                         self.done.mentions += int(self.raw.lrem(key, row))
+            elif key.startswith("handoff:of:"):
+                for handoff_id in self.raw.lrange(key, 0, -1):
+                    if handoff_id in self.mine:
+                        self.done.mentions += int(self.raw.lrem(key, handoff_id))
 
     def _other_people(self, keys: list[str]) -> None:
         """What the other people's own records say about them. `owner` is whose store."""
@@ -415,6 +423,11 @@ class _Records:
         # Nor a limit set on them (limits.py).
         limits = Limits(self.directory.store, self.directory.admin_email)
         limits.forget(Subject(person, "peer", self.email))
+        # Nor one on a handoff with them.
+        for name in self.raw.hgetall(limits.key(person)):
+            kind, _, handoff_id = name.partition(":")
+            if kind == "handoff" and handoff_id in self.mine:
+                limits.forget(Subject(person, kind, handoff_id))
         for drop_id, raw in self.raw.hgetall(prefix + "drops:index").items():
             row = _record(_plain(raw))
             if isinstance(row, dict) and row.get("from") == self.email:
@@ -572,6 +585,9 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         terminals = ctx.terminal.terminals
         return sum(1 for t in terminals.for_person(email) if terminals.revoke(email, t.id))
 
+    def end_handoffs() -> int:
+        return ctx.handoffs.forget_person(email) if ctx.handoffs is not None else 0
+
     def end_drive() -> str:
         token = ctx.disconnect_drive()
         oauth = ctx.oauth
@@ -661,6 +677,7 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
     try:
         if sessions:
             step("sessions", lambda: ctx.directory.end_sessions(email))
+        step("handoffs", end_handoffs)
         step("apps", end_apps)
         step("terminals", end_terminals)
         step("drive", end_drive)

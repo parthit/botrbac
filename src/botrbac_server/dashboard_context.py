@@ -110,6 +110,8 @@ class DashboardContext:
     drops: Any = None
     # One question and one answer between paired people (asks.Asks). None hides Ask.
     asks: Any = None
+    # Work handed to another assistant (handoffs.service.Handoffs). None hides it.
+    handoffs: Any = None
     # How much an assistant or a paired person may still do (limits.py).
     limits: Limits | None = None
     # Bot RBAC Terminal (terminal.TerminalFeature): roles for agents on people's own

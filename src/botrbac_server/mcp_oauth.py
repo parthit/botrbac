@@ -28,7 +28,7 @@ import re
 import secrets
 import time
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import batched
 from typing import Any
@@ -94,6 +94,7 @@ from .policy import FEATURES, HOUR_PARTS, ROLE_TOOLS, VAULT_ALL, tools_off
 from .ratelimit import allow, ip_identity
 from .store import KeyValueStore, purpose_fernet, read_many, utc_now
 from .store.change import change_key
+from .store.keys import HANDOFFS_USED_KEY
 from .wag import ACCESS_TTL as WAG_ACCESS_TTL
 from .wag import JWT_BEARER, WAG_PROFILE, IssuerKeys, WagError, check_issuer
 from .wag import unverified_claims as wag_unverified_claims
@@ -1391,7 +1392,7 @@ class McpOAuth:
         # Every call pays for this, so the grant and its side keys are one round trip.
         # Nothing read here is used unless the grant below is the one the token names.
         email = str(saved.get("email", ""))
-        grant_raw, role, chosen, seen, label, features, hours, limit, listed = read_many(
+        grant_raw, role, chosen, seen, label, features, hours, limit, listed, used = read_many(
             self.store,
             [
                 (GRANTS_KEY, grant_id),
@@ -1403,6 +1404,7 @@ class McpOAuth:
                 (_hours_key(grant_id), None),
                 (self.limits.key(email), f"app:{grant_id}"),
                 (_of_key(email), grant_id),
+                (self.limits.key(email, HANDOFFS_USED_KEY), None),
             ],
         )
         grant = self._parse_grant(grant_id, grant_raw)
@@ -1428,7 +1430,9 @@ class McpOAuth:
             Subject(grant.email, "app", grant.id, marked=grant.limits_saved), limit
         )
         workload = str(saved["workload"])[:MAX_WAG_AGENT] if saved.get("workload") else None
-        return self._principal(grant, role, chosen, label, features, hours, limits, workload)
+        found = self._principal(grant, role, chosen, label, features, hours, limits, workload)
+        # Only for listing its tools. What a handoff opens is read from its own record.
+        return replace(found, handoffs=used is not None)
 
     def list_grants(self, email: str | None) -> list[GrantView]:
         """`email`'s connections, newest first, for showing them. Several dashboard pages

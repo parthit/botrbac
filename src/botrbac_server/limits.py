@@ -574,6 +574,20 @@ class Limits:
         self._row(subject, "limit_set", saved)
         return saved
 
+    def begin(self, subject: Subject, limit: Limit) -> Limit:
+        """The server starts the limit of a handoff or a shared list with the record that has
+        it, which may be a call by an assistant. Only the first one: what is there already is
+        never changed here, so this raises no limit."""
+        if subject.kind not in ("handoff", "list"):
+            raise ValueError("this limit is set by a person")
+        self.store.set(self.key(subject.email, ANY_KEY), "1")
+        began = self._begun(limit).to_json()
+        self._change(subject, lambda raw: began if raw is None else None)
+        found = self.read(replace(subject, marked=True))
+        if found is None:
+            raise _unavailable()
+        return found
+
     def clear(self, subject: Subject) -> Limit:
         """Remove the limit. What is kept is a record that says there is none, so that one
         that goes missing is never taken for it."""

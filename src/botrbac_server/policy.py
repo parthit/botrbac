@@ -162,6 +162,22 @@ ALARM_TOOLS: frozenset[str] = frozenset(
     {"set_alarm", "list_alarms", "delete_alarm", "watch_item", "list_watches", "stop_watch"}
 )
 
+# Handoffs (handoffs/): work given to another assistant with exactly the files it needs. What a
+# caller may do with one is decided by the handoff's own record on every call. Writing one is a
+# switch of its own, off for every app.
+HANDOFF_CREATE_TOOLS: frozenset[str] = frozenset({"create_handoff"})
+HANDOFF_EDIT_TOOLS: frozenset[str] = frozenset({"edit_handoff_file"})
+HANDOFF_TOOLS: frozenset[str] = frozenset(
+    {
+        "list_handoffs",
+        "get_handoff",
+        "read_handoff_file",
+        "message_handoff",
+        "return_handoff",
+    }
+)
+HANDOFF_ALL: frozenset[str] = HANDOFF_TOOLS | HANDOFF_CREATE_TOOLS | HANDOFF_EDIT_TOOLS
+
 # Tools that belong to one connected app, so an API token has none of them. First those that
 # use or hand out a secret the person stored (Keys, the Vault), so they are
 # only for a connected app whose owner turned the feature's switch on. A pre-shared API
@@ -169,7 +185,7 @@ ALARM_TOOLS: frozenset[str] = frozenset(
 # (AGENT_ROLE_TOOLS). Then those that go by which assistant is calling: tasks, alarms and
 # watches. A named role does not carry these either.
 APP_ONLY_TOOLS: frozenset[str] = (
-    KEYS_TOOLS | VAULT_TOOLS | VAULT_SAVE_TOOLS | TASK_TOOLS | ALARM_TOOLS
+    KEYS_TOOLS | VAULT_TOOLS | VAULT_SAVE_TOOLS | TASK_TOOLS | ALARM_TOOLS | HANDOFF_ALL
 )
 
 # Ask (asks.py): one question to a paired person and one answer. Writing a question is
@@ -202,6 +218,8 @@ VIEWER_TOOLS: frozenset[str] = (
     | VAULT_TOOLS
     | TASK_TOOLS
     | ALARM_TOOLS
+    | HANDOFF_TOOLS
+    | HANDOFF_CREATE_TOOLS
     | frozenset(
         {
             # What this connection can reach, in one call (tools/discovery.py).
@@ -289,6 +307,7 @@ DROP_TOOLS: frozenset[str] = frozenset({"send_file", "save_drop"})
 
 EDITOR_TOOLS: frozenset[str] = (
     VIEWER_TOOLS
+    | HANDOFF_EDIT_TOOLS
     | GUEST_WRITE_TOOLS
     | DROP_TOOLS
     | UPLOAD_TOOLS
@@ -407,6 +426,10 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     "tasks_claim": TASK_CLAIM_TOOLS,
     # "alarms": being told at a time, or when an item it may read changes.
     "alarms": ALARM_TOOLS,
+    # "handoffs": work this very app was given, and following it. "handoffs_send": writing a
+    # handoff, for another assistant or for its person to send to somebody.
+    "handoffs": HANDOFF_ALL,
+    "handoffs_send": HANDOFF_CREATE_TOOLS,
 }
 FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
 # A part with no saved choice for an app is on, as for every app connected before the
@@ -437,6 +460,7 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     "tasks_create": False,
     "tasks_claim": False,
     "alarms": False,
+    "handoffs_send": False,
 }
 
 
@@ -463,6 +487,7 @@ HOUR_PARTS: dict[str, frozenset[str]] = {
     "vault": VAULT_TOOLS | VAULT_SAVE_TOOLS,
     "tasks": TASK_TOOLS,
     "alarms": ALARM_TOOLS,
+    "handoffs": HANDOFF_ALL,
 }
 
 
@@ -654,6 +679,10 @@ SENDING_TOOLS: frozenset[str] = frozenset(
         # Work on the shared list, and what will wake an assistant later.
         *(TASK_TOOLS - {"find_tasks"}),
         *(ALARM_TOOLS - {"list_alarms", "list_watches"}),
+        # What goes to another assistant or another person.
+        "create_handoff",
+        "message_handoff",
+        "return_handoff",
     }
 )
 
@@ -703,6 +732,8 @@ READ_CALLS: frozenset[str] = frozenset(
         "read_board",
         "read_answer",
         "read_question",
+        "get_handoff",
+        "read_handoff_file",
     }
 )
 # A change writes to a service, or to what is kept here for others to read. An upload in
@@ -744,9 +775,20 @@ CHANGE_CALLS: frozenset[str] = frozenset(
         "erase_board",
         # A read when it only asks (`call_kind`): the method decides.
         "keys_call",
+        "edit_handoff_file",
     }
 )
-MESSAGE_CALLS: frozenset[str] = frozenset({"send_message", "reply", "ask_person", "draft_answer"})
+MESSAGE_CALLS: frozenset[str] = frozenset(
+    {
+        "send_message",
+        "reply",
+        "ask_person",
+        "draft_answer",
+        "create_handoff",
+        "message_handoff",
+        "return_handoff",
+    }
+)
 # Listing, searching, asking for access, and what an assistant notes about its own work.
 FREE_CALLS: frozenset[str] = frozenset(
     {
@@ -806,6 +848,7 @@ FREE_CALLS: frozenset[str] = frozenset(
         # The task list, alarms and watches: notes about work, and no file's contents.
         *TASK_TOOLS,
         *ALARM_TOOLS,
+        "list_handoffs",
     }
 )
 
@@ -848,6 +891,10 @@ DENIED_PAYLOAD_CODES: frozenset[str] = frozenset(
         "tasks_full",
         "too_many_alarms",
         "too_many_watches",
+        # A handoff: a file for reading only, something its person decides, or a pause.
+        "read_only",
+        "permission_denied",
+        "handoff_paused",
     }
 )
 
@@ -890,6 +937,7 @@ _AUDITED_ID_ARGS = (
     "task_id",
     "alarm_id",
     "watch_id",
+    "handoff_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
