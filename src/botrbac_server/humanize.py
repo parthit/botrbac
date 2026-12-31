@@ -772,6 +772,64 @@ def _files(count: object) -> str:
     return "1 file" if str(count) == "1" else f"{count or 'some'} files"
 
 
+def _shared_list_row(record: Mapping[str, Any], item: str) -> ActivityRow:
+    """What happened on a task list shared with another person (handoffs/shared.py `row`)."""
+    action, reason = str(record.get("action") or ""), str(record.get("reason") or "")
+    person = str(record.get("person") or "someone")
+    who = str(record.get("assistant") or "An assistant")
+    it = f"the task list you share with {person}"
+    off, asks = Badge("", "Ended", "–"), Badge("", "Waiting", "–")
+    paused = {
+        "limit": "what was allowed is used up",
+        "loop": "the two sides went round in circles",
+        "tasks": "all the tasks for one day were added",
+    }.get(reason, "it needs you")
+    ended = "The time was over for" if reason == "time" else "Stopped:"
+    texts: dict[str, tuple[str, Badge]] = {
+        "handoff_list_on": (f"You set up your half of {it}.", _ALLOWED),
+        "handoff_list_began": (f"Both halves are on: {it} started.", _ALLOWED),
+        "handoff_list_ended": (f"{ended} {it}.", off),
+        "handoff_list_task": (f"{who} added a task to {it}.", _DONE),
+        "handoff_list_claimed": (f"{who} took a task from {it}.", _DONE),
+        "handoff_list_done": (f"{who} finished a task on {it}.", _DONE),
+        "handoff_list_read": (f"{who} read {item} for a task on {it}.", _DONE),
+        "handoff_list_edit": (f"{who} changed {item} for a task on {it}.", _DONE),
+        "handoff_list_refused": (
+            f"{who} asked for a file that its task on {it} does not open. It was refused.",
+            _BLOCKED,
+        ),
+        "handoff_list_held": (
+            f"Something your assistant wrote for {it} waits for you. It was not sent.",
+            asks,
+        ),
+        "handoff_list_sent": (f"You sent what was waiting for {it}.", _DONE),
+        "handoff_list_asked": (
+            f"A task on {it} names a file outside the folders. It waits for you.",
+            asks,
+        ),
+        "handoff_list_files": (
+            f"You added {_files(record.get('count'))} to a task on {it}.",
+            _ALLOWED,
+        ),
+        "handoff_list_no": (f"You said no to a task on {it} that asked for a file.", _DONE),
+        "handoff_list_full": (f"No room for more open tasks on {it}.", asks),
+        "handoff_list_paused": (f"Paused: {it}, because {paused}.", asks),
+        "handoff_list_more": (f"You let {it} go on.", _ALLOWED),
+    }
+    text, badge = texts.get(action, (f"Something changed on {it}.", _DONE))
+    refused = record.get("decision") in ("deny", "error")
+    return ActivityRow(
+        ts=str(record.get("ts") or ""),
+        who="Handoffs",
+        text=text,
+        badge=badge,
+        group="security" if refused else "people",
+        attention=refused,
+        polling=False,
+        detail=" · ".join(p for p in (action, reason) if p),
+    )
+
+
 def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
     """What happened to a handoff (handoffs/service.py `_row`), for the person on one side of
     it. Names, addresses and ids are all the record has: never a title or anything written."""
@@ -891,6 +949,8 @@ def _owner_row(
     decision = str(record.get("decision") or "allow")
     reason = str(record.get("reason") or "")
     item = _item_text(record, names, request_names)
+    if action.startswith("handoff_list_"):
+        return _shared_list_row(record, item)
     if action.startswith("handoff_"):
         return _handoff_row(record, item)
     client = str(record.get("client") or "an assistant")

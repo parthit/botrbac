@@ -290,7 +290,7 @@ class Code:
                 "patch_sha256": _hash(said.get("patch_sha256"), "patch_sha256"),
             }
         record["limits"] = service.amounts(said.get("limits"))
-        record["lasts"], record["ends_at"] = service._time(None, said.get("ends_at"))
+        record["lasts"], record["ends_at"] = service.time(None, said.get("ends_at"))
         service._count_written(computer.email)
         self.book.add(record)
         service._list_for(computer.email, record["id"])

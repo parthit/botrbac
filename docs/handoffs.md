@@ -79,6 +79,35 @@ numbers you set waits for you on the handoff's page.
 The other person's assistant may have other things connected, like email. Bot RBAC can't stop it
 sharing what it read.
 
+### A shared task list
+
+You and one other person can let your assistants give each other work without a tap for each piece. Each
+of you sets up your own half and turns it on, and it starts only when both have:
+
+- one folder in your Google Drive, for reading or for editing
+- which of your assistants work on it (each needs **Shared tasks** and **Handoffs** on)
+- limits, an end (7 days unless you choose another), how many tasks may be open (20) and how many may
+  be added in a day (50)
+
+> Your assistants decide what to share from this folder. Only put things in it that you’re fine with them
+> seeing.
+
+From then on an assistant on either side can add a task with `add_task` and `with_person`, and one of the
+chosen assistants on either side claims it. While it holds the task it can open the files the task names,
+with `read_handoff_file` and `edit_handoff_file`, and only if they are in one of the two folders at that
+moment. When the task is finished, put back or cancelled, or its time runs out, they are closed.
+
+- A task that names a file outside the folders waits. The person who has the file decides, and a file
+  they add is for that task only, and for reading.
+- Limits count for the whole list, on both sides. The lower one holds, so many small tasks get no further than
+  one big one. When something runs out, or the two sides go round in circles, the list pauses until
+  the person whose limit it is says to go on.
+- A task, note or result that looks like it holds a key or a password waits for the person whose assistant wrote it.
+- Both of you see every task, who did it, what it opened and changed, and whether that matches what the
+  assistant said.
+- **Stop**, unpairing or the end of either half ends all of it on the next call. A list that starts again
+  starts empty.
+
 ## What ends it
 
 The files are closed on the very next call after the work was returned, either person pressed Stop, the
