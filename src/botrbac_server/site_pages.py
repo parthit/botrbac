@@ -151,6 +151,15 @@ SITE_PAGES: list[SitePage] = [
         "Security",
     ),
     SitePage(
+        "/docs/what-we-can-read",
+        "site/what_we_can_read.html",
+        "Exactly what Bot RBAC can read",
+        "A table for each service, and for all you leave on the site: what the Bot RBAC server can "
+        "read, what it cannot, and what encrypted does and does not mean.",
+        dt.date(2026, 12, 31),
+        "What we can read",
+    ),
+    SitePage(
         "/docs/prompt-injection-mcp",
         "site/prompt_injection.html",
         "Prompt injection and MCP: what a gateway stops",
