@@ -20,6 +20,7 @@ there is one, damaged, unsigned) or a counter that does not answer refuses the c
 
 Records (in the store of the person who set the limit):
     limits              hash "<kind>:<id>" -> the record, signed
+    limits:any          "1" once there was one, for the pages
     limits:n:<digest>   one counter: the digest is of the subject, the period and what it
                         counts. It lives on after the limit's end.
 """
@@ -45,6 +46,9 @@ logger = logging.getLogger(__name__)
 
 LIMITS_KEY = "limits"
 COUNTER_PREFIX = "limits:n:"
+# There once this person set a limit, so that the pages of everyone else do not look for any.
+# Only a hint for showing them: no call goes by it.
+ANY_KEY = "limits:any"
 
 # What can be counted, in the order a sentence names them. TIME is what runs out when a
 # limit ends; nothing is counted for it.
@@ -231,6 +235,18 @@ def text(limit: Limit) -> str:
     return f"{', '.join(parts)}, then {'ask me' if limit.at_limit == ASK else 'stop'}."
 
 
+def used_text(limit: Limit, used: Mapping[str, int]) -> str:
+    """How far it is: "14 of 20 reads, 2 of 10 MB"."""
+    parts = []
+    for kind in COUNTED:
+        if (n := limit.allowance(kind)) is None:
+            continue
+        so_far = used.get(kind, 0)
+        some = f"{so_far / MB:,.1f}".removesuffix(".0") if kind == BYTES else f"{so_far:,}"
+        parts.append(f"{some} of {_amount(kind, n)}")
+    return ", ".join(parts)
+
+
 def ran_out(limit: Limit) -> str:
     """What is used up: "20 reads", "20 reads and 10 MB", "the 24 hours"."""
     parts = []
@@ -360,7 +376,7 @@ class Limits:
             raise _unavailable()
         return held.limit
 
-    def all(self, email: str) -> dict[str, Limit | None]:
+    def read_all(self, email: str) -> dict[str, Limit | None]:
         """Every limit this person set, by subject name. None: a record that is damaged."""
         out: dict[str, Limit | None] = {}
         for name, raw in self.store.hgetall(self.key(email)).items():
@@ -540,6 +556,7 @@ class Limits:
         mark = self.marks.get(subject.kind)
         if mark is not None and not mark(subject):
             raise LimitError("retry", "The limit was not saved. Try again.")
+        self.store.set(self.key(subject.email, ANY_KEY), "1")
         old: Limit | None = None
 
         def edit(raw: str | None) -> str | None:
@@ -617,7 +634,9 @@ class Limits:
     def forget(self, subject: Subject) -> None:
         """Delete the record with its subject: a connection or a pairing that ended. The
         server calls this; it is not a way to remove a limit from something still there."""
+        old = self._parsed(self.store.hget(self.key(subject.email), subject.name))
         self.store.hdel(self.key(subject.email), subject.name)
+        self._close(subject, old)  # its counters go within a day, instead of staying on
 
     # ---- inside ----------------------------------------------------------------------
 
