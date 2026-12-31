@@ -205,6 +205,13 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
                 "last_read_by",
             ),
         )
+    if ctx.tasks is not None:
+        part("tasks", lambda: ctx.tasks.overview(email))
+        part("minutes_a_task_is_held", lambda: ctx.tasks.lease_minutes(email))
+    if ctx.clocks is not None:
+        part("alarms", lambda: ctx.clocks.overview(email))
+    if ctx.monitors is not None:
+        part("watches", lambda: ctx.monitors.overview(email))
     if ctx.keys is not None:
         part("api_keys", keys)
     if ctx.drops is not None:
