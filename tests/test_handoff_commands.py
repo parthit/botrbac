@@ -1563,7 +1563,8 @@ def test_a_message_that_was_refused_is_said_as_such(desks):
     code, said = eve("message", handoff_id, "one")  # Ask me: sealed, nobody could look at it
     assert code == 1 and "once both people let it run freely" in said
     for email in (OWNER_EMAIL, EVE):
-        web._post(email, f"/handoffs/{handoff_id}/act", action="free")
+        web._post(email, f"/handoffs/{handoff_id}/act", action="free", where="any",
+                  warned="on")  # fmt: skip
     code, said = eve("message", handoff_id, "two")
     assert code == 0, said
     said = ann("messages", handoff_id)[1]
