@@ -11,8 +11,8 @@ You set a limit in **Connections → Limits**:
 | **Ends** | Never, or after 1 hour, 24 hours, 7 days or 30 days |
 | **Then** | **Ask me**, or **Stop** |
 
-The list on the same page shows how much is used. Saving a limit again replaces the old one and starts the count
-at zero.
+The list on the same page shows how much is used. Saving a different limit replaces the old one and starts the
+count at zero. Saving the same one again changes nothing, unless it was used up.
 
 ## What counts
 
