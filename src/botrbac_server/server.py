@@ -185,6 +185,8 @@ from .store.keys import HANDOFFS_USED_KEY
 from .tasks import Tasks
 from .terminal import TerminalFeature
 from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
+from .terminal.handoffs import agent as computer
+from .terminal.sealing_keys import same_person
 from .tool_families import FAMILIES, FOLDED, as_called, asked_as, left_out, merged, route
 from .tool_listing import TeamworkUse, ToolListing, hidden_tools, not_set_up
 from .tools import access as access_tools
@@ -2091,6 +2093,14 @@ def build_app(
     )
     if handoffs is not None:
         handoffs.computer = terminal.terminals.connected
+        handoffs.computers = terminal.terminals.for_person
+        code = handoffs.code
+        terminal.handoffs = code
+        terminal.terminals.on_revoked = handoffs.forget_assistant
+        # The two ends of a handoff may have each other's public keys, to seal to them.
+        terminal.sealing_keys.may_read = lambda caller, other: (
+            same_person(caller, other) or code.knows(computer(caller), computer(other))
+        )
     # Only while ENCRYPTION_KEY_PREVIOUS names an old key.
     rotation = (
         KeyRotation(kv, enc_key)
