@@ -35,6 +35,7 @@ Everyone:
 4. There, run `botrbac hooks install claude-code --user --allow-unguarded` again, or with your agent's name. Leave out
    `--allow-unguarded` only if you did before: the site's installer uses it, and without it MCP tools that go around the gateway are blocked.
 5. If you use the sandbox, build its image again ([docs/sandbox-vm.md](docs/sandbox-vm.md#try-it)).
+6. Restart your agents. A running one keeps the old gateway.
 
 ### Added
 
@@ -86,8 +87,8 @@ Everyone:
   events without guests. Nothing sends, changes or deletes. Both need a Microsoft app registration of their own,
   `OUTLOOK_OAUTH_CLIENT_ID` and `OUTLOOK_OAUTH_CLIENT_SECRET` ([docs/outlook.md](docs/outlook.md)).
 - **Events.** An app that speaks MCP Events can wait for your approval, a message or its turn in a
-  plan, and carry on by itself. Claude Code has it as a beta that we
-  have not tested signed in. An event is an id and a time, never a name or text. An app may have events sent to a web
+  plan, and carry on by itself. Claude Code has it as a beta;
+  we tested its sign-in, not its waiting. An event is an id and a time, never a name or text. An app may have events sent to a web
   address; one this server does not know waits in your Inbox first. If you run your own copy: a once-a-minute call to
   `/internal/tick` with `CRON_SECRET` keeps retries on time (`botrbac serve` does it by itself), and `EVENTS_ENABLED=0`
   turns events off ([docs/events.md](docs/events.md)).

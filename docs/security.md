@@ -138,18 +138,19 @@ allowed list, so Bot RBAC's list is the only limit there.
 - Mailbox messages with the files attached to them, and requests between paired people, their text and files
   **encrypted**, kept up to 14 days, only if you use those features. The ids of files a message names are kept as long, not
   encrypted. Shared notes last at most 30 days, and plans
-  30 days after their last change.
+  30 days after they were started.
 - If your assistants share tasks: the title, details, notes and result, **encrypted**, and who added, holds or finished
   each, not encrypted. Finished or not, a task goes once nobody changed it for 30 days, unless an unfinished task
   still needs it ([tasks.md](tasks.md)).
 - Handoffs (Experimental between people): the title, brief, file names, messages, questions and result, **encrypted**, and who it is from and to. Code that
   is handed over is **encrypted** too; sealed code is closed to the server. All of it goes 60 days after it was written, the messages
-  with the next daily clean-up; code and new files go as soon as it is over
+  with the next daily clean-up; code and new files go as soon as it is over,
+  except code you accepted on the page, which stays until your computer has it, at most 7 days
   ([handoffs.md](handoffs.md)).
 - A task list shared with another person (Experimental): the tasks, notes, results, both people's folder and limits, and what each
   task opened, **encrypted**. Our server can open it. Gone when you end the pairing, when a new list starts or 30 days after it ended
   ([handoffs.md](handoffs.md#a-shared-task-list)).
-- Alarms and watches your assistants set: the note, **encrypted**, and the time or the id of the watched item, not
+- Alarms and watches (Experimental) your assistants set: the note, **encrypted**, and the time or the id of the watched item, not
   encrypted ([alarms.md](alarms.md)).
 - Events an assistant may wait for: which kind, an id and the time, for 7 days, never a name or text. If an app has them
   sent to a web address, that address and an **encrypted** secret ([events.md](events.md)).
