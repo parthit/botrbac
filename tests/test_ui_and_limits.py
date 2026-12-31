@@ -153,6 +153,8 @@ def test_waiting_pill_uses_the_text_color_of_the_theme(c) -> None:
     css = c.get("/app.css").text
     rules = re.findall(r"\.pill\.pending \{([^}]*)\}", css)
     assert len(rules) == 1 and "color: var(--ink);" in rules[0]
+    dot = re.findall(r"\.pill\.pending > \[aria-hidden=\"true\"\] \{([^}]*)\}", css)
+    assert len(dot) == 1 and "var(--asked)" in dot[0]
 
 
 def test_opaque_drive_page_token_round_trips() -> None:
