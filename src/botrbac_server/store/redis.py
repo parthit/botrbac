@@ -20,8 +20,13 @@ return #ARGV
 """
 
 _INCR_SCRIPT = """
-local n = redis.call('INCR', KEYS[1])
-if tonumber(n) == 1 then
+local had = redis.call('EXISTS', KEYS[1])
+local n = redis.call('INCRBY', KEYS[1], ARGV[2])
+if n < 0 then
+    redis.call('SET', KEYS[1], 0, 'KEEPTTL')
+    n = 0
+end
+if had == 0 then
     redis.call('EXPIRE', KEYS[1], ARGV[1])
 end
 return n
@@ -232,9 +237,9 @@ class RedisStore:
         value = self._redis.eval(_LDROP_EXPIRED_SCRIPT, keys=[key], args=[now])  # type: ignore[list-item]
         return int(value or 0)
 
-    def incr(self, key: str, ex: int) -> int:
-        """INCR and, on the first hit, EXPIRE. One script so the TTL cannot be skipped."""
-        value = self._redis.eval(_INCR_SCRIPT, keys=[key], args=[ex])  # type: ignore[list-item]
+    def incr(self, key: str, ex: int, by: int = 1) -> int:
+        """INCRBY and, on the first hit, EXPIRE. One script so the TTL cannot be skipped."""
+        value = self._redis.eval(_INCR_SCRIPT, keys=[key], args=[ex, by])  # type: ignore[list-item]
         return int(value)
 
     def set_if_absent(self, key: str, value: str, ex: int) -> bool:

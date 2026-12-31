@@ -255,6 +255,47 @@ def test_incr_counts(b: Backend) -> None:
     assert s.incr(b.k("other"), 60) == 1
 
 
+def test_incr_by_an_amount_and_back(b: Backend) -> None:
+    s, key = b.store, b.k("bytes")
+    assert s.incr(key, 60, 500) == 500
+    assert s.incr(key, 60, -200) == 300
+    assert s.incr(key, 60) == 301
+    assert s.incr(key, 60, -1000) == 0  # giving back too much never leaves credit
+    assert s.incr(key, 60, 2) == 2
+    assert s.incr(b.k("never-taken"), 60, -5) == 0
+
+
+def test_a_counter_given_back_to_zero_keeps_its_window(b: Backend) -> None:
+    s, key = b.store, b.k("back")
+    assert s.incr(key, 1) == 1
+    assert s.incr(key, 1, -1) == 0
+    assert s.incr(key, 60) == 1
+    b.wait(1)
+    assert s.incr(key, 60, 3) == 3
+
+
+def test_a_limit_holds_when_many_take_at_once(b: Backend) -> None:
+    """25 at once, 20 allowed; a refused one gives its place back."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    key = b.k("race")
+
+    def take(_: int) -> bool:
+        # The small Redis client here is one socket, so each caller gets its own.
+        s = b.store
+        if isinstance(s, RedisStore):
+            s = RedisStore.__new__(RedisStore)
+            s._redis = Resp(REDIS_URL)
+        if s.incr(key, 60) <= 20:
+            return True
+        s.incr(key, 60, -1)
+        return False
+
+    with ThreadPoolExecutor(25) as pool:
+        assert sum(pool.map(take, range(25))) == 20
+    assert b.store.get(key) == "20"
+
+
 def test_expiry(b: Backend) -> None:
     """Everything with a TTL, behind one wait so the real servers cost one second."""
     s = b.store

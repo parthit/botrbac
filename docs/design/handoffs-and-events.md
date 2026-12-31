@@ -53,12 +53,12 @@ and sit beside `bridge:`; code that reads one checks that the caller is a party 
 | `events:subs` | person | hash, sub id | yes | secret, sealed for its URL | until `expires` |
 | `events:seen` | person | hash, `<grant>\|<event>` | no | | overwritten |
 | `events:people` | root | hash of people with a webhook, clock, monitor or lease | no | | while they have one |
-| `tasks:index`, `tasks:item:<id>` | person | hash of light rows; string | item yes | text | 30 days after the last change |
+| `tasks:index`, `tasks:item:<id>` | person | hash of light rows; string | yes | text | 30 days after the last change |
 | `clocks`, `monitors` | person | hash | yes | note | until deleted |
 | `limits` | person | hash, `<kind>:<id>` | yes | | with its subject |
 | `limits:n:<digest>` | person | counter | no | | past the limit's end |
 | `handoff:rec:<id>` | shared | string | yes | words | end time + 30 days |
-| `handoff:of:<email>` | shared | list, 200 kept | yes | | |
+| `handoff:of:<email>` | shared | list, 200 kept | no: the record says who is a party | | |
 | `handoff:talk:<id>` | shared | list | rows sealed to their handoff | yes | with the record |
 | `handoff:part:<id>:<n>` | shared | string | yes | yes, or sealed by the sender | with the record |
 | `handoff:invite:<hash>` | shared | string | yes | | 7 days at most, single use |

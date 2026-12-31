@@ -31,13 +31,15 @@ logger = logging.getLogger("botrbac_server.store")
 # so steady traffic cannot keep pushing the window out.
 _PG_INCR_SQL = """
 INSERT INTO sdm_kv (key, value, expires_at)
-VALUES (%s, '1', NOW() + (%s * INTERVAL '1 second'))
+VALUES (%(key)s, GREATEST(%(by)s::bigint, 0)::text, NOW() + (%(ex)s * INTERVAL '1 second'))
 ON CONFLICT (key) DO UPDATE
 SET value = (
     CASE
-        WHEN sdm_kv.expires_at IS NOT NULL AND sdm_kv.expires_at <= NOW() THEN 1
-        WHEN sdm_kv.value ~ '^[0-9]+$' THEN sdm_kv.value::bigint + 1
-        ELSE 1
+        WHEN sdm_kv.expires_at IS NOT NULL AND sdm_kv.expires_at <= NOW()
+            THEN GREATEST(%(by)s::bigint, 0)
+        WHEN sdm_kv.value ~ '^[0-9]+$'
+            THEN GREATEST(sdm_kv.value::bigint + %(by)s::bigint, 0)
+        ELSE GREATEST(%(by)s::bigint, 0)
     END
 )::text,
 expires_at = (
@@ -714,11 +716,11 @@ class PostgresStore:
 
         return int(self._run(drop))
 
-    def incr(self, key: str, ex: int) -> int:
-        """Add one in a single statement. An expired row starts again at 1."""
+    def incr(self, key: str, ex: int, by: int = 1) -> int:
+        """Add `by` in a single statement. An expired row starts again from zero."""
 
         def bump(conn: Any) -> int:
-            row = conn.execute(_PG_INCR_SQL, (key, ex)).fetchone()
+            row = conn.execute(_PG_INCR_SQL, {"key": key, "ex": ex, "by": by}).fetchone()
             return int(row[0])
 
         return int(self._run(bump))
