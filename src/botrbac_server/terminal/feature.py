@@ -53,7 +53,15 @@ from .ingest import (
 )
 from .provenance import DROPPED_FIELDS, SEALED_FIELDS
 from .provenance import FIELDS as PROVENANCE_FIELDS
-from .roles import BUILTIN, DEFAULT_OFFLINE_DAYS, FORMER_NAMES, READ_ONLY, RoleError, TerminalRoles
+from .roles import (
+    BUILTIN,
+    DEFAULT_OFFLINE_DAYS,
+    FORMER_NAMES,
+    READ_ONLY,
+    TEMPLATES,
+    RoleError,
+    TerminalRoles,
+)
 from .webhook import AuditWebhook, WebhookError
 
 Handler = Callable[[Request], Awaitable[Response]]
@@ -1010,6 +1018,7 @@ class TerminalFeature:
                 error=error,
                 typed=typed,
                 adding=adding or [],
+                starters=TEMPLATES,
                 tested=tested,
                 test_days=test_days,
                 test_windows=backtest.WINDOWS,
