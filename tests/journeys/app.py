@@ -191,6 +191,7 @@ def build(base: str, hook_port: int, tick_secret: str, listed: str) -> Any:
         drive.as_user(address("ann")),
         store=store,
         owner_drive_factory=drive_of,
+        bot_drive_factory=drive_of,
         oauth=Google(base),
     )
     way = Way(hook_port)

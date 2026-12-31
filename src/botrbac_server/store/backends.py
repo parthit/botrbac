@@ -448,7 +448,8 @@ class PostgresStore:
             _close_quietly(conn)
 
     def sweep_expired(self, batch: int = PG_SWEEP_BATCH) -> int:
-        """Delete up to `batch` expired rows; returns how many went."""
+        """Delete up to `batch` expired rows; returns how many went. A row that someone else
+        is changing is left for the next time: waiting for it could end in a deadlock."""
 
         def sweep(conn: Any) -> int:
             done = conn.execute(
@@ -457,6 +458,7 @@ class PostgresStore:
                     SELECT key FROM sdm_kv
                     WHERE expires_at IS NOT NULL AND expires_at <= NOW()
                     LIMIT %s
+                    FOR UPDATE SKIP LOCKED
                 )
                 AND expires_at IS NOT NULL AND expires_at <= NOW()
                 """,
