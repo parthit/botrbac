@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from ..auth import current_principal
 from ..untrusted import MAX_NAME, defang_markers, fence, register, safe_label
 
 HOUR = 3600
@@ -59,9 +60,6 @@ MAX_FILE_IDS = 10
 # A plan (plans.py): several steps, each one assistant's, done in order.
 PLAN_MAX_STEPS = 20
 PLAN_MAX_OPEN = 20
-# A step update re-reads and re-checks a plan this many times when another server changed
-# it between the read and the save (plans.py `_swap_plan`).
-PLAN_SWAP_TRIES = 4
 PLAN_TTL = 30 * DAY
 MAX_STEP_DETAIL = 1000
 MAX_STEP_RESULT = 2000
@@ -195,6 +193,12 @@ def as_assistant(assistant: Assistant | None, tool: bool = False) -> Iterator[No
 def by_tool() -> bool:
     """Whether an assistant or an API token is calling, and not the human's dashboard."""
     return _tool_call.get() or current_assistant.get() is not None
+
+
+def person_only() -> None:
+    """Refuses a tool call: what follows is for the person, on their dashboard."""
+    if by_tool() or current_principal.get() is not None:
+        raise MailboxError("person_only", "Only your human can do this, on the dashboard.")
 
 
 def no_such_pairing() -> str:

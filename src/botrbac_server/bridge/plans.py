@@ -8,6 +8,9 @@ counts against the hourly limits, wakes the recipient, and is shown to the human
 plan can do nothing two assistants could not already do by writing to each other; it
 keeps the order, the owner of each step and the results in one place.
 
+A step being worked on has a lease (leases.py). When it ends without a word from the
+step's owner, the step is ready again, for the same owner.
+
 One part of `Mailbox` (see `mailbox.py`).
 """
 
@@ -18,7 +21,11 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from .. import leases
+from ..events import Emit
+from ..jsontext import json_object
 from ..store import KeyValueStore
+from ..store.change import KeepsChangingError, change_field, change_key
 from .common import (
     _TOKEN_SHAPE,
     MAX_STEP_DETAIL,
@@ -26,7 +33,6 @@ from .common import (
     MAX_SUBJECT_CHARS,
     PLAN_MAX_OPEN,
     PLAN_MAX_STEPS,
-    PLAN_SWAP_TRIES,
     PLAN_TTL,
     Access,
     MailboxError,
@@ -40,10 +46,12 @@ from .common import (
     no_such_pairing,
     one_line,
     quote_untrusted,
+    split_address,
 )
 
 _OWNER_SETS = {
-    "working": ("ready", "blocked"),
+    # From "working" too: that renews the lease.
+    "working": ("ready", "working", "blocked"),
     "done": ("ready", "working", "blocked"),
     "blocked": ("ready", "working"),
     "failed": ("ready", "working", "blocked"),
@@ -72,6 +80,10 @@ class PlansMixin:
     _mode: Callable[..., tuple[str, bool]]
     # From `MailMixin`: the hand-off mail.
     _deliver: Callable[..., dict[str, Any]]
+    # Set by server.py (see `Mailbox.__init__`).
+    emit: Emit | None
+    lease_minutes: Callable[[str], int] | None
+    on_waiting: Callable[[str], None] | None
 
     # --- storage -----------------------------------------------------------------------------
 
@@ -79,27 +91,32 @@ class PlansMixin:
         return self._plan_raw(link_id, plan_id)[0]
 
     def _plan_raw(self, link_id: str, plan_id: str) -> tuple[dict[str, Any] | None, str | None]:
-        """The plan, and the stored value it was read from (for a compare-and-set)."""
+        """The plan, and the stored value it was read from."""
         if not _TOKEN_SHAPE.fullmatch(plan_id or ""):
             return None, None
         stored = self.store.get(f"bridge:plan:{link_id}:{plan_id}")
+        return self._decode_plan(stored), stored
+
+    def _decode_plan(self, stored: str | None) -> dict[str, Any] | None:
+        """The plan a stored value holds, now: a step whose lease ended is ready again."""
         if not stored:
-            return None, None
+            return None
         raw = stored
         if raw.startswith("enc:"):
             if self._fernet is None:
-                return None, stored
+                return None
             try:
                 raw = self._fernet.decrypt(raw[4:].encode()).decode()
             except (InvalidToken, ValueError):
-                return None, stored
+                return None
         try:
             plan = json.loads(raw)
         except json.JSONDecodeError:
-            return None, stored
+            return None
         if isinstance(plan, dict) and isinstance(plan.get("steps"), list):
-            return plan, stored
-        return None, stored
+            _end_leases(plan, self._now())
+            return plan
+        return None
 
     def _encode_plan(self, plan: dict[str, Any]) -> str:
         raw = json.dumps(plan)
@@ -110,30 +127,34 @@ class PlansMixin:
     def _save_plan(self, plan: dict[str, Any]) -> None:
         self.store.set(_plan_key(plan), self._encode_plan(plan), ex=PLAN_TTL)
 
-    def _swap_plan(self, plan: dict[str, Any], old: str, last: bool) -> str | None:
-        """Save `plan` in place of `old`, the value it was read from, only if no other
-        server changed it meanwhile. Returns what was stored, or None when it changed (the
-        caller reads it again and re-checks). Serverless deployments run several servers
-        at once, so `self._lock` alone would let two step updates on one plan both pass
-        and the last save drop the other. A store that cannot swap, or the last try, gets
-        a plain write, as task states do (collab.py)."""
-        key = _plan_key(plan)
-        new = self._encode_plan(plan)
-        if self.store.get(key) is None:
-            # Deleted meanwhile (the human deleted the pairing's messages): a write here
-            # would bring it back.
-            raise MailboxError("not_found", "No plan with that id for this assistant.")
-        swap = getattr(self.store, "replace", None) or getattr(self.store, "swap", None)
-        if swap is None or last:
-            self.store.set(key, new, ex=PLAN_TTL)
-            return new
-        if swap(key, old, new):
-            return new
-        if self.store.get(key) == old:
-            # Nothing changed, so this store cannot swap: a plain write.
-            self.store.set(key, new, ex=PLAN_TTL)
-            return new
-        return None
+    def _change_plan(
+        self, link_id: str, plan_id: str, edit: Callable[[dict[str, Any]], object]
+    ) -> tuple[dict[str, Any], str, str]:
+        """Change a stored plan with `edit(plan)`, which checks it and may refuse. Read and
+        checked again when another server changed the plan in between: several servers run
+        at once, so `self._lock` alone would let the last save drop the other's. Returns
+        the plan, what was stored and what that replaced."""
+        plan: dict[str, Any] = {}
+        before = ""
+
+        def again(old: str | None) -> str:
+            nonlocal plan, before
+            found = self._decode_plan(old)
+            if found is None or old is None:
+                # Also when it was deleted meanwhile (the human deleted the pairing's
+                # messages): a write here would bring it back.
+                raise MailboxError("not_found", "No plan with that id for this assistant.")
+            plan, before = found, old
+            edit(plan)
+            return self._encode_plan(plan)
+
+        try:
+            new = change_key(self.store, f"bridge:plan:{link_id}:{plan_id}", again)
+        except KeepsChangingError:
+            raise MailboxError(
+                "busy", "That plan kept changing. Read it again and retry."
+            ) from None
+        return plan, str(new), before
 
     def _undo_plan(self, plan: dict[str, Any], new: str, old: str) -> None:
         """Put back `old` if the plan still holds `new`: its hand-off was refused. When
@@ -141,10 +162,9 @@ class PlansMixin:
         undone; the caller still gets the refusal."""
         key = _plan_key(plan)
         swap = getattr(self.store, "replace", None) or getattr(self.store, "swap", None)
-        if swap is not None and swap(key, new, old):
-            return
-        if self.store.get(key) == new:
-            # It still holds `new`, so this store cannot swap: a plain write.
+        if swap is not None:
+            swap(key, new, old)
+        elif self.store.get(key) == new:
             self.store.set(key, old, ex=PLAN_TTL)
 
     def _edit_plan(
@@ -161,28 +181,102 @@ class PlansMixin:
         fresh steps, always and quiet), save it, then send the hand-off. A refused
         hand-off (the hourly limit) puts the plan back as it was. Returns the plan, the
         caller's address and what `_hand_off` said."""
+        told: tuple[list[str], list[dict[str, Any]], bool, bool] = ([], [], False, False)
         with self._lock:
-            for attempt in range(PLAN_SWAP_TRIES + 1):
-                plan, link, side, old = self._find_plan(you, plan_id)
+            _, link, side, _ = self._find_plan(you, plan_id)
+            link_id = str(link["link_id"])
+            mine = _self_addr(you, str(link[f"grant_{side}"]))
+
+            def checked(plan: dict[str, Any]) -> None:
+                nonlocal told
                 # Reading a plan of a pairing that is off is fine; changing one is not.
-                self._own_pair(you, str(link["link_id"]), None)
-                mine = _self_addr(you, str(link[f"grant_{side}"]))
+                self._own_pair(you, link_id, None)
                 if plan["state"] != "active":
                     raise MailboxError(
                         "plan_closed", f"That plan is {plan['state']}.", state=plan["state"]
                     )
-                lines, fresh, always, quiet = edit(plan, link, side, mine)
-                new = self._swap_plan(plan, old, last=attempt == PLAN_SWAP_TRIES)
-                if new is None:
-                    continue
-                try:
-                    sent = self._hand_off(you, plan, mine, lines, fresh, always, quiet)
-                except Exception:
-                    self._undo_plan(plan, new, old)
-                    raise
-                return plan, mine, sent
-        # Not reached: the last try always writes. Kept so the function cannot fall through.
-        raise MailboxError("busy", "That plan kept changing. Read it again and retry.")
+                told = edit(plan, link, side, mine)
+
+            plan, new, old = self._change_plan(link_id, plan_id, checked)
+            lines, fresh, always, quiet = told
+            try:
+                sent = self._hand_off(you, plan, mine, lines, fresh, always, quiet)
+            except Exception:
+                self._undo_plan(plan, new, old)
+                raise
+        self._report(you, plan, mine, fresh)
+        return plan, mine, sent
+
+    # --- leases on steps ----------------------------------------------------------------------
+
+    def _report(
+        self, you: str, plan: dict[str, Any], mine: str | None, fresh: list[dict[str, Any]]
+    ) -> None:
+        """Events for the assistants a saved change concerns: the owners of the steps that
+        just became ready, and both when the plan is done. Not `mine`, which made it."""
+        if self.emit is None:
+            return
+        plan_id = str(plan["plan_id"])
+        for step in fresh:
+            if step["owner"] != mine:
+                once = f"{plan_id}:{step['n']}:{plan['updated_at']}"
+                self.emit(you, "plan.your_turn", plan_id, to=_grant_of(step["owner"]), once=once)
+        if plan["state"] == "done":
+            for address in dict.fromkeys([plan["creator"], *(s["owner"] for s in plan["steps"])]):
+                grant = _grant_of(address)
+                once = f"{plan_id}:{grant}"
+                self.emit(you, "plan.finished", plan_id, to=grant, once=once)
+
+    def _note_lease(self, you: str, plan: dict[str, Any]) -> None:
+        """Keep a short list of the plans with a step being worked on, so what is due is
+        found with one read (`end_step_leases`). It decides nothing: the plan does."""
+        until = _next_end(plan)
+        if until is None:
+            return
+        note = json.dumps({"link_id": plan["link_id"], "until": until})
+        change_field(self.store, _leases_key(you), str(plan["plan_id"]), lambda _old: note)
+        if self.on_waiting is not None:
+            self.on_waiting(you)
+
+    def end_step_leases(self, email: str, now: float, deadline: float) -> bool:
+        """Make this person's steps whose lease ran out ready again, and tell their owners.
+        Says whether a step is still being worked on. Safe to run twice at once: the event
+        is named after the lease that ended, and a step keeps that (`lapsed`) until
+        somebody takes it up, so a run that stopped half-way is finished by the next."""
+        you = _email(email)
+        waits = False
+        for plan_id, raw in self.store.hgetall(_leases_key(you)).items():
+            note = json_object(raw)
+            link_id = str(note["link_id"])
+            if float(note["until"]) > now or self._now() >= deadline:
+                waits = True
+                continue
+            plan = self._lapse(link_id, plan_id, now)
+            if plan is not None and self.emit is not None:
+                for step in plan["steps"]:
+                    if step["state"] == "ready" and step.get("lapsed"):
+                        once = f"{plan_id}:{step['n']}:lease:{step['lapsed']}"
+                        to = _grant_of(step["owner"])
+                        self.emit(you, "plan.your_turn", plan_id, to=to, once=once)
+            self.store.hdel(_leases_key(you), plan_id)
+            # Read again after the note went: a step taken up in between wrote its note
+            # before that, and would have lost it.
+            plan = self._plan(link_id, plan_id)
+            if plan is not None and _next_end(plan) is not None:
+                self._note_lease(you, plan)
+                waits = True
+        return waits
+
+    def _lapse(self, link_id: str, plan_id: str, now: float) -> dict[str, Any] | None:
+        """The active plan, with its ended leases stored as ended. None: there is none."""
+        plan = self._plan(link_id, plan_id)
+        if plan is None or plan["state"] != "active":
+            return None
+        try:
+            # Reading a plan ends its leases (`_decode_plan`); this only stores that.
+            return self._change_plan(link_id, plan_id, lambda plan: _end_leases(plan, now))[0]
+        except MailboxError:
+            return None  # deleted meanwhile
 
     def _link_plans(self, link_id: str) -> list[dict[str, Any]]:
         key = f"bridge:plans:{link_id}"
@@ -227,6 +321,8 @@ class PlansMixin:
                         row[name] = _quote(str(step[name]))
                 if step.get("updated_at"):
                     row["updated_at"] = step["updated_at"]
+            if "lease_until" in step:
+                row["lease_until"] = self._iso(step["lease_until"])
             steps.append(row)
         done = sum(step["state"] in _OVER for step in plan["steps"])
         yours = [
@@ -442,6 +538,7 @@ class PlansMixin:
             sent = self._hand_off(you, plan, mine, lines, fresh, always=True, quiet=True)
             self._save_plan(plan)
             self.store.lpush(f"bridge:plans:{link_id}", str(plan["plan_id"]))
+        self._report(you, plan, mine, fresh)
         return {**self._plan_view(plan, mine), **sent}
 
     def update_step(
@@ -504,6 +601,11 @@ class PlansMixin:
                 )
             _note_access(plan, side)
             target["state"] = "waiting" if state == "ready" else state
+            target.pop("lease_until", None)
+            target.pop("lapsed", None)
+            if state == "working":
+                minutes = self.lease_minutes(you) if self.lease_minutes else leases.LEASE_MINUTES
+                target["lease_until"] = leases.lease_end(self._now(), minutes)
             target["updated_at"] = self._iso()
             if text or state == "ready":
                 target["result"] = text
@@ -519,6 +621,8 @@ class PlansMixin:
             return lines, fresh, state in ("blocked", "failed"), False
 
         plan, mine, sent = self._edit_plan(you, plan_id, edit)
+        if state == "working":
+            self._note_lease(you, plan)
         return {**self._plan_view(plan, mine), **sent}
 
     def change_plan(
@@ -635,21 +739,21 @@ class PlansMixin:
         link = self._require_party(you, link_id)
         if not link.get("same_account") or link.get("email_a") != you:
             raise MailboxError("not_found", no_such_pairing())
+
+        def cancel(plan: dict[str, Any]) -> None:
+            if plan["state"] != "active":
+                raise MailboxError("plan_closed", f"That plan is {plan['state']}.")
+            plan["state"] = "cancelled"
+            plan["updated_at"] = self._iso()
+
         with self._lock:
-            for attempt in range(PLAN_SWAP_TRIES + 1):
-                plan, old = self._plan_raw(str(link["link_id"]), plan_id)
-                if plan is None or old is None or plan["state"] != "active":
-                    return False
-                plan["state"] = "cancelled"
-                plan["updated_at"] = self._iso()
-                try:
-                    saved = self._swap_plan(plan, old, last=attempt == PLAN_SWAP_TRIES)
-                except MailboxError:
-                    # Deleted between the read and the save: nothing left to cancel.
-                    return False
-                if saved is not None:
-                    return True
-        return False
+            if self._plan(str(link["link_id"]), plan_id) is None:
+                return False
+            try:
+                self._change_plan(str(link["link_id"]), plan_id, cancel)
+            except MailboxError:
+                return False  # deleted, or over: nothing left to cancel
+        return True
 
     def _purge_plans(self, link_id: str) -> None:
         for plan_id in self.store.lrange(f"bridge:plans:{link_id}", 0, -1):
@@ -669,6 +773,36 @@ _SAID = {
 
 def _plan_key(plan: dict[str, Any]) -> str:
     return f"bridge:plan:{plan['link_id']}:{plan['plan_id']}"
+
+
+def _leases_key(you: str) -> str:
+    return f"bridge:leases:{you}"
+
+
+def _grant_of(address: object) -> str:
+    """The app in an assistant's mailbox address (`email#grant`)."""
+    return str(split_address(str(address))[1] or "")
+
+
+def _next_end(plan: dict[str, Any]) -> float | None:
+    """When the first lease on a step of an active plan ends."""
+    if plan["state"] != "active":
+        return None
+    ends = [s["lease_until"] for s in plan["steps"] if s.get("lease_until") is not None]
+    return min(ends, default=None)
+
+
+class StepLeases:
+    """The leases on plan steps, as a part of the server with things that fall due."""
+
+    events = frozenset({"plan.your_turn"})
+
+    def __init__(self, box: "PlansMixin") -> None:
+        self.box = box
+
+    def run(self, email: str, now: float, *, grant: str | None, deadline: float) -> bool:
+        # One plan belongs to two assistants, so `grant` leaves nothing out.
+        return self.box.end_step_leases(email, now, deadline)
 
 
 def _with_name(mode: tuple[str, bool], name: str) -> tuple[str, str, bool]:
@@ -707,14 +841,23 @@ def _advance(plan: dict[str, Any]) -> list[dict[str, Any]]:
     """Make every waiting step whose earlier steps are over ready, and close the plan when
     all of its steps are. Returns the steps that just became ready."""
     over = {step["n"] for step in plan["steps"] if step["state"] in _OVER}
-    fresh = []
-    for step in plan["steps"]:
-        if step["state"] == "waiting" and set(step["after"]) <= over:
-            step["state"] = "ready"
-            fresh.append(step)
+    fresh = leases.can_start(plan["steps"], "after", over)
+    for step in fresh:
+        step["state"] = "ready"
     if plan["state"] == "active" and all(step["state"] in _OVER for step in plan["steps"]):
         plan["state"] = "done"
     return fresh
+
+
+def _end_leases(plan: dict[str, Any], now: float) -> None:
+    """Make every step whose lease ran out ready again, for the same owner. A step taken up
+    before there were leases has none, and stays as it is."""
+    if plan.get("state") != "active":
+        return
+    late = [s for s in plan["steps"] if s.get("state") == "working" and leases.ended(s, now)]
+    for step in late:
+        step["state"] = "ready"
+        step["lapsed"] = step.pop("lease_until")
 
 
 def _stuck(plan: dict[str, Any]) -> bool:
