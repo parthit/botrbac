@@ -774,7 +774,7 @@ def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
     action, reason = str(record.get("action") or ""), str(record.get("reason") or "")
     person, sent = str(record.get("person") or ""), record.get("side") != "to"
     assistant = str(record.get("assistant") or "An assistant")
-    on = record.get("state") == "on"
+    on, isolated = record.get("state") == "on", record.get("state") == "isolated"
     if not person:
         this, it = "A handoff between your assistants", "a handoff between your assistants"
     elif sent:
@@ -785,7 +785,14 @@ def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
     texts: dict[str, tuple[str, Badge]] = {
         "handoff_drafted": (f"{this} was drafted. Nothing was sent yet.", asks),
         "handoff_sent": (
-            f"You sent {person} a handoff."
+            f"Your computer sent {person} a handoff without asking, as you allowed."
+            if person and record.get("state") == "rule"
+            else f"You sent {person} a handoff"
+            + (
+                f", with {record['count']} files that look like they hold a key or a password."
+                if record.get("count")
+                else "."
+            )
             if person
             else "One of your assistants handed work to another.",
             _DONE,
@@ -798,6 +805,11 @@ def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
             if person
             else f"{assistant} took a handoff from another of your assistants.",
             _ALLOWED,
+        ),
+        "handoff_where": (
+            f"The agent for {it} runs {'in the sandbox' if isolated else 'outside the sandbox'}, "
+            "as that computer says.",
+            _DONE,
         ),
         "handoff_next": (f"Your handoff went to the next person, {person}.", _DONE),
         "handoff_declined": (f"{this} was declined.", off),

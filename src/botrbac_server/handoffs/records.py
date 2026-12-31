@@ -47,7 +47,8 @@ MOVERS = (SENDER, RECEIVER, SENDING_AGENT, AGENT, SERVER)
 
 # Every move there is. Anything else is `invalid_state`.
 MOVES: dict[tuple[str, str], frozenset[str]] = {
-    (DRAFT, OFFERED): frozenset({SENDER}),
+    # SERVER: code to an own computer, or where the person turned on Send without asking.
+    (DRAFT, OFFERED): frozenset({SENDER, SERVER}),
     (DRAFT, CANCELLED): frozenset({SENDER, SERVER}),
     # AGENT: between one person's own assistants, by opening it. SERVER: accept by itself.
     (OFFERED, ACCEPTED): frozenset({RECEIVER, AGENT, SERVER}),
@@ -369,7 +370,8 @@ def view(
         out["brief"] = words(both, "from")
     if record["kind"] == "code":
         out["auto_accepted"] = record.get("by_rule") is True
-        for name in ("files", "base", "patch_sha256", "check"):
+        out["where_checks"] = record["where_checks"]
+        for name in ("files", "base", "patch_sha256", "check", "ready"):
             if record["bundle"].get(name) is not None:
                 out[name] = record["bundle"][name]
         if tool and "files" in out:
@@ -386,7 +388,7 @@ def view(
             "files": [{"name": f["name"], "size": f["size"]} for f in result["files"]],
             "at": _iso(result["at"]),
         }
-        for name in ("parts", "size", "patch_sha256"):
+        for name in ("parts", "size", "patch_sha256", "code"):
             if name in result:
                 shown[name] = result[name]
         out["result"] = shown
