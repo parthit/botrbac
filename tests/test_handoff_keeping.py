@@ -9,9 +9,10 @@ import pytest
 from botrbac_server.account_erase import erase_account
 from botrbac_server.auth import current_actor
 from botrbac_server.handoffs.records import DAY, KEEP, LONGEST
-from botrbac_server.handoffs.service import DRAFT_LASTS
+from botrbac_server.handoffs.service import APPLY_WITHIN, DRAFT_LASTS
 from tests.conftest import EVE, OWNER_EMAIL
-from tests.handoff_world import CAROL, NOTES, World, store  # noqa: F401
+from tests.handoff_world import CAROL, NOTES, Computer, World, store  # noqa: F401
+from tests.test_handoff_code import _accepted_on_the_page, _kept
 from tests.test_handoff_shared import Shared
 from tests.test_store_backends import pg_store  # noqa: F401 (fixture)
 
@@ -65,6 +66,51 @@ def _left(store: Any, *names: str) -> list[str]:  # noqa: F811
         if any(name in field for field in store.hgetall(key) for name in names):
             found.append(key)
     return sorted(set(found))
+
+
+def _many_newer(w: World) -> None:
+    """A person's list holds 200 handoffs. These push every earlier one off it."""
+    for email in (OWNER_EMAIL, EVE):
+        for n in range(200):
+            w.book.book.list_for(email, f"{n:022d}")
+
+
+def test_accepted_code_goes_also_when_it_fell_off_the_list(w) -> None:
+    w.laptop, w.eves = Computer(w, w.ada, "laptop"), Computer(w, w.eve, "eves")
+    handoff_id, _piece = _accepted_on_the_page(w)
+    _many_newer(w)
+    w.later(APPLY_WITHIN - 60)
+    w.book.forget_old()
+    assert _kept(w, handoff_id) == ["1.back.1"]
+    w.later(DAY)
+    w.book.forget_old()
+    assert _kept(w, handoff_id) == []
+
+
+def test_nothing_is_left_of_one_that_fell_off_the_list(w, store) -> None:  # noqa: F811
+    handoff_id = w.draft(limits={"messages": 9})
+    w.send(handoff_id)
+    w.accept(handoff_id)
+    kept = w.draft(limits={"messages": 9})
+    w.send(kept)
+    _many_newer(w)
+    _pass(w, store, LONGEST + DAY)
+    assert w.book.book.get(handoff_id)["state"] in ("expired", "cancelled")
+    _pass(w, store, KEEP - LONGEST)
+    assert _left(store, handoff_id, kept) == []
+
+
+def test_a_limit_whose_handoff_is_gone_goes_and_no_other(w) -> None:
+    gone, here = w.open(limits={"messages": 9}), w.open(limits={"messages": 9})
+    _many_newer(w)
+    w.book.store.delete(w.book.book.key(gone))
+    w.book.forget_old()
+    for email in (OWNER_EMAIL, EVE):
+        limits = w.book.limits.read_all(email)
+        assert f"handoff:{gone}" not in limits
+    assert f"handoff:{here}" in w.book.limits.read_all(OWNER_EMAIL)
+    assert w.state(here) == "accepted"
+    w.eve.call(HERS, "read_handoff_file", handoff_id=here, file_id=NOTES)
 
 
 def _worked_on(w: World) -> str:
