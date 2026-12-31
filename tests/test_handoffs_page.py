@@ -565,3 +565,39 @@ def test_no_page_prints_what_is_sealed(both):
     for person, name in ((ada, "Ada Claude"), (eve, "Eve Claude")):
         assert person.call(name, "list_handoffs")["handoffs"] == []
         assert person.refused(name, "get_handoff", handoff_id=one)["error"] == "not_found"
+
+
+def test_a_sealed_handoff_takes_no_words_on_any_page(both):
+    """Whatever is typed on a page can be read by the server. What a person decides stays."""
+    ada, eve = both.ada, both.eve
+    laptop, pc = Computer(both, ada, "laptop"), Computer(both, eve, "eve-pc")
+    one, _ = _sealed(both, laptop, pc, EVE)
+    path = f"/handoffs/{one}"
+
+    def pages(*said):
+        for person in (ada, eve):
+            page = person.page.get(path).text.split("<main", 1)[1]
+            assert "<textarea" not in page
+            for field in re.findall(r"<input[^>]*>", page):
+                assert re.search(r'type="(hidden|checkbox|radio)"|readonly', field), field
+        for person, words in said:
+            assert words in read(person.page, path), words
+
+    pages((ada, ">Send</button>"), (ada, ">Delete</button>"))
+    post(ada.page, f"{path}/send", digest=digest(ada.page, path))
+    pages((eve, ">Decline</button>"), (eve, f"botrbac handoff accept {one}"))
+    pc.ask("accept", id=one, turn=1)
+    pages((ada, ">Stop</button>"), (eve, ">Stop</button>"))
+
+    def back(found):
+        result = {"summary": "", "changed": None, "tests": "", "files": [], "found": []}
+        found["result"] = {**result, "at": 1, "sent": True, "parts": 1, "size": 9}
+        found["state"] = "returned"
+        # Not made for a sealed one today. If it ever is, there is still no box to type in.
+        asked = {"id": "q", "by": "to", "name": "x", "state": "asked", "text": seal.PREFIX + "QQ"}
+        found["questions"] = [{**asked, "draft": "", "answer": "", "found": []}]
+
+    both.book.book.change(one, back)
+    pages((ada, f"botrbac handoff again {one}"), (ada, ">Accept result</button>"))
+    both.book.book.change(one, lambda found: found.update(state="working"))
+    pages()

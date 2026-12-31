@@ -91,8 +91,8 @@ type the exact name of each file. In a title, a brief or a note there is no way 
 A sealed handoff is checked only on the computer that sends it.
 
 The page of a sealed handoff cannot show its files, its messages or what a check found: only the two
-computers can open them. It shows who wrote and when, and the answer of the check. A note you type to send
-it back is not sealed.
+computers can open them. It shows who wrote and when, and the answer of the check. Nothing can be written
+there either: send it back with `botrbac handoff again <id>` on your computer.
 
 ## When a call is refused
 

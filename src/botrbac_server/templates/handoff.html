@@ -155,7 +155,7 @@
   {% if one.found %}<p class="warn">{{ secret }}</p>{% endif %}
   <div class="actions">{{ act(h.id, "question_send", "Send", "primary", one=one.id) }} {{ act(h.id, "question_drop", "Don’t send", one=one.id) }}</div>
 </section>
-{% elif not one.yours and one.state == "asked" %}
+{% elif not one.yours and one.state == "asked" and not sealed %}
 <section class="card">
   <h2>A question for you</h2>
   {{ words(theirs, one.question) }}
@@ -206,11 +206,14 @@
 {% if h.state == "returned" and sent %}
 {% if h.kind == "code" %}{{ command("botrbac handoff apply " ~ h.id) }}{% endif %}
 <div class="actions">{{ act(h.id, "close", "Accept result", "primary") }}</div>
-{% if h.mode == "free" or not h.sent_back %}
+{% if sealed %}
+{#- No words of a sealed handoff pass through a page: the server would read them. -#}
+<p>Send it back on your computer:</p>
+{{ command("botrbac handoff again " ~ h.id) }}
+{% elif h.mode == "free" or not h.sent_back %}
 <form class="stack" method="post" action="{{ path }}/act">
   {{ form_open("again") }}
   <label>What should change? <textarea name="note" rows="3" maxlength="8000" required dir="auto"></textarea></label>
-  {% if sealed %}<p class="muted small">Your note is not sealed: our server can read it.</p>{% endif %}
   <div class="actions"><button type="submit">Send back</button></div>
 </form>
 {% endif %}
