@@ -31,7 +31,7 @@
 {% macro result_files(files) -%}
 {% if files %}<ul class="hand-files">{% for file in files %}<li><span dir="auto">{{ file.name }}</span> <span class="muted small">{{ human_size(file.size) }}</span></li>{% endfor %}</ul>{% endif %}
 {%- endmacro %}
-{% set closed = "Only the two computers can open it." %}
+{% set closed = "Sealed. Only the two computers can read this." %}
 {% set secret = "This looks like it holds a key or a password." %}
 {% block content %}
 {% set path = "/handoffs/" ~ h.id %}
@@ -138,7 +138,7 @@
 {% for one in h.held if one.kind != "more" %}
 <section class="card">
   <h2>{{ "To send back" if one.kind == "again" else "Not sent yet" }}</h2>
-  {{ words("Your assistant’s message", one.text) }}
+  {% if h.sealed %}<p class="muted">{{ closed }}</p>{% else %}{{ words("Your assistant’s message", one.text) }}{% endif %}
   {% if one.found %}<p class="warn">{{ secret }}</p>{% endif %}
   <div class="actions">{% if one.found %}{{ act(h.id, "held_drop", "Don’t send", "primary", one=one.id) }} {{ act(h.id, "held_send", "Send it as it is", ask="Send it with what looks like a key or a password?", one=one.id) }}{% else %}{{ act(h.id, "held_send", "Send", "primary", one=one.id) }} {{ act(h.id, "held_drop", "Don’t send", one=one.id) }}{% endif %}</div>
 </section>
@@ -163,7 +163,7 @@
   {% if one.found %}<p class="warn">{{ secret }}</p>{% endif %}
   <div class="actions">{{ act(h.id, "question_send", "Send", "primary", one=one.id) }} {{ act(h.id, "question_drop", "Don’t send", one=one.id) }}</div>
 </section>
-{% elif not one.yours and one.state == "asked" and not sealed %}
+{% elif not one.yours and one.state == "asked" and not h.sealed %}
 <section class="card">
   <h2>A question for you</h2>
   {{ words(theirs, one.question) }}
@@ -179,8 +179,7 @@
 {% if h.result_draft %}
 <section class="card">
   <h2>A result to send</h2>
-  {% if sealed %}<p>{{ closed }} {{ human_size(h.result_draft.size) }}.</p>{% endif %}
-  {% if h.result_draft.summary %}{{ words("Your assistant’s summary", h.result_draft.summary) }}{% endif %}
+  {% if h.sealed %}<p class="muted">{{ closed }}</p>{% else %}{{ words("Your assistant’s summary", h.result_draft.summary) }}{% endif %}
   {% if h.result_draft.tests %}{{ words("Tests", h.result_draft.tests) }}{% endif %}
   {{ result_files(h.result_draft.files) }}{{ changed_files(h.result_draft.code) }}
   {% if h.result_draft.found %}<div class="warn"><p>{{ secret }}</p>{{ found_in(h.result_draft.found) }}</div>{% endif %}
@@ -192,8 +191,7 @@
 {% if h.result %}
 <section class="card" id="result">
   <h2>Result</h2>
-  {% if sealed %}<p>{{ closed }} {{ human_size(h.result.size) }}.</p>{% endif %}
-  {% if h.result.summary %}{{ words(theirs if sent else "What you sent", h.result.summary) }}{% endif %}
+  {% if h.sealed %}<p class="muted">{{ closed }}</p>{% else %}{{ words(theirs if sent else "What you sent", h.result.summary) }}{% endif %}
   {% if h.result.tests %}{{ words("Tests, as they said" if sent else "Tests", h.result.tests) }}{% endif %}
   {{ result_files(h.result.files) }}{{ changed_files(h.result.code) }}
 </section>
@@ -203,20 +201,20 @@
   <h2>Checked</h2>
   {% for check in proof %}
   <p class="hand-check">{{ pill(check.answer, check.css) }} <b>{{ check.about }}</b></p>
-  {% for title, lines in check.parts if not sealed %}
+  {% if check.elsewhere %}<p class="muted">{{ check.elsewhere }}</p>{% endif %}
+  {% for title, lines in check.parts %}
   {% if not loop.first %}<h3>{{ title }}</h3>{% endif %}
   {% if lines %}<ul>{% for line in lines %}<li dir="auto">{{ line }}</li>{% endfor %}</ul>{% endif %}
   {% endfor %}
   {% endfor %}
-  {% if sealed %}<p class="muted">The details are on {{ "your" if sent or own else "their" }} computer.</p>{% endif %}
 </section>
 {% endif %}
 {% if h.state == "returned" and sent %}
 {% if h.kind == "code" %}{{ command("botrbac handoff apply " ~ h.id) }}{% endif %}
 <div class="actions">{{ act(h.id, "close", "Accept result", "primary") }}</div>
-{% if sealed %}
+{% if h.sealed and (h.mode == "free" or not h.sent_back) %}
 {#- No words of a sealed handoff pass through a page: the server would read them. -#}
-<p>Send it back on your computer:</p>
+<p>To send it back, on your computer:</p>
 {{ command("botrbac handoff again " ~ h.id) }}
 {% elif h.mode == "free" or not h.sent_back %}
 <form class="stack" method="post" action="{{ path }}/act">
@@ -232,14 +230,14 @@
 <div id="hand-talk" data-live="{{ live }}">
 {% if talk or (running and h.mode == "free") %}
 <h2>Conversation</h2>
-{% if sealed and talk %}<p class="muted">Only the two computers can open sealed messages. Read them with <code>botrbac handoff messages {{ h.id }}</code></p>{% endif %}
+{% if h.sealed and talk %}<p class="muted">Only the two computers can open sealed messages. Read them with <code>botrbac handoff messages {{ h.id }}</code></p>{% endif %}
 {% if older %}<p><a href="{{ path }}?all=1#hand-talk">Show {{ older }} older</a></p>{% endif %}
 {% if talk %}
 <ol class="hand-talk" id="hand-said" tabindex="0" aria-label="Conversation" data-keep-end>
   {% for row in talk %}
   <li{% if row.yours %} class="yours"{% endif %}>
     <p class="small muted">{{ "Your side" if row.yours else other }}{% if row.name and row.name != other %}, {{ row.name }}{% endif %} · {{ row.at | when }}{% if row.kind == "again" %} · sent back{% elif row.kind != "message" %} · {{ row.kind }}{% endif %}</p>
-    <p class="work-text" dir="auto">{{ row.text }}</p>
+    <p class="work-text" dir="auto">{{ "Sealed message" if h.sealed else row.text }}</p>
   </li>
   {% endfor %}
 </ol>

@@ -17,12 +17,11 @@ from markupsafe import Markup, escape
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from botrbac_cli.handoffs import report, seal
+from botrbac_cli.handoffs import report
 
 from ..auth import current_actor
 from ..bridge.common import MailboxError
 from ..drive_client import FOLDER_MIME, SHORTCUT_MIME
-from ..handoffs.records import SEALED
 from ..humanize import human_size, parse_ts, when
 from ..limits import Limit, more_text
 from ..scope import clean_search_text
@@ -214,29 +213,28 @@ def span(seconds: int) -> str:
     return words or (f"{hours // 24} days" if hours % 24 == 0 else f"{hours} hours")
 
 
-def proof_parts(proof: Mapping[str, Any]) -> list[dict[str, Any]]:
+CHECK_CSS = {"matches": "ok", "differs": "bad", "unknown": "pending"}
+
+
+def proof_parts(proof: Mapping[str, Any], sealed: bool = False) -> list[dict[str, Any]]:
     """What was checked, in the words of the one renderer (botrbac_cli/handoffs/report.py)."""
-    out = []
+    out: list[dict[str, Any]] = []
     titles = (("accept", "When it was accepted"), ("return", "What came back"))
     for name, about in titles:
         if proof.get(name) is None:
             continue
+        if sealed or "differences" not in proof[name]:  # of a sealed one only the answer comes here
+            answer = report.Report.answer_in(proof[name])
+            title = report.TITLES[answer].replace("'", "’")
+            out.append({"about": about, "answer": title, "css": CHECK_CSS[answer],
+                        "parts": [], "elsewhere": report.ELSEWHERE})  # fmt: skip
+            continue
         found = report.Report.from_dict(proof[name])
         # The terminal writes a plain apostrophe and pages a curly one.
         parts = [(title.replace("'", "’"), lines) for title, lines in report.parts(found)]
-        css = {"matches": "ok", "differs": "bad", "unknown": "pending"}[found.answer]
+        css = CHECK_CSS[found.answer]
         out.append({"about": about, "answer": parts[0][0], "css": css, "parts": parts})
     return out
-
-
-def unboxed(value: Any) -> Any:
-    """What a sealed handoff's page may print: a box that only the two computers open is no
-    text to read, wherever it stands."""
-    if isinstance(value, str):
-        return "Sealed message" if value.startswith(seal.PREFIX) else value
-    if isinstance(value, Mapping):
-        return {name: unboxed(one) for name, one in value.items()}
-    return [unboxed(one) for one in value] if isinstance(value, list | tuple) else value
 
 
 def dated(text: str) -> Markup:
@@ -501,8 +499,6 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             page["takers"] = takers(email, view)
             # An assistant works only while its person's Drive is connected.
             page["no_drive"] = view["kind"] == "files" and not ctx.drive_connected()
-        if view["protection"] == SEALED:
-            view, page["talk"] = unboxed(view), unboxed(page["talk"])
         limits = ctx.limits_of(email) if view.get("paused") == "limit" and ctx.limits else {}
         return {"h": view, "row": handoff_row(view, limits), **page}
 
@@ -516,7 +512,6 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             css=row["css"],
             own=row["own"],
             dated=dated,
-            sealed=view["protection"] == SEALED,
             sent=view["yours"] == "sent",
             them=view["to" if view["yours"] == "sent" else "from"],
             other=row["other"],
@@ -525,7 +520,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             running=view["state"] in RUNNING,
             left=left(view["ends_at"]),
             paused=PAUSED.get(str(view.get("paused")), "Paused.") if view.get("paused") else "",
-            proof=proof_parts(view.get("proof") or {}),
+            proof=proof_parts(view.get("proof") or {}, view["sealed"]),
             hours=HOURS,
             span=span,
             human_size=human_size,

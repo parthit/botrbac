@@ -606,7 +606,7 @@ def test_a_sealed_handoff_takes_no_words_on_any_page(both):
 def fact(page, name):
     """One line of the facts at the top of a handoff's page, as words."""
     found = re.search(rf"<dt>{name}</dt><dd>(.*?)</dd>", page, re.S)
-    return " ".join(re.sub(r"<[^>]+>", "", found[1]).split()) if found else None
+    return " ".join(re.sub(r"<[^>]+>", " ", found[1]).split()) if found else None
 
 
 @pytest.mark.parametrize("hers", [True, False])

@@ -1072,7 +1072,6 @@ class Handoffs:
         }
         if record["to"].get("terminal") and links:
             raise invalid("You are not paired with this person any more, so it cannot be sent.")
-        self.begin_limits(record)
 
         def edit(found: Record) -> None:
             self._check_approval(found, digest, allowed)
@@ -1091,6 +1090,8 @@ class Handoffs:
             self._fix_times(found, now)
 
         record = self.book.change(handoff_id, edit)
+        # Only now, from what was sent. Until it is there every call is refused.
+        self.begin_limits(record)
         risky = len({one["where"] for one in record["found"]})
         self._row(record, "handoff_sent", only="from", count=str(risky) if risky else None)
         self._offered(record)
@@ -1249,7 +1250,9 @@ class Handoffs:
             try:
                 self._accept(record, record["turn"], agent, SERVER)
             except HandoffError:
-                self.free.leave_place(record, record["link_id"])
+                now = self.book.get(record["id"])
+                if now is None or now["state"] in FINAL or not now["by_rule"]:
+                    self.free.leave_place(record, record["link_id"])
                 raise
         except HandoffError as exc:
             logger.info("a handoff was not accepted by itself (%s)", exc.code)
@@ -1331,7 +1334,8 @@ class Handoffs:
     def send_back(self, email: str, handoff_id: str, text: str) -> dict[str, Any]:
         """Back to the same assistant, with a note: once, or as often as it takes while both
         people run it freely."""
-        self._of_sender(email, handoff_id)
+        if self._of_sender(email, handoff_id)["sealed"]:
+            raise invalid("It is sealed, so the note is too: send it back from your computer.")
         said = self._own_words(text, "note")
         return self._shown(self._send_back(handoff_id, said, SENDER, ""), "from")
 
@@ -1742,13 +1746,21 @@ class Handoffs:
         out["messages"] = self.talks.shown(record["id"], side, after=after, tool=True)
         return out
 
-    def _must_run(self, record: Record, side: str | None = None, *, returned: bool = False) -> None:
+    def _must_run(
+        self,
+        record: Record,
+        side: str | None = None,
+        *,
+        returned: bool = False,
+        counted: bool = False,
+    ) -> None:
         """Refuse unless work is under way. Everything that acts asks this inside the change
-        of the record, so nothing slips in behind a Stop."""
+        of the record, so nothing slips in behind a Stop. `counted`: the call is within the
+        limit already, so one after it that was not does not take that away."""
         states = (*OPEN, RETURNED) if returned else OPEN
         if record["state"] not in states:
             raise stands(record, side)
-        if record["paused"] is not None:
+        if record["paused"] is not None and not (counted and record["paused"] == "limit"):
             raise self._waits(record)
         if self._now() >= record["ends_at"]:
             raise HandoffError(
@@ -1992,7 +2004,7 @@ class Handoffs:
             now = self._now()
 
             def edit(found: Record) -> None:
-                self._must_run(found)
+                self._must_run(found, counted=True)
                 item = next((i for i in found["items"] if i["id"] == file_id), None)
                 if item is None or item["may"] != "edit" or found["result"] is not None:
                     raise gone()
@@ -2055,7 +2067,7 @@ class Handoffs:
         record = self._stands(record)
         direct = self._direct(record)
         self._must_run(record, side, returned=kind == "again")
-        said = talk.clean(text)
+        said = code.sealed_text(text) if record["sealed"] else talk.clean(text)
         if kind == "again":
             if side != "from" or not direct:
                 raise HandoffError(
@@ -2075,7 +2087,7 @@ class Handoffs:
                 return self._ask(record, side, said)
             if kind == "answer":
                 return self._draft_answer(record, side, said)
-        found = [] if own(record) else talk.secrets_in(text=said)
+        found = [] if own(record) or record["sealed"] else talk.secrets_in(text=said)
         if found:
             return self._hold(record, side, agent.name, kind, said, found)
         if kind == "again":
@@ -2097,7 +2109,7 @@ class Handoffs:
 
         def edit(found: Record) -> None:
             nonlocal n, stuck
-            self._must_run(found)
+            self._must_run(found, counted=True)
             if direct_kind and not person and not self._direct(found):
                 raise HandoffError(
                     "permission_denied", "It no longer runs freely. Use status or question."
