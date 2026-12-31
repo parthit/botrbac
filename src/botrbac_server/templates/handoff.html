@@ -107,6 +107,8 @@
 {% if h.kind == "code" %}
 <p>Accept it on your computer:</p>
 {{ command("botrbac handoff accept " ~ h.id) }}
+{% elif no_drive %}
+<p>Connect Google Drive first to use an assistant. The task is still here when you come back.</p>
 {% elif can %}
 <form class="stack" id="take" method="post" action="{{ path }}/act">
   {{ form_open("accept") }}
@@ -120,7 +122,7 @@
 {% else %}
 <p><a href="/connections#mcp-address">Connect an assistant</a> to take this.</p>
 {% endif %}
-<div class="actions">{% if h.kind == "files" and can %}<button class="primary" type="submit" form="take">Accept</button> {% endif %}{{ act(h.id, "decline", "Decline", "danger", "Decline this handoff?") }}</div>
+<div class="actions">{% if no_drive %}<a class="btn primary" href="/connect?next={{ path | urlencode }}">Connect Google Drive</a> {% elif h.kind == "files" and can %}<button class="primary" type="submit" form="take">Accept</button> {% endif %}{{ act(h.id, "decline", "Decline", "danger", "Decline this handoff?") }}</div>
 {% endif %}
 
 {% if not over %}

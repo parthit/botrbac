@@ -2,15 +2,18 @@
 behind them: what leaves is on the page before it does, the other side's words stay text, only
 the right person can do each thing, and looking changes nothing."""
 
+import html
 import re
 
 import pytest
 
 from botrbac_cli.handoffs import bundle
+from botrbac_server.handoffs.code import CHECKS
 from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
-from tests.dash import client, post, sign_in
+from tests.dash import client, connect_drive, post, sign_in
 from tests.handoff_world import BESIDE, NOTES, PATCH, SECRET, Computer, World
+from tests.test_mcp_oauth import CLAUDE, connect
 from tests.test_multi_user import CAROL
 
 HOSTILE = '<img src=x onerror="alert(1)">'
@@ -418,3 +421,92 @@ def test_a_file_the_other_side_asks_for(both):
     do(ada, one, "file_add", id=BESIDE, may="read")
     assert "They ask for a file" not in read(ada.page, path)
     eve.call("Eve Claude", "read_handoff_file", handoff_id=one, file_id=BESIDE)
+
+
+def test_run_freely_for_one_handoff(both):
+    """It takes both people, either of them takes it back, and both read what is said."""
+    ada, eve, one = both.ada, both.eve, both.open()
+    path = f"/handoffs/{one}"
+
+    def talks(text):
+        return eve.raw("Eve Claude", "message_handoff", handoff_id=one, kind="message", text=text)
+
+    assert talks("Too early.")["isError"] is True
+    do(ada, one, "free")
+    assert "has not turned it on" in read(ada.page, path)
+    assert "It starts when you do too" in read(eve.page, path)
+    assert talks("Still too early.")["isError"] is True
+    do(both.third(), one, "free")  # not a person of this handoff
+    do(eve, one, "free")
+    assert talks(HOSTILE)["isError"] is False
+    for person in (ada, eve):
+        page = read(person.page, path)
+        assert "&lt;img src=x" in page and "<img src=x" not in page
+        assert "1 of 200 messages" in page and ">Stop</button>" in page
+        assert "early" not in page and 'data-live="5"' in page
+    do(eve, one, "ask")
+    assert talks("Not any more.")["isError"] is True
+    do(ada, one, "stop")
+    assert ">Stop</button>" not in read(eve.page, path)
+
+
+def test_accept_by_itself_is_set_on_the_page(both):
+    """Up to what its person set, and only for the one they paired with."""
+    ada, eve, path = both.ada, both.eve, f"/handoffs/with/{both.link}"
+    most = {"reads": "50", "changes": "5", "hours": "24", "open": "1"}
+    post(ada.page, path, free="on", **most)
+    post(eve.page, path, free="on", accept=eve.grants["Eve Claude"], **most)
+
+    def sent(**changes):
+        form = {"mode": "free", "assistant": ada.grants["Ada Claude"], "changes": "5", **changes}
+        at = write(ada, **form)
+        post(ada.page, f"{at}/send", digest=digest(ada.page, at))
+        return at.rsplit("/", 1)[1]
+
+    assert both.state(sent(reads="51")) == "offered"  # more than she lets it take
+    first = sent()
+    assert both.state(first) == "accepted"
+    assert "They work without asking either of you" in read(eve.page, f"/handoffs/{first}")
+    assert both.state(sent()) == "offered"  # one at a time
+    post(eve.page, path, **most)
+    do(eve, first, "stop")
+    assert both.state(sent()) == "offered"
+
+
+def test_isolated_is_said_only_when_every_check_held(both):
+    """And the sender reads that it is the other computer that says so."""
+    laptop, pc = Computer(both, both.ada, "laptop"), Computer(both, both.eve, "eve-pc")
+    one = laptop.create(EVE)
+    path = f"/handoffs/{one}"
+    post(both.ada.page, f"{path}/send", digest=digest(both.ada.page, path))
+    pc.ask("accept", id=one, turn=1)
+    warning = "Not isolated. This assistant may have other things connected, like email."
+    assert warning in read(both.ada.page, path)
+    held = dict.fromkeys(CHECKS, True)
+    pc.ask("where", id=one, isolated=True, checks={**held, CHECKS[0]: False})
+    assert warning in read(both.ada.page, path) and warning in read(both.eve.page, path)
+    pc.ask("where", id=one, isolated=True, checks=held)
+    assert "Their computer says it runs isolated." in read(both.ada.page, path)
+    assert "Runs isolated." in read(both.eve.page, path)
+
+
+def test_a_new_person_connects_a_drive_and_comes_back_to_the_task(both):
+    path = write(both.ada, email=CAROL)
+    sent = post(both.ada.page, f"{path}/send", digest=digest(both.ada.page, path))
+    carol = client(both.app)
+    carol.get(re.search(r"/handoff/i/[\w-]+", sent.text)[0])
+    sign_in(carol, "carol-code", "/auth/login?next=/handoff/i")
+    assert post(carol, "/handoff/i").headers["location"] == path
+    page = read(carol, path)
+    assert "Fix the notes" in page and "Connect Google Drive first to use an assistant" in page
+    assert ">Accept</button>" not in page and ">Decline</button>" in page
+    onward = html.unescape(re.search(r'href="(/connect\?next=[^"]+)"', page)[1])
+    assert f'name="next" value="{path}"' in read(carol, onward)
+    back = connect_drive(carol, "carol-code", path)
+    assert (back.status_code, back.headers["location"]) == (303, path)
+    page = read(carol, path)
+    assert "Google Drive first" not in page and "Connect an assistant" in page
+    connect(carol, CLAUDE, "Carol Claude", role="editor")
+    [grant] = both.app.state.dashboard.mcp_oauth.list_grants(CAROL)
+    post(carol, f"{path}/act", action="accept", turn="1", grant=grant.id)
+    assert both.state(path.rsplit("/", 1)[1]) == "accepted"

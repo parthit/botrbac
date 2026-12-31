@@ -52,6 +52,8 @@ files you named, as far as its own access level goes and never further than the 
 
 Someone you are not paired with gets an invite link. It works once, for the address you typed, for up
 to 7 days. Before they sign in it only says that someone has a task for them.
+They can read the task as soon as they sign in. To take it with an assistant they connect Google Drive
+first, and then come back to the task.
 
 You can name up to three backups. If the first person does not accept in the time you set, it goes to
 the next. Only one person can hold it.

@@ -46,7 +46,7 @@ HOURS = (
 MAY = (("", "Don’t send"), ("read", "Read"), ("edit", "Edit"))
 LIMITS = (("reads", "Reads"), ("changes", "Changes"), ("messages", "Messages"))
 # What a handoff's page has beside the handoff itself, before there is any of it.
-NO_TALK = {"digest": "", "talk": (), "older": 0, "takers": (), "every": False}
+NO_TALK = {"digest": "", "talk": (), "older": 0, "takers": (), "every": False, "no_drive": False}
 PAUSED = {
     "limit": "Paused: a limit is used up.",
     "time": "Paused: the time is over.",
@@ -470,6 +470,8 @@ def handoff_pages(kit: Kit) -> HandoffPages:
                 page["talk"] = page["talk"][-SHOWN_MESSAGES:]
         if view["state"] == "offered" and view["yours"] == "received":
             page["takers"] = takers(email, view)
+            # An assistant works only while its person's Drive is connected.
+            page["no_drive"] = view["kind"] == "files" and not ctx.drive_connected()
         limits = ctx.limits_of(email) if view.get("paused") == "limit" and ctx.limits else {}
         return {"h": view, "row": handoff_row(view, limits), **page}
 
@@ -539,6 +541,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             "older": 0,
             "takers": [],
             "every": False,
+            "no_drive": False,
         }
         return shown(request, page, links)
 
