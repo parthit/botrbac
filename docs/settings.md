@@ -47,7 +47,7 @@ common ones with comments; this table has all of them.
 | `EXTRACT_ISOLATION` | on | reads PDF and Office files in a separate process with hard memory and CPU limits. `0` reads them in the server process, only for hosts that cannot start a process; those reads share the same limit on reads at once (two a server, one a person) |
 | `EXTRACT_MEMORY_MB` | 768 | address-space limit of that process, in MB (256 to 8192). Up to two run at once (at most one per caller), so keep two of them plus the server under the function's memory |
 | `SCOPE_CACHE_TTL` | 60 | seconds folder ancestry is cached, and how long the Files pages remember a folder's name and parent |
-| `ALLOWLIST_CACHE_TTL` | 2 | seconds the allowlist is cached; bounds how fast a revoke takes effect |
+| `ALLOWLIST_CACHE_TTL` | 2 | seconds the allowlist is cached; bounds how fast a revoke takes effect. An approval holds at once: before a refusal the list is read again |
 | `MAX_PENDING_REQUESTS` | 50 | access requests one app may have waiting |
 | `SMTP_HOST`, `NOTIFY_FROM` | unset | both set turns on [emails about access requests](self-hosting.md#emails-about-access-requests): the mail server's host name, and the plain address the emails come from |
 | `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` | 587 / unset / unset | the mail server's port and login. Port 465 uses TLS from the start; any other port must offer STARTTLS |

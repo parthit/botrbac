@@ -108,6 +108,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- On a server with several instances, a file you just approved could still be refused for about two seconds. It now opens
+  on the next call. Removing one takes effect as fast as before.
 - Connections, Assistants: the **Keys** box always showed as ticked, and the card saves all its boxes at once, so changing
   anything else on it turned Keys on for that assistant. The box now shows what is saved. If you use Keys, check the box
   on each assistant once.

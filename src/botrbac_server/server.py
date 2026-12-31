@@ -1671,7 +1671,7 @@ def build_app(
             return False
         whole_list = current_agent_role.set(None)
         try:
-            return guard.is_in_scope(file_id, ref=ref)
+            return guard.is_in_scope(file_id, ref=ref, fresh=True)
         finally:
             current_agent_role.reset(whole_list)
 
@@ -1892,7 +1892,7 @@ def build_app(
         get for opening it, with the same access request. A task gives no access."""
         if not may_call_now(current_principal.get(), "read_file"):
             return {"error": "forbidden", "message": "You cannot open Drive files now."}
-        if guard.is_in_scope(file_id):
+        if guard.is_in_scope(file_id, fresh=True):
             return None
         if access is None:
             return {"error": "forbidden", "message": NOT_IN_SCOPE}
