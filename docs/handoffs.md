@@ -87,6 +87,7 @@ Inbox lists what waits as well.
 - **Isolated** is said only of a run that `botrbac` started in its sandbox. The agent in there cannot reach that person's
   other connections, files, shell or logins. It still reaches its own model's service, and the other side through messages, so
   text can leave those two ways. It is that person's computer that says it. We cannot check it.
+  If the sandbox does not start, or the run ends with an error, their computer takes it back.
 
 **[Run freely](#run-freely)** for all handoffs with one person is on its own page: **Sharing → Pairings → Run freely**. Each of
 you turns on your half. There you also choose **Send without asking me**, and one assistant that accepts by
