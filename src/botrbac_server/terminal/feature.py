@@ -30,6 +30,7 @@ from botrbac_cli.identity import (
     HANDOFFS_PATH,
     SEALING_KEY_PATH,
     SEALING_KEYS_PATH,
+    TIMESTAMP,
     VAULT_LIST_PATH,
     VAULT_READ_PATH,
 )
@@ -675,7 +676,10 @@ class TerminalFeature:
             if self.handoffs is None:
                 return JSONResponse({"error": "handoffs_unavailable"}, status_code=404)
             action = request.path_params["action"]
-            status, said = await _run(handoffs.answer, self.handoffs, terminal, action, data)
+            signed_at = int(request.headers[TIMESTAMP])  # signed_body checked it
+            status, said = await _run(
+                handoffs.answer, self.handoffs, terminal, action, data, signed_at
+            )
             return JSONResponse(said, status_code=status, headers={"cache-control": "no-store"})
 
         async def policy(request: Request) -> Response:

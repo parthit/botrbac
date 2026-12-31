@@ -1071,12 +1071,12 @@ class Label:
         monkeypatch.setattr(ready, "confirm", lambda *a, **k: confirmed)
         send = isolated.say
 
-        def say(api, handoff_id, inside):
+        def say(api, handoff_id, inside, run, over=False):
             self.told.append(inside)
             if inside in self.lost:
                 self.lost.remove(inside)
                 return None
-            return send(api, handoff_id, inside)
+            return send(api, handoff_id, inside, run, over)
 
         monkeypatch.setattr(isolated, "say", say)
 
@@ -1084,7 +1084,7 @@ class Label:
             private = Path(argv[argv.index("--ready") + 1])
             end = time.monotonic() + 10
             while time.monotonic() < end and not (
-                (private / ready.SHARED / ready.GO).read_text() and len(self.told) > 3
+                (private / ready.SHARED / ready.GO).read_text() and len(self.told) > 4
             ):
                 time.sleep(0.01)
                 if confirmed and self.told:
@@ -1123,7 +1123,7 @@ def test_a_run_that_did_not_pass_goes_on_without_the_label(desks, monkeypatch, w
 
 def test_a_report_that_got_lost_is_sent_again(desks, monkeypatch):
     label = Label(desks, monkeypatch)
-    label.lost = [True, True, False, False]
+    label.lost = [False, True, True, False, False]
     label.accept()
     assert label.during == "isolated" and label.told[-3:] == [False, False, False]
     assert label.web.record(label.id)["where"] == "not isolated"
@@ -1662,7 +1662,7 @@ def test_an_agent_in_the_sandbox_talks_through_the_launcher(desks, monkeypatch, 
                          ["message", handoff_id, TOKEN], ["messages", handoff_id]):  # fmt: skip
                 seen.append(real(["handoff", *args]))
         answer = json.loads((folder / ("d" * 32 + ".answer")).read_text())
-        assert answer["ok"] is False and "only message and messages" in answer["lines"][0]
+        assert answer["ok"] is False and "only message, messages and return" in answer["lines"][0]
         assert [p.name[0] for p in folder.iterdir()] == ["d"]
         seen.append(folder)
         return 0

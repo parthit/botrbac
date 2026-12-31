@@ -339,15 +339,26 @@ class Free:
             kept = self.rules(link, str(record[name].get("email")))
         return ANY if kept is not None and kept.get("where") == ANY else ISOLATED
 
-    def lifted(self, record: Record, name: str, link: dict[str, Any] | None, now: float) -> bool:
+    def lifted(
+        self,
+        record: Record,
+        name: str,
+        link: dict[str, Any] | None,
+        now: float,
+        run: str | None = "",
+    ) -> bool:
         """Whether what this side's assistant does goes on without this side's person. Both
-        have to have turned it on, and this side has to run where its person said."""
+        have to have turned it on, and this side has to run where its person said. `run`: the
+        run that asks, as its launcher names it. Only the one that is called isolated goes on:
+        another agent on that computer is not in its sandbox. None: is there one at all?"""
         if self.mode(record, link) != "free":
             return False
         if self.where(record, name, link) == ANY:
             return True
         # Only the receiving side's computer starts a run for a handoff and says so.
-        return name == "to" and place(record, now) == ISOLATED
+        if name != "to" or place(record, now) != ISOLATED:
+            return False
+        return run is None or run == record.get("where_run", "")
 
     # ---- accept by itself ----------------------------------------------------------------
 

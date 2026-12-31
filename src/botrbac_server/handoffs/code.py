@@ -37,11 +37,13 @@ from .records import (
     MAX_TITLE,
     NOT_ISOLATED,
     OFFERED,
+    OPEN,
     RECEIVER,
     RETURNED,
     SENDER,
     SENDING_AGENT,
     SERVER,
+    STILL_ISOLATED,
     HandoffError,
     Record,
     invalid,
@@ -75,19 +77,21 @@ SEALED_FIELDS: dict[str, frozenset[str]] = {
     "part": frozenset({"id", "turn", "direction", "seq", "data"}),
     "get_part": frozenset({"id", "turn", "direction", "seq"}),
     "list": frozenset(),
-    "show": frozenset({"id"}),
+    "show": frozenset({"id", "run"}),
     "accept": frozenset({"id", "turn"}),
     "decline": frozenset({"id"}),
     "stop": frozenset({"id"}),
-    "message": frozenset({"id", "kind", "box"}),
+    "message": frozenset({"id", "kind", "box", "run"}),
     "messages": frozenset({"id", "after"}),
-    "return": frozenset({"id", "turn", "parts", "size"}),
+    "return": frozenset({"id", "turn", "parts", "size", "run"}),
     "again": frozenset({"id", "box"}),
     "close": frozenset({"id", "proof"}),  # and of the proof only its answer
-    "where": frozenset({"id", "isolated", "checks"}),
+    "where": frozenset({"id", "isolated", "checks", "run", "over"}),
 }
 _BOX = re.compile(re.escape(PREFIX) + r"[A-Za-z0-9+/]+={0,2}\Z")
 _CHECK = re.compile(r"[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}\Z")
+_RUN = re.compile(r"[0-9a-f]{32}\Z")
+MAX_RUNS = 100
 _HASH = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 _SAID = ("status", "question", "answer", "message")
 # What bundle.find calls the parts that are not files. No name lets those through.
@@ -130,6 +134,55 @@ def sealed_text(given: object) -> str:
     return given
 
 
+def _run_of(said: dict[str, Any]) -> str:
+    """The run that a request is for: a random name its launcher gave it. "" for none."""
+    run = said.get("run", "")
+    if run != "" and (not isinstance(run, str) or not _RUN.match(run)):
+        raise invalid("run is not the name of a run.", field="run")
+    return str(run)
+
+
+def _note_run(
+    found: Record, run: str, inside: bool, over: bool, signed_at: int, now: float
+) -> bool:
+    """Write down what a run said of itself, and which one is called isolated now. False: it
+    came late, after something newer, and changes nothing."""
+    runs: dict[str, dict[str, Any]] = found.setdefault("where_runs", {})
+    mine = runs.get(run) or {"signed": 0, "outside": 0, "over": False}
+    if mine["over"]:
+        if over:
+            return False
+        raise HandoffError("invalid_state", "Another run of this handoff took its place.")
+    newest = max((one["signed"] for one in runs.values()), default=0)
+    if not over and signed_at < (newest if inside else mine["signed"]):
+        return False
+    others = [one for name, one in runs.items() if name != run]
+    if run not in runs and len(runs) >= MAX_RUNS:
+        inside, others = False, list(runs.values())  # too many to tell apart: none is isolated
+        mine["outside"] = 0
+    else:
+        runs[run] = mine
+    first = not mine["outside"]
+    mine |= {"signed": signed_at, "outside": 0 if inside else int(now), "over": over}
+    if over:
+        if found.get("where_run", "") == run:
+            found["where"] = NOT_ISOLATED
+        return True
+    beside = any(
+        not one["over"] and one["outside"] and 0 <= now - one["outside"] < STILL_ISOLATED
+        for one in others
+    )
+    if inside and not beside:
+        found.update(where=ISOLATED, where_run=run, where_at=int(now))
+    else:
+        found["where"] = NOT_ISOLATED
+    if inside and not beside or not inside and first:
+        for one in others:  # it takes their place
+            if inside or not one["outside"]:
+                one["over"] = True
+    return True
+
+
 class Code:
     def __init__(self, service: "Handoffs") -> None:
         self._service = service
@@ -161,11 +214,11 @@ class Code:
             raise not_found()
         return record, side
 
-    def shown(self, record: Record, side: str) -> dict[str, Any]:
+    def shown(self, record: Record, side: str, run: str = "") -> dict[str, Any]:
         """The handoff for the computer on one side, in plain text. What waits for a person
-        is only named, with where they find it."""
+        is only named, with where they find it. `mode` is of the run that asks."""
         service = self._service
-        seen, used = service.seen(record, side), service._used(record)
+        seen, used = service.seen(record, side, run), service._used(record)
         out = view(record, side, mode=seen["mode"], now=service._now(), used_text=used)
         out["free"] = seen["free"]
         out["ends_at"] = record["ends_at"]  # as a time in seconds, the way it is sent
@@ -180,8 +233,8 @@ class Code:
             out["apply_until"] = _iso(until)
         return out
 
-    def show(self, computer: "Agent", handoff_id: object) -> dict[str, Any]:
-        return self.shown(*self._find(computer, handoff_id))
+    def show(self, computer: "Agent", said: dict[str, Any]) -> dict[str, Any]:
+        return self.shown(*self._find(computer, said.get("id")), _run_of(said))
 
     def all(self, computer: "Agent") -> dict[str, Any]:
         """Every handoff of code this computer is a side of, or may take, newest first."""
@@ -543,58 +596,74 @@ class Code:
     def stop(self, computer: "Agent", handoff_id: object) -> dict[str, Any]:
         return self._end(computer, handoff_id, CANCELLED)
 
-    def where(self, computer: "Agent", said: dict[str, Any]) -> dict[str, Any]:
+    def where(self, computer: "Agent", said: dict[str, Any], signed_at: int = 0) -> dict[str, Any]:
         """Where the other side's agent runs, as `botrbac` on that computer says after it
         started it. "isolated" only when it says so and every check held. It counts for two
-        minutes, so the computer says it again while the run lasts."""
+        minutes, so the computer says it again while the run lasts.
+
+        Each run has a name, and one run at a time is called isolated. An agent that is started
+        beside it, in another window, ends that: the older run's reports are refused from then
+        on. While a run that is not isolated goes on, none is called isolated."""
         record, side = self._find(computer, said.get("id"))
-        checks = said.get("checks")
+        checks, run, over = said.get("checks"), _run_of(said), said.get("over", False)
         if type(said.get("isolated")) is not bool or not isinstance(checks, dict):
             raise invalid("isolated is true or false, and checks an object.")
+        if type(over) is not bool:
+            raise invalid("over is true or false.", field="over")
         if side != "to":
             raise not_found()
         held = {name: checks.get(name) is True for name in CHECKS}
-        runs = ISOLATED if said["isolated"] and all(held.values()) else NOT_ISOLATED
+        inside = said["isolated"] and all(held.values()) and not over
         now, news = self._service._now(), False
 
         def edit(found: Record) -> bool:
             nonlocal news
-            self._service._must_run(found)
+            self._goes_on(found, run)
             before = (place(found, now), found["where_checks"])
-            news = before != (runs, held)
-            found.update(where=runs, where_checks=held, where_at=int(now))
-            return news or runs == ISOLATED
+            if not _note_run(found, run, inside, over, signed_at, now):
+                return False
+            found["where_checks"] = held
+            news = before != (place(found, now), held)
+            return True
 
         record = self.book.change(record["id"], edit)
         if news:
-            self._service._row(record, "handoff_where", state=runs)
-        return self.shown(record, side)
+            self._service._row(record, "handoff_where", state=place(record, now))
+        return self.shown(record, side, run)
+
+    def _goes_on(self, found: Record, run: str) -> None:
+        """A run that has a name goes on while its work is with the other side, or paused: it
+        is not called isolated then (records.place), and is again once there is work."""
+        if not run:
+            return self._service._must_run(found)
+        if found["state"] not in (*OPEN, RETURNED) or self._service._now() >= found["ends_at"]:
+            raise stands(found, "to")
 
     # ---- talking -------------------------------------------------------------------------
 
     def message(self, computer: "Agent", said: dict[str, Any]) -> dict[str, Any]:
         """The handoff, with `said`: "sent", or "waiting_for_human" when a person sends it."""
         record, side = self._find(computer, said.get("id"))
-        kind = said.get("kind")
+        kind, run = said.get("kind"), _run_of(said)
         if not isinstance(kind, str) or kind not in _SAID:
             raise invalid("kind must be status, question, answer or message.")
         if not record["sealed"]:
             if "box" in said:
                 raise invalid("This handoff is not sealed: send text.")
             text = str(said.get("text") or "")
-            done = self._service.message(computer, record["id"], kind, text)
-            return self.show(computer, record["id"]) | {"said": done["status"]}
+            done = self._service.message(computer, record["id"], kind, text, run)
+            return self.show(computer, {"id": record["id"], "run": run}) | {"said": done["status"]}
         box = sealed_text(said.get("box"))
         record = self._service._stands(record)
         self._service._must_run(record)
-        if not self._service._direct(record, side):
+        if not self._service._direct(record, side, run):
             raise HandoffError(
                 "permission_denied",
                 "It is sealed, so nobody here can read a message before it goes. Messages work "
                 "once both people let it run freely.",
             )
-        record = self._service._say(record, side, computer.name, kind, box)
-        return self.shown(record, side) | {"said": "sent"}
+        record = self._service._say(record, side, computer.name, kind, box, run=run)
+        return self.shown(record, side, run) | {"said": "sent"}
 
     def messages(self, computer: "Agent", handoff_id: object, after: object) -> dict[str, Any]:
         if after is None:
@@ -624,7 +693,7 @@ class Code:
             raise not_found()
         service._must_run(record)
         record = service._stands(record)
-        turn, sealed = said.get("turn"), record["sealed"]
+        turn, sealed, run = said.get("turn"), record["sealed"], _run_of(said)
         if type(turn) is not int or turn != record["turn"]:
             raise HandoffError(
                 "invalid_state",
@@ -649,7 +718,7 @@ class Code:
             result |= self._told(text, said)
             if own(record):
                 result["found"] = []
-        return self.shown(service._returned(record, result), "to")
+        return self.shown(service._returned(record, result, run=run), "to", run)
 
     def _told(self, text: str, said: dict[str, Any]) -> dict[str, Any]:
         """What the result says of itself. The words come from the bundle: what was said
@@ -689,7 +758,7 @@ class Code:
             raise invalid("Write the note as plain text.")
         if service._direct(record, "from"):
             service.message(computer, record["id"], "again", text)
-            return self.show(computer, record["id"])
+            return self.show(computer, {"id": record["id"]})
         record = service._stands(record)
         text = text if sealed else talk.clean(text, what="note")
         if record["state"] != RETURNED:
@@ -699,7 +768,7 @@ class Code:
         if not any(one["kind"] == "again" for one in record["held"]):
             found = [] if sealed else talk.secrets_in(text=text)
             service._hold(record, "from", computer.name, "again", text, found)
-        return self.show(computer, record["id"])
+        return self.show(computer, {"id": record["id"]})
 
     def close(self, computer: "Agent", handoff_id: object, proof: object) -> dict[str, Any]:
         """The result was taken, with what the check on this computer found."""

@@ -102,8 +102,8 @@ Inbox lists what waits as well.
 - **When the work is back**, the page shows the result and what was checked: **Matches**, **Doesn’t match**
   or **Couldn’t check**.
 - **Isolated** is said only of a run that `botrbac` starts in its sandbox. The agent in there cannot reach that person's
-  other connections, files, shell or logins. It still reaches its own model's service, and the other side through messages, so
-  text can leave those two ways. It is that person's computer that says it. We cannot check it.
+  other connections, files, shell or logins. It still reaches its own model's service, and the other side through messages and
+  the work it sends back, so what is in the folder can leave those ways. It is that person's computer that says it. We cannot check it.
   `botrbac` says it only after the sandbox reported that all is in place and `botrbac` checked that from outside. It takes it
   back when the run ends, and it runs out after two minutes when that computer is silent. A sandbox image from before this
   cannot report it: build it again ([sandbox-vm.md](sandbox-vm.md)).
@@ -173,7 +173,10 @@ numbers you set waits for you on the handoff's page.
 
 - **Isolated** (the default): what your assistant writes goes without your OK only while it is a run that `botrbac` started in its
   sandbox and checked. Otherwise its questions, answers and results wait for you. This is looked at on every call. A run that stops
-  being isolated has to ask again after two minutes at most.
+  being isolated has to ask again after two minutes at most. It counts for that one run: another agent on the same computer
+  still asks. If one is started outside the sandbox on the same handoff, neither run is isolated any more.
+  An isolated agent sends its work back itself, with `botrbac handoff return` in the sandbox. Files that look secret or run by
+  themselves stop it, and then you send it, or not.
 - **Any assistant**: it goes without your OK wherever it runs. You first tick this: "This assistant may have other
   things connected, like email. Bot RBAC can’t stop it sharing those."
 

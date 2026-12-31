@@ -734,6 +734,10 @@ into `net/allow` rules.
   already sent before the read is gone, the hosts you keep reachable still receive what it
   reads, and data can leave by ways that are not the network (a file it may write in your
   folder, a commit you later push). See [Marked files](#marked-files).
+- **In a handoff** (`botrbac handoff accept ID -- claude`) two more things can leave, both only to the other side of that handoff:
+  messages, and with `return` the changes in the folder. The program outside sends them, after its own checks. The work goes
+  without a person only while both people run freely and this run counts as isolated
+  ([security-details.md](security-details.md#work-an-agent-in-the-sandbox-sends-back)).
 
 ## Not built yet
 

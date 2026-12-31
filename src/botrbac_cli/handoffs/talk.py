@@ -18,6 +18,7 @@ Nothing said here gives permission for anything, and it is shown as the other si
 import contextlib
 import hashlib
 import json
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -27,8 +28,10 @@ from .. import state
 from ..api import Api, ApiError
 from ..secretfiles import find_secrets
 from . import brief, carry, known
+from .bundle import BadBundle
 from .carry import Peer, Stopped
 from .seal import BACK, OUT, Place, SealError, open_sealed, seal
+from .worktree import GitError
 
 KINDS = ("status", "question", "answer", "message")
 MAX_TEXT = 8000
@@ -80,16 +83,17 @@ def _digest(box: str) -> str:
 # ---- saying something --------------------------------------------------------------------
 
 
-def say(api: Api, handoff_id: str, kind: str, text: str) -> str:
-    """Send it. Returns what to tell whoever wrote it."""
+def say(api: Api, handoff_id: str, kind: str, text: str, run: str = "") -> str:
+    """Send it. Returns what to tell whoever wrote it. `run`: as in `carry.view`."""
+    named = {"run": run} if run else {}
     if kind not in KINDS:
         raise Stopped(f"The kind is one of {', '.join(KINDS)}.")
     text, kept = checked(text, "the message"), _here(handoff_id)
     them = _peer(api, handoff_id, kept)
     if them is None:
-        answer = api.handoff("message", id=handoff_id, kind=kind, text=text)
+        answer = api.handoff("message", id=handoff_id, kind=kind, text=text, **named)
     else:
-        answer = _say_sealed(api, handoff_id, kind, text, kept["side"], them)
+        answer = _say_sealed(api, handoff_id, kind, text, kept["side"], them, named)
     if answer.get("said") == "sent":
         return "Sent."
     where = brief.one_line(answer.get("approve_url") or "on the website", 500)
@@ -97,7 +101,7 @@ def say(api: Api, handoff_id: str, kind: str, text: str) -> str:
 
 
 def _say_sealed(
-    api: Api, handoff_id: str, kind: str, text: str, side: str, them: Peer
+    api: Api, handoff_id: str, kind: str, text: str, side: str, them: Peer, named: dict[str, str]
 ) -> dict[str, Any]:
     number, refused = 0, []
 
@@ -119,7 +123,7 @@ def _say_sealed(
             carry.change(
                 handoff_id, lambda k: k.setdefault("mine", {}).update({_digest(box): text})
             )
-            return api.handoff("message", id=handoff_id, kind=kind, box=box)
+            return api.handoff("message", id=handoff_id, kind=kind, box=box, **named)
         except (Stopped, ApiError) as exc:
             if isinstance(exc, Stopped) or 400 <= exc.status < 500:
                 carry.change(handoff_id, lambda k: k.setdefault("refused", []).append(number))
@@ -296,22 +300,33 @@ def _line(row: dict[str, Any]) -> str:
 # ---- for an agent in the sandbox (launcher.py) -------------------------------------------
 
 
-def on_behalf(api: Api, handoff_id: str, asked: dict[str, Any]) -> dict[str, Any]:
+def on_behalf(
+    api: Api,
+    handoff_id: str,
+    asked: dict[str, Any],
+    run: str = "",
+    give_back: Callable[[dict[str, Any]], str] | None = None,
+) -> dict[str, Any]:
     """One request of the agent in the sandbox, for this handoff and no other. The same checks
-    hold as for the commands, and a refusal goes back as words."""
+    hold as for the commands, and a refusal goes back as words. `run`: its run, which the
+    website lets through only while it is called isolated. `give_back`: giveback.for_agent."""
     try:
+        if asked.get("do") == "return" and give_back is not None:
+            return {"ok": True, "lines": [give_back(asked)]}
         if asked.get("id") != handoff_id:
             raise Stopped(f"In this sandbox only {handoff_id} can be reached.")
         if asked.get("do") == "messages":
             lines, now = conversation(api, handoff_id)
             return {"ok": True, "lines": lines, "state": now}
         if asked.get("do") != "message":
-            raise Stopped("In this sandbox only message and messages work.")
-        said = say(api, handoff_id, str(asked.get("kind")), str(asked.get("text") or ""))
+            raise Stopped("In this sandbox only message, messages and return work.")
+        said = say(api, handoff_id, str(asked.get("kind")), str(asked.get("text") or ""), run)
         return {"ok": True, "lines": [said]}
     except ApiError as exc:
         return {"ok": False, "lines": [brief.one_line(exc.message or exc.code, 500)]}
-    except (Stopped, SealError, known.KeyStopped, state.Damaged) as exc:
+    except (Stopped, SealError, GitError, BadBundle, known.KeyStopped, state.Damaged) as exc:
         return {"ok": False, "lines": [str(exc)]}
     except httpx.HTTPError:
         return {"ok": False, "lines": ["The website does not answer. Try again later."]}
+    except (OSError, ValueError):
+        return {"ok": False, "lines": ["The folder could not be read. Nothing was sent."]}
