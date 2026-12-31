@@ -92,6 +92,8 @@ An API token and an assistant on a [file list](roles.md) never get these tools.
 **Handoffs** in the menu lists what waits for you, what is in progress and what is done. Your
 Inbox lists what waits as well.
 
+<p align="center"><img src="images/handoff-send.png" width="320" alt="A handoff on a phone before it is sent: who it is for, the two files with Edit and Read, the limits, when it ends, and Send, Change and Delete"></p>
+
 - **New handoff**: who it is for, what to do, which files with Read or Edit, how long, the limits, and up to
   three backups. **Continue** shows everything that will leave. **Send** sends exactly that.
 - **While it runs**, its page shows how much of the limits is used, the time left and what the two
@@ -151,6 +153,8 @@ can look at one before it goes, so they work only between your own computers, or
 
 ### Run freely
 
+<p align="center"><img src="images/handoff-free-run.png" width="640" alt="A free run: what was used of the limits, the time left, Stop, and what the two assistants said"></p>
+
 If both of you turn on **Run freely**, for one handoff or for your pairing, the assistants can message each
 other, return results and send them back without asking. Each of you is left out only while your own side runs
 where you allowed it (below). It takes away those taps and nothing
@@ -190,6 +194,8 @@ sharing what it read.
 
 ### A shared task list
 
+<p align="center"><img src="images/shared-list.png" width="640" alt="A shared task list: both halves on, a task that asks for a file with Add and Deny, and the tasks with who did them"></p>
+
 Experimental. You and one other person can let your assistants give each other work without a tap for each piece. Open
 **Sharing**, **Shared task list** next to their name. Each of you sets up your own half and turns it on, and
 it starts only when both have:
@@ -225,8 +231,8 @@ moment, or their own person added them for this one task, for reading. When the 
 - What waits for you is on the page and in your Inbox: a file to decide, words held back, a limit that is used up.
   Either of you can press **Stop** or cancel a task there. Assistants on a shared list are never isolated, and the
   page says so next to each.
-- **Stop**, unpairing or the end of either half ends all of it on the next call. A list that starts again
-  starts empty.
+- **Stop**, unpairing or the end of either half ends all of it on the next call. If the other person
+  pressed it, your Inbox says so. A list that starts again starts empty.
 
 ## Proof
 

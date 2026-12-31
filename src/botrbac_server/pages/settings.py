@@ -24,6 +24,7 @@ from ..audit import app_tag, audit_owner
 from ..auth import current_actor
 from ..bridge import MailboxError
 from ..bridge.attachments import GROUP_LABELS
+from ..handoffs.records import OFFERED, OPEN
 from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE
 from ..policy import TEAMWORK_TICKED, chosen_features, switches_off
 from ..wag import WagError
@@ -32,6 +33,7 @@ from .common import ROLE_LABELS, SESSION_MAX_AGE, WAKE_HOME, beside, describe_mi
 from .hours import hours_view
 from .kit import FormHandler, Handler, Kit
 from .limits import limits_view
+from .signin import INVITED
 
 # Invites made from the dashboard that nobody has joined yet. Each press of "Invite someone"
 # makes a new code, so this keeps a person from collecting a page of dead ones. The hourly
@@ -415,6 +417,18 @@ def settings_pages(
                 "notify_requests": ctx.notifier is not None and ctx.notifier.enabled(),
             }
 
+        def task_back() -> str:
+            """The way back for somebody a link brought here, while what it opened is still
+            to be accepted or worked on. No store call without such a link."""
+            one = request.session.get(INVITED)
+            if on_settings or not one or ctx.handoffs is None:
+                return ""
+            try:
+                state = ctx.handoffs.view(email, one)["state"]
+            except MailboxError:
+                return ""
+            return f"/handoffs/{one}" if state == OFFERED or state in OPEN else ""
+
         data = await blocking(gather)
         page = "settings.html" if on_settings else "connections.html"
         return render(
@@ -425,6 +439,7 @@ def settings_pages(
             describe_mime=describe_mime,
             drive_connected=drive_row_connected(data["rows"]),
             next=request.url.path,
+            task_back=await blocking(task_back),
             missing=settings.missing_settings(),
             store_kind=getattr(ctx.store, "kind", "custom"),
             root_folder_id=ctx.visible_root_folder_id(),

@@ -116,7 +116,7 @@ async def test_run_13_run_freely_isolated_is_the_default(w: World, saw: Saw) -> 
         assert "Quietly back" not in ann.words(page)
         # Any assistant is a choice of its own, and it takes the tick beside it.
         ben.press(page, f"{page}/act", having={"action": "free"}, where="any")
-        assert "Your side: isolated" in ben.words(page)
+        assert "You allowed: isolated only" in ben.words(page)
         assert "Quietly back" not in ann.words(page)
         act(ben, handoff, "result_send")
         assert "Quietly back" in ann.words(page)

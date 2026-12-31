@@ -98,6 +98,7 @@
 {% from "_connect_assistant.html" import connect_assistant %}
 {% block content %}
 <h1>Connections</h1>
+{% if task_back %}<p><a class="btn" href="{{ task_back }}">Back to the task</a></p>{% endif %}
 <nav class="tabs" aria-label="Connections sections" data-hash-tabs-nav>
   <a href="#services">Services</a>
   <a href="#assistants">Assistants</a>

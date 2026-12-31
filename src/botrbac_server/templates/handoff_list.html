@@ -26,7 +26,15 @@
 <div id="list-work" data-live="15">
 <dl class="outcome hand-facts">{{ half("You", s.you) }}{{ half(s.person, s.them) }}</dl>
 {% if s.state == "waiting" %}<p>Waiting for {{ s.person if s.you.on else "you" }}.</p>{% elif state %}<p>{{ state }}</p>{% endif %}
-{% for one in working %}<p class="muted">{{ one.name }}: Not isolated.{% if one.turns_on %} It needs {{ one.turns_on | replace("turns on ", "") }} on.{% endif %}{% if one.cannot %} It can’t {{ one.cannot }}. <a href="/connections#app-{{ one.id }}">Change<span class="sr-only"> what {{ one.name }} may do</span></a>{% endif %}</p>{% endfor %}
+{% for one in working %}<p class="muted">Your assistant {{ one.name }}: Not isolated.{% if one.turns_on %} It needs {{ one.turns_on | replace("turns on ", "") }} on.{% endif %}{% if one.cannot %} It can’t {{ one.cannot }}. <a href="/connections#app-{{ one.id }}">Change<span class="sr-only"> what {{ one.name }} may do</span></a>{% endif %}</p>{% endfor %}
+{% if on and working and not paused %}
+{% set tell_it = "Add a task to my shared list with " ~ s.person ~ ": " %}
+<section class="card" id="list-tell">
+  <h2>Tell your assistant</h2>
+  <p>{{ tell_it }}</p>
+  <button type="button" data-copy="{{ tell_it }}">Copy</button>
+</section>
+{% endif %}
 {% if paused %}
 <div class="warn"><p><b>{{ paused }}</b>{% if not s.paused.you %} {{ s.person }} decides whether it goes on.{% endif %}</p>
   {% if s.paused.you %}{{ act(path ~ "/act", s.more or "Go on", "the shared list", {"action": "more"}, "primary") }}{% endif %}

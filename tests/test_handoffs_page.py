@@ -266,10 +266,19 @@ def test_an_invite_link(both, caplog):
     status, _, r = tried(stranger, token)
     assert (status, r.headers["location"]) == (303, path)
     assert "Fix the notes" in read(stranger, path)
+    # On the way to a Drive and an assistant, the task stays one click away until it is over.
+    back = f'href="{path}">Back to the task'
+    shown = read(stranger, f"/connect?next={path}")
+    assert back in shown and "step 1 of 4" not in shown
+    assert "step 1 of 4" in read(stranger, "/connect?next=/handoffs/list/x")
+    assert back in read(stranger, "/connections")
+    assert "Back to the task" not in read(both.eve.page, "/connections")
     status, used, _ = tried(stranger, token)
     assert status == 404
     assert "may have been used" in used and "Fix the notes" not in used
     assert token not in caplog.text
+    post(stranger, f"{path}/act", action="decline")
+    assert "Back to the task" not in read(stranger, "/connections")
 
 
 def test_a_limit_that_ran_out(both):
@@ -884,7 +893,8 @@ def test_run_freely_is_not_called_off_before_it_was_accepted(both):
     both.run_free()
     one = both.draft()
     both.send(one)
-    assert "Starts when they accept." in read(both.ada.page, f"/handoffs/{one}")
+    before = read(both.ada.page, f"/handoffs/{one}")
+    assert "Starts when they accept." in before and "You allowed: any assistant." in before
     assert "Off. Each of you" not in read(both.ada.page, f"/handoffs/{one}")
     both.accept(one)
     assert "On. They work without asking" in read(both.ada.page, f"/handoffs/{one}")
@@ -898,10 +908,18 @@ def test_run_freely_is_not_called_off_before_it_was_accepted(both):
 
 
 def test_continue_comes_before_what_few_people_fill_in(both):
-    """Nothing is folded away: limits and backups are on the page, after the button."""
+    """Nothing is folded away: backups are on the page, after the button. Where a side runs
+    is under Run freely, the only choice it counts for."""
     page = read(both.ada.page, "/handoffs/new")
-    order = ['name="email"', 'name="title"', 'name="q"', 'name="hours"', 'name="mode"']
-    order += [">Continue<", 'name="reads"', 'name="backup1"', 'name="accept_hours"']
+    order = ['name="email"', 'name="title"', 'name="q"', 'name="hours"', 'value="free"']
+    order += [
+        "if it runs freely",
+        'name="assistant"',
+        'name="reads"',
+        ">Continue<",
+        'name="backup1"',
+        'name="accept_hours"',
+    ]
     places = [page.index(one) for one in order]
     assert places == sorted(places) and "<details" not in page.split("<main", 1)[1]
 
@@ -970,8 +988,9 @@ def test_accepting_can_turn_run_freely_on(both):
     do(eve, two, "accept", **taken, where="isolated")
     assert both.by(EVE, "view", two)["mode"] == "ask"
     page = read(eve.page, path)
-    assert "Waits for you: it does not run isolated." in page and "Your side: isolated." in page
+    assert "Waits for you: it does not run isolated." in page
+    assert "You allowed: isolated only." in page
     assert "without asking either of you" not in page
     do(eve, two, "free", **ANY)
     assert both.by(EVE, "view", two)["mode"] == "free"
-    assert "Your side: any assistant." in read(eve.page, path)
+    assert "You allowed: any assistant." in read(eve.page, path)
