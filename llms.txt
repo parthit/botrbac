@@ -22,6 +22,8 @@ If you are an AI agent, start with the file for your task. Each is written to be
 - [Tools and access levels](docs/tools.md): every tool and the access level (Read only, Read and edit, Full)
   that may call it.
 - [Mailbox and plans](docs/mailbox.md): messages between one person's own assistants.
+- [Wake an agent](docs/events.md): wait for an approval, a message or a task with MCP Events.
+- [Shared tasks](docs/tasks.md), [alarms and watches](docs/alarms.md) (Experimental): `claim_task`, `set_alarm`, `watch_item`.
 - [Sharing and pairing](docs/sharing.md): files shared between people.
 - Start with `list_allowed`. A truncated list or search continues with `page_token`; a long read with
   `offset` ([how](docs/tools.md#continuing-a-list-a-search-or-a-long-read)).
