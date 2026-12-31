@@ -267,6 +267,7 @@ LASTING = {
     "meta:key_rotation": "one for the server",
     "notify:requests": ONE,
     "oauth:features:*": "MAX_GRANTS_PER_ACCOUNT",
+    "handoff:tasks:*": "handoffs MAX_NAMED, and deleted a month after the list ended",
     "oauth:grants": "MAX_GRANTS_PER_ACCOUNT",
     "oauth:label:*": "MAX_GRANTS_PER_ACCOUNT",
     "oauth:of:*": "MAX_GRANTS_PER_ACCOUNT",
