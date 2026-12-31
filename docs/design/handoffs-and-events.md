@@ -85,12 +85,13 @@ or text. `id` is what the agent passes to an ordinary tool, which checks access 
 | `task.available` | task id | `find_tasks` | every assistant that may claim on that list |
 | `task.lease_ending` | task id | `find_tasks` | the holder, 5 minutes before the end |
 | `task.finished` | task id | `find_tasks` | the creator |
-| `handoff.offered`, `.accepted`, `.returned`, `.ended` | handoff id | `get_handoff` | the assistant on the side that must know |
+| `handoff.offered`, `.accepted`, `.message`, `.returned`, `.ended` | handoff id | `get_handoff` | the assistant on the side that must know |
 | `clock.due` | clock id | `list_alarms` | the assistant that set it |
 | `file.changed`, `message.arrived` | monitor id | `list_watches` | the assistant that set it |
 
-A message inside a handoff is `handoff.returned` when the result comes, and `mail.received` with the handoff's id otherwise,
-read with `get_handoff`: no event name is added for it.
+`handoff.message` is for the assistant on the other side: something was said, or its person changed the handoff. A talk makes one event
+until that assistant reads the handoff again, so a busy one does not flood the log. A message that is held makes none. The result is
+`handoff.returned`.
 
 **One log per person.** `events.emit(email, name, id, to=<grant or "*">, once=<string>)` makes one `log_row` call: it writes the row
 unless `once` was seen. `eventId` is a digest of person, name and `once`, so two servers that notice the same thing at the
