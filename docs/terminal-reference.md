@@ -443,7 +443,7 @@ one of two lines, then you are asked:
 - **Encrypted: our server can open it.** To anyone else, or with `--not-sealed`. `--sealed` stops instead.
 
 What goes to another person also waits for your OK on the website, and the command prints the link. New work goes at once only
-to a receiver with **Send without asking**; what is sent back, only while the two of you **run freely**. A secret you let through here is asked about again there when the
+to a receiver with **Send without asking**; what is sent back, only while the two of you **run freely** and your side runs [where you allowed it](handoffs.md#run-freely). A secret you let through here is asked about again there when the
 website can read the work.
 
 **`accept`** gets the work and checks it before it asks. If the base commit is not in your copy, it says how to get it and
@@ -479,7 +479,7 @@ with the exact name lets one through. Files travel as they are on disk: Git LFS 
 `--include-prompts`, `keys accept` and `keys allow`, and `accept` for anything but sealed handoffs from a computer you
 [allowed](security-details.md#sealed-handoffs) (`botrbac handoff keys allow ID`, after you compared the words): your own, and
 those that **Accept by itself** took. The rest asks for a person when there is one to ask, and stops when there is none; `return` goes without asking
-only between your own computers or while both of you **run freely**. The hook reads the command's text. A `botrbac` command
+only between your own computers or while both of you **run freely** and your side runs [where you allowed it](handoffs.md#run-freely). The hook reads the command's text. A `botrbac` command
 whose subcommand, handoff action or an option there is a variable (`$A`), `$(…)` or a pattern is refused:
 write it out. A message or a note may be a variable, in quotes. The hook does not see an alias, a function or a script written
 earlier, so an agent whose role lets it run any program can get past it.
@@ -498,7 +498,8 @@ titles, briefs, notes and names of files (`  > ` before each line). It gives no 
 - **Neither asks at the keyboard,** so an agent may use them. With **Ask me**, the website decides as it does for an
   assistant's messages: a `status` goes at once, a `question` or an `answer` waits for a person's OK there, and a `message` is refused.
 - **Sealed.** Each message is sealed on the computer that sends it and opened on the other. Nobody could look at one before it
-  goes, so they work between your own computers or once both of you **run freely**, and are refused otherwise.
+  goes, so they work between your own computers, or once both of you **run freely** and the side that writes runs
+  [where its person allowed](handoffs.md#run-freely), and are refused otherwise.
 - **Secrets.** Text that looks like a key or token is not sent.
 - **In the sandbox** there is no login and no way to our server. Both commands work there all the same, for this handoff only:
   they ask the `accept` outside the sandbox through a shared folder that holds nothing else, and it makes the same checks.

@@ -53,7 +53,8 @@ Everyone:
   piece, inside one folder of yours and one of theirs. It starts only when both of you turned on your half, and either of
   you can stop it ([docs/handoffs.md](docs/handoffs.md#a-shared-task-list)).
 - **Run freely** (experimental) for a handoff or a pairing: the assistants message each other and send work back and forth without
-  you, within the files, limits and end you set. Another file, more time or a higher limit still needs you.
+  you, within the files, limits and end you set. Another file, more time or a higher limit still needs you. Each person chooses for
+  their own side: only while it runs isolated (the default), or any assistant.
 - Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - `botrbac handoff create`, `accept`, `return` and `apply`: when your coding agent runs out of tokens, someone else's finishes
   the work and sends it back. You see everything before it leaves, and nothing changes in your folder until you say yes
