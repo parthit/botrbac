@@ -31,6 +31,7 @@ from .account import browser_rows
 from .common import ROLE_LABELS, SESSION_MAX_AGE, WAKE_HOME, beside, describe_mime
 from .hours import hours_view
 from .kit import FormHandler, Handler, Kit
+from .limits import limits_view
 
 # Invites made from the dashboard that nobody has joined yet. Each press of "Invite someone"
 # makes a new code, so this keeps a person from collecting a page of dead ones. The hourly
@@ -214,6 +215,7 @@ def settings_pages(
                     "created_at": g.created_at,
                     "last_used": g.last_used,
                     "hours": g.hours,
+                    "limits_saved": g.limits_saved,
                     "ends_at": g.ends_at,
                     "paired_with": ", ".join(m["name"] for m in mates.get(g.id, [])) or None,
                     "mates": mates.get(g.id, []),
@@ -239,6 +241,16 @@ def settings_pages(
             "account_hook": box.get_webhook(email, "") if wake_on else None,
             "missing_wakeups": missing_rows,
         }
+
+    def limits_for(email: str, assistants: list[dict[str, Any]]) -> dict[str, Any]:
+        """The limits this person set, for Connections."""
+        box = ctx.mailbox
+        people = box.active_peers(email) if box is not None else []
+        limited = box.people_limited(email) if people and box is not None else set()
+        mine = ctx.limits_of(email)
+        marked = [f"app:{a['id']}" for a in assistants if a["limits_saved"]]
+        marked += [f"peer:{p}" for p in people if p in limited]
+        return limits_view(ctx.limits, email, mine, assistants, people, marked)
 
     async def bridge_page(request: Request) -> Response:
         if ctx.mailbox is None:
@@ -300,6 +312,7 @@ def settings_pages(
                 "rows": ctx.connection_rows(),
                 "unoffered": ctx.unoffered_connections(),
                 **assistants,
+                **limits_for(email, assistants["assistants"]),
                 **hours_view(
                     assistants["assistants"],
                     vault_items,

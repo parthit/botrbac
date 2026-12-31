@@ -103,6 +103,7 @@
       <button type="submit">Turn {{ "off" if side.you else "on" }} Ask</button></p>
   </form>
   {% endif %}
+  <p><a href="/connections#limits">Set a limit</a> on what {{ peer }} can use.</p>
   <form method="post" action="/bridge/{{ link.link_id }}/revoke" data-confirm="Disconnect from {{ peer }}? You will each stop being able to read what the other shares.">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="actions"><button class="danger" type="submit">Disconnect</button></div>

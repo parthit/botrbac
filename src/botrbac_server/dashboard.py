@@ -71,6 +71,7 @@ from .pages.hours import hours_pages
 from .pages.inbox import inbox_pages
 from .pages.keys import keys_pages
 from .pages.kit import Handler, Kit
+from .pages.limits import limits_pages
 from .pages.metrics import metrics_pages
 from .pages.outlook import outlook_pages
 from .pages.push import push_pages
@@ -227,7 +228,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
 
         async def pending() -> None:
             async with anyio.create_task_group() as counts:
-                counts.start_soon(add, ctx.requests.pending_count)
+                counts.start_soon(add, ctx.waiting_here, actor)
                 if peer_requests is not None and actor:
                     counts.start_soon(add, peer_requests.pending_count, actor)
                 if ctx.asks is not None and actor:
@@ -585,6 +586,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     consent = consent_pages(kit)
     account = account_pages(kit)
     times = hours_pages(kit)
+    amounts = limits_pages(kit)
     prefs = settings_pages(
         kit,
         drive_row_connected=conn.drive_row_connected,
@@ -747,6 +749,10 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         ),
         Route("/hours/add", csrf_protected(times.hours_add), methods=["POST"]),
         Route("/hours/remove", csrf_protected(times.hours_remove), methods=["POST"]),
+        Route("/limits/set", csrf_protected(amounts.limits_set), methods=["POST"]),
+        Route("/limits/clear", csrf_protected(amounts.limits_clear), methods=["POST"]),
+        Route("/limits/more", csrf_protected(amounts.limits_more), methods=["POST"]),
+        Route("/limits/stop", csrf_protected(amounts.limits_stop), methods=["POST"]),
         Route(
             "/settings/notifications",
             csrf_protected(prefs.notifications_save),
