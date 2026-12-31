@@ -1143,6 +1143,8 @@ body.home {
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); gap: 32px 64px; }
 .checks, .covers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 40px; margin: 44px 0 0; }
 .checks { list-style: none; padding: 0; }
+.checks.handoff { margin-bottom: 20px; }
+.checks.handoff ~ h2 { margin-top: 72px; }
 .checks li { border-top: 3px solid var(--accent); padding-top: 18px; }
 .checks p, .covers p { margin: 0; color: var(--ink2); }
 .covers article { display: flex; flex-direction: column; align-items: flex-start; }
