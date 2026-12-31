@@ -230,6 +230,9 @@ long random string beside a word such as `secret`, `token` or `password`. Added 
 
 - Terminal: a match stops the send and names file and line. `--allow-secret <exact path>` lifts it for that file.
 - Server: every brief, message, task, note and result between two people. On a match the item is **held** for its own person. The other side sees nothing.
+  All that crosses is looked at, ids and file names too, after invisible characters were taken out, in `talk.secrets_in`. What waits is shown whole to its person.
+- `changed` (of `return_handoff` and `finish_task`) takes only ids of the files that were handed over. Anything else is refused and not repeated.
+- A name that the other side chose (an assistant's) is shown in quotes, after the address of whose it is.
 
 ## Handoffs
 
@@ -311,6 +314,8 @@ pairing is active. Its tasks are `TaskList` in a shared space; its limits are th
 - The grant: `HandoffGuard` with the files the claimed task names, for the holder, while the lease runs. On each call the file must also be under the folder now, by the ordinary walk up from the file. Folder listings and search are not offered.
 - Conversation, loop check, pause, Stop, ledger and proof are Run freely's own code, with the list as the subject.
 - Stop, unpairing, or either side turning off ends the list id. A new start has a new id, so no old claim or task comes back.
+- Every step counts as a message and for the loop check: add, claim, note, finish, release. After 5 claims with no file opened the task is `held` for the person whose side added it (`settle`). A release or a lapsed claim that brought nothing (no file opened, no note) sends no `task.available`.
+- Going on after a pause counts for that person's side only: each has their own cap of tasks a day, and the loop check starts again only when both said so.
 - An edit happens only where the folder's side chose edit.
 
 ## Handoffs in the terminal

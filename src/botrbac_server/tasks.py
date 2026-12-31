@@ -39,6 +39,7 @@ from .jsontext import json_object, shaped, texts
 from .scope import InvalidInputError, validate_drive_id
 from .store import KeyValueStore, purpose_fernet, read_many
 from .store.change import KeepsChangingError, change_field, change_key
+from .untrusted import visible_text
 
 logger = logging.getLogger(__name__)
 
@@ -139,8 +140,10 @@ def _not_found() -> TaskError:
 
 
 def _clean(value: str | None, what: str, most: int, needed: bool = False) -> str:
-    text = (value or "").strip()
-    if len(text) > most or "\x00" in text:
+    if "\x00" in (value or ""):
+        raise _refuse(f"{what} must be plain text.")
+    text = visible_text(value or "")
+    if len(text) > most:
         raise _refuse(f"{what} is at most {most} characters. Put more in a file and name it.")
     if needed and not text:
         raise _refuse(f"{what} is needed.")

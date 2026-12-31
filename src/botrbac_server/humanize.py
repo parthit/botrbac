@@ -15,6 +15,7 @@ from markupsafe import Markup
 from .audit import app_tag, caller_agent, caller_country
 from .events.log import EVENTS
 from .mcp_oauth import principal_name
+from .untrusted import quoted
 
 # ---- time ------------------------------------------------------------------------
 
@@ -779,11 +780,20 @@ def _files(count: object) -> str:
     return "1 file" if str(count) == "1" else f"{count or 'some'} files"
 
 
+def _whose(record: Mapping[str, Any], person: str) -> str:
+    """The assistant a row is about. Another person chose the name of theirs, so it is quoted
+    and never begins the sentence."""
+    name = str(record.get("assistant") or "")
+    if not person:
+        return name or "An assistant"
+    return f"{person}’s assistant" + (f" {quoted(name)}" if name else "")
+
+
 def _shared_list_row(record: Mapping[str, Any], item: str) -> ActivityRow:
     """What happened on a task list shared with another person (handoffs/shared.py `row`)."""
     action, reason = str(record.get("action") or ""), str(record.get("reason") or "")
     person = str(record.get("person") or "someone")
-    who = str(record.get("assistant") or "An assistant")
+    who = _whose(record, person if record.get("whose") == "them" else "")
     it = f"the task list you share with {person}"
     off, asks = Badge("", "Ended", "–"), Badge("", "Waiting", "–")
     paused = {
@@ -811,7 +821,7 @@ def _shared_list_row(record: Mapping[str, Any], item: str) -> ActivityRow:
         ),
         "handoff_list_sent": (f"You sent what was waiting for {it}.", _DONE),
         "handoff_list_asked": (
-            f"A task on {it} names a file outside the folders. It waits for you.",
+            f"A task on {it} names a file that nobody handed over. It waits for you.",
             asks,
         ),
         "handoff_list_files": (
@@ -819,6 +829,12 @@ def _shared_list_row(record: Mapping[str, Any], item: str) -> ActivityRow:
             _ALLOWED,
         ),
         "handoff_list_no": (f"You said no to a task on {it} that asked for a file.", _DONE),
+        "handoff_list_stuck": (
+            f"A task on {it} was taken several times and nothing was done. It waits for you.",
+            asks,
+        ),
+        "handoff_list_kept": (f"You let a task on {it} go on.", _ALLOWED),
+        "handoff_list_dropped": (f"You ended a task on {it} that got nowhere.", _DONE),
         "handoff_list_full": (f"No room for more open tasks on {it}.", asks),
         "handoff_list_paused": (f"Paused: {it}, because {paused}.", asks),
         "handoff_list_more": (f"You let {it} go on.", _ALLOWED),
@@ -842,7 +858,7 @@ def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
     it. Names, addresses and ids are all the record has: never a title or anything written."""
     action, reason = str(record.get("action") or ""), str(record.get("reason") or "")
     person, sent = str(record.get("person") or ""), record.get("side") != "to"
-    assistant = str(record.get("assistant") or "An assistant")
+    assistant = _whose(record, person if sent else "")
     on, isolated = record.get("state") == "on", record.get("state") == "isolated"
     if not person:
         this, it = "A handoff between your assistants", "a handoff between your assistants"
@@ -874,8 +890,7 @@ def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
         "handoff_received": (f"{person or 'Someone'} sent you a handoff.", asks),
         "handoff_link_used": (f"{person or 'Someone'} opened the link to your handoff.", _DONE),
         "handoff_accepted": (
-            f"{this} was accepted"
-            + (f" for {record['assistant']}." if "assistant" in record else ".")
+            f"{this} was accepted" + (f" for {assistant}." if "assistant" in record else ".")
             if person
             else f"{assistant} took a handoff from another of your assistants.",
             _ALLOWED,

@@ -190,6 +190,11 @@ def listener_tag(principal: Principal) -> str:
     return token_tag(principal.token_name)
 
 
+def _with_person(tag: str) -> str:
+    """Whose a row is that only counts while the assistant may take part in handoffs."""
+    return f"{tag}+person"
+
+
 def may_receive(principal: Principal | None, name: str) -> bool:
     """Whether this caller may hear of this event at all: it may use the tool that reads it,
     and the one that does something about it if there is one.
@@ -280,18 +285,40 @@ class EventLog:
 
     # --- writing ---------------------------------------------------------------------------
 
-    def emit(self, email: str, name: str, id: str, *, to: str, once: str, mail: str = "") -> None:
+    def emit(
+        self,
+        email: str,
+        name: str,
+        id: str,
+        *,
+        to: str,
+        once: str,
+        mail: str = "",
+        with_person: bool = False,
+    ) -> None:
         """`Emit` in events/__init__.py."""
-        self.add(email, name, id, tag=to if to == EVERYONE else app_tag(to), once=once, mail=mail)
+        tag = to if to == EVERYONE else app_tag(to)
+        self.add(email, name, id, tag=tag, once=once, mail=mail, with_person=with_person)
 
-    def add(self, email: str, name: str, id: str, *, tag: str, once: str, mail: str = "") -> None:
+    def add(
+        self,
+        email: str,
+        name: str,
+        id: str,
+        *,
+        tag: str,
+        once: str,
+        mail: str = "",
+        with_person: bool = False,
+    ) -> None:
         """`emit` for a caller that knows the assistant by its tag. Never raises."""
         try:
             if name not in EVENTS and name != ASKED:
                 raise ValueError("unknown event")
             if not email or not tag or not all(map(_ID.fullmatch, (id, mail or id))):
                 raise ValueError("an event needs a person, a receiver and an id")
-            if self._write(email, name, id, tag, once, mail) and self.on_event and name != ASKED:
+            to = _with_person(tag) if with_person else tag
+            if self._write(email, name, id, to, once, mail) and self.on_event and name != ASKED:
                 self.on_event(email, name, tag)
         except Exception as exc:  # noqa: BLE001 - what it reports has already been saved
             report_exception(exc, where=f"event:{name}")
@@ -319,9 +346,13 @@ class EventLog:
         *,
         max_age: float | None = None,
         limit: int = 50,
+        with_person: bool = False,
     ) -> Batch:
         """The rows of one event for one listener after `place`, oldest first. None is "from
-        now". One read of the list, unless the place is far back in it."""
+        now". One read of the list, unless the place is far back in it. `with_person`: also
+        those about work shared with another person, which only an assistant that takes part
+        in handoffs now may hear of."""
+        mine_too = {tag, EVERYONE, *([_with_person(tag)] if with_person else [])}
         now = self.clock()
         rows = self._rows(email, HEAD - 1)
         head = rows[0].event_id if rows else ""
@@ -337,7 +368,7 @@ class EventLog:
             after = rows  # the list was empty then, and nothing has left it since
         if after is None:
             return Batch([], head, True, False, pace, head)
-        mine = [r for r in reversed(after) if r.name == name and r.to in (tag, EVERYONE)]
+        mine = [r for r in reversed(after) if r.name == name and r.to in mine_too]
         oldest = now - (KEEP_FOR if max_age is None else min(max_age, KEEP_FOR))
         fresh = [r for r in mine if r.at >= oldest]
         start = head
