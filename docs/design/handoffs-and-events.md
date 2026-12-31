@@ -339,10 +339,11 @@ against the ledger; the ledger's last revision against the file now. A revision 
 
 - Pattern `event/<server>/<name>`, wildcards as for tools. The Look only role holds none and gets none: `*/read*` and the like never match an id that starts `event/`. `*` (No limits) matches all. Not listed: hidden, refused, logged, with the "To allow it" link.
 - Names: `<server>__<event>`. The gateway serves `events/list`, `events/poll` and `events/stream` over stdio on 2026-07-28 and asks each upstream in the era it speaks.
-- The role is read again for each event. Changed since: dropped, and a stream gets `terminated`.
+- The role is read again for each event. When it no longer allows the event: dropped, and a stream gets `terminated`. Other changes to a role do not end a stream.
+- Cursors are tied to server, event and arguments. A new login makes old ones invalid.
 - `--role` and subagent narrowing apply through `Enforcer`, as for tools.
-- `botrbac listen [--server] [--event]` prints one JSON line an event.
-- **Sender names.** `sender_fields` in a server's entry names tool arguments and event arguments to overwrite with this agent's name and computer; `add-server --template croncierge` sets `from`, `agent` and `unread_by`. `all: true` is refused where a sender field applies.
+- `botrbac listen [--server] [--event] [--arguments] [--agent]` prints one JSON line an event.
+- **Sender names.** `sender_fields` in a server's entry names tool arguments and event arguments to overwrite with this agent's name and computer; `botrbac servers add --template croncierge` sets `from`, `agent` and `unread_by`. `all: true` is refused where a sender field applies. Without a computer name from the website, a call that needs a sender is refused.
 - Role templates: *Croncierge worker* (read, claim, update, finish, its own events) and *Croncierge viewer* (read tools only).
 
 ## Who may do what
