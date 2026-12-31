@@ -35,6 +35,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -44,6 +45,7 @@ from cryptography.fernet import Fernet
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
+from botrbac_cli.handoffs import bundle  # noqa: E402
 from botrbac_server import audit  # noqa: E402
 from botrbac_server.config import Settings  # noqa: E402
 from botrbac_server.drive_client import FOLDER_MIME  # noqa: E402
@@ -55,12 +57,15 @@ from botrbac_server.service import DOC_MIME, SHEET_MIME  # noqa: E402
 from botrbac_server.store import MemoryStore, protocol  # noqa: E402
 from tests.conftest import FakeOAuth  # noqa: E402
 from tests.fake_drive import FakeDrive  # noqa: E402
+from tests.handoff_world import PATCH, Computer  # noqa: E402
 
 OWNER = "sam@example.com"
 SIGN_IN_CODE = "demo-code"
 # The person Sam works with, for handoffs. Signs in with a code of her own.
 MAYA = "maya@example.com"
 MAYA_CODE = "maya-code"
+# Looks like a key and is none, for the page that warns of one.
+KEY = b"ghp_" + b"Ab3" * 12
 WIDTH = 1600  # widest saved image, in pixels
 MCP_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 # Redirects the OAuth server accepts for these assistants (the same ones the tests use).
@@ -472,6 +477,16 @@ def handoffs(sam: Person, claude: str) -> None:
     write(sam, MAYA, "Prepare the press note", "Draft it from the checklist and the notes.", **more)
     send(
         maya, write(maya, OWNER, "Check my renewal dates", "Are these dates right? 3 March, 9 May.")
+    )
+
+    # Code from a computer, with one file that looks like it holds a key.
+    example = bundle.Untracked("config.example", "100644", b'user = "sam"\ntoken = "%s"\n' % KEY)
+    code_brief = "The tests in tests/test_add.py say what is missing."
+    Computer(None, SimpleNamespace(page=sam.c), "Work laptop").create(
+        MAYA,
+        bundle.Bundle(
+            "a" * 40, "b" * 40, PATCH, (example,), title="Finish the parser", brief=code_brief
+        ),
     )
 
 

@@ -83,6 +83,10 @@ trash or take off your list closes at once as well.
 Anything written for another person is checked for keys and passwords first. If something looks like
 one, it waits for the person whose assistant wrote it, and the other side is not told.
 
+For code from a computer, the page names the file and the line and never the value. To send it anyway,
+type the exact name of each file. In a title, a brief or a note there is no way round: take it out.
+A sealed handoff is checked only on the computer that sends it.
+
 ## When a call is refused
 
 | `error` | Meaning |

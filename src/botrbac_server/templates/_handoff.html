@@ -23,6 +23,11 @@
 </blockquote>
 {%- endmacro %}
 
+{#- The files of a piece of code, and what was done to each. -#}
+{% macro changed_files(files) -%}
+{% if files %}<ul class="hand-files">{% for file in files %}<li><bdi class="hand-path">{{ file.path }}</bdi>{% if file.change %} <span class="muted small">{{ file.change }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{%- endmacro %}
+
 {#- Each file with what may be done to it. -#}
 {% macro items(h) -%}
 {% if h["items"] %}
@@ -31,12 +36,7 @@
   <li><span dir="auto">{{ item.name }}</span> <span class="pill">{{ "Edit" if item.may == "edit" else "Read" }}</span></li>
   {% endfor %}
 </ul>
-{% elif h.files %}
-<ul class="hand-files">
-  {% for file in h.files %}
-  <li><span class="hand-path" dir="ltr">{{ file.path }}</span>{% if file.change %} <span class="muted small">{{ file.change }}</span>{% endif %}</li>
-  {% endfor %}
-</ul>
+{% elif h.files %}{{ changed_files(h.files) }}
 {% elif h.kind == "code" %}Only their computer can see them{% else %}None{% endif %}
 {%- endmacro %}
 

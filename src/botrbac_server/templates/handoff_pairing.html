@@ -23,7 +23,7 @@
   <label class="check"><input type="checkbox" name="free" value="on"{% if free.you %} checked{% endif %}> <span>Run freely with {{ free.person }}</span></label>
   <label class="check"><input type="checkbox" name="send" value="on"{% if free.send_without_asking %} checked{% endif %}> <span>Send without asking me</span></label>
   <label class="check"><input type="checkbox" name="out" value="on"{% if free.send_when_out %} checked{% endif %}> <span>Also send when an agent runs out of tokens</span></label>
-  <p class="muted small">A sealed handoff is checked for secrets only on the computer that sends it.</p>
+  <p class="muted small">{{ free.sealed_note }}</p>
   {% set rule = free.accept or {} %}
   <label>Accept by itself with
     <select name="accept">
