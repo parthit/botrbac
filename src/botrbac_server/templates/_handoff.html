@@ -37,7 +37,7 @@
   {% endfor %}
 </ul>
 {% elif h.files %}{{ changed_files(h.files) }}
-{% elif h.kind == "code" %}Only their computer can see them{% else %}None{% endif %}
+{% elif h.kind == "code" %}Only the two computers can see them{% else %}None{% endif %}
 {%- endmacro %}
 
 {#- Files to choose from. Find sends the whole form, so nothing typed is lost. -#}

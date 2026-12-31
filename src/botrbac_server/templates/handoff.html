@@ -9,10 +9,10 @@
   {% if h.size %}<dt>Size</dt><dd>{{ human_size(h.size) }}</dd>{% endif %}
   {% if h.check %}<dt>Check code</dt><dd><code>{{ h.check }}</code> <span class="muted small">The same as in your terminal.</span></dd>{% endif %}
   <dt>Limits</dt><dd>{{ h.limits_text or "None" }}{% if h.used_text and h.mode != "free" and not over %}<br><span class="muted small">Used: {{ h.used_text }}</span>{% endif %}</dd>
-  <dt>Ends</dt><dd>{% if h.ends_at %}{{ h.ends_at | when }}{% else %}{{ span(h.lasts) }} after you send it{% endif %}</dd>
+  <dt>Ends</dt><dd>{% if h.will and h.will.lasts_from == "accepted" %}{{ span(h.will.lasts) }} after it is accepted, or {% if h.will.ends_at %}{{ h.will.ends_at | when }}{% else %}{{ span(h.will.at_most) }} after you send it{% endif %} if that is sooner{% elif h.ends_at %}{{ h.ends_at | when }}{% else %}{{ span(h.will.lasts) }} after you send it{% endif %}{% if h.will and h.will.lasts_from == "accepted" %}<br><span class="muted small">Run freely lasts {{ span(h.will.lasts) }} at most.</span>{% endif %}</dd>
   {% if h.state == "offered" and h.accept_by and h.accept_by != h.ends_at %}<dt>Accept by</dt><dd>{{ h.accept_by | when }}</dd>{% endif %}
-  {% if h.state == "draft" %}<dt>Between them</dt><dd>{{ "Run freely" if h.wants_free else "Ask me" }}</dd>
-  {% if h["from"].assistant %}<dt>Your assistant</dt><dd>{{ h["from"].name }}</dd>{% endif %}{% endif %}
+  {% if h.will and not own %}<dt>Between them</dt><dd>{% if h.will.mode == "free" %}Run freely{% elif h.wants_free %}Ask me, until {{ other }} turns on Run freely too{% else %}Ask me{% endif %}</dd>{% endif %}
+  {% if h.state == "draft" and h["from"].assistant %}<dt>Your assistant</dt><dd>{{ h["from"].name }}</dd>{% endif %}
   <dt>Protection</dt><dd>{{ h.protection }}</dd>
 </dl>
 {%- endmacro %}
@@ -65,7 +65,7 @@
 {{ facts(h) }}
 {% if h.brief %}{{ words("What to do", h.brief) }}{% endif %}
 {% if h.kind == "code" %}<p>They can read it before they accept.</p>{% endif %}
-{% if h.wants_free %}<p class="warn">Run freely. {{ h.free.warning }}</p>{% endif %}
+{% if h.wants_free or h.will.mode == "free" %}<p class="warn">Run freely. {{ h.free.warning }}</p>{% endif %}
 {% for one in h.needs_link %}<p class="muted">You get a link to send to {{ one }}.</p>{% endfor %}
 {% for one in h.cannot_sign_in %}<p class="warn">{{ one }} can’t sign in here, so they can’t accept it.</p>{% endfor %}
 {% set words_found = h.found | rejectattr("file") | list %}
@@ -108,6 +108,8 @@
 {% if h.kind == "code" %}
 <p>Accept it on your computer:</p>
 {{ command("botrbac handoff accept " ~ h.id) }}
+{% elif no_drive %}
+<p>Connect Google Drive first to use an assistant. The task is still here when you come back.</p>
 {% elif can %}
 <form class="stack" id="take" method="post" action="{{ path }}/act">
   {{ form_open("accept") }}
@@ -121,11 +123,19 @@
 {% else %}
 <p><a href="/connections#mcp-address">Connect an assistant</a> to take this.</p>
 {% endif %}
-<div class="actions">{% if h.kind == "files" and can %}<button class="primary" type="submit" form="take">Accept</button> {% endif %}{{ act(h.id, "decline", "Decline", "danger", "Decline this handoff?") }}</div>
+<div class="actions">{% if no_drive %}<a class="btn primary" href="/connect?next={{ path | urlencode }}">Connect Google Drive</a> {% elif h.kind == "files" and can %}<button class="primary" type="submit" form="take">Accept</button> {% endif %}{{ act(h.id, "decline", "Decline", "danger", "Decline this handoff?") }}</div>
 {% endif %}
 
 {% if not over %}
-{% for one in h.held %}
+{% for text in h.waits_for_them %}<p class="work-text"><b>Waits for {{ other }}.</b> <span dir="auto">{{ dated(text) }}</span></p>{% endfor %}
+{% for one in h.held if one.kind == "more" %}
+<section class="card">
+  <h2>They ask for more than you set</h2>
+  <p class="work-text" dir="auto">{{ dated(one.text) }}</p>
+  <div class="actions">{{ act(h.id, "more_yes", "Allow", "primary", one=one.id) }} {{ act(h.id, "more_no", "Deny", one=one.id) }}</div>
+</section>
+{% endfor %}
+{% for one in h.held if one.kind != "more" %}
 <section class="card">
   <h2>{{ "To send back" if one.kind == "again" else "Not sent yet" }}</h2>
   {% if h.sealed %}<p class="muted">{{ closed }}</p>{% else %}{{ words("Your assistant’s message", one.text) }}{% endif %}
@@ -153,7 +163,7 @@
   {% if one.found %}<p class="warn">{{ secret }}</p>{% endif %}
   <div class="actions">{{ act(h.id, "question_send", "Send", "primary", one=one.id) }} {{ act(h.id, "question_drop", "Don’t send", one=one.id) }}</div>
 </section>
-{% elif not one.yours and one.state == "asked" %}
+{% elif not one.yours and one.state == "asked" and not h.sealed %}
 <section class="card">
   <h2>A question for you</h2>
   {{ words(theirs, one.question) }}
@@ -203,6 +213,7 @@
 {% if h.kind == "code" %}{{ command("botrbac handoff apply " ~ h.id) }}{% endif %}
 <div class="actions">{{ act(h.id, "close", "Accept result", "primary") }}</div>
 {% if h.sealed and (h.mode == "free" or not h.sent_back) %}
+{#- No words of a sealed handoff pass through a page: the server would read them. -#}
 <p>To send it back, on your computer:</p>
 {{ command("botrbac handoff again " ~ h.id) }}
 {% elif h.mode == "free" or not h.sent_back %}
@@ -219,13 +230,14 @@
 <div id="hand-talk" data-live="{{ live }}">
 {% if talk or (running and h.mode == "free") %}
 <h2>Conversation</h2>
+{% if h.sealed and talk %}<p class="muted">Only the two computers can open sealed messages. Read them with <code>botrbac handoff messages {{ h.id }}</code></p>{% endif %}
 {% if older %}<p><a href="{{ path }}?all=1#hand-talk">Show {{ older }} older</a></p>{% endif %}
 {% if talk %}
 <ol class="hand-talk" id="hand-said" tabindex="0" aria-label="Conversation" data-keep-end>
   {% for row in talk %}
   <li{% if row.yours %} class="yours"{% endif %}>
     <p class="small muted">{{ "Your side" if row.yours else other }}{% if row.name and row.name != other %}, {{ row.name }}{% endif %} · {{ row.at | when }}{% if row.kind == "again" %} · sent back{% elif row.kind != "message" %} · {{ row.kind }}{% endif %}</p>
-    {% if h.sealed %}<p class="muted">{{ closed }}</p>{% else %}<p class="work-text" dir="auto">{{ row.text }}</p>{% endif %}
+    <p class="work-text" dir="auto">{{ "Sealed message" if h.sealed else row.text }}</p>
   </li>
   {% endfor %}
 </ol>

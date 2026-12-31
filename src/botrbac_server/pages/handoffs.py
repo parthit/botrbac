@@ -6,12 +6,14 @@ show its views and pass on what the person chose. Text from the other side is pl
 templates escape it, and it is always set apart as theirs."""
 
 import math
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode
 
+from markupsafe import Markup, escape
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
@@ -20,7 +22,7 @@ from botrbac_cli.handoffs import report
 from ..auth import current_actor
 from ..bridge.common import MailboxError
 from ..drive_client import FOLDER_MIME, SHORTCUT_MIME
-from ..humanize import human_size, parse_ts
+from ..humanize import human_size, parse_ts, when
 from ..limits import Limit, more_text
 from ..scope import clean_search_text
 from .common import OwnerNotConnectedError, describe_mime
@@ -46,7 +48,7 @@ HOURS = (
 MAY = (("", "Don’t send"), ("read", "Read"), ("edit", "Edit"))
 LIMITS = (("reads", "Reads"), ("changes", "Changes"), ("messages", "Messages"))
 # What a handoff's page has beside the handoff itself, before there is any of it.
-NO_TALK = {"digest": "", "talk": (), "older": 0, "takers": (), "every": False}
+NO_TALK = {"digest": "", "talk": (), "older": 0, "takers": (), "every": False, "no_drive": False}
 PAUSED = {
     "limit": "Paused: a limit is used up.",
     "time": "Paused: the time is over.",
@@ -90,10 +92,17 @@ ACTS: dict[str, tuple[str, str, Callable[[Mapping[str, str]], tuple[Any, ...]]]]
     "question_send": ("Question sent.", "send_question", _one),
     "question_drop": ("Not sent.", "drop_question", _one),
     "held_send": ("Sent.", "send_held", _one),
+    # More than what this person lets an assistant accept by itself.
+    "more_yes": ("Allowed.", "send_held", _one),
+    "more_no": ("Not allowed.", "drop_held", _one),
     "held_drop": ("Not sent.", "drop_held", _one),
     "result_send": ("Result sent.", "release_result", _nothing),
     "result_drop": ("Not sent. Your assistant goes on with it.", "drop_result", _nothing),
 }
+
+
+_MOMENT = re.compile(r"(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|\+00:00))")
+WAITS_FOR_THEM = "What goes over their numbers waits for their OK."
 
 
 @dataclass(frozen=True)
@@ -207,14 +216,14 @@ def span(seconds: int) -> str:
 CHECK_CSS = {"matches": "ok", "differs": "bad", "unknown": "pending"}
 
 
-def proof_parts(proof: Mapping[str, Any]) -> list[dict[str, Any]]:
+def proof_parts(proof: Mapping[str, Any], sealed: bool = False) -> list[dict[str, Any]]:
     """What was checked, in the words of the one renderer (botrbac_cli/handoffs/report.py)."""
     out: list[dict[str, Any]] = []
     titles = (("accept", "When it was accepted"), ("return", "What came back"))
     for name, about in titles:
         if proof.get(name) is None:
             continue
-        if "differences" not in proof[name]:  # of a sealed one only the answer comes here
+        if sealed or "differences" not in proof[name]:  # of a sealed one only the answer comes here
             answer = report.Report.answer_in(proof[name])
             title = report.TITLES[answer].replace("'", "’")
             out.append({"about": about, "answer": title, "css": CHECK_CSS[answer],
@@ -226,6 +235,12 @@ def proof_parts(proof: Mapping[str, Any]) -> list[dict[str, Any]]:
         css = CHECK_CSS[found.answer]
         out.append({"about": about, "answer": parts[0][0], "css": css, "parts": parts})
     return out
+
+
+def dated(text: str) -> Markup:
+    """The service's own words with each moment in them as a time that a page shows."""
+    parts = _MOMENT.split(text)
+    return Markup("").join(when(one) if n % 2 else escape(one) for n, one in enumerate(parts))
 
 
 def number(form: Mapping[str, str], name: str) -> int | None:
@@ -262,7 +277,10 @@ def draft_form(form: Mapping[str, str]) -> dict[str, Any]:
             if (typed := (form.get(f"backup{n}") or "").strip())
         ],
         "accept_hours": number(form, "accept_hours"),
-        "mode": "free" if form.get("mode") == "free" else "ask",
+        # Empty is what is set for this person. Anything unknown is the stricter one.
+        "mode": {"": None, "free": "free"}.get(form.get("mode") or "", "ask")
+        if "mode" in form
+        else "ask",
         "assistant": (form.get("assistant") or "").strip() or None,
     }
 
@@ -277,7 +295,7 @@ def as_form(view: Mapping[str, Any]) -> dict[str, str]:
         "brief": str(view["brief"]),
         "hours": str(round(view["lasts"] / 3600)),
         "accept_hours": str(round(view["accept_within"] / 3600)),
-        "mode": "free" if view["wants_free"] else "ask",
+        "mode": "free" if view["wants_free"] else "ask" if view["chose_mode"] else "",
         "assistant": str(view["from"].get("assistant") or ""),
     }
     form |= {f"backup{n}": one["email"] for n, one in enumerate(view["backups"], 1)}
@@ -425,7 +443,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
     # ---- writing one -----------------------------------------------------------------------
 
     async def new_page(request: Request) -> Response:
-        form = {"hours": "24", "accept_hours": "24", "mode": "ask", "messages": "200"}
+        form = {"hours": "24", "accept_hours": "24", "messages": "200"}
         to = request.query_params.get("to") or ""
         return await form_page(request, {**form, "email": to[:254]}, path=f"{HOME}/new")
 
@@ -479,6 +497,8 @@ def handoff_pages(kit: Kit) -> HandoffPages:
                 page["talk"] = page["talk"][-SHOWN_MESSAGES:]
         if view["state"] == "offered" and view["yours"] == "received":
             page["takers"] = takers(email, view)
+            # An assistant works only while its person's Drive is connected.
+            page["no_drive"] = view["kind"] == "files" and not ctx.drive_connected()
         limits = ctx.limits_of(email) if view.get("paused") == "limit" and ctx.limits else {}
         return {"h": view, "row": handoff_row(view, limits), **page}
 
@@ -491,6 +511,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             status_words=row["words"],
             css=row["css"],
             own=row["own"],
+            dated=dated,
             sent=view["yours"] == "sent",
             them=view["to" if view["yours"] == "sent" else "from"],
             other=row["other"],
@@ -499,7 +520,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             running=view["state"] in RUNNING,
             left=left(view["ends_at"]),
             paused=PAUSED.get(str(view.get("paused")), "Paused.") if view.get("paused") else "",
-            proof=proof_parts(view.get("proof") or {}),
+            proof=proof_parts(view.get("proof") or {}, view["sealed"]),
             hours=HOURS,
             span=span,
             human_size=human_size,
@@ -548,6 +569,7 @@ def handoff_pages(kit: Kit) -> HandoffPages:
             "older": 0,
             "takers": [],
             "every": False,
+            "no_drive": False,
         }
         return shown(request, page, links)
 
@@ -560,11 +582,13 @@ def handoff_pages(kit: Kit) -> HandoffPages:
         # The Inbox has two of these buttons, and is where they lead back to.
         back = "/inbox" if form.get("next") == "/inbox" else at(one)
         try:
-            await blocking(getattr(ctx.handoffs, change), me(request), one, *values(form))
+            view = await blocking(getattr(ctx.handoffs, change), me(request), one, *values(form))
         except MailboxError as exc:
             if exc.code == "not_found" and not form.get("id"):
                 return action_done(request, "error", said(exc), HOME, changed=True)
             return action_done(request, "error", said(exc), back, changed=True)
+        if form["action"] in ("extend", "more") and view.get("waits_for_them"):
+            done = WAITS_FOR_THEM
         return action_done(request, "ok", done, back)
 
     # ---- one more file for work under way --------------------------------------------------
@@ -599,10 +623,11 @@ def handoff_pages(kit: Kit) -> HandoffPages:
         if not items:
             return await files(request, form, "Choose a file.")
         try:
-            await blocking(ctx.handoffs.add_items, me(request), one, items)
+            view = await blocking(ctx.handoffs.add_items, me(request), one, items)
         except MailboxError as exc:
             return await files(request, form, said(exc))
-        return action_done(request, "ok", "Added.", at(one))
+        done = WAITS_FOR_THEM if view.get("waits_for_them") else "Added."
+        return action_done(request, "ok", done, at(one))
 
     # ---- what both people of a pairing set up ----------------------------------------------
 

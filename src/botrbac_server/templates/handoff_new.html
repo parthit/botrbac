@@ -42,7 +42,8 @@
   </fieldset>
   <fieldset>
     <legend>Between the assistants</legend>
-    <label class="check"><input type="radio" name="mode" value="ask"{% if form.get("mode") != "free" %} checked{% endif %}> <span>Ask me <span class="muted hint">Each of you approves questions and results.</span></span></label>
+    <label class="check"><input type="radio" name="mode" value=""{% if form.get("mode") not in ("ask", "free") %} checked{% endif %}> <span>As you set for this person <span class="muted hint">Ask me, unless both of you turned on Run freely.</span></span></label>
+    <label class="check"><input type="radio" name="mode" value="ask"{% if form.get("mode") == "ask" %} checked{% endif %}> <span>Ask me <span class="muted hint">Each of you approves questions and results.</span></span></label>
     <label class="check"><input type="radio" name="mode" value="free"{% if form.get("mode") == "free" %} checked{% endif %}> <span>Run freely <span class="muted hint">They talk without asking, once both of you turn it on. This assistant may have other things connected, like email. Bot RBAC can’t stop it sharing those.</span></span></label>
     {% if mine %}
     <label>Your assistant for it
