@@ -1,8 +1,10 @@
 """Handoffs of code between computers, over the signed routes: what they do, and what they
 refuse. The two people, their assistants and the stores are those of test_handoffs.py."""
 
+import contextlib
 import itertools
 import json
+import threading
 
 import pytest
 
@@ -14,6 +16,8 @@ from botrbac_server.humanize import describe
 from botrbac_server.terminal.handoffs import ACTIONS
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.handoff_world import PATCH, SECRET, Computer, World, at_once, cut, store  # noqa: F401
+from tests.test_events import ask
+from tests.test_external_sharing import _pair
 from tests.test_multi_user import CAROL
 from tests.test_store_backends import pg_store  # noqa: F401 (fixture)
 
@@ -297,6 +301,10 @@ def test_a_secret_in_a_file_goes_only_when_the_person_names_the_file(w) -> None:
     texts = [describe(row).text for row in w.rows(OWNER_EMAIL)]
     assert any("with 2 files that look like" in text for text in texts), texts[:5]
     assert not any("config.txt" in str(row) for row in w.rows(OWNER_EMAIL))
+    one = w.laptop.create(EVE, bundle.Bundle("a" * 40, "b" * 40, PATCH, (named,), title="One"))
+    _send(w, one, allow_files=[".env"])
+    texts = [describe(row).text for row in w.rows(OWNER_EMAIL)]
+    assert any("with 1 file that looks like it holds" in text for text in texts), texts[:5]
 
 
 def test_a_secret_in_the_words_has_to_come_out(w) -> None:
@@ -718,3 +726,85 @@ def test_sizes_and_kinds_of_a_request(w) -> None:
     ):
         assert w.laptop.no("create", **body | wrong) == "invalid_input", wrong
     assert w.laptop.ask("list")["handoffs"] == []
+
+
+def test_a_draft_that_changed_receiver_is_not_sent_by_the_old_ones_rule(w: World) -> None:
+    """Send without asking is on for Eve only. While the last piece is being read, the person
+    changes the draft to somebody else, which needs a tap."""
+    carol = w.third()
+    _pair(w.app, OWNER_EMAIL, CAROL)
+    _rule(w, OWNER_EMAIL, on=False, send_without_asking=True)
+    laptop = Computer(w, w.ada, "Laptop")
+    begin, seen = w.book.begin_limits, []
+
+    def meanwhile(record) -> None:
+        begin(record)
+        if not seen:
+            seen.append(record["id"])
+            w.by(OWNER_EMAIL, "change_draft", record["id"], {"to": carol.email})
+
+    w.book.begin_limits = meanwhile
+    with contextlib.suppress(AssertionError):  # refusing is fine
+        laptop.create(EVE)
+    record = w.book.book.get(seen[0])
+    assert record["to"]["email"] != CAROL or record["state"] == "draft"
+
+
+def test_each_kind_of_token_works_only_where_it_belongs(w: World) -> None:
+    laptop, desk = Computer(w, w.ada, "Laptop"), Computer(w, w.eve, "Desk")
+    spare = Computer(w, w.eve, "Spare")
+    handoff_id = laptop.create(EVE)
+    piece = {"id": handoff_id, "turn": 1, "direction": "out", "seq": 1}
+    assert desk.no("get_part", **piece) == "not_found"  # a draft is not there
+    w.send(handoff_id)
+    assert desk.ask("get_part", **piece)["data"]
+    desk.ask("accept", id=handoff_id, turn=1)
+    assert spare.no("get_part", **piece) == "not_found"
+    assert spare.no("show", id=handoff_id) == "not_found"
+    desk_said = ask(w.eve.page, "events/poll", desk.token, name="handoff.offered")
+    assert "result" not in desk_said
+    for sent in (w.eve.tokens["Eve Claude"], desk.token):
+        r = w.eve.page.post(
+            "/api/terminal/handoffs/show",
+            json={"id": handoff_id},
+            headers={"Authorization": f"Bearer {sent}"},
+        )
+        assert r.status_code in (400, 401, 403)
+    # An assistant of the same person is not the computer, and the other way round.
+    assert w.eve.refused("Eve Claude", "get_handoff", handoff_id=handoff_id)["error"] == "not_found"
+    files = w.open("read")
+    assert desk.no("show", id=files) == "not_found"
+    # Taken off the account, the computer gets nothing on its next request.
+    w.app.state.dashboard.terminal.terminals.revoke(EVE, desk.id)
+    assert desk.send("get_part", **piece).status_code == 401
+    assert w.state(handoff_id) == "cancelled"
+
+
+def test_the_last_piece_twice_at_once_keeps_the_place_taken(w: World, monkeypatch) -> None:
+    ada, eve = Computer(w, w.ada, "ada-pc"), Computer(w, w.eve, "eve-pc")
+    _rule(w, OWNER_EMAIL, on=True, send_without_asking=True)
+    numbers = {"reads": 1, "changes": 1, "hours": 100, "open": 2}
+    _rule(w, EVE, on=True, accept_with=eve.id, limits=numbers)
+
+    def create(twice: bool) -> str:
+        body, text = ada.fields(EVE)
+        handoff_id = str(ada.ask("create", **body)["id"])
+        (piece,) = cut(text)
+        part = {"id": handoff_id, "turn": 1, "direction": "out", "seq": 1, "data": piece}
+        if not twice:
+            ada.ask("part", **part)
+            return handoff_id
+        # Both requests have passed the check of the draft before either sends it.
+        gate, whole = threading.Barrier(2), w.book.code._whole
+        monkeypatch.setattr(w.book.code, "_whole", lambda r: (gate.wait(10), whole(r))[1])
+        both = [threading.Thread(target=ada.send, args=("part",), kwargs=part) for _ in "ab"]
+        for one in both:
+            one.start()
+        for one in both:
+            one.join()
+        monkeypatch.setattr(w.book.code, "_whole", whole)
+        return handoff_id
+
+    made = [create(twice=True), create(twice=False), create(twice=False)]
+    states = [w.state(one) for one in made]
+    assert states == ["accepted", "accepted", "offered"], "three are open where Eve allows two"

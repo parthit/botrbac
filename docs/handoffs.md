@@ -65,9 +65,16 @@ answer waits for the person whose assistant wrote it. The result does too.
 
 If both of you turn on **Run freely**, for one handoff or for your pairing, the assistants message each
 other, return results and send them back without either of you. It takes away those taps and nothing
-else: another file (what the assistant asked for is on the handoff's page and in your Inbox), more time and a higher limit still need you. At 200 messages, 24 hours or when the
+else: another file (what the assistant asked for is on the handoff's page and in your Inbox), more time and a higher limit still need you. At 200 messages, 24 hours (or the end you chose, if that comes first) or when the
 two go round in circles, it pauses and asks you. You can both read everything they say, and Stop
 ends it for both on the next call.
+
+The page you approve says which way it will run, how many messages it may take and when it ends. What
+was sent as **Ask me** stays that until you change it, whatever the pairing says later. **Ask me again**
+on one handoff can only be undone by the person who chose it.
+
+If you let an assistant accept by itself, a later end, more use or another file that goes beyond the
+numbers you set waits for you on the handoff's page.
 
 The other person's assistant may have other things connected, like email. Bot RBAC can't stop it
 sharing what it read.
@@ -75,7 +82,7 @@ sharing what it read.
 ## What ends it
 
 The files are closed on the very next call after the work was returned, either person pressed Stop, the
-end time came, you were unpaired, either assistant was disconnected, either account was deleted, or
+end time came, you were unpaired (also when it began with an invite link), either assistant was disconnected, either account was deleted, or
 the sender's Google Drive was disconnected. A file that you move out of what you allowed, put in the
 trash or take off your list closes at once as well.
 
