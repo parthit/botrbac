@@ -2006,6 +2006,7 @@ def build_app(
             handoffs.emit = events.emit
             handoffs.on_waiting = events.runner.watch
             events.runner.register(handoffs)
+            events.runner.daily.append(handoffs.forget_old)
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
         assert settings.google_oauth_client_id is not None
