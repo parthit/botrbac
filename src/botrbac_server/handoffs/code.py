@@ -44,6 +44,7 @@ from .records import (
     move,
     not_found,
     own,
+    stands,
     view,
 )
 
@@ -297,7 +298,10 @@ class Code:
             most = MAX_PARTS * BOX if record["sealed"] else bundle.MAX_BYTES
             last = MAX_PARTS
             if turn != record["turn"] or record["result"] is not None:
-                raise HandoffError("invalid_state", "Nothing can be sent back for that turn now.")
+                raise HandoffError(
+                    "invalid_state",
+                    "Nothing can be sent back for that turn now. Look again: `turn` says which.",
+                )
         else:
             raise not_found()
         if seq in came:
@@ -439,7 +443,10 @@ class Code:
         record = self._service._stands(record)
         direction = said.get("direction")
         if turn != record["turn"]:
-            raise HandoffError("invalid_state", "That is not the turn it is at.")
+            raise HandoffError(
+                "invalid_state",
+                "That is not the turn it is at. Look again: `turn` says which one it is.",
+            )
         if (side, direction) == ("to", "out"):
             if record["state"] != OFFERED:
                 self._service._must_run(record)
@@ -554,7 +561,10 @@ class Code:
         turn, sealed = said.get("turn"), record["sealed"]
         _inside(sealed, said)
         if type(turn) is not int or turn != record["turn"]:
-            raise HandoffError("invalid_state", "That is not the turn it is at.")
+            raise HandoffError(
+                "invalid_state",
+                "That is not the turn it is at. Look again: `turn` says which one it is.",
+            )
         most = MAX_PARTS * BOX if sealed else bundle.MAX_BYTES
         parts = _whole_number(said.get("parts"), MAX_PARTS, "parts")
         size = _whole_number(said.get("size"), most, "size")
@@ -614,8 +624,10 @@ class Code:
             return self.show(computer, record["id"])
         record = service._stands(record)
         said = talk.clean(text, what="note")
-        if record["state"] != RETURNED or record["again"]:
-            raise HandoffError("invalid_state", "It cannot be sent back now.")
+        if record["state"] != RETURNED:
+            raise stands(record, "from")
+        if record["again"]:
+            raise HandoffError("invalid_state", "It was already sent back once.")
         if not any(one["kind"] == "again" for one in record["held"]):
             found = talk.secrets_in(text=said)
             service._hold(record, "from", computer.name, "again", said, found)

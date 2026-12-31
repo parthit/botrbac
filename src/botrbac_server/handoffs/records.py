@@ -22,6 +22,7 @@ from ..bridge.common import MailboxError, _iso, one_line
 from ..jsontext import json_object
 from ..limits import Limit
 from ..limits import text as limit_text
+from ..policy import TELL_HUMAN
 from ..store import purpose_fernet, read_many
 from ..store.change import KeepsChangingError, change_key
 from ..untrusted import register, wrap
@@ -133,14 +134,37 @@ def own(record: Record) -> bool:
     return bool(record["from"]["email"] == record["to"].get("email"))
 
 
+def stands(record: Record, side: str | None = None) -> HandoffError:
+    """Why something cannot be done in the state it is in, and what comes next. `side`: who
+    is asking, when that is known."""
+    state, tell = record["state"], True
+    if state == DRAFT:
+        said = "It was not sent yet. The person who sends it has to approve it first."
+    elif state == OFFERED and own(record) and side != "from":
+        said = "Call get_handoff first: it starts the work and shows the brief."
+        tell = False
+    elif state == OFFERED and own(record):
+        said = "The other assistant has not started it yet. It begins when that one opens it."
+    elif state == OFFERED:
+        said = "It waits for the person it was sent to. Nothing can be done until they accept it."
+    elif state == RETURNED and side == "to":
+        said = "You returned it. It is open to you again only if it is sent back."
+    elif state == RETURNED:
+        said = "It came back with a result. Read that with get_handoff."
+        tell = False
+    elif state in FINAL:
+        said = f"This handoff is over ({state}). Nothing more can be done with it."
+    else:
+        said = "The work is under way, so that cannot be done now. get_handoff shows it."
+        tell = False
+    more = {"action": TELL_HUMAN} if tell else {}
+    return HandoffError("invalid_state", said, state=state, **more)
+
+
 def move(record: Record, to: str, who: str, now: float, why: str = "") -> None:
     """Put the record in state `to`, or refuse. The only code that sets a state."""
     if who not in MOVES.get((record["state"], to), frozenset()):
-        raise HandoffError(
-            "invalid_state",
-            f"This handoff is {record['state']}, so that cannot be done now.",
-            state=record["state"],
-        )
+        raise stands(record)
     record["state"] = to
     note(record, to, who, now, why)
 

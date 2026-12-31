@@ -296,6 +296,10 @@ def test_a_secret_in_a_file_goes_only_when_the_person_names_the_file(w) -> None:
     texts = [describe(row).text for row in w.rows(OWNER_EMAIL)]
     assert any("with 2 files that look like" in text for text in texts), texts[:5]
     assert not any("config.txt" in str(row) for row in w.rows(OWNER_EMAIL))
+    one = w.laptop.create(EVE, bundle.Bundle("a" * 40, "b" * 40, PATCH, (named,), title="One"))
+    _send(w, one, allow_files=[".env"])
+    texts = [describe(row).text for row in w.rows(OWNER_EMAIL)]
+    assert any("with 1 file that looks like it holds" in text for text in texts), texts[:5]
 
 
 def test_a_secret_in_the_words_has_to_come_out(w) -> None:

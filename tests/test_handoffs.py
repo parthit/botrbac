@@ -4,6 +4,7 @@ The access cases run on all three stores."""
 
 import itertools
 import json
+from typing import Any
 
 import pytest
 
@@ -789,3 +790,53 @@ def test_the_tools_are_listed_once_a_person_has_a_handoff(w: World) -> None:
     assert names(w.eve, "Eve Claude") == HANDOFF_ALL - {"create_handoff"}
     out = w.eve.raw("Eve Claude", "create_handoff", to=OWNER_EMAIL, title="t", brief="b")
     assert out["isError"] is True
+
+
+def test_a_refusal_says_what_to_do_next(w: World) -> None:
+    """Each state an assistant can meet: what comes next, or that it is over."""
+    acts: dict[str, dict[str, Any]] = {
+        "read_handoff_file": {"file_id": NOTES},
+        "message_handoff": {"kind": "status", "text": "hi"},
+        "return_handoff": {"summary": "x", "changed": []},
+    }
+
+    def said(who: Any, name: str, tool: str, handoff_id: str) -> tuple[str, str]:
+        out = who.refused(name, tool, handoff_id=handoff_id, **acts[tool])
+        assert out["error"] == "invalid_state", out
+        return out["message"], out["action"]
+
+    # Between one's own, it starts by being read.
+    out = w.ada.call(
+        "Ada Claude",
+        "create_handoff",
+        to=w.ada.grants["Ada Grok"],
+        title="Sort",
+        brief="By name",
+        files=[{"id": NOTES, "may": "read"}],
+    )
+    mine = out["handoff_id"]
+    for tool in acts:
+        text, action = said(w.ada, "Ada Grok", tool, mine)
+        assert text.startswith("Call get_handoff first") and action == "fix_arguments"
+    text, action = said(w.ada, "Ada Claude", "message_handoff", mine)
+    assert "has not started it yet" in text and action == "tell_human"
+    w.ada.call("Ada Grok", "get_handoff", handoff_id=mine)
+    w.ada.call("Ada Grok", "message_handoff", handoff_id=mine, kind="status", text="hi")
+    # To another person: written, sent, taken, given back, over.
+    theirs = w.draft()
+    text, action = said(w.ada, "Ada Claude", "message_handoff", theirs)
+    assert "has to approve it first" in text and action == "tell_human"
+    w.send(theirs)
+    text, action = said(w.ada, "Ada Claude", "message_handoff", theirs)
+    assert "until they accept" in text and action == "tell_human"
+    w.accept(theirs)
+    w.eve.call("Eve Claude", "return_handoff", handoff_id=theirs, summary="Done", changed=[])
+    for tool in ("read_handoff_file", "return_handoff"):
+        text, action = said(w.eve, "Eve Claude", tool, theirs)
+        assert "You" in text and action == "tell_human", text
+    w.by(EVE, "release_result", theirs)
+    text, _ = said(w.eve, "Eve Claude", "message_handoff", theirs)
+    assert "only if it is sent back" in text
+    w.by(OWNER_EMAIL, "stop", theirs)
+    text, action = said(w.eve, "Eve Claude", "read_handoff_file", theirs)
+    assert "is over (cancelled)" in text and action == "tell_human"

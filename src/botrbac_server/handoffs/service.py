@@ -61,6 +61,7 @@ from ..limits import (
     size_of,
 )
 from ..limits import used_text as limit_used_text
+from ..policy import TELL_HUMAN
 from ..scope import ForbiddenError, InvalidInputError, OutOfScopeError, validate_drive_id
 from ..service import SHORTCUT_MIME
 from ..untrusted import wrap
@@ -101,6 +102,7 @@ from .records import (
     note,
     own,
     side_of,
+    stands,
     view,
 )
 
@@ -1298,9 +1300,17 @@ class Handoffs:
             nonlocal n, old
             old = {p for p in found["pieces"] if not p.startswith("1.out.")}
             if found["state"] == RETURNED and now >= found["ends_at"]:
-                raise HandoffError("invalid_state", "Its time is over. Add time first.")
+                raise HandoffError(
+                    "invalid_state",
+                    "Its time is over. The person who sent it can add time.",
+                    action=TELL_HUMAN,
+                )
             if found["state"] == RETURNED and found["again"] and not self._direct(found):
-                raise HandoffError("invalid_state", "It was already sent back once.")
+                raise HandoffError(
+                    "invalid_state",
+                    "It was already sent back once. More rounds need Run freely.",
+                    action=TELL_HUMAN,
+                )
             move(found, WORKING, who, now, "again")
             found["again"] = [*found["again"], {"at": int(now), "note": text}][-20:]
             found["turn"] += 1
@@ -1587,20 +1597,20 @@ class Handoffs:
         out["messages"] = self.talks.shown(record["id"], side, after=after, tool=True)
         return out
 
-    def _must_run(self, record: Record, *, returned: bool = False) -> None:
+    def _must_run(self, record: Record, side: str | None = None, *, returned: bool = False) -> None:
         """Refuse unless work is under way. Everything that acts asks this inside the change
         of the record, so nothing slips in behind a Stop."""
         states = (*OPEN, RETURNED) if returned else OPEN
         if record["state"] not in states:
-            raise HandoffError(
-                "invalid_state",
-                f"This handoff is {record['state']}. Nothing more can be done with it now.",
-                state=record["state"],
-            )
+            raise stands(record, side)
         if record["paused"] is not None:
             raise self._waits(record)
         if self._now() >= record["ends_at"]:
-            raise HandoffError("invalid_state", "The time of this handoff is over.")
+            raise HandoffError(
+                "invalid_state",
+                "Its time is over. Only the person who sent it can give it more.",
+                action=TELL_HUMAN,
+            )
 
     def _stands(self, record: Record) -> Record:
         """Both sides are still there: their connections, and the sender's Google Drive. A
@@ -1613,7 +1623,12 @@ class Handoffs:
             gone_now = gone_now or not self.has_drive(record["from"]["email"])
         if gone_now:
             self.end(record["id"], "disconnected")
-            raise HandoffError("invalid_state", "This handoff ended.", state=CANCELLED)
+            raise HandoffError(
+                "invalid_state",
+                "This handoff is over: one side is not connected any more.",
+                state=CANCELLED,
+                action=TELL_HUMAN,
+            )
         return record
 
     def end(self, handoff_id: str, why: str) -> None:
@@ -1644,10 +1659,14 @@ class Handoffs:
         record, side = self._find(agent, handoff_id)
         if side != "to":
             raise not_found()
-        self._must_run(record)
+        self._must_run(record, side)
         record = self._stands(record)
         if record["result"] is not None:
-            raise HandoffError("invalid_state", "You returned this. Its files are closed to you.")
+            raise HandoffError(
+                "invalid_state",
+                "You returned this. Its files are closed to you unless it is sent back.",
+                action=TELL_HUMAN,
+            )
         # Before any question to Google: a file beside a handed one is refused exactly as
         # one that does not exist.
         item = next((i for i in record["items"] if i["id"] == file_id), None)
@@ -1833,7 +1852,11 @@ class Handoffs:
                 if item is None or item["may"] != "edit" or found["result"] is not None:
                     raise gone()
                 if len(found["ledger"]) >= MAX_LEDGER:
-                    raise HandoffError("invalid_state", "This handoff has had too many changes.")
+                    raise HandoffError(
+                        "invalid_state",
+                        "This handoff has had too many changes. Return it with what is done.",
+                        action=TELL_HUMAN,
+                    )
                 if found["state"] == ACCEPTED:
                     move(found, WORKING, AGENT, now)
                 found["ledger"].append(
@@ -1886,7 +1909,7 @@ class Handoffs:
             raise invalid(f"kind must be one of {', '.join(KINDS)}.")
         record = self._stands(record)
         direct = self._direct(record)
-        self._must_run(record, returned=kind == "again")
+        self._must_run(record, side, returned=kind == "again")
         said = talk.clean(text)
         if kind == "again":
             if side != "from" or not direct:
@@ -2042,7 +2065,10 @@ class Handoffs:
                 if one["by"] != side and one["state"] == "asked":
                     one["draft"] = text
                     return
-            raise HandoffError("invalid_state", "There is no question waiting for an answer.")
+            raise HandoffError(
+                "invalid_state",
+                "There is no question waiting for an answer. get_handoff shows what was asked.",
+            )
 
         record = self.book.change(record["id"], edit)
         return self._held_answer(record, side, talk.secrets_in(text=text))
@@ -2062,7 +2088,7 @@ class Handoffs:
         record, side = self._find(agent, handoff_id)
         if side != "to":
             raise not_found()
-        self._must_run(record)
+        self._must_run(record, side)
         record = self._stands(record)
         said = talk.clean(summary, what="summary")
         tested = talk.clean(tests, what="tests") if tests else ""
@@ -2108,7 +2134,11 @@ class Handoffs:
         def edit(one: Record) -> None:
             self._must_run(one)
             if one["result"] is not None:
-                raise HandoffError("invalid_state", "You already returned this.")
+                raise HandoffError(
+                    "invalid_state",
+                    "You already returned this. Nothing more is needed from you.",
+                    action=TELL_HUMAN,
+                )
             if one["state"] == ACCEPTED:
                 move(one, WORKING, AGENT, now)
             one["result"] = result
@@ -2162,7 +2192,11 @@ class Handoffs:
             if found["result"] is None or found["result"]["sent"]:
                 raise HandoffError("invalid_state", "There is no result waiting.")
             if who == AGENT and not self._direct(found):
-                raise HandoffError("invalid_state", "Your human has to send this.")
+                raise HandoffError(
+                    "invalid_state",
+                    "Your human has to send this, on their dashboard.",
+                    action=TELL_HUMAN,
+                )
             move(found, RETURNED, who, now)
             found["result"]["sent"] = True
             found["result"]["found"] = []
