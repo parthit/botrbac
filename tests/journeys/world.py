@@ -234,17 +234,36 @@ class _Forms(html.parser.HTMLParser):
             self._open["says"] = f"{self._open['says']} {data.strip()}".strip()
 
 
+def _words(page: str) -> str:
+    text = re.sub(r"<(script|style).*?</\1>", " ", page, flags=re.S)
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text)))
+
+
 class Person:
     """Someone with a browser of their own, signed in, with Google Drive connected."""
 
-    def __init__(self, w: World, name: str, drive: bool = True) -> None:
+    def __init__(self, w: World, name: str, drive: bool = True, signed_in: bool = True) -> None:
         self.world, self.name, self.email = w, name, address(name)
         self.browser = httpx.Client(base_url=w.base, follow_redirects=False, timeout=60)
-        self._google(self.browser.get("/auth/login"))
-        if drive:
-            self._google(self.press("/connections", "/connect/google_drive"))
+        if signed_in:
+            self._google(self.browser.get("/auth/login"))
+        if signed_in and drive:
+            self.connect_drive("/connections")
 
-    def _google(self, sent: httpx.Response) -> None:
+    def connect_drive(self, path: str) -> str:
+        """The button on `path`, and Google's page; where that ended up."""
+        return self._google(self.press(path, "/connect/google_drive"))
+
+    def sign_in(self, page: str) -> str:
+        """Follow the page's own links to Google and back; where that ended up."""
+        for href in (r"/login\?[^\"]+", r"/auth/login\?[^\"]+"):
+            found = re.search(rf'href="({href})"', page)
+            assert found, f"no {href} on the page"
+            sent = self.browser.get(html.unescape(found[1]))
+            page = sent.text
+        return self._google(sent)
+
+    def _google(self, sent: httpx.Response) -> str:
         """Google's page, answered as this person."""
         assert sent.status_code == 303, sent.text[:300]
         state = parse_qs(urlparse(sent.headers["location"]).query)["state"][0]
@@ -252,16 +271,22 @@ class Person:
             "/auth/callback", params={"code": f"{self.name}-code", "state": state}
         )
         assert back.status_code == 303, back.text[:300]
+        return str(back.headers["location"])
 
     def page(self, path: str) -> str:
         shown = self.browser.get(path, follow_redirects=True)
         assert shown.status_code == 200, (path, shown.status_code, shown.text[:300])
         return shown.text
 
-    def press(self, path: str, action: str, says: str = "", having: dict[str, str] | None = None,
+    def press(self, path: str, action: str, says: str = "", /, having: dict[str, str] | None = None,
               **filled: str) -> httpx.Response:  # fmt: skip
         """Send the one form on `path` that goes to `action`, whose button says `says` and whose
         hidden fields hold `having`, with `filled` typed in or ticked."""
+        return self.send(path, *self.form(path, action, says, having, **filled))
+
+    def form(self, path: str, action: str, says: str = "", /, having: dict[str, str] | None = None,
+             **filled: str) -> tuple[str, dict[str, str]]:  # fmt: skip
+        """That form filled in and not sent yet, as on a page somebody left open."""
         found = [
             form
             for form in _Forms(self.page(path)).forms
@@ -277,11 +302,31 @@ class Person:
         form = found[0]
         unknown = set(filled) - form["names"]
         assert not unknown, f"the form at {path} has no {unknown}: it has {form['names']}"
-        sent = self.browser.post(
-            form["action"], data={**form["fields"], **filled}, headers={"referer": path}
-        )
-        assert sent.status_code in (200, 303), (action, sent.status_code, sent.text[:300])
+        return form["action"], {**form["fields"], **filled}
+
+    def send(self, path: str, action: str, fields: dict[str, str]) -> httpx.Response:
+        sent = self.browser.post(action, data=fields, headers={"referer": path})
+        assert sent.status_code in (200, 303), (action, sent.status_code, _words(sent.text)[:900])
         return sent
+
+    def pair(self, other: "Person") -> str:
+        """Pair with another person as the Sharing page has it: a code, and both approve."""
+        self.press("/sharing?tab=people", "/bridge/invite")
+        page = self.page("/sharing?tab=people")
+        code = re.findall(r"join with code <code>([^<]+)</code>", page)
+        assert len(code) == 1, code
+        other.press("/sharing?tab=people", "/bridge/join", invite_code=code[0])
+        for who, peer in ((self, other), (other, self)):
+            sent = who.press("/sharing?tab=people", r"/bridge/[^/]+/approve",
+                             having={"peer": peer.email})  # fmt: skip
+        found = re.search(r'action="/bridge/([^/"]+)/revoke"[^>]*?' + re.escape(self.email),
+                          other.page("/sharing?tab=people"))  # fmt: skip
+        assert found, sent.text
+        return found[1]
+
+    def words(self, path: str) -> str:
+        """A page as plain words."""
+        return _words(self.page(path))
 
     def allow(self, file: str) -> None:
         """Put a file on the Allowed list, as its page in Files does."""
@@ -357,8 +402,7 @@ class Person:
 
     def activity(self) -> str:
         """Activity as plain words, newest first."""
-        text = re.sub(r"<(script|style).*?</\1>", " ", self.page("/activity"), flags=re.S)
-        return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text)))
+        return self.words("/activity")
 
 
 # ---- an assistant --------------------------------------------------------------------

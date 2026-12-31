@@ -181,6 +181,7 @@ def obey(order: dict[str, Any], drive: FakeDrive, store: MemoryStore) -> Any:
         case "write":  # what the file's owner does in Drive itself
             file = drive.files[order["file"]]
             file.content = order["text"].encode()
+            file.version += 1
             file.modified = _Datetime.now(datetime.UTC).isoformat()
             return True
         case "read":
