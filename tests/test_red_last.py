@@ -121,7 +121,7 @@ def test_accept_and_send_back_at_once_leave_one(w) -> None:
         w.by(EVE, "release_result", handoff_id)
         out = at_once([
             partial(w.by, OWNER_EMAIL, "close", handoff_id),
-            partial(w.by, OWNER_EMAIL, "send_back", handoff_id, "Once more, please"),
+            partial(w.by, OWNER_EMAIL, "send_back", handoff_id, "Once more, please", 1),
         ])  # fmt: skip
         assert sorted(out) == ["invalid_state", "ok"]
         record = w.book._current(handoff_id)

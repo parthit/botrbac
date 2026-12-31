@@ -468,7 +468,8 @@ After **Accept result** on the website, `apply` still works for 7 days; the file
 **`again`** sends it back with a note (`--note`, or you are asked for it). In a sealed handoff the note is sealed too.
 They see it with `show` or `accept`, and an agent that `accept` starts again gets it with the brief. The note is always
 checked for secrets. While your side [runs freely](handoffs.md#run-freely), it also counts as a message for the limit and for the pause when the two
-go round in circles, also when you type it yourself.
+go round in circles, also when you type it yourself. If a newer result came while the
+note was on its way, nothing is sent back.
 
 **What is refused**, by both computers: names outside the project, in `.git`, or that mean something else on another
 system; links and submodules; more than 5 MB or 1,000 files. Files that run by themselves or steer agents and CI
@@ -485,7 +486,8 @@ only between your own computers or while both of you **run freely** and your sid
 your side; your own computers do not count. The hook lets it through only as `botrbac handoff again ID --note 'TEXT'`: the id
 written out, no other option, nothing else in the command. The hook reads the command's text. A `botrbac` command
 whose subcommand, handoff action or an option there is a variable (`$A`), `$(…)` or a pattern is refused:
-write it out. A message or a note may be a variable, in quotes. The hook does not see an alias, a function or a script written
+write it out. A message or a note may be a variable, in quotes. A command that an MCP tool takes as a list of words is
+read the same way. The hook does not see an alias, a function or a script written
 earlier, so an agent whose role lets it run any program can get past it.
 
 ### Talking while it runs

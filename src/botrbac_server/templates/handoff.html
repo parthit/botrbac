@@ -251,7 +251,7 @@
 {{ command("botrbac handoff again " ~ h.id) }}
 {% elif h.free.on or not h.sent_back %}
 <form class="stack" method="post" action="{{ path }}/act">
-  {{ form_open("again") }}
+  {{ form_open("again") }}<input type="hidden" name="turn" value="{{ h.turn }}">
   <label>What should change? <textarea name="note" rows="3" maxlength="8000" required dir="auto"></textarea></label>
   <div class="actions"><button type="submit">Send back</button></div>
 </form>

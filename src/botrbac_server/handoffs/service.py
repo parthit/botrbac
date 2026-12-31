@@ -1487,13 +1487,13 @@ class Handoffs:
         self._ended(record)
         return record
 
-    def send_back(self, email: str, handoff_id: str, text: str) -> dict[str, Any]:
+    def send_back(self, email: str, handoff_id: str, text: str, turn: int) -> dict[str, Any]:
         """Back to the same assistant, with a note: once, or as often as it takes while both
-        people run it freely."""
+        people run it freely. `turn`: whose result the note is about."""
         if self._of_sender(email, handoff_id)["sealed"]:
             raise invalid("It is sealed, so the note is too: send it back from your computer.")
         said = self._own_words(text, "note")
-        return self._shown(self._send_back(handoff_id, said, SENDER, ""), "from")
+        return self._shown(self._send_back(handoff_id, said, SENDER, "", turn), "from")
 
     def _own_words(self, text: object, what: str) -> str:
         """What a person types themselves. A secret in it is a slip, so it is not taken."""
@@ -1505,7 +1505,17 @@ class Handoffs:
             )
         return said
 
-    def _send_back(self, handoff_id: str, text: str, who: str, name: str) -> Record:
+    @staticmethod
+    def _about_this(record: Record, turn: object) -> None:
+        """Refuse a note about an earlier result: it would send back one that nobody read."""
+        if type(turn) is not int or turn != record["turn"]:
+            raise HandoffError(
+                "invalid_state",
+                "That note is not about the newest result, so nothing was sent. Look at the newest "
+                "one first.",
+            )
+
+    def _send_back(self, handoff_id: str, text: str, who: str, name: str, turn: int) -> Record:
         now, n, stuck = self._now(), 0, False
         old: set[str] = set()
 
@@ -1525,6 +1535,7 @@ class Handoffs:
                 )
             if agent:
                 self._must_run(found, "from", returned=True, counted=True)
+                self._about_this(found, turn)
                 stuck = found["state"] == RETURNED and talk.went_round(found, text)
                 if stuck:
                     found["paused"] = "loop"
@@ -1536,6 +1547,8 @@ class Handoffs:
                     "It was already sent back once. More rounds need Run freely.",
                     action=TELL_HUMAN,
                 )
+            if found["state"] == RETURNED:
+                self._about_this(found, turn)
             move(found, WORKING, who, now, "again")
             found["again"] = [*found["again"], {"at": int(now), "note": text}][-20:]
             found["turn"] += 1
@@ -1810,7 +1823,9 @@ class Handoffs:
         record, one = self._pick_held(handoff_id, side, held_id)
         try:
             if one["kind"] == "again":
-                record = self._send_back(handoff_id, one["text"], SENDER, one["name"])
+                record = self._send_back(
+                    handoff_id, one["text"], SENDER, one["name"], one.get("turn", 0)
+                )
             else:
                 record = self._say(record, side, one["name"], one["kind"], one["text"], person=True)
         except HandoffError:
@@ -2240,10 +2255,18 @@ class Handoffs:
     # ---- talking -------------------------------------------------------------------------
 
     def message(
-        self, agent: Agent, handoff_id: str, kind: str, text: str, run: str = ""
+        self,
+        agent: Agent,
+        handoff_id: str,
+        kind: str,
+        text: str,
+        run: str = "",
+        turn: int | None = None,
     ) -> dict[str, Any]:
-        """An assistant says something to the other side. `run`: as in `Free.lifted`."""
+        """An assistant says something to the other side. `run`: as in `Free.lifted`. `turn`:
+        whose result is sent back; None: the one that is there now."""
         record, side = self._find(agent, handoff_id)
+        turn = record["turn"] if turn is None else turn
         if kind not in KINDS:
             raise invalid(f"kind must be one of {', '.join(KINDS)}.")
         record = self._stands(record)
@@ -2277,13 +2300,13 @@ class Handoffs:
                 return self._draft_answer(record, side, said)
         found = [] if own(record) or record["sealed"] else talk.secrets_in(text=said)
         if found:
-            return self._hold(record, side, agent.name, kind, said, found)
+            return self._hold(record, side, agent.name, kind, said, found, turn)
         if kind == "again":
             record = self._metered(
                 record,
                 MESSAGES,
                 len(said.encode()),
-                lambda: self._send_back(record["id"], said, SENDING_AGENT, agent.name),
+                lambda: self._send_back(record["id"], said, SENDING_AGENT, agent.name, turn),
             )
         else:
             record = self._say(record, side, agent.name, kind, said, run=run)
@@ -2338,7 +2361,9 @@ class Handoffs:
         kind: str,
         text: str,
         found: list[dict[str, Any]],
+        turn: int,
     ) -> dict[str, Any]:
+        """Keep it for the person. `turn`: the one it was written in."""
         one = {
             "id": secrets.token_urlsafe(9),
             "by": side,
@@ -2346,10 +2371,13 @@ class Handoffs:
             "kind": kind,
             "text": text,
             "found": found,
+            "turn": turn,
         }
 
         def edit(now: Record) -> None:
             self._must_run(now, returned=kind == "again")
+            if kind == "again":
+                self._about_this(now, turn)
             if len(now["held"]) >= 10:
                 raise HandoffError(
                     "too_many_requests", "Too much is waiting for your human already."

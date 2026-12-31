@@ -119,7 +119,9 @@ def test_it_goes_back_and_forth_with_no_tap(run) -> None:
         assert me.back(test="pytest -q", exit=0) == "ok: Sent back."
         result = me.web.record(me.id)["result"]
         assert me.state == "returned" and result["sent"] and result["changed"] == ["src/add.py"]
-        me.web._post(OWNER_EMAIL, f"/handoffs/{me.id}/act", action="again", note="Add mul")
+        me.web._post(
+            OWNER_EMAIL, f"/handoffs/{me.id}/act", action="again", turn="1", note="Add mul"
+        )
         said = me.ask(do="messages", id=me.id)
         assert "> Add mul" in "\n".join(said["lines"]) and "sent it back" in str(said["lines"])
         (me.work / "src" / "add.py").write_text(FINISHED + "\n\ndef mul(a, b):\n    return a * b\n")

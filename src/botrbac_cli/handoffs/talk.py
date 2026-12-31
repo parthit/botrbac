@@ -131,12 +131,13 @@ def _say_sealed(
 
 
 def send_back(api: Api, handoff_id: str, turn: int, note: str, them: Peer | None) -> dict[str, Any]:
-    """`again`: the work goes back to them with this note, for the turn after `turn`."""
+    """`again`: the work goes back to them with this note, for the turn after `turn`,
+    whose result it is about."""
     if them is None:
-        return api.handoff("again", id=handoff_id, note=note)
+        return api.handoff("again", id=handoff_id, turn=turn, note=note)
     box = _boxed(note, Place(handoff_id, turn + 1, OUT, 1), them)
     carry.change(handoff_id, lambda k: k.setdefault("notes", {}).update({str(turn + 1): note}))
-    return api.handoff("again", id=handoff_id, box=box)
+    return api.handoff("again", id=handoff_id, turn=turn, box=box)
 
 
 # ---- reading -----------------------------------------------------------------------------

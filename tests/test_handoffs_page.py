@@ -333,7 +333,7 @@ def test_questions_results_and_sending_back(both):
     do(eve, one, "result_send")
     back = read(ada.page, path)
     assert "Changed one line." in back and "Accept result" in back and "Checked" in back
-    do(ada, one, "again", note="Also the title.")
+    do(ada, one, "again", turn=1, note="Also the title.")
     assert "Also the title." in read(eve.page, path)
     eve.call("Eve Claude", "return_handoff", handoff_id=one, **result)
     do(eve, one, "result_send")

@@ -161,6 +161,7 @@ Everyone:
 
 ### Fixed
 
+- The hook now also reads a `botrbac` command that an MCP tool is given as a list of words, and refuses what it refuses as text.
 - `botrbac run --role`: a role made narrower on the website now also counts for runs that are under way, and a damaged
   session file blocks the run instead of giving it the computer's own role.
 - On a server with several instances, a file you just approved could still be refused for about two seconds. It now opens

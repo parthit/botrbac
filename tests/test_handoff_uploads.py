@@ -121,7 +121,7 @@ def test_once_it_is_done_nothing_replaces_it(w) -> None:
     w.by(EVE, "release_result", handoff_id)
     assert _got(w, handoff_id) == one.text
     # The next turn begins with nothing of it.
-    w.by(OWNER_EMAIL, "send_back", handoff_id, "Once more")
+    w.by(OWNER_EMAIL, "send_back", handoff_id, "Once more", 1)
     assert _kept(w, handoff_id) == ["1.out.1"]
     assert Try(w, handoff_id, "Again", turn=2).all().status_code == 200
 
