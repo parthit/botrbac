@@ -11,6 +11,7 @@ import anyio.to_thread
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
+from .apikeys.shape import READ_METHODS
 from .audit import Decision, app_tag, audit
 from .auth import Principal, current_principal
 from .config import Role
@@ -27,6 +28,18 @@ from .google_calendar.client import CalendarApiError
 from .half_characters import arguments_were_cut, has_half
 from .hours import ALL as ALL_HOURS
 from .hours import Closed
+from .limits import (
+    BYTES,
+    CHANGES,
+    MESSAGES,
+    READS,
+    TIME,
+    LimitError,
+    Meter,
+    may_have_happened,
+    metering,
+    size_of,
+)
 from .notion.client import NotionApiError
 from .observability import reference_note
 from .onedrive.client import OneDriveApiError
@@ -617,6 +630,157 @@ def changes_something(tool: str) -> bool:
     return tool != "append_chunk" and (tool not in VIEWER_TOOLS or tool in SENDING_TOOLS)
 
 
+# What a call counts as where a person set a limit (limits.py). Every tool is in exactly one
+# of these four sets (tests/test_limits.py).
+#
+# A read hands over contents: a file, a message, a page, a stored value. Each part of a
+# long file is one read, because each is one call that returns contents.
+READ_CALLS: frozenset[str] = frozenset(
+    {
+        "read_file",
+        "download_file",
+        "export_file",
+        "read_shared_file",
+        "download_shared_file",
+        "read_drop",
+        "download_drop",
+        "notion_read_page",
+        "onedrive_read_file",
+        "onedrive_download_file",
+        # Whole posts, also when they are found by searching.
+        "twitter_read_timeline",
+        "twitter_read_post",
+        "twitter_search",
+        "gmail_read_message",
+        "gmail_read_thread",
+        "outlook_read_message",
+        "outlook_read_thread",
+        "google_calendar_read_event",
+        "outlook_calendar_read_event",
+        "vault_read",
+        # Messages between the person's own assistants, and what they share.
+        "check_messages",
+        "get_thread",
+        "get_attachment",
+        "get_plan",
+        "read_board",
+        "read_answer",
+        "read_question",
+    }
+)
+# A change writes to a service, or to what is kept here for others to read. An upload in
+# pieces is one change, counted when it is finished.
+CHANGE_CALLS: frozenset[str] = frozenset(
+    {
+        "create_folder",
+        "create_doc",
+        "upload_file",
+        "update_file_content",
+        "rename_file",
+        "trash_file",
+        "save_export",
+        "finish_upload",
+        "create_shared_doc",
+        "create_shared_folder",
+        "upload_shared_file",
+        "update_shared_file",
+        "rename_shared_file",
+        "onedrive_create_folder",
+        "onedrive_upload_file",
+        "onedrive_update_file",
+        "onedrive_rename_file",
+        "gmail_create_draft",
+        "gmail_draft_reply",
+        "outlook_create_draft",
+        "outlook_draft_reply",
+        "google_calendar_create_event",
+        "outlook_calendar_create_event",
+        "notion_create_page",
+        "twitter_create_post",
+        "twitter_like",
+        "twitter_repost",
+        "vault_save",
+        "save_drop",
+        # A file sent to another person.
+        "send_file",
+        "write_board",
+        "erase_board",
+        # A read when it only asks (`call_kind`): the method decides.
+        "keys_call",
+    }
+)
+MESSAGE_CALLS: frozenset[str] = frozenset({"send_message", "reply", "ask_person", "draft_answer"})
+# Listing, searching, asking for access, and what an assistant notes about its own work.
+FREE_CALLS: frozenset[str] = frozenset(
+    {
+        "list_allowed",
+        "search_files",
+        "list_folder",
+        "get_metadata",
+        "request_access",
+        "check_access_request",
+        "list_shared_with_me",
+        "list_shared_folder",
+        "search_shared_files",
+        "list_drops",
+        "notion_list_pages",
+        "notion_search",
+        "onedrive_list_folder",
+        "onedrive_search",
+        "twitter_list_allowed",
+        "gmail_list_allowed",
+        "gmail_search",
+        "outlook_list_allowed",
+        "outlook_search",
+        "google_calendar_list_allowed",
+        "google_calendar_list_events",
+        "outlook_calendar_list_allowed",
+        "outlook_calendar_list_events",
+        "vault_list",
+        "keys_list",
+        "keys_list_endpoints",
+        # Notes on how to call an API: nothing leaves the server.
+        "keys_save_endpoint",
+        "keys_save_note",
+        # Nothing is written before finish_upload.
+        "start_upload",
+        "onedrive_start_upload",
+        "append_chunk",
+        "cancel_upload",
+        "list_links",
+        "request_link",
+        "list_assistants",
+        "list_inbox",
+        "list_attachments",
+        "list_tasks",
+        "search_messages",
+        "mark_read",
+        "set_status",
+        "list_plans",
+        "start_plan",
+        "update_step",
+        "change_plan",
+        "checkout",
+        "checkin",
+        "list_checkouts",
+        "get_webhook",
+        "set_webhook",
+        "clear_webhook",
+    }
+)
+
+
+def call_kind(tool: str, arguments: Mapping[str, Any] | None = None) -> str:
+    """What one call of `tool` counts as (limits.py). TIME: it is free."""
+    if tool == "keys_call" and str((arguments or {}).get("method", "")).upper() in READ_METHODS:
+        return READS
+    if tool in READ_CALLS:
+        return READS
+    if tool in CHANGE_CALLS:
+        return CHANGES
+    return MESSAGES if tool in MESSAGE_CALLS else TIME
+
+
 # Refusals a tool returns as a payload (PayloadToolError) that are a permission saying no,
 # not a bad call: audited as `deny`, like a role check, not as `error`.
 OUTSIDE_HOURS = "outside_hours"
@@ -635,9 +799,14 @@ DENIED_PAYLOAD_CODES: frozenset[str] = frozenset(
         "vault_rate_limited",
         # Outside the hours the person set for the assistant or the item.
         "outside_hours",
+        # What the person allowed of it is used up, or could not be checked.
+        "limit_reached",
+        "limit_unavailable",
     }
 )
 
+
+LIMIT_CODES: frozenset[str] = frozenset({"limit_reached", "limit_unavailable"})
 
 NEW_ITEM_TOOLS: frozenset[str] = frozenset(
     {"finish_upload", "save_export", "onedrive_create_folder", "onedrive_upload_file"}
@@ -862,6 +1031,7 @@ _CODE_ACTIONS: dict[str, str] = {
             "gmail_unavailable",
             "google_calendar_unavailable",
             "keys_daily_limit",
+            "limit_unavailable",
             "onedrive_locked",
             "onedrive_unavailable",
             "outlook_calendar_unavailable",
@@ -1066,6 +1236,48 @@ async def record_bad_arguments(tool: str) -> None:
     await _record(tool=tool, decision="error", reason="invalid_input", **who)
 
 
+async def _within_limits[R](
+    principal: Principal | None,
+    tool: str,
+    fn: Callable[..., Awaitable[R]],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+) -> R:
+    """Run the tool within what its owner allowed this app (limits.py). Counted before the
+    action, given back when it is refused or fails; bytes before they are handed over. The
+    counting is store round trips, so it runs off the event loop. An app with no limit
+    pays nothing: that there is none was read with its connection."""
+    held = principal.limits if principal is not None else None
+    if held is None:
+        return await fn(*args, **kwargs)
+    meter = Meter(held)
+    kind = call_kind(tool, kwargs)
+    # What a change or a message brings is written or sent: all of it counts, so that no
+    # argument can be forgotten here. A file by upload_id is counted when its bytes are read
+    # back (tools/uploads.py, service.py).
+    inline = size_of(kwargs) if meter.counts_bytes and kind in (CHANGES, MESSAGES) else 0
+    try:
+        await anyio.to_thread.run_sync(meter.start, kind, inline)
+        with metering(meter):
+            result = await fn(*args, **kwargs)
+        if meter.counts_bytes and (kind == READS or tool == "keys_call"):
+            if isinstance(result, dict) and "download_url" in result:
+                # A link to the whole file would hand over bytes nobody counted. Without it
+                # the file is read a part at a time.
+                result.pop("download_url")
+                result.pop("download_expires_in_seconds", None)
+            await anyio.to_thread.run_sync(meter.charge, BYTES, size_of(result))
+        if tool == "check_messages" and isinstance(result, dict) and not result.get("unread_count"):
+            # Nothing was there to read: looking is free, or waiting for mail used it all up.
+            await anyio.to_thread.run_sync(meter.give_back)
+        return result
+    except Exception as exc:
+        if not may_have_happened(exc):
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(meter.give_back)
+        raise
+
+
 def require(
     tool: str,
     *,
@@ -1119,7 +1331,13 @@ def require(
             try:
                 # Names and titles in the answer were written by other people and apps, and
                 # stand outside the untrusted markers (untrusted.py).
-                result = safe_labels(await fn(*args, **kwargs))
+                result = safe_labels(await _within_limits(principal, tool, fn, args, kwargs))
+            except LimitError as exc:
+                # The refusal that found the limit used up wrote its own Activity row: one,
+                # however many calls follow it (limits.py).
+                if exc.code != "limit_reached":
+                    await _record(tool=tool, decision="deny", reason=exc.code, **who)
+                return payload_error_result(tool, exc.payload())  # type: ignore[return-value]
             except OutOfScopeError as exc:
                 await _record(tool=tool, decision="deny", reason="out_of_scope", **who, **ids)
                 if named_role:
@@ -1152,6 +1370,10 @@ def require(
             except PayloadToolError as exc:
                 reason = str(exc.payload.get("error") or "error")
                 decision: Decision = "deny" if reason in DENIED_PAYLOAD_CODES else "error"
+                if reason in LIMIT_CODES:
+                    # Somebody else's limit on what they share. Without the file, so that
+                    # many refusals are one row (store.records.ActivityLog).
+                    ids = dict.fromkeys(ids)
                 await _record(tool=tool, decision=decision, reason=reason, **who, **ids)
                 if reason == "onedrive_not_allowed":
                     item_id = exc.payload.get("file_id")

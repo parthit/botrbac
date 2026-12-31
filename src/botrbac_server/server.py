@@ -92,6 +92,7 @@ from .google_calendar.service import CalendarService
 from .half_characters import replace_halves
 from .item_vault import ItemVault
 from .key_rotation import KeyRotation
+from .limits import Limits, Subject
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
 from .metrics import Metrics, prometheus_route, usable_metrics_token
@@ -1592,6 +1593,17 @@ def build_app(
         finally:
             current_agent_role.reset(whole_list)
 
+    # How much an assistant, or a person paired with, may still do (limits.py).
+    limits = Limits(
+        kv,
+        settings.owner_email,
+        on_asked=(
+            (lambda person, period: pusher.notify(person, f"limit:{period}"))
+            if pusher is not None
+            else None
+        ),
+    )
+    limits.marks["peer"] = lambda subject: mailbox.mark_limited(subject.email, subject.id)
     mailbox.can_open = can_open
     service.passed = passed_to_caller
     ext_guard = _guest_read_guard(routed, settings, ext_allowlist)
@@ -1606,6 +1618,8 @@ def build_app(
                 with acting_as(owner):
                     # Nor may either's assistants open the other's files without asking.
                     drop_box.set_trusted(guest, False)
+                    # A new pairing starts with no limit.
+                    limits.forget(Subject(owner, "peer", guest))
                     changed = ext_allowlist.forget_person(guest)
                     if changed:
                         invalidate_ext_guards()
@@ -1637,6 +1651,8 @@ def build_app(
         # Read as the owner: what the owner's own assistants were given (plus the admin's
         # ROOT_FOLDER_ID). A paired person may not rename or overwrite those.
         owner_protected=lambda: set(guard.allowed()),
+        limits=limits,
+        limited_by=mailbox.limited_by,
     )
     # The human side of the same shares: the dashboard's "Shared with me" page. Each
     # source runs through the same guest checks as the MCP tools above.
@@ -1846,6 +1862,7 @@ def build_app(
             else None,
             # Agents that connect with their own identity (Workload Authorization Grants).
             wag_keys=IssuerKeys(kv, issuer_hosts(settings.wag_issuer_hosts)),
+            limits=limits,
         )
         if base_url and not settings.dashboard_missing()
         else None
@@ -1918,6 +1935,7 @@ def build_app(
         item_vault=item_vault,
         drops=drop_box,
         asks=asks,
+        limits=limits,
         terminal=terminal,
         notifier=notifier,
         pusher=pusher,
