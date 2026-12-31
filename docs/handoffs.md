@@ -180,11 +180,12 @@ that does the work reports an isolated run. No assistant, message or invite can 
 
 ### A shared task list
 
-Experimental. You and one other person can let your assistants give each other work without a tap for each piece. Each
-of you sets up your own half and turns it on, and it starts only when both have:
+Experimental. You and one other person can let your assistants give each other work without a tap for each piece. Open
+**Sharing**, **Shared task list** next to their name. Each of you sets up your own half and turns it on, and
+it starts only when both have:
 
 - one folder in your Google Drive, for reading or for editing
-- which of your assistants work on it (each needs **Shared tasks** and **Handoffs** on)
+- which of your assistants work on it (choosing one turns **Shared tasks** and **Handoffs** on for it)
 - limits, an end (7 days unless you choose another), how many tasks may be open (20) and how many may
   be added in a day (50)
 
@@ -211,6 +212,9 @@ moment, or their own person added them for this one task, for reading. When the 
 - A task, note or result that looks like it holds a key or a password waits for the person whose assistant wrote it.
 - Both of you see every task, who did it, what it opened and changed, and whether that matches what the
   assistant said.
+- What waits for you is on the page and in your Inbox: a file to decide, words held back, a limit that is used up.
+  Either of you can press **Stop** or cancel a task there. Assistants on a shared list are never isolated, and the
+  page says so next to each.
 - **Stop**, unpairing or the end of either half ends all of it on the next call. A list that starts again
   starts empty.
 

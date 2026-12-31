@@ -14,6 +14,7 @@ scripts and commands RedisStore sends are unchanged.
 
 import os
 import socket
+import threading
 import time
 import uuid
 from urllib.parse import urlparse
@@ -575,12 +576,31 @@ def test_postgres_sweeps_expired_rows_nobody_reads_again(pg_store) -> None:
     time.sleep(1.3)
     # Reading does not delete (one statement per read); the sweep does, in batches.
     assert pg_store.get(f"{ns}gone0") is None and rows() == 7
-    removed = 0
-    while (batch := pg_store.sweep_expired(batch=2)) > 0:
-        removed += batch
-    assert removed >= 5 and rows() == 2
-    assert pg_store.sweep_all() == 0
+    # Another test process may sweep the same table: what counts is that they go.
+    until = time.monotonic() + 10
+    assert pg_store.sweep_expired(batch=2) <= 2
+    while rows() > 2 and time.monotonic() < until:
+        pg_store.sweep_all()
+    assert rows() == 2
     assert pg_store.get(f"{ns}kept") == "x" and pg_store.get(f"{ns}forever") == "x"
+
+
+def test_a_sweep_leaves_a_row_someone_is_changing_instead_of_waiting(pg_store) -> None:
+    """Two that wait for each other's rows end in a deadlock, and one of them may be a
+    person's request."""
+    ns = f"t{uuid.uuid4().hex[:12]}:"
+    pg_store.set(f"{ns}busy", "x", ex=1)
+    time.sleep(1.3)
+    psycopg = pytest.importorskip("psycopg")
+    with psycopg.connect(DATABASE_URL) as other:
+        assert other.execute("DELETE FROM sdm_kv WHERE key = %s", (f"{ns}busy",)).rowcount == 1
+        done = threading.Event()
+        sweep = threading.Thread(target=lambda: (pg_store.sweep_all(), done.set()))
+        sweep.start()
+        came_back = done.wait(5)
+        other.rollback()
+        sweep.join(10)
+    assert came_back
 
 
 @pytest.fixture

@@ -43,9 +43,9 @@ async def test_run_4_a_new_person(w: World, saw: Saw) -> None:
     handoff = opened.rpartition("/")[2]
     shown = cody.words(opened)
     assert "Tidy the numbers" in shown and "budget.txt" in shown and "plan.txt" not in shown
-    assert "Connect an assistant to take this" in shown
-    # Connecting an assistant is what asks for a Google Drive.
+    assert "Connect Google Drive first to use an assistant" in shown
     cody.connect_drive("/connections")
+    assert "Connect an assistant to take this" in cody.words(opened)
     codys = cody.connect("Codys", role="editor")
     accept(cody, handoff, codys)
     saw("from the link to accepted with a fresh account; before sign-in the page named nobody")
