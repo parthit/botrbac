@@ -110,12 +110,13 @@ class World:
         self.receiver = Receiver()
         self.port = free_port()
         self.base = f"http://127.0.0.1:{self.port}"
-        self._tick_secret = secrets.token_urlsafe(24)
+        self._tick_secret = secrets.token_hex(24)
         self._lock = threading.Lock()
         line = [sys.executable, "-m", "tests.journeys.app", "--port", str(self.port),
                 "--hook-port", str(self.receiver.port), "--tick-secret", self._tick_secret,
                 "--listed", listed, *(["--at", at] if at else [])]  # fmt: skip
-        self._log = tempfile.TemporaryFile("w+")  # noqa: SIM115 - closed in close()
+        # Closed in close().
+        self._log = tempfile.TemporaryFile("w+", encoding="utf-8")  # noqa: SIM115
         self._app = subprocess.Popen(  # noqa: S603 - our own module
             line, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._log,
             text=True,

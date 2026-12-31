@@ -189,8 +189,9 @@ async def test_run_12_old_clients(saw: Saw) -> None:
             saw("a 2025-11-25 client lists, reads and is refused as before")
 
             # An existing wake-up: a URL and a key pasted on Connections, no events.
-            ann.press("/connections", "/bridge/webhook", having={"app": reader.grant,
-                      "action": "save"}, url=f"{HOOK}/wake/reader", sender_key="wake-key-1234")  # fmt: skip
+            this = {"app": reader.grant, "action": "save"}
+            ann.press("/connections", "/bridge/webhook", having=this,
+                      url=f"{HOOK}/wake/reader", sender_key="wake-key-1234")  # fmt: skip
             async with reader.session() as new:
                 await _pair(ann, old, new)
                 before = len(w.receiver.pings)
