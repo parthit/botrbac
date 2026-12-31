@@ -738,6 +738,72 @@ def test_the_sending_side_is_asked_unless_it_chose_any(w) -> None:
     assert len(w.by(OWNER_EMAIL, "view", handoff_id)["held"]) == 1
 
 
+def _back_freely(w, eves: str = "any") -> str:
+    """Both run freely, Ada's side anywhere, and Eve's result is there."""
+    _rule(w, OWNER_EMAIL, True)
+    _rule(w, EVE, eves != "off")
+    handoff_id = _working(w)
+    w.eves.give(handoff_id)
+    if eves == "off":
+        w.by(EVE, "release_result", handoff_id)
+    return handoff_id
+
+
+def test_going_back_the_same_way_again_and_again_pauses_it(w) -> None:
+    """What goes back counts as a message, also for the check that they do not go in circles."""
+    handoff_id = _back_freely(w)
+    for turn in (2, 3):
+        note = "Shorter!" if turn == 2 else "shorter"
+        assert w.laptop.ask("again", id=handoff_id, note=note)["turn"] == turn
+        w.eves.give(handoff_id, turn=turn)
+    assert w.laptop.no("again", id=handoff_id, note="Shorter") == "handoff_paused"
+    record = w.book._current(handoff_id)
+    assert (record["state"], record["paused"], record["turn"]) == ("returned", "loop", 3)
+    assert w.laptop.no("again", id=handoff_id, note="Something new") == "handoff_paused"
+    w.by(OWNER_EMAIL, "allow_more", handoff_id)
+    assert w.laptop.ask("again", id=handoff_id, note="Shorter")["turn"] == 4
+    said = w.laptop.ask("messages", id=handoff_id, after=0)["messages"]
+    assert [row["kind"] for row in said].count("again") == 3
+
+
+def test_going_back_uses_up_the_messages(w) -> None:
+    handoff_id = _back_freely(w)
+    w.laptop.ask("again", id=handoff_id, note="Shorter")
+    subject = w.book._subject(w.book._current(handoff_id))
+    limit = w.book.limits.read(subject)
+    used = w.book.limits.used(subject.email, {subject.name: limit})[subject.name]
+    assert used["messages"] == 1
+
+
+@pytest.mark.parametrize("change", ["stop", "pause", "off"])
+def test_nothing_goes_back_behind_a_stop(w, monkeypatch, change: str) -> None:
+    """The person's click lands after the first look, before the note is kept."""
+    handoff_id, metered = _back_freely(w), w.book._metered
+
+    def click() -> None:
+        if change == "stop":
+            w.by(OWNER_EMAIL, "stop", handoff_id)
+        elif change == "off":
+            _rule(w, EVE, False)
+        else:
+            w.book.book.change(handoff_id, lambda found: found.update(paused="loop"))
+
+    def late(record, kind, inline, fn):
+        return metered(record, kind, inline, lambda: (click(), fn())[1])
+
+    monkeypatch.setattr(w.book, "_metered", late)
+    refused = {"stop": "invalid_state", "pause": "handoff_paused", "off": "permission_denied"}
+    assert w.laptop.no("again", id=handoff_id, note="Shorter") == refused[change]
+    record = w.book._current(handoff_id)
+    assert record["turn"] == 1 and record["again"] == []
+
+
+def test_with_one_side_on_it_goes_back_only_with_a_tap(w) -> None:
+    handoff_id = _back_freely(w, eves="off")
+    answer = w.laptop.ask("again", id=handoff_id, note="Shorter")
+    assert (answer["state"], answer["turn"]) == ("returned", 1) and answer["approve_url"]
+
+
 # ---- sealed ------------------------------------------------------------------------------
 
 

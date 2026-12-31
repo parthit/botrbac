@@ -918,6 +918,8 @@ def cmd_end(args: argparse.Namespace) -> int:
 
 @_guarded
 def cmd_again(args: argparse.Namespace) -> int:
+    """An agent may use it while its side runs freely: then nobody has to be there. The website
+    says so, and decides again when the note arrives."""
     from .. import main
 
     note = args.note
@@ -935,10 +937,13 @@ def cmd_again(args: argparse.Namespace) -> int:
     if type(view.get("turn")) is not int:
         raise Stopped("The website did not say which turn it is.")
     _in_words(them)
-    if not _ask(args, f"Send it back to them with: {brief.one_line(note)!r}?"):
+    by_itself = view.get("mode") == "free" and not _person()
+    if not by_itself and not _ask(args, f"Send it back to them with: {brief.one_line(note)!r}?"):
         print("Nothing changed.")
         return 1
-    if not _waits(talk.send_back(api, args.id, view["turn"], note, them)):
+    answer = talk.send_back(api, args.id, view["turn"], note, them)
+    # The link alone does not say that it waits: something else may be there.
+    if answer.get("turn") == view["turn"] + 1 or not _waits(answer):
         print("Sent back to them.")
     return 0
 

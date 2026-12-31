@@ -184,6 +184,9 @@ numbers you set waits for you on the handoff's page.
 - **Any assistant**: it goes without your OK wherever it runs. You first tick this: "This assistant may have other
   things connected, like email. Bot RBAC can’t stop it sharing those."
 
+With **Any assistant** on the side that sent it, a coding agent there may send the work back for changes itself, with
+`botrbac handoff again ID --note 'TEXT'`, as often as needed. Putting the result in your folder (`apply`) stays yours.
+
 Only the side that does the work can run isolated. So with **Isolated**, the side that sent the handoff is still asked. An
 assistant that is connected by signing in, like a chat app, never counts as isolated either, so letting one accept by
 itself needs **Any assistant**. No assistant, message or invite can choose this for you. The shared task list does not have
