@@ -78,15 +78,15 @@ def test_accept_by_itself_keeps_to_its_numbers_after_the_accept(w: World) -> Non
 def test_the_limit_that_counts_is_the_one_approved(w: World, monkeypatch) -> None:
     handoff_id = w.draft("read", limits={"reads": 20})
     _, digest = w.by(OWNER_EMAIL, "preview", handoff_id)
-    begin = w.book.begin_limits
+    change = w.book.book.change
 
-    def and_changed(record) -> None:
-        # The other tab saves the draft just now.
-        begin(record)
-        monkeypatch.setattr(w.book, "begin_limits", begin)
+    def and_changed(record_id, edit):
+        # The other tab saves the draft, just before the approval is written.
+        monkeypatch.setattr(w.book.book, "change", change)
         w.by(OWNER_EMAIL, "change_draft", handoff_id, {"limits": {"reads": 1}})
+        return change(record_id, edit)
 
-    monkeypatch.setattr(w.book, "begin_limits", and_changed)
+    monkeypatch.setattr(w.book.book, "change", and_changed)
     assert w.no(OWNER_EMAIL, "approve", handoff_id, digest) == "changed"
     w.send(handoff_id)  # read again, with 1 read on the page
     w.accept(handoff_id)
