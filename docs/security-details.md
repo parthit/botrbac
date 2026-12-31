@@ -1190,7 +1190,7 @@ it on and cannot read or change it (`src/botrbac_cli/handoffs/`, [the commands](
   a computer you allowed. A changed key takes the leave away. The hook refuses `keys allow` to agents.
 - **What is still taken from our server's word.** The very first key, until the words are compared. Whether **Accept by itself** took a
   handoff, and within its limits: a dishonest server could say so of any sealed handoff from a computer you allowed. Whether both of
-  you **run freely**, and where each side may run: it could say so and let your agent's messages and results go without asking, though only to the
+  you **run freely**, and where each side may run: it could say so and let your agent's messages, results and notes for changes go without asking, though only to the
   computer the handoff began with. And when a handoff ends or is stopped.
 - **What it does not do.** Until the words are compared, you trust our server for the first key, and the command
   says so. Sizes, times, limits, who hands work to whom, and whether what came

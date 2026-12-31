@@ -55,7 +55,8 @@ Everyone:
   you can stop it ([docs/handoffs.md](docs/handoffs.md#a-shared-task-list)).
 - **Run freely** (experimental) for a handoff or a pairing: the assistants message each other and send work back and forth without
   you, within the files, limits and end you set. Another file, more time or a higher limit still needs you. Each person chooses for
-  their own side: only while it runs isolated (the default), or any assistant.
+  their own side: only while it runs isolated (the default), or any assistant. In Terminal, the sender's agent can then send work
+  back for changes itself, with `botrbac handoff again ID --note 'TEXT'` ([docs/handoffs.md](docs/handoffs.md#run-freely)).
 - Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - **Proof of what changed.** When work comes back, the server or your computer compares what the other side says with what
   really changed, and answers **Matches**, **Doesn't match** with each difference, or **Couldn't check** with the reason
