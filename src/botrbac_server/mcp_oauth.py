@@ -90,7 +90,7 @@ from .oauth_records import (
     RegistrationError,
     TokenError,
 )
-from .policy import FEATURES, HOUR_PARTS, ROLE_TOOLS, VAULT_ALL, tools_off
+from .policy import FEATURES, HOUR_PARTS, ROLE_TOOLS, VAULT_ALL, switches_off, tools_off
 from .ratelimit import allow, ip_identity
 from .store import KeyValueStore, purpose_fernet, read_many, utc_now
 from .store.change import change_key
@@ -1852,6 +1852,23 @@ class McpOAuth:
         if not grant.features_saved:
             # Best effort, as for roles: an app from before the switches is marked now.
             self._mark(grant, "features_saved")
+        return True
+
+    def switch_part(self, grant_id: str, email: str, part: str, on: bool) -> bool:
+        """Turn one part of the owner's app on or off because of something they chose on
+        another page, and leave the rest as it is. False: it is not their app."""
+        grant = self._own_grant(grant_id, email)
+        if grant is None:
+            return False
+        features = {**self._features(grant), part: on}
+        if not self.set_features(grant_id, email, features):
+            return False
+        audit_owner(
+            "oauth_features",
+            grant=grant_id[-5:],
+            client=grant.client_name,
+            off=switches_off(features),
+        )
         return True
 
     def _hours(self, grant: "OAuthGrant") -> Hours:

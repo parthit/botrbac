@@ -129,7 +129,7 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
         "tasks_create": False,
         "tasks_claim": False,
         "alarms": False,
-        "handoffs": True,
+        "handoffs": False,
         "handoffs_send": False,
     }
 
@@ -387,7 +387,7 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "tasks_create": False,
         "tasks_claim": False,
         "alarms": False,
-        "handoffs": True,
+        "handoffs": False,
         "handoffs_send": False,
     }
     # A form that showed nothing changes nothing.
@@ -416,7 +416,7 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "tasks_create": False,
         "tasks_claim": False,
         "alarms": False,
-        "handoffs": True,
+        "handoffs": False,
         "handoffs_send": False,
     }
     # The Settings form says which parts it shows.
