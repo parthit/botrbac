@@ -28,7 +28,7 @@ import json
 import logging
 import secrets
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
 
@@ -2615,25 +2615,32 @@ class Handoffs:
     def forget_old(self) -> None:
         """Once a day: what is left of handoffs whose record is gone. The record and the
         pieces run out by themselves; a list in the store cannot. And what came due that
-        nobody has looked at since: without a tick nothing else does that."""
-        for key in self.store.scan_keys("handoff:of:"):
-            email = key.removeprefix("handoff:of:")
-            for handoff_id in self.store.lrange(key, 0, -1):
-                if self.store.get(self.book.key(handoff_id)) is None:
-                    self.store.lrem(key, handoff_id)
-                    self.limits.forget(Subject(email, "handoff", handoff_id))
-            with acting_as(email):
-                self._do_due(email)
-            for record in self.book.of(email):
-                if record.get("apply_until") and not self.apply_until(record):
-                    self._drop_parts(record)
+        nobody has looked at since: without a tick nothing else does that. It goes by the
+        records and not by a person's list, which holds only their newest."""
+        for key in self.store.scan_keys("handoff:rec:"):
+            record = self.book.get(key.removeprefix("handoff:rec:"))
+            if record is None:
+                continue
+            with acting_as(record["from"]["email"]):
+                self._settle(record)
+            if record.get("apply_until") and not self.apply_until(record):
+                self._drop_parts(record)
+                with suppress(HandoffError):  # it went meanwhile, or changes at the moment
                     self.book.change(record["id"], lambda r: r.update(apply_until=None))
+        for key in self.store.scan_keys("handoff:of:"):
+            for handoff_id in self.store.lrange(key, 0, -1):
+                if self._gone(handoff_id):
+                    self.store.lrem(key, handoff_id)
+        self.limits.forget_gone("handoff", self._gone)
         for key in self.store.scan_keys("handoff:talk:"):
             subject = key.removeprefix("handoff:talk:")
-            if looks_like_id(subject) and self.store.get(self.book.key(subject)) is None:
+            if looks_like_id(subject) and self._gone(subject):
                 self.talks.forget(subject)
         if self.shared is not None:
             self.shared.forget_old()
+
+    def _gone(self, handoff_id: str) -> bool:
+        return self.store.get(self.book.key(handoff_id)) is None
 
     # ---- things that end -----------------------------------------------------------------
 
@@ -2687,14 +2694,18 @@ class Handoffs:
         for record in self.book.of(email):
             if deadline is not None and self.clock() >= deadline:
                 return True
-            if record["from"]["email"] != email or record["state"] in FINAL:
-                continue
-            try:
-                record = self._settled(record)
-            except HandoffError:
-                continue
-            waiting = waiting or record["state"] not in FINAL
+            if record["from"]["email"] == email:
+                waiting = self._settle(record) or waiting
         return waiting
+
+    def _settle(self, record: Record) -> bool:
+        """Do what came due in this one. Says whether it is not over."""
+        if record["state"] in FINAL:
+            return False
+        try:
+            return self._settled(record)["state"] not in FINAL
+        except HandoffError:
+            return False
 
 
 _ASKED = ("asked", "answered")
