@@ -75,6 +75,7 @@ OWN = {
     "notify:requests:sent",
     "once:vault:*",
     "handoffs:used",
+    "handoffs:lists",
     "limits",
     "limits:any",
     "limits:n:*",

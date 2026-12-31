@@ -202,12 +202,16 @@ def test_a_half_that_is_not_right_is_not_turned_on(w: Shared, bad: dict[str, Any
     assert w.by_list(OWNER_EMAIL, "setup")["state"] == "off"
 
 
-def test_only_ones_own_assistants_and_only_with_shared_tasks(w: Shared) -> None:
+def test_only_ones_own_assistants_and_choosing_one_turns_its_parts_on(w: Shared) -> None:
     with pytest.raises(MailboxError):
         w.half(OWNER_EMAIL, grants=[w.eve.grants[HERS]])
     w.ada.switch(ADA, tasks=False)
     with pytest.raises(MailboxError):
-        w.half(OWNER_EMAIL)
+        w.half(OWNER_EMAIL, warned=False)
+    on = w.ada.app.state.dashboard.mcp_oauth.features_of
+    assert on(w.ada.grants[ADA])["tasks"] is False
+    w.half(OWNER_EMAIL)
+    assert on(w.ada.grants[ADA])["tasks"] is True
 
 
 def test_nobody_else_and_no_assistant_can_set_it_up(w: Shared) -> None:
