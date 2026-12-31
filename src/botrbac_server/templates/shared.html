@@ -10,6 +10,7 @@
 {% block content %}
 <h1>Sharing</h1>
 {{ sharing_tabs('with-me') }}
+<p class="muted lead">What other people let your assistants read.</p>
 {% if people %}{% include "_shared_search.html" %}{% endif %}
 
 {% if drops_on and received %}
@@ -110,7 +111,7 @@
       <div class="file-meta"><span>To {{ s.to }}</span><span>{{ s.created_at | when }}</span>
         {% if s.status == "pending" %}<span class="pill pending"><span aria-hidden="true">●</span> Waiting</span>
         {% elif s.status == "approved" %}<span class="pill ok"><span aria-hidden="true">✓</span> Approved</span>
-        {% else %}<span class="pill bad"><span aria-hidden="true">!</span> Declined</span>{% endif %}
+        {% else %}<span class="pill bad"><span aria-hidden="true">!</span> Denied</span>{% endif %}
       </div>
     </li>
     {% endfor %}

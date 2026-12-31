@@ -258,7 +258,7 @@ def test_services_card_asks_to_reconnect_once_google_ended_the_connection(
     vault.mark_owner_ended(token)
     card = _drive_card(signed_in)
     assert "Reconnect needed" in card and "✓</span> Connected" not in card
-    assert 'id="drive-ended"' in card and "Your allowed list is kept" in card
+    assert 'id="drive-ended"' in card and "Your Allowed list is kept" in card
     assert ">Reconnect Google Drive</button>" in card
     assert 'action="/connect/google_drive"' in card
     # Disconnect stays offered: the token is still stored.

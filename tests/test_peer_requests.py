@@ -422,7 +422,7 @@ def test_only_the_owner_can_approve_and_only_their_own_file(three, memstore) -> 
     assert "no longer paired" in page
     untouched()
     status, page = _decide(owner, req.id, action="deny")
-    assert "Request declined" in page
+    assert "Request denied" in page
 
 
 # ---- more on an item they can already see ---------------------------------------
@@ -515,15 +515,15 @@ def test_declining_shows_declined_and_cannot_be_replayed(three, memstore) -> Non
     status, page = _decide(owner, req.id, action="deny", requester=CAROL)
     assert "check who is asking" in page
     status, page = _decide(owner, req.id, action="deny")
-    assert status == 303 and "Request declined" in page
-    assert "Declined" in eve.get(SHARING).text
+    assert status == 303 and "Request denied" in page
+    assert "Denied" in eve.get(SHARING).text
     assert 'aria-label="1 waiting"' not in owner.get("/requests").text
     status, page = _decide(owner, req.id, target_id="loose-doc")
     assert "already denied" in page
     assert memstore.hgetall(f"{KEY_PREFIX}{EXTERNAL_ALLOWLIST_KEY}") == {}
     log = owner.get("/activity").text
     assert f"{EVE} sent you a request" in log
-    assert f"You declined a request from {EVE}" in log
+    assert f"You denied a request from {EVE}" in log
     assert f"You sent {OWNER_EMAIL} a request" in eve.get("/activity").text
 
 

@@ -5,6 +5,7 @@
 {% block content %}
 <h1>Sharing</h1>
 {{ sharing_tabs('by-me') }}
+<p class="muted lead">What the assistants of people you are paired with can read.</p>
 <div class="card">
   <h2>Who can read these</h2>
   {% if peers %}
@@ -83,7 +84,7 @@
             <input type="hidden" name="access_shown" value="1">
             <label class="check"><input type="checkbox" name="access" value="edit"{% if e.access == "edit" %} checked{% endif %}> <span>Their assistants can add and edit {{ "inside it" if e.mime_type == "application/vnd.google-apps.folder" else "it" }} <span class="muted hint">{{ "Create, overwrite and rename inside it" if e.mime_type == "application/vnd.google-apps.folder" else "Overwrite its content" }}. Never trash, move or reshare. What they write is marked as theirs.</span></span></label>
             <label>Stop sharing after (optional)
-              <input type="date" name="expires_on" value="{{ e.expires_at[:10] if e.expires_at else '' }}">
+              <input type="date" name="expires_on" id="ends-{{ e.id }}" value="{{ e.expires_at[:10] if e.expires_at else '' }}">
             </label>
             <div class="actions"><button class="primary" type="submit">Save</button> <a class="btn" href="/sharing?tab=by-me" data-edit-toggle="edit-{{ e.id }}">Cancel</a></div>
           </form>

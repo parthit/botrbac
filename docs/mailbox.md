@@ -45,10 +45,10 @@ Invites and pairing states:
 - Joining with a code while you already have an active or pending pairing with that same person returns the error `already_paired` (with that pairing's `link_id`) and leaves the invite open.
 - An assistant connected to your whole account sees all your pairings in `list_links`: their names and
   status, not the messages or files of a pairing it is not part of. One connected through a file list sees only its own.
-- `list_links` `status` is `awaiting_peer`, `pending_approval`, `active` or `revoked`, plus two values that only describe a dead link: `declined` (someone chose Decline; it behaves exactly like `revoked`) and `expired` (nobody joined the invite within 7 days). A dead link also carries `ended_reason` (`declined`, `turned_off` or `cancelled`), `ended_by` and `ended_at` when they were recorded. Each link has `created_by_you`, and `mailbox`, which is true only for a pairing between two of your own assistants.
+- `list_links` `status` is `awaiting_peer`, `pending_approval`, `active` or `revoked`, plus two values that only describe a dead link: `declined` (someone chose Deny; it behaves exactly like `revoked`) and `expired` (nobody joined the invite within 7 days). A dead link also carries `ended_reason` (`declined`, `turned_off` or `cancelled`), `ended_by` and `ended_at` when they were recorded. Each link has `created_by_you`, and `mailbox`, which is true only for a pairing between two of your own assistants.
 - Sending on a pairing with another person returns `peer_mail_off`; on a dead pairing of your own assistants it returns `link_revoked`; on an invite nobody joined yet, `link_pending`.
 - Until you have a pairing and have shared something, Pairings starts with **Share your first file**: three steps (pair, choose **Share** on Files, they ask their assistant) that tick themselves off.
-- On the Sharing page (Pairings), each person sees **Needs your approval**, or **Waiting for &lt;the other person&gt;** once they approved. An invite nobody joined shows its code, its expiry and **Cancel invite**. Off, declined and expired pairings say who ended them and when, and have **Remove from list** (it only hides the card for you). Pairings of two of your own assistants, and invites only they may join, are in **Mailbox** instead, above the messages.
+- On the Sharing page (Pairings), each person sees **Needs your approval**, or **Waiting for &lt;the other person&gt;** once they approved. An invite nobody joined shows its code, its expiry and **Cancel invite**. Off, denied and expired pairings say who ended them and when, and have **Remove from list** (it only hides the card for you). Pairings of two of your own assistants, and invites only they may join, are in **Mailbox** instead, above the messages.
 - Mail between two people from before this rule existed is never shown again, and is deleted for both people the first time either inbox is read. It would have expired within 14 days anyway.
 - Mailbox and Shared-with-me tool errors are error results whose `structuredContent` is `{"error": <code>, "message": ..., ...}`. The text content is unchanged (`Error executing tool <name>: <same JSON>`).
 
@@ -359,7 +359,7 @@ add on the dashboard does not need it.
   was saved with (a new host or path needs the key again).
 - An assistant can set its own first wake-up. Your Inbox then names the host it points at.
 - Once it has had one, an assistant cannot move it to another address by itself, not even by clearing it
-  first. `set_webhook` answers `pending_approval`, the old wake-up stays as it is, and you approve or decline
+  first. `set_webhook` answers `pending_approval`, the old wake-up stays as it is, and you approve or deny
   the new address in **Mailbox** (it lapses after 7 days). A new key for the same address, or
   pausing it, needs no approval. An address you set on the dashboard needs none either.
 - The normal setup is a scheduled `check_messages` routine the bot creates after the human confirms one
