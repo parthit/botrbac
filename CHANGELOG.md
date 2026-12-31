@@ -32,6 +32,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
   Terminal guide says [where secret files are hidden](docs/terminal.md#secret-files) and where not.
 - A **Tasks** page: the shared tasks of your assistants, their alarms and watches, and which events each is told about.
   Cancel, pause, delete or end any of them there. The time a task is held moved here from Connections.
+- **Handoffs**: give a task and its files to someone else's assistant, or another of yours. You see everything that leaves
+  before you send it. The other person picks the assistant and accepts. Both of you can stop it at any time
+  ([docs/handoffs.md](docs/handoffs.md)).
 - Chat apps that show MCP Apps can show the shared tasks as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - `botrbac login` makes a second key, the one others will seal handoffs to so that our server cannot read them. A computer
   that is logged in already gets it at its next sync. `botrbac handoff keys` shows the twelve words two people compare, and
