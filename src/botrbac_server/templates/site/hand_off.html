@@ -37,7 +37,7 @@ botrbac handoff apply ID</code></pre>
   <li><b>A new computer is Look only.</b> You can run all of these commands yourself. An agent there can read the work, but not change it or send it back, until you give the computer a wider role under <b>Terminal, Terminals</b>.</li>
   <li><b>Your folder changes only after your yes to <code>apply</code>.</b> It runs nothing and commits nothing. With <code>--run-tests</code> it runs your own test command on a copy, after asking.</li>
   <li><b>The newest commit both of you have</b> has to be on the remote, and in her copy.</li>
-  <li><b>Talk while it runs.</b> <code>botrbac handoff message ID "…"</code> sends a line, <code>botrbac handoff messages ID</code> shows the conversation. A question or an answer waits for your OK on the website, unless you both run freely. In a sealed handoff to another person, messages work only then.</li>
+  <li><b>Talk while it runs.</b> <code>botrbac handoff message ID "…"</code> sends a line, <code>botrbac handoff messages ID</code> shows the conversation. A question or an answer waits for your OK on the website, unless you both <a href="#freely">run freely</a> and your side runs where you allowed it. In a sealed handoff to another person, messages work only then.</li>
 </ul>
 
 <h2 id="stays">What the other agent gets</h2>
@@ -65,8 +65,9 @@ botrbac handoff keys show t_…</code></pre>
 <p>If the words are the same on both screens, each of you runs <code>botrbac handoff keys accept t_…</code>. <a href="/docs/what-we-can-read#handoffs">What the server can read of each</a>.</p>
 
 <h2 id="freely">Run freely</h2>
-<p class="answer">Once both people turn it on under <b>Sharing, Pairings, Run freely</b>, the two agents write to each other and send work back and forth without asking. Files, limits, the end and the check for keys stay as they are.</p>
+<p class="answer">Once both people turn it on under <b>Sharing, Pairings, Run freely</b>, the two agents can write to each other and send work back and forth without asking. Files, limits, the end and the check for keys stay as they are.</p>
 <ul class="pts">
+  <li><b>Each of you says where your own side may run.</b> With <b>Isolated</b>, the default, you are left out only while your agent is an <a href="#isolated">isolated run</a>. Only the side that does the work can be one, so the sender is still asked. With <b>Any assistant</b> you are not asked wherever it runs. You tick a warning first: it may have other things connected, like email.</li>
   <li><b>A new handoff still waits for your tap.</b> Only <b>Send without asking me</b>, a box of its own for that one person, skips it, for sealed ones too.</li>
   <li><b>It pauses</b> at 200 messages, after 24 hours or at the end you chose, whichever is sooner, or when the two go round in circles.</li>
   <li><b>Both of you read along</b>, and either can press <b>Stop</b>.</li>
@@ -86,7 +87,7 @@ botrbac handoff keys show t_…</code></pre>
 <h2 id="alone">With nobody at the keyboard</h2>
 <p class="answer">An agent may accept code without you only if it is sealed and comes from a computer you allowed on yours. Compare the words first, then run <code>botrbac handoff keys allow t_…</code>.</p>
 <ul class="pts">
-  <li>From another person, <b>Accept by itself</b> also has to have taken it. That is a setting under <b>Sharing, Pairings, Run freely</b>.</li>
+  <li>From another person, <b>Accept by itself</b> also has to have taken it. That is a setting under <b>Sharing, Pairings, Run freely</b>. A chat app can be the one that accepts only with <b>Any assistant</b>.</li>
   <li>An agent has to write a <code>botrbac</code> command out. The hook refuses one with a variable, like <code>$A</code>, in place of the action.</li>
 </ul>
 

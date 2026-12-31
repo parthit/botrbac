@@ -90,6 +90,7 @@ them. An assistant should get the items its person allowed, at the level they ch
   email. **Isolated** keeps that
   person's other connections, files, shell and logins out of the run. Text can still leave through the agent's own model service
   and through messages. It is the word of the other person's computer, not something we checked.
+  With **Run freely**, [each person chooses](handoffs.md#run-freely) whether only an isolated run of their own goes on without them.
 - **A key hidden on purpose.** What goes to another person is checked for known kinds of keys and passwords. The check is for
   accidents ([what it finds](security-details.md#secrets-in-what-is-handed-over)).
 - **What an agent on your computer reaches around the gateway.** A server at a local address answers any program there
