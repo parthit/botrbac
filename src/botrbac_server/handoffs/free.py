@@ -41,6 +41,12 @@ NOT_ISOLATED = (
     "sharing those."
 )
 
+# Beside Send without asking.
+SEALED_ONES = (
+    "Sealed handoffs are checked for keys and passwords only on your computer. "
+    "We can’t look inside them."
+)
+
 _MOST = {"reads": 10_000, "changes": 10_000, "hours": 30 * 24, "open": 20}
 
 
@@ -126,6 +132,7 @@ class Free:
             "send_without_asking": rules.get("send") is True,
             "send_when_out": rules.get("auto") is True,
             "warning": NOT_ISOLATED,
+            "sealed_note": SEALED_ONES,
         }
 
     def set_pairing(
@@ -165,9 +172,42 @@ class Free:
             return before != (ids.get(side), rules)
 
         self._change(link_id, edit)
+        if send_when_out:
+            self._only_one(email, link_id)
         with acting_as(email):
             audit_owner("handoff_free_pairing", person=them, state="on" if on else "off")
         return self.pairing(email, link_id)
+
+    def _only_one(self, email: str, link_id: str) -> None:
+        """An agent that ran out sends to one receiver: the last one chosen."""
+        for other in self.box._user_link_ids(email):
+            link = self.box._link(other) if other != link_id else None
+            if link is None or link.get("same_account"):
+                continue
+            side = self.side(link, email)
+
+            def edit(stored: dict[str, Any], side: str = side) -> bool:
+                rules = _sides(stored, "free_rules")
+                mine = rules.get(side)
+                if not isinstance(mine, dict) or not mine.get("auto"):
+                    return False
+                stored["free_rules"] = {**rules, side: {**mine, "auto": False}}
+                return True
+
+            self._change(other, edit)
+
+    def by_itself(self, email: str) -> dict[str, str] | None:
+        """The one person this one's computer may send to by itself when an agent ran out of
+        tokens, or None. Two at once (both just set) are none."""
+        found = []
+        for link_id in self.box._user_link_ids(email):
+            link = self.box._link(link_id)
+            if link is None or link.get("same_account") or self.box._status(link) != "active":
+                continue
+            rules = self.rules(link, email)
+            if rules.get("auto") is True and rules.get("send") is True:
+                found.append(self._mine(email, link_id)[2])
+        return {"to": found[0], "name": found[0]} if len(found) == 1 else None
 
     def forget_agent(self, email: str, agent_id: str) -> None:
         """An assistant that was disconnected accepts nothing by itself any more."""
@@ -235,11 +275,15 @@ class Free:
             return None
         try:
             asked = record["limits"]
-            fits = (
+            wanted = record["to"].get("terminal")
+            if wanted and wanted != rule["to"]:
+                return None
+            # Code brings its files along: nothing is read or changed in the sender's Drive.
+            fits = record["kind"] == "code" or (
                 (asked.get("reads") or 10**9) <= rule["reads"]
                 and (asked.get("changes") or (10**9 if _edits(record) else 0)) <= rule["changes"]
-                and record["ends_at"] - now <= rule["hours"] * 3600
             )
+            fits = fits and record["ends_at"] - now <= rule["hours"] * 3600
             to = str(rule["to"])
         except (KeyError, TypeError):
             return None
@@ -268,4 +312,4 @@ class Free:
 
 
 def _edits(record: Record) -> bool:
-    return record["kind"] == "code" or any(item["may"] == "edit" for item in record["items"])
+    return any(item["may"] == "edit" for item in record["items"])

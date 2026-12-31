@@ -1,0 +1,615 @@
+"""Handoffs of code between computers, over the signed routes: what they do, and what they
+refuse. The two people, their assistants and the stores are those of test_handoffs.py."""
+
+import itertools
+import json
+
+import pytest
+
+from botrbac_cli.handoffs import bundle, seal
+from botrbac_cli.handoffs.report import Report
+from botrbac_server.handoffs.records import MAX_TITLE, HandoffError
+from botrbac_server.humanize import describe
+from botrbac_server.terminal.handoffs import ACTIONS
+from tests.conftest import EVE, OWNER_EMAIL
+from tests.handoff_world import PATCH, SECRET, Computer, World, at_once, cut, store  # noqa: F401
+from tests.test_multi_user import CAROL
+from tests.test_store_backends import pg_store  # noqa: F401 (fixture)
+
+HOUR = 3600
+
+
+@pytest.fixture
+def w(store, world, oauth):  # noqa: F811
+    """Two people, with a computer each and a second one of the owner's."""
+    made = World(world, store, oauth)
+    made.laptop = Computer(made, made.ada, "laptop")
+    made.desk = Computer(made, made.ada, "desk")
+    made.eves = Computer(made, made.eve, "eve-pc")
+    return made
+
+
+def _send(w, handoff_id: str, **more) -> dict:
+    _, digest = w.by(OWNER_EMAIL, "preview", handoff_id)
+    return w.by(OWNER_EMAIL, "approve", handoff_id, digest, **more)
+
+
+def _working(w) -> str:
+    """One that Eve's computer took."""
+    handoff_id = w.laptop.create(EVE)
+    _send(w, handoff_id)
+    w.eves.ask("accept", id=handoff_id, turn=1)
+    return handoff_id
+
+
+def _other() -> bundle.Bundle:
+    return bundle.Bundle("a" * 40, "f" * 40, PATCH, title="Another", brief="")
+
+
+def _rule(w, email: str, on: bool, **more) -> None:
+    from botrbac_server.auth import current_actor
+
+    token = current_actor.set(email)
+    try:
+        w.book.free.set_pairing(email, w.link, on, **more)
+    finally:
+        current_actor.reset(token)
+
+
+def test_between_two_own_computers_and_back(w) -> None:
+    ends = int(w.book.clock()) + 2 * HOUR
+    handoff_id = w.laptop.create("desk", ends_at=ends)
+    seen = w.desk.ask("show", id=handoff_id)
+    assert (seen["state"], seen["yours"], seen["title"]) == ("offered", "received", "Fix add")
+    assert seen["protection"] == "Encrypted: our server can open it" and seen["ends_at"] == ends
+    assert seen["from"]["terminal"] == w.laptop.id and seen["to"]["terminal"] == w.desk.id
+    # It can be read, and checked, before it is taken.
+    text = w.desk.ask("get_part", id=handoff_id, turn=1, direction="out", seq=1)["data"]
+    assert bundle.check_code(text) == seen["check"] and bundle.load(text).patch == PATCH
+    assert w.desk.ask("accept", id=handoff_id, turn=1)["state"] == "accepted"
+    assert w.desk.give(handoff_id)["state"] == "returned"
+    back = w.laptop.ask("show", id=handoff_id)
+    assert back["result"]["summary"] == "Done." and back["result"]["changed"] == ["src/add.py"]
+    assert back["result"]["code"] == [{"path": "src/add.py", "change": "changed"}]
+    got = w.laptop.ask("get_part", id=handoff_id, turn=1, direction="back", seq=1)["data"]
+    assert bundle.load(got, back=True).notes == "Done."
+    # Back once more: the next turn counts its pieces from 1 again.
+    assert w.laptop.ask("again", id=handoff_id, note="And a test")["turn"] == 2
+    ask = {"id": handoff_id, "seq": 1}
+    assert w.laptop.no("get_part", **ask, turn=1, direction="back") == "invalid_state"
+    assert w.desk.ask("get_part", **ask, turn=2, direction="out")["data"] == text
+    assert w.desk.give(handoff_id, turn=2, notes="With a test.")["state"] == "returned"
+    closed = w.laptop.ask("close", id=handoff_id, proof=Report().as_dict())
+    assert closed["state"] == "closed" and closed["proof"]["return"]["answer"] == "matches"
+    assert w.desk.no("get_part", **ask, turn=2, direction="out") == "invalid_state"
+    for place in ("1.out.1", "1.back.1", "2.back.1"):
+        assert w.store.get(f"handoff:part:{handoff_id}:{place}") is None
+    said = w.laptop.ask("messages", id=handoff_id, after=0)
+    assert [row["kind"] for row in said["messages"]] == ["result", "again", "result"]
+
+
+def test_a_check_that_cannot_be_read_is_not_a_match(w) -> None:
+    handoff_id = w.laptop.create("desk")
+    w.desk.ask("accept", id=handoff_id, turn=1)
+    w.desk.give(handoff_id)
+    assert w.laptop.no("close", id=handoff_id, proof="matches") == "invalid_input"
+    closed = w.laptop.ask("close", id=handoff_id, proof={"answer": "matches"})
+    assert closed["proof"]["return"]["answer"] == "unknown"
+
+
+def test_to_another_person_it_waits_for_a_tap(w) -> None:
+    body, text = w.laptop.fields(EVE)
+    made = w.laptop.ask("create", **body)
+    handoff_id = made["id"]
+    assert made["state"] == "draft" and made["approve_url"].endswith(f"/handoffs/{handoff_id}")
+    # Not there for the person, and not to be sent, before all of it is.
+    assert w.by(OWNER_EMAIL, "drafts") == []
+    _, early = w.by(OWNER_EMAIL, "preview", handoff_id)
+    assert w.no(OWNER_EMAIL, "approve", handoff_id, early) == "invalid_state"
+    last = w.laptop.upload(handoff_id, 1, "out", cut(text))
+    assert last["state"] == "draft" and last["approve_url"] == made["approve_url"]
+    assert [d["id"] for d in w.by(OWNER_EMAIL, "drafts")] == [handoff_id]
+    assert w.no(OWNER_EMAIL, "approve", handoff_id, early) == "changed"
+    # Eve's computer sees nothing of it yet.
+    assert w.eves.ask("list")["handoffs"] == []
+    for action, more in (
+        ("show", {}),
+        ("get_part", {"turn": 1, "direction": "out", "seq": 1}),
+        ("accept", {"turn": 1}),
+        ("stop", {}),
+    ):
+        assert w.eves.no(action, id=handoff_id, **more) == "not_found"
+    _send(w, handoff_id)
+    assert [h["id"] for h in w.eves.ask("list")["handoffs"]] == [handoff_id]
+    assert w.eves.ask("get_part", id=handoff_id, turn=1, direction="out", seq=1)["data"] == text
+    assert w.eves.no("accept", id=handoff_id, turn=2) == "invalid_state"
+    assert w.eves.ask("accept", id=handoff_id, turn=1)["auto_accepted"] is False
+    # The result waits for Eve, and says so only to her side.
+    shown = w.eves.give(handoff_id)
+    assert shown["state"] == "working" and shown["result_waits"] and shown["approve_url"]
+    before = w.laptop.ask("show", id=handoff_id)
+    assert not {"result", "result_waits", "approve_url"} & set(before)
+    assert w.laptop.no("get_part", id=handoff_id, turn=1, direction="back", seq=1) == "not_found"
+    w.by(EVE, "release_result", handoff_id)
+    assert w.laptop.ask("show", id=handoff_id)["result"]["summary"] == "Done."
+    # So does a note that goes back with it: it leaves this side.
+    held = w.laptop.ask("again", id=handoff_id, note="One more thing")
+    assert held["state"] == "returned" and held["approve_url"]
+    assert "One more thing" not in json.dumps(w.eves.ask("show", id=handoff_id))
+    waiting = w.by(OWNER_EMAIL, "view", handoff_id)["held"]
+    assert [(one["kind"], one["what"]) for one in waiting] == [("again", "note")]
+    w.by(OWNER_EMAIL, "send_held", handoff_id, waiting[0]["id"])
+    assert w.eves.ask("show", id=handoff_id)["turn"] == 2
+
+
+def test_one_whose_pieces_never_all_come_goes_away(w) -> None:
+    body, text = w.laptop.fields("desk", parts=2)
+    half = len(text) // 2
+    handoff_id = w.laptop.ask("create", **body)["id"]
+    w.laptop.ask("part", id=handoff_id, turn=1, direction="out", seq=1, data=text[:half])
+    # Not offered and not readable, even to the person's own other computer.
+    assert w.desk.no("show", id=handoff_id) == "not_found"
+    w.later(HOUR + 1)
+    w.book.run(OWNER_EMAIL, w.book.clock(), grant=None, deadline=w.book.clock() + 60)
+    assert w.book.book.get(handoff_id)["state"] == "cancelled"
+    assert w.store.get(f"handoff:part:{handoff_id}:1.out.1") is None
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"mode": "free"},
+        {"approve": True},
+        {"allow_files": ["config.txt"]},
+        {"backups": ["x@example.com"]},
+        {"state": "offered"},
+        {"items": [{"id": "proj-notes", "may": "read"}]},
+        {"send_without_asking": True},
+    ],
+)
+def test_a_request_cannot_ask_for_what_a_person_decides(w, extra) -> None:
+    body, _ = w.laptop.fields(EVE)
+    assert w.laptop.no("create", **body, **extra) == "invalid_input"
+    handoff_id = w.laptop.create(EVE)
+    for action in set(ACTIONS) - {"create"}:
+        assert w.laptop.no(action, id=handoff_id, **extra) == "invalid_input"
+    assert w.state(handoff_id) == "draft"
+
+
+def test_no_action_is_a_persons_decision(w) -> None:
+    handoff_id = w.laptop.create(EVE)
+    for action in ("approve", "set_free", "extend", "allow_more", "add_items", "release_result"):
+        assert w.laptop.send(action, id=handoff_id).status_code == 404
+    assert w.state(handoff_id) == "draft"
+
+
+def test_what_is_in_it_must_be_what_was_said(w) -> None:
+    honest, text = w.laptop.fields(EVE)
+    lies = {
+        "title": "Something harmless",
+        "brief": "Other words",
+        "files": [{"path": "README.md", "change": "changed"}],
+        "base": "d" * 40,
+        "patch_sha256": "e" * 64,
+        "check": "0000-0000-0000",
+    }
+    part = {"turn": 1, "direction": "out", "seq": 1}
+    for name, lie in lies.items():
+        handoff_id = w.laptop.ask("create", **honest | {name: lie})["id"]
+        assert w.laptop.no("part", id=handoff_id, **part, data=text) == "invalid_input", name
+        _, digest = w.by(OWNER_EMAIL, "preview", handoff_id)
+        assert w.no(OWNER_EMAIL, "approve", handoff_id, digest) == "invalid_state"
+        assert w.laptop.ask("stop", id=handoff_id)["state"] == "cancelled"
+    # Not a bundle at all, and one with a file that can never travel.
+    for bad in ("{}", "x" * len(text), text.replace("src/add.py", ".git/hook1")):
+        handoff_id = w.laptop.ask("create", **honest | {"size": len(bad)})["id"]
+        assert w.laptop.no("part", id=handoff_id, **part, data=bad) == "invalid_input"
+
+
+def test_what_comes_back_must_be_what_was_said(w) -> None:
+    handoff_id = _working(w)
+    back = bundle.Bundle("a" * 40, "c" * 40, PATCH, notes="Done.", over="b" * 40)
+    text = bundle.dump(back)
+    w.eves.upload(handoff_id, 1, "back", cut(text))
+    said = {
+        "id": handoff_id, "turn": 1, "parts": 1, "size": len(text), "summary": "Done.",
+        "patch_sha256": back.patch_sha256,
+    }  # fmt: skip
+    for lie in (
+        {"summary": "Nothing"},
+        {"patch_sha256": "e" * 64},
+        {"claimed": []},  # they did not say, which is not "nothing"
+        {"claimed": ["src/add.py"]},
+        {"size": len(text) - 1},
+        {"parts": 2},
+    ):
+        assert w.eves.no("return", **said | lie) == "invalid_input", lie
+    assert w.eves.no("return", **said | {"turn": 2}) == "invalid_state"
+    assert w.eves.ask("return", **said, claimed=None)["result_waits"]
+    assert w.by(EVE, "view", handoff_id)["result_draft"]["changed"] is None
+    assert w.eves.no("return", **said) == "invalid_state"  # once
+
+
+def test_pieces_are_counted_and_written_once(w) -> None:
+    body, text = w.laptop.fields(EVE)
+    handoff_id = w.laptop.ask("create", **body | {"parts": 2})["id"]
+    part = {"id": handoff_id, "turn": 1, "direction": "out"}
+    half = len(text) // 2
+    for wrong, code in (
+        ({"seq": 3}, "invalid_input"),
+        ({"seq": 0}, "invalid_input"),
+        ({"seq": 1, "turn": 2}, "invalid_state"),
+        ({"seq": 1, "direction": "back"}, "not_found"),
+        ({"seq": 1, "direction": "file"}, "invalid_input"),
+        ({"seq": 1, "data": "café"}, "invalid_input"),
+        ({"seq": 1, "data": ""}, "invalid_input"),
+        ({"seq": 1, "data": "x" * (len(text) + 1)}, "invalid_input"),
+        ({"seq": 1, "data": "x" * (360 * 1024 + 1)}, "invalid_input"),
+        ({"seq": 1, "data": seal.PREFIX + "x"}, "invalid_input"),
+    ):
+        # The sender may not send "back" at all, whatever else is right.
+        assert w.laptop.no("part", **{"data": "x"} | part | wrong) == code, wrong
+    assert w.eves.no("part", **part, seq=1, data="x") == "not_found"
+    assert w.desk.no("part", **part, seq=1, data="x") == "not_found"
+    assert w.laptop.ask("part", **part, seq=1, data=text[:half]) == {"ok": True}
+    assert w.laptop.ask("part", **part, seq=1, data=text[:half]) == {"ok": True}  # said again
+    assert w.laptop.no("part", **part, seq=1, data="y" * half) == "invalid_state"
+    assert w.laptop.ask("part", **part, seq=2, data=text[half:])["state"] == "draft"
+    _send(w, handoff_id)
+    assert w.laptop.no("part", **part, seq=2, data=text[half:]) == "invalid_state"
+
+
+def test_a_piece_that_was_changed_or_moved_is_not_a_piece(w) -> None:
+    one, other = w.laptop.create("desk"), w.laptop.create("desk", _other())
+    key = "handoff:part:{}:1.out.1".format
+    mine, theirs = w.store.get(key(one)), w.store.get(key(other))
+    ask = {"id": one, "turn": 1, "direction": "out"}
+    assert w.desk.ask("get_part", **ask, seq=1)
+    middle = len(mine) // 2
+    changed = mine[:middle] + ("A" if mine[middle] != "A" else "B") + mine[middle + 1 :]
+    for wrong in (theirs, changed, '{"data": "plain"}', "{}"):
+        w.store.set(key(one), wrong)
+        assert w.desk.no("get_part", **ask, seq=1) == "not_found"
+    # Nor can one be put in another place of the same handoff.
+    w.store.set(f"handoff:part:{one}:1.out.2", mine)
+    assert w.desk.no("get_part", **ask, seq=2) == "not_found"
+
+
+def test_a_secret_in_a_file_goes_only_when_the_person_names_the_file(w) -> None:
+    _rule(w, OWNER_EMAIL, False, send_without_asking=True)
+    leak = bundle.Untracked("config.txt", "100644", f"key = {SECRET}\n".encode())
+    named = bundle.Untracked(".env", "100644", b"A=1\n")
+    made = bundle.Bundle("a" * 40, "b" * 40, PATCH, (leak, named), title="Leaky")
+    handoff_id = w.laptop.create(EVE, made)
+    assert w.state(handoff_id) == "draft"  # although it may otherwise go without asking
+    found = w.by(OWNER_EMAIL, "view", handoff_id)["found"]
+    assert {one["where"] for one in found} == {"config.txt", ".env"}
+    assert SECRET not in json.dumps(found) and all(one["file"] for one in found)
+    assert w.eves.ask("list")["handoffs"] == []
+    _, digest = w.by(OWNER_EMAIL, "preview", handoff_id)
+    for names in ([], ["config.txt"], [".env"], ["CONFIG.TXT", ".env"], ["*"], [""]):
+        refused = w.no(OWNER_EMAIL, "approve", handoff_id, digest, allow_files=names)
+        assert refused == "held_secret", names
+    _send(w, handoff_id, allow_files=["config.txt", ".env"])
+    assert w.state(handoff_id) == "offered"
+    assert "found" not in w.eves.ask("show", id=handoff_id)
+    texts = [describe(row).text for row in w.rows(OWNER_EMAIL)]
+    assert any("with 2 files that look like" in text for text in texts), texts[:5]
+    assert not any("config.txt" in str(row) for row in w.rows(OWNER_EMAIL))
+
+
+def test_a_secret_in_the_words_has_to_come_out(w) -> None:
+    # A file that is called like the text does not let the text through.
+    odd = bundle.Untracked("the brief", "100644", b"nothing\n")
+    made = bundle.Bundle("a" * 40, "b" * 40, PATCH, (odd,), title="T", brief=f"Use {SECRET}")
+    handoff_id = w.laptop.create(EVE, made)
+    _, digest = w.by(OWNER_EMAIL, "preview", handoff_id)
+    names = ["the brief", "brief", "src/add.py"]
+    assert w.no(OWNER_EMAIL, "approve", handoff_id, digest, allow_files=names) == "held_secret"
+
+
+def test_a_secret_in_what_comes_back_waits_for_that_person(w) -> None:
+    w.run_free()
+    handoff_id = _working(w)
+    shown = w.eves.give(handoff_id, notes=f"The key is {SECRET}")
+    assert shown["state"] == "working" and shown["result_waits"]
+    seen = w.laptop.ask("show", id=handoff_id)
+    assert "result_waits" not in seen and SECRET not in json.dumps(seen)
+    assert w.by(EVE, "view", handoff_id)["result_draft"]["found"]
+    # Dropped, the work goes on, and the pieces of that try are gone.
+    w.by(EVE, "drop_result", handoff_id)
+    assert w.store.get(f"handoff:part:{handoff_id}:1.back.1") is None
+    assert w.eves.give(handoff_id)["state"] == "returned"
+
+
+def test_send_without_asking_is_one_persons_rule_for_one_receiver(w) -> None:
+    _rule(w, OWNER_EMAIL, False, send_without_asking=True)
+    body, text = w.laptop.fields(EVE)
+    made = w.laptop.ask("create", **body)
+    assert "approve_url" not in made
+    assert w.laptop.upload(made["id"], 1, "out", cut(text)) == {"ok": True, "state": "offered"}
+    assert [h["id"] for h in w.eves.ask("list")["handoffs"]] == [made["id"]]
+    texts = [describe(row).text for row in w.rows(OWNER_EMAIL)]
+    assert any("without asking, as you allowed" in text for text in texts), texts[:5]
+    # Not the other way round, not to somebody else, and not once it is off again.
+    assert w.state(w.eves.create(OWNER_EMAIL)) == "draft"
+    assert w.state(w.laptop.create(CAROL)) == "draft"
+    _rule(w, OWNER_EMAIL, False)
+    assert w.state(w.laptop.create(EVE)) == "draft"
+    # Run freely is about work that is under way: new files still need a tap.
+    w.run_free()
+    assert w.state(w.laptop.create(EVE)) == "draft"
+
+
+def test_the_one_receiver_for_when_an_agent_ran_out(w) -> None:
+    assert w.laptop.ask("list")["auto"] is None
+    _rule(w, OWNER_EMAIL, False, send_without_asking=True)
+    assert w.laptop.ask("list")["auto"] is None
+    _rule(w, OWNER_EMAIL, False, send_without_asking=True, send_when_out=True)
+    assert w.laptop.ask("list")["auto"] == {"to": EVE, "name": EVE}
+    assert w.eves.ask("list")["auto"] is None
+    with pytest.raises(HandoffError):
+        _rule(w, OWNER_EMAIL, False, send_when_out=True)
+
+
+def test_other_computers_and_people_find_nothing(w) -> None:
+    handoff_id = w.laptop.create("desk")
+    asks = {
+        "show": {},
+        "get_part": {"turn": 1, "direction": "out", "seq": 1},
+        "accept": {"turn": 1},
+        "decline": {},
+        "stop": {},
+        "message": {"kind": "status", "text": "hi"},
+        "messages": {"after": 0},
+        "return": {"turn": 1, "parts": 1, "size": 1},
+        "again": {"note": "x"},
+        "close": {"proof": {}},
+        "where": {"isolated": True, "checks": {}},
+    }
+    third = Computer(w, w.ada, "third")  # the same person's, and not the one it is for
+    for stranger, (action, more) in itertools.product((w.eves, third), asks.items()):
+        real = stranger.send(action, id=handoff_id, **more)
+        made_up = stranger.send(action, id="ho_" + "x" * 22, **more)
+        assert real.status_code == made_up.status_code == 404, action
+        assert real.text == made_up.text
+    # The one it is for cannot do what is the sender's, nor the sender what is its.
+    assert w.desk.no("close", id=handoff_id, proof={}) == "not_found"
+    assert w.desk.no("again", id=handoff_id, note="x") == "not_found"
+    assert w.laptop.no("accept", id=handoff_id, turn=1) == "not_found"
+    assert w.laptop.no("return", id=handoff_id, turn=1, parts=1, size=1) == "not_found"
+    # A handoff of files is not there for a computer, nor this for an assistant.
+    assert w.laptop.no("show", id=w.draft()) == "not_found"
+    refused = w.ada.refused("Ada Claude", "get_handoff", handoff_id=handoff_id)
+    assert refused["error"] == "not_found"
+
+
+def test_a_request_that_is_not_signed_by_that_computer_does_nothing(w) -> None:
+    handoff_id = w.laptop.create("desk")
+    headers = {"Authorization": f"Bearer {w.desk.token}"}
+    r = w.ada.page.post(
+        "/api/terminal/handoffs/accept", json={"id": handoff_id, "turn": 1}, headers=headers
+    )
+    assert r.status_code == 401
+    w.eves.token = w.desk.token
+    assert w.eves.send("accept", id=handoff_id, turn=1).status_code == 401
+    assert w.state(handoff_id) == "offered"
+
+
+@pytest.mark.parametrize("ending", ["stop", "stop_there", "revoke", "revoke_there", "time", "pair"])
+def test_the_next_request_after_an_end_is_refused(w, ending) -> None:
+    from botrbac_server.auth import current_actor
+
+    handoff_id = _working(w)
+    ask = {"id": handoff_id, "turn": 1, "direction": "out", "seq": 1}
+    assert w.eves.ask("get_part", **ask)["data"]
+    terminals = w.app.state.terminal.terminals
+    if ending == "stop":
+        w.laptop.ask("stop", id=handoff_id)
+    elif ending == "stop_there":
+        w.eves.ask("stop", id=handoff_id)
+    elif ending == "revoke":
+        assert terminals.revoke(OWNER_EMAIL, w.laptop.id)
+    elif ending == "revoke_there":
+        assert terminals.revoke(EVE, w.eves.id)
+    elif ending == "time":
+        w.later(4 * 24 * HOUR)
+    else:
+        token = current_actor.set(EVE)
+        try:
+            w.app.state.dashboard.mailbox.revoke(EVE, w.link)
+        finally:
+            current_actor.reset(token)
+    refused = w.eves.send("get_part", **ask)
+    assert refused.status_code == (401 if ending == "revoke_there" else 409)
+    assert w.state(handoff_id) in ("cancelled", "expired")
+    assert w.store.get(f"handoff:part:{handoff_id}:1.out.1") is None
+
+
+def test_after_the_return_it_is_closed_to_the_other_computer(w) -> None:
+    handoff_id = w.laptop.create("desk")
+    w.desk.ask("accept", id=handoff_id, turn=1)
+    w.desk.give(handoff_id)
+    piece = {"id": handoff_id, "turn": 1}
+    assert w.desk.no("get_part", **piece, direction="out", seq=1) == "invalid_state"
+    assert w.desk.no("part", **piece, direction="back", seq=2, data="x") == "invalid_state"
+    assert w.desk.no("where", id=handoff_id, isolated=True, checks={}) == "invalid_state"
+
+
+def test_two_computers_accept_at_once(w) -> None:
+    second = Computer(w, w.eve, "eve-two")
+    handoff_id = w.laptop.create(EVE)
+    _send(w, handoff_id)
+    mine = [w.book.code._agent(one.id) for one in (w.eves, second)]
+    results = at_once([lambda me=me: w.book.code.accept(me, handoff_id, 1) for me in mine])
+    assert results.count("ok") == 1, results
+    seen = [one.send("show", id=handoff_id).status_code for one in (w.eves, second)]
+    assert sorted(seen) == [200, 404]
+
+
+def test_it_is_isolated_only_when_every_check_held(w) -> None:
+    handoff_id = _working(w)
+    full = {"sandbox": True, "role": True, "network_limited": True}
+
+    def place(isolated: bool, checks: dict) -> str:
+        return w.eves.ask("where", id=handoff_id, isolated=isolated, checks=checks)["where"]
+
+    assert w.laptop.ask("show", id=handoff_id)["where"] == "not isolated"
+    assert place(False, full) == "not isolated"
+    assert place(True, {}) == "not isolated"
+    assert place(True, full | {"sandbox": "yes"}) == "not isolated"
+    assert place(True, full) == "isolated"
+    assert w.laptop.ask("show", id=handoff_id)["where"] == "isolated"
+    assert w.laptop.no("where", id=handoff_id, isolated=True, checks=full) == "not_found"
+    # Another turn is another start.
+    w.eves.give(handoff_id)
+    w.by(EVE, "release_result", handoff_id)
+    w.by(OWNER_EMAIL, "send_back", handoff_id, "again please")
+    assert w.eves.ask("show", id=handoff_id)["where"] == "not isolated"
+
+
+# ---- sealed ------------------------------------------------------------------------------
+
+
+def _key(asks: Computer, other: Computer) -> seal.Computer:
+    row = asks.ask("keys", terminal_id=other.id)["computers"][0]
+    return seal.Computer(row["email"], row["id"], row["seal_key"], row["sign_key"])
+
+
+def _sealed(w, sender: Computer, receiver: Computer, to: str) -> tuple[str, dict]:
+    """As the command line does it: the draft first, then the key, then the boxes."""
+    made = bundle.Bundle("a" * 40, "b" * 40, PATCH, title="Quartz plan", brief="Secretly")
+    text = bundle.dump(made)
+    size = len(seal.PREFIX) + 4 * ((32 + 12 + 64 + len(text) + 16 + 2) // 3)
+    out = sender.ask(
+        "create", to=to, to_terminal=receiver.id, kind="code", sealed=True, parts=1, size=size,
+        check=bundle.check_code(text),
+    )  # fmt: skip
+    place = seal.Place(out["id"], 1, seal.OUT, 1)
+    box = seal.seal(text.encode(), place, sender.own(), _key(sender, receiver))
+    assert len(box) == size
+    last = sender.ask("part", id=out["id"], turn=1, direction="out", seq=1, data=box)
+    return out["id"], last
+
+
+def test_a_sealed_one_is_a_box_that_only_the_other_computer_opens(w) -> None:
+    handoff_id, last = _sealed(w, w.laptop, w.desk, "desk")
+    assert last["state"] == "offered"
+    seen = w.desk.ask("show", id=handoff_id)
+    assert seen["protection"] == "Sealed: only their computer can open it"
+    assert (seen["title"], seen["brief"]) == ("Sealed handoff", "")
+    assert not {"files", "base", "patch_sha256"} & set(seen)
+    box = w.desk.ask("get_part", id=handoff_id, turn=1, direction="out", seq=1)["data"]
+    place = seal.Place(handoff_id, 1, seal.OUT, 1)
+    assert b"Quartz plan" in seal.open_sealed(box, place, w.desk.own(), _key(w.desk, w.laptop))
+    # Nothing the server holds says it, opened or not.
+    record = json.dumps(w.book.book.get(handoff_id))
+    assert "Quartz" not in record and "src/add.py" not in record
+
+
+def test_to_another_person_a_sealed_one_waits_too(w) -> None:
+    handoff_id, last = _sealed(w, w.laptop, w.eves, EVE)
+    assert last["state"] == "draft" and last["approve_url"]
+    shown, digest = w.by(OWNER_EMAIL, "preview", handoff_id)
+    assert shown["to"]["terminal"] == w.eves.id and shown["check"] and shown["size"]
+    assert w.no(OWNER_EMAIL, "change_draft", handoff_id, {"to": CAROL}) == "invalid_input"
+    assert w.no(OWNER_EMAIL, "change_draft", handoff_id, {"backups": [CAROL]}) == "invalid_input"
+    w.by(OWNER_EMAIL, "approve", handoff_id, digest)
+    second = Computer(w, w.eve, "eve-two")
+    assert second.no("accept", id=handoff_id, turn=1) == "not_found"
+    assert w.no(EVE, "accept", handoff_id, 1, second.id) == "invalid_input"
+    assert w.eves.ask("accept", id=handoff_id, turn=1)["state"] == "accepted"
+    # A message nobody here can read goes only while both let it run freely.
+    said = {"id": handoff_id, "kind": "status"}
+    box = seal.PREFIX + "QUJD"
+    assert w.eves.no("message", **said, box=box) == "permission_denied"
+    assert w.eves.no("message", **said, text="plain") == "invalid_input"
+    for email in (OWNER_EMAIL, EVE):
+        w.by(email, "set_free", handoff_id, True)
+    w.eves.ask("message", **said, box=box)
+    rows = w.laptop.ask("messages", id=handoff_id, after=0)["messages"]
+    assert rows[0]["box"] == box and "text" not in rows[0]
+    # Where the person said that nobody has to ask them, it goes.
+    _rule(w, OWNER_EMAIL, True, send_without_asking=True)
+    assert _sealed(w, w.laptop, w.eves, EVE)[1]["state"] == "offered"
+
+
+def test_what_is_sealed_is_not_said_outside(w) -> None:
+    body, _ = w.laptop.fields("desk")
+    outside = {k: body.pop(k) for k in ("title", "brief", "files", "base", "patch_sha256")}
+    body |= {"sealed": True, "to_terminal": w.desk.id}
+    for name, value in outside.items():
+        assert w.laptop.no("create", **body, **{name: value}) == "invalid_input"
+    assert w.laptop.no("create", **body | {"to": EVE, "to_terminal": None}) == "invalid_input"
+    handoff_id = w.laptop.ask("create", **body)["id"]
+    part = {"id": handoff_id, "turn": 1, "direction": "out", "seq": 1}
+    assert w.laptop.no("part", **part, data="in the open") == "invalid_input"
+
+
+def test_keys_are_for_the_two_ends_of_a_live_handoff(w) -> None:
+    def keys(who: Computer, other: Computer) -> int:
+        return who.send("keys", terminal_id=other.id).status_code
+
+    assert keys(w.laptop, w.desk) == 200  # one person's own
+    assert keys(w.laptop, w.eves) == keys(w.eves, w.laptop) == 404
+    handoff_id, _ = _sealed(w, w.laptop, w.eves, EVE)
+    # The draft names it, and tells its receiver nothing.
+    assert (keys(w.laptop, w.eves), keys(w.eves, w.laptop)) == (200, 404)
+    _send(w, handoff_id)
+    assert (keys(w.laptop, w.eves), keys(w.eves, w.laptop)) == (200, 200)
+    assert keys(w.desk, w.eves) == keys(w.eves, w.desk) == 404
+    w.eves.ask("decline", id=handoff_id)
+    assert keys(w.laptop, w.eves) == keys(w.eves, w.laptop) == 404
+
+
+def test_a_computer_of_somebody_else_cannot_be_found_out(w) -> None:
+    carols = Computer(w, w.third(), "carol-pc")
+    body, _ = w.laptop.fields(EVE)
+    said = [
+        w.laptop.send("create", **body | {"to": to, "to_terminal": terminal}).text
+        for to, terminal in (
+            (EVE, "t_" + "0" * 16),  # not there
+            (EVE, carols.id),  # another person's
+            (CAROL, carols.id),  # right, and not paired
+        )
+    ]
+    assert len(set(said)) == 1 and "invalid_input" in said[0]
+    for to in (w.laptop.id, w.eves.id, "nowhere", OWNER_EMAIL, "", w.ada.grants["Ada Claude"]):
+        assert w.laptop.no("create", **body | {"to": to}) == "invalid_input"
+
+
+def test_code_that_one_computer_takes_by_itself(w) -> None:
+    w.run_free()
+    limits = {"reads": 1, "changes": 1, "hours": 72, "open": 1}
+    _rule(w, EVE, True, accept_with=w.eves.id, limits=limits)
+    first, second = w.laptop.create(EVE), w.laptop.create(EVE, _other())
+    _send(w, first)
+    _send(w, second)
+    assert w.state(first) == "accepted" and w.state(second) == "offered"
+    seen = w.eves.ask("show", id=first)
+    assert seen["auto_accepted"] is True and seen["mode"] == "free"
+    assert w.eves.give(first)["state"] == "returned"  # with no tap
+    longer = w.laptop.create(EVE, _other(), ends_at=int(w.book.clock()) + 5 * 24 * HOUR)
+    _send(w, longer)
+    assert w.state(longer) == "offered"
+
+
+def test_sizes_and_kinds_of_a_request(w) -> None:
+    body, _ = w.laptop.fields("desk")
+    for wrong in (
+        {"title": "x" * (MAX_TITLE + 1)},
+        {"parts": 16},
+        {"parts": True},
+        {"parts": 0},
+        {"size": 6 * 1024 * 1024},
+        {"sealed": "no"},
+        {"kind": "files"},
+        {"files": []},
+        {"files": [{"path": "../up", "change": "added"}]},
+        {"files": [{"path": "a\x1b[2J", "change": "added"}]},
+        {"ends_at": 5},
+        {"ends_at": int(w.book.clock()) + 31 * 24 * HOUR},
+        {"limits": {"messages": 10**9}},
+    ):
+        assert w.laptop.no("create", **body | wrong) == "invalid_input", wrong
+    assert w.laptop.ask("list")["handoffs"] == []
