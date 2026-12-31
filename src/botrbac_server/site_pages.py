@@ -169,6 +169,15 @@ SITE_PAGES: list[SitePage] = [
         "Prompt injection",
     ),
     SitePage(
+        "/docs/hand-off-a-task",
+        "site/hand_off.html",
+        "Hand off a task to another AI agent",
+        "Give a task to another agent, yours or someone else's, with only the files, limits and "
+        "end time you choose. Copy-paste steps for Google Drive and for code.",
+        dt.date(2026, 12, 31),
+        "Hand off a task",
+    ),
+    SitePage(
         "/docs/sharing",
         "site/sharing.html",
         "Share files between people and assistants",
@@ -234,10 +243,17 @@ FAQ_ITEMS: list[FaqItem] = [
     FaqItem(
         "Can Bot RBAC’s server read my files?",
         "It can read what a service opens to it: in Google Drive the files you picked, in Notion "
-        "the pages you shared, in OneDrive, Gmail, Outlook, the calendars and X the whole account. "
-        "What it stores encrypted it can open too, because it has the key. The guide Exactly what "
-        "Bot RBAC can read has a table.",
+        "the pages you shared, in OneDrive, Gmail, Outlook and the calendars the whole account, in "
+        "X all but direct messages. It can open what it stores encrypted, except sealed handoffs. "
+        "A guide has the table.",
         "server-read",
+    ),
+    FaqItem(
+        "Can I hand a task to someone else's AI agent?",
+        "Yes. You choose the files, read or edit, the limits and the end time, and see all of it "
+        "before you send it. The other person picks the assistant that takes it. Either of you can "
+        "stop it, and when it is back you see which files changed. It is experimental.",
+        "hand-off",
     ),
     FaqItem(
         "Which AI assistants work with Bot RBAC?",

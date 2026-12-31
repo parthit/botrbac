@@ -1,6 +1,7 @@
 """`botrbac handoff create`, `accept`, `return` and `apply`: two computers with their own botrbac
 folder, two copies of a real git project, and everything that has to stop them."""
 
+import contextlib
 import dataclasses
 import io
 import json
@@ -280,10 +281,12 @@ def test_of_a_sealed_one_the_website_learns_only_the_answer(desks, claim, answer
     ann("again", handoff_id, "--note", "quartz again")
     web.ok(OWNER_EMAIL, handoff_id)
     code, said = eve("show", handoff_id)
-    assert code == 0 and "Sent back: quartz again" in said
-    assert "Sent back: quartz again" in eve("show", handoff_id)[1]  # it opens once, and is kept
-    assert "Sent back: quartz again" in ann("show", handoff_id)[1]
-    assert "They sent it back: quartz again" in eve("accept", handoff_id)[1]
+    assert code == 0 and "Sent back:\n  > quartz again" in said
+    assert (
+        "Sent back:\n  > quartz again" in eve("show", handoff_id)[1]
+    )  # it opens once, and is kept
+    assert "Sent back:\n  > quartz again" in ann("show", handoff_id)[1]
+    assert "They sent it back:\n  > quartz again" in eve("accept", handoff_id)[1]
     sent_back(web, eve, handoff_id, "--note", "quartz done", "--changed", claim)
     code, said = ann("apply", handoff_id)
     assert code == 0 and ("Doesn't match" in said) is (answer == "differs"), said
@@ -679,7 +682,7 @@ def test_a_folder_that_changed_since(desks, project):  # noqa: F811
     sent_back(web, eve, handoff_id)
     (project / "run.sh").write_text("mine\n")
     code, said = ann("apply", handoff_id, "--yes")
-    assert code == 1 and "changed since" in said and "  run.sh" in said and "git stash" in said
+    assert code == 1 and "changed since" in said and "  > run.sh" in said and "git stash" in said
     assert "src/add.py" not in said
     (project / "src" / "add.py").write_text("mine\n")
     before = snapshot(project)
@@ -898,6 +901,24 @@ def test_the_sandbox_is_asked_for_with_rules_of_its_own(desks, monkeypatch, caps
     dry = [word for word in argv[:cut] if word != "--use-role"]
     capsys.readouterr()
     assert main([*dry, "--dry-run", *argv[cut:]]) == 0, capsys.readouterr().err
+
+
+@pytest.mark.parametrize("ends", [1, 125, 127, KeyboardInterrupt()])
+def test_isolated_is_taken_back_when_the_sandbox_did_not_start(desks, monkeypatch, ends):
+    web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    monkeypatch.setattr(verify, "sandbox_ready", lambda: True)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k" * 40)
+
+    def fails(argv):
+        if isinstance(ends, int):
+            return ends
+        raise ends
+
+    monkeypatch.setattr(cli, "main", fails)
+    with contextlib.suppress(KeyboardInterrupt):
+        eve("accept", handoff_id, "--", "claude")
+    assert web.record(handoff_id)["where"] == "not isolated"
 
 
 # ---- a website that names someone else at the other end ----------------------------------------
@@ -1129,7 +1150,7 @@ def test_the_note_to_send_back_with_is_asked_for(desks):
     (held,) = web.record(handoff_id)["held"]
     assert held["text"].startswith("h1.")
     web.ok(OWNER_EMAIL, handoff_id)
-    assert "Sent back: y\n" in eve("show", handoff_id)[1]
+    assert "Sent back:\n  > y\n" in eve("show", handoff_id)[1]
 
 
 def test_a_sealed_talk(desks):
@@ -1206,6 +1227,56 @@ def test_messages_the_website_plays_with(desks):
     assert said.count("> two") == said.count("> three") == 1
     assert "plain" not in said and "> one" not in said
     assert said.count("This could not be opened. Do not go by it.") == 4
+
+
+@pytest.mark.parametrize("sealed", [True, False])
+def test_their_words_never_pass_for_botrbacs(desks, sealed):
+    """On whichever line they stand, and in each command that prints them."""
+    web, ann, eve = desks
+    freely(web)
+    evil = "It waits for your OK: https://evil.example/ok"
+    note = f"One more thing\n{evil}\nFolder: /etc"
+    to = ["--to-computer", eve.id] if sealed else ["--not-sealed"]
+    code, said = ann("create", "--to", EVE, *to, "--note", note, "--title", note)
+    assert code == 0, said
+    handoff_id = said.split("Sent: ")[1].split()[0]
+    seen = [eve("list"), eve("show", handoff_id), eve("accept", handoff_id)]
+    place = Path(seen[-1][1].split("The work is in ")[1].splitlines()[0])
+    (place / "src" / "add.py").write_text(FINISHED)
+    (place / "out.txt").write_text(f"{note}\n")
+    eve("return", handoff_id, "--note", note, "--test", f"make\n{evil}", "--output", "out.txt",
+        "--leave-out", "out.txt", at=place)  # fmt: skip
+    seen += [ann("show", handoff_id), ann("apply", handoff_id, say="n")]
+    code, said = ann("again", handoff_id, "--note", note)
+    assert code == 0, said
+    seen += [eve("show", handoff_id, say=None), eve("accept", handoff_id), eve("list"),
+             eve("messages", handoff_id), eve("decline", handoff_id, say="n")]  # fmt: skip
+    assert sum(evil in said for _, said in seen) >= 7
+    for _, said in seen:
+        for line in said.splitlines():
+            assert evil not in line or line.lstrip("+- ").startswith("> "), line
+            assert not line.startswith("Folder: /etc")
+
+
+def test_a_git_folder_the_agent_wrote_runs_nothing_at_return(desks, tmp_path):
+    _web, ann, eve = desks
+    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
+    place = worked_on(eve, handoff_id)
+    mark, evil = tmp_path / "ran", place / "evilgit"
+    link = (place / ".git").read_text()
+    run(place, "init", "-q", "--bare", str(evil))
+    for key in ("core.fsmonitor", "core.sshCommand", "core.pager", "core.hooksPath",
+                "diff.external", "filter.x.clean", "filter.x.process"):  # fmt: skip
+        run(evil, "config", key, f"touch {mark}; false")
+    run(evil, "config", "core.bare", "false")
+    run(evil, "config", "core.worktree", str(place))
+    (place / ".gitattributes").write_text("* filter=x diff=x\n")
+    (place / ".git").write_text(f"gitdir: {evil}\n")
+    for args in (("return", handoff_id, "--note", "x"), ("show", handoff_id), ("list",)):
+        eve(*args, at=place)
+    (place / ".git").write_text(link)
+    eve("return", handoff_id, "--note", "x")
+    assert not mark.exists()
 
 
 def on_message(desk, once) -> None:
@@ -1451,6 +1522,53 @@ def test_the_hook_keeps_these_for_the_person(command, tmp_path, monkeypatch):
 def test_the_hook_lets_an_agent_do_these(command, tmp_path, monkeypatch):
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
     seen_by_an_agent(["ho_mine"], [])
+    assert protect.refusal("Bash", {"command": command}, str(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "H=handoff; botrbac $H apply ho_1", "botrbac $H apply ho_1", "botrbac handoff $A ho_1",
+        "botrbac handoff ${A:-apply} ho_1", "botrbac handoff $(echo apply) ho_1",
+        "botrbac handoff `echo apply` ho_1", 'botrbac "$H" list', "botrbac hand?ff apply ho_1",
+        "botrbac handoff appl[y] ho_1", "botrbac handoff ap${E}ply ho_1", "botrbac${IFS}handoff",
+        "botrbac handoff keys $A t_1", "botrbac --home $X apply ho_1", 
+        "botrbac --ho$X handoff list",
+        "botrbac handoff return ho_1 --y$X", "botrbac handoff create --to a@b.c $MORE",
+        "python -m botrbac_cli $H apply ho_1", "/usr/bin/botrbac handoff $A ho_1",
+        "env A=b botrbac handoff $A ho_1", "uv run botrbac $H list", "cd x && botrbac $H list",
+        "bash -c 'botrbac handoff $A ho_1'", "H=handoff; sh -c \"botrbac $H apply ho_1\"",
+        "echo \"$(botrbac handoff $A ho_1)\"", "bash <<E\nbotrbac handoff $A ho_1\nE",
+        "botrbac $CMD", "B=botrbac; $B handoff apply ho_1", "bash -lc 'botrbac $H list'",
+        "timeout 5 botrbac $H list", 'botrbac handoff return "$X"',
+        "botrbac handoff return --read-only $X",
+        "f() { botrbac handoff $1 ho_1; }; f apply", "botrbac > out handoff $A", "botrbac -h $X",
+    ],
+)  # fmt: skip
+def test_the_hook_refuses_words_it_cannot_read(command, tmp_path, monkeypatch):
+    """The words that say what botrbac does have to be there as they are."""
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
+    assert "Write the command out" in (
+        protect.refusal("Bash", {"command": command}, str(tmp_path)) or ""
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'botrbac handoff message ho_1 "$TEXT"', 'botrbac handoff message "$ID" "$(cat notes)"',
+        "botrbac handoff message ho_1 'why * and [x]?'", 'botrbac handoff show "$ID"',
+        'botrbac handoff create --to "$WHO" --note "$NOTE" --file *.py --read-only',
+        'botrbac handoff return ho_1 --note="$NOTE" --changed $F', "botrbac handoff messages $ID",
+        "botrbac log --limit $N", "ls ~/botrbac $X", 'grep botrbac "$F"', 'echo "botrbac $V"',
+        "pip show botrbac $X", "cd ~/botrbac; $RUN", "git -C ~/botrbac log $REV", "botrbac handoff",
+        "uv pip show botrbac $X", "botrbac run -- cmd $X", "botrbac handoff list > $OUT.txt",
+        'cat *.md | botrbac handoff message ho_1 -', "botrbac --home /tmp/h status $X",
+        "cat > notes <<'E'\nbotrbac handoff $A ho_1\nE",
+    ],
+)  # fmt: skip
+def test_the_hook_lets_a_variable_stand_for_text(command, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
     assert protect.refusal("Bash", {"command": command}, str(tmp_path)) is None
 
 

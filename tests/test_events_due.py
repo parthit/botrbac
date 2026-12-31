@@ -13,9 +13,11 @@ from botrbac_server.bridge import Mailbox, as_assistant
 from botrbac_server.events import Due
 from botrbac_server.events.due import LISTENING_FOR, PEOPLE_KEY, Runner
 from botrbac_server.events.log import SEEN_KEY, Place
+from botrbac_server.handoffs.records import new_id
 from botrbac_server.serve import start_ticking
 from botrbac_server.server import build_app
 from botrbac_server.store import MemoryStore, PrefixedStore
+from botrbac_server.store.keys import KEY_PREFIX
 from botrbac_server.wake import WakeSettings
 from tests.conftest import ENCRYPTION_KEY, EVE, OWNER_EMAIL, FakeClock, build_tree, make_settings
 from tests.mail import READER, SENDER, self_pair
@@ -211,6 +213,17 @@ def test_the_daily_clean_up_runs_it_too() -> None:
     app.state.events.runner.watch(EVE)
     answer = TestClient(app).get("/internal/sweep", headers={"Authorization": f"Bearer {SECRET}"})
     assert answer.status_code == 200 and bells.calls
+
+
+@pytest.mark.parametrize("events", [True, False])
+def test_the_daily_clean_up_takes_old_handoffs_with_events_on_or_off(events) -> None:
+    store = MemoryStore()
+    app = _app(cron_secret=SECRET, events_enabled=events, store=store)
+    left = f"handoff:talk:{new_id()}"
+    store.lpush(f"{KEY_PREFIX}{left}", "what was said in a handoff that is gone")
+    answer = TestClient(app).get("/internal/sweep", headers={"Authorization": f"Bearer {SECRET}"})
+    assert answer.status_code == 200
+    assert not [key for key in store.scan_keys("") if left in key]
 
 
 def test_a_server_of_ones_own_ticks_by_itself_and_survives_a_bad_one() -> None:

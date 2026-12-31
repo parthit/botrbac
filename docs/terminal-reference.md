@@ -456,7 +456,7 @@ sandbox: that folder, its model's host and [the talk](#talking-while-it-runs) of
 runs, runs as you.
 
 **`return`** sends back everything that changed since, and new files git does not ignore (`--leave-out` keeps one).
-`--changed` says which files you say you changed; `--test`, `--exit` and `--output` say how you tested. Nothing is run.
+`--changed` names a file you say you changed, once for each; without it the check can only answer "couldn't check". `--test`, `--exit` and `--output` say how you tested. Nothing is run.
 **`apply`** shows their note and the whole diff, and [checks](security-details.md#handoffs-of-code) it against what you sent.
 If your folder is no longer as it was, it names the files and stops. Changes you committed since, in other files, are fine. Then
 it asks and writes all of the files, or none. It runs nothing, commits nothing and leaves git's index alone. `--run-tests`
@@ -467,7 +467,8 @@ They see it with `show` or `accept`, and an agent that `accept` starts again get
 
 **What is refused**, by both computers: names outside the project, in `.git`, or that mean something else on another
 system; links and submodules; more than 5 MB or 1,000 files. Files that run by themselves or steer agents and CI
-(`.github/`, `.claude/`, `.gitattributes`, `AGENTS.md`, …) need `--allow-file` with the exact name, on each computer.
+(`.github/`, `.claude/`, `.gitattributes`, `AGENTS.md`, …) need `--allow-file` with the exact name, on each computer. Any case and
+any folder counts. A list like this can't be complete, which is why `apply` shows the whole diff before it asks: read it.
 [Secret files](security-details.md#secrets-in-what-is-handed-over), and text that looks like a key, stop it with the file and the line; `--allow-secret`
 with the exact name lets one through. Files travel as they are on disk: Git LFS and line-end filters are not run.
 
@@ -475,8 +476,10 @@ with the exact name lets one through. Files travel as they are on disk: Git LFS 
 `--include-prompts`, `keys accept` and `keys allow`, and `accept` for anything but sealed handoffs from a computer you
 [allowed](security-details.md#sealed-handoffs) (`botrbac handoff keys allow ID`, after you compared the words): your own, and
 those that **Accept by itself** took. The rest asks for a person when there is one to ask, and stops when there is none; `return` goes without asking
-only between your own computers or while both of you **run freely**. The hook reads the command's text, so an agent whose
-role lets it run any program can get past it.
+only between your own computers or while both of you **run freely**. The hook reads the command's text. A `botrbac` command
+whose subcommand, handoff action or an option there is a variable (`$A`), `$(…)` or a pattern is refused:
+write it out. A message or a note may be a variable. The hook does not see an alias, a function or a script written
+earlier, so an agent whose role lets it run any program can get past it.
 
 ### Talking while it runs
 
@@ -486,7 +489,8 @@ botrbac handoff messages ID [--follow]
 ```
 
 `messages` shows the whole conversation; `--follow` stays and shows what comes next, looking every five seconds.
-What the other side says is marked as their words, with control characters written out. It gives no permission for anything.
+What the other side says is marked as their words, with control characters written out; every other command does the same with
+titles, briefs, notes and names of files (`  > ` before each line). It gives no permission for anything.
 
 - **Neither asks at the keyboard,** so an agent may use them. With **Ask me**, the website decides as it does for an
   assistant's messages: a `status` goes at once, a `question` or an `answer` waits for a person's OK there, and a `message` is refused.

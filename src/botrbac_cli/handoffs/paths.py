@@ -18,15 +18,29 @@ from ..secretfiles import _fold, _globs, _lookalike, _match, _spellings, runs_la
 MAX_PATH = 1024
 # CI, and files that agents read as orders. The shared RUNS_LATER_GLOBS is also what the
 # sandbox refuses to write, and an agent may well write these there; in work that comes from
-# another computer a person looks at each one.
+# another computer a person looks at each one. No list like this is complete: `apply` shows the
+# whole diff, and `accept` works in a folder of its own.
 ALSO_RUN_GLOBS = (
-    "**/.github/**", "**/.travis.yml", "**/azure-pipelines.y*ml", "**/bitbucket-pipelines.yml",
-    "**/Jenkinsfile", "**/.buildkite/**", "**/.drone.yml", "**/.woodpecker.yml",
-    "**/.woodpecker/**", "**/.teamcity/**", "**/appveyor.yml", "**/.gitlab/**",
+    # CI.
+    "**/.github/**", "**/.gitlab/**", "**/.gitlab-ci.*", "**/.gitea/**", "**/.forgejo/**",
+    "**/.travis.yml", "**/azure-pipelines*.y*ml", "**/.azure-pipelines/**", "**/.azuredevops/**",
+    "**/bitbucket-pipelines.y*ml", "**/Jenkinsfile*", "**/.buildkite/**", "**/.drone.*",
+    "**/.woodpecker.y*ml", "**/.woodpecker/**", "**/.teamcity/**", "**/appveyor.yml",
+    "**/.appveyor.yml", "**/.cirrus.*", "**/.semaphore/**", "**/.tekton/**", "**/.harness/**",
+    "**/.builds/**", "**/.build.yml", "**/buildspec.y*ml", "**/cloudbuild.y*ml", "**/codefresh.yml",
+    "**/.codefresh/**", "**/wercker.yml", "**/bitrise.yml", "**/codemagic.yaml",
+    # Agents: what they read as orders, their settings, hooks and servers.
+    "**/AGENTS.md", "**/AGENTS.*.md", "**/AGENT.md", "**/CLAUDE.md", "**/CLAUDE.*.md",
+    "**/GEMINI.md", "**/QWEN.md", "**/CRUSH.md", "**/WARP.md", "**/CODEBUDDY.md", "**/SKILL.md",
+    "**/mcp.json", "**/.mcp/**", "**/.agents/**", "**/.agent/**", "**/.skills/**",
     "**/.codex/**", "**/.gemini/**", "**/.cursor/**", "**/.cursorrules", "**/.windsurf/**",
-    "**/.windsurfrules", "**/.clinerules", "**/.clinerules/**", "**/.agents/**",
-    "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", "**/CLAUDE.local.md",
-    "**/GEMINI.md",
+    "**/.windsurfrules", "**/.clinerules*", "**/.clinerules/**", "**/.roo/**", "**/.roorules*",
+    "**/.roomodes", "**/.kilocode/**", "**/.kilocodemodes", "**/.kiro/**", "**/opencode.json*",
+    "**/.opencode/**", "**/.continue/**", "**/.continuerules", "**/.aider*", "**/.goosehints",
+    "**/.goose/**", "**/.junie/**", "**/.trae/**", "**/.augment/**", "**/.augment-guidelines",
+    "**/.amazonq/**", "**/.qwen/**", "**/.crush/**", "**/crush.json", "**/.crush.json",
+    "**/.factory/**", "**/.amp/**", "**/.openhands/**", "**/.copilot/**", "**/.warp/**",
+    "**/.codebuddy/**", "**/.tabnine/**", "**/.devin/**", "**/.vibe/**", "**/.idx/**", "**/.rules",
 )  # fmt: skip
 _ALSO = _globs(ALSO_RUN_GLOBS)
 # Names that Windows opens as a device, with any ending (`nul.txt`).

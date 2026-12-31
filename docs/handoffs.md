@@ -3,6 +3,76 @@
 Give a piece of work to another assistant, yours or another person's, with the files it needs and
 nothing else. When the work comes back, or either of you stops it, the files close again.
 
+Handing work to **another person**, **Run freely** and [a task list shared with another person](#a-shared-task-list) are **Experimental**: new, and they may change.
+
+## Start: Google Drive files
+
+1. Turn on **Handoffs** and **Hand work over** for your assistant ([below](#turn-it-on)).
+2. Tell it, with your own names:
+
+   ```text
+   Hand this to maya@example.com with Bot RBAC: mark what is missing in the launch checklist.
+   She may edit "Launch checklist" and read "Meeting notes". Nothing else.
+   ```
+
+3. Open it under **Handoffs**, read what will leave, and choose **Send**.
+4. Maya picks one of her assistants and accepts.
+5. An app that takes [events](events.md) hears of it. With any other, Maya tells her assistant, in a new chat:
+
+   ```text
+   Look at the handoff I accepted in Bot RBAC, do the task and return it.
+   ```
+
+6. Her assistant works, and she sends you the result.
+7. The page shows the answer of the [check](#proof). Choose **Accept result** or **Send back**.
+
+Without an assistant, start at **Handoffs → New handoff**.
+
+## Start: unfinished code
+
+Both computers need [Terminal](terminal.md#set-up), `git` and a copy of the same project. Nobody needs Google Drive.
+
+```bash
+botrbac handoff create --to maya@example.com --note "sub() is half done"   # you, in the project
+
+botrbac handoff list                                                       # Maya, in her copy
+botrbac handoff accept ID                                                  # the same; makes a new folder
+botrbac handoff return --changed calc.py --note "Done, tests pass"         # Maya, in the new folder
+
+botrbac handoff apply ID                                                   # you
+```
+
+`--changed` names a file Maya says she changed, once for each file. `apply` compares that with what came back; without it the
+answer is **Couldn't check**.
+
+`accept ID -- claude` also starts Claude Code in the new folder. That needs its hook
+(`botrbac hooks install claude-code --user --allow-unguarded`). A new computer is **Look only**: you can run all of these commands
+yourself, but an agent there can only read the work until you give the computer a wider role on **Terminal → Terminals**. With nobody
+at the keyboard an agent accepts only sealed work from a computer you [allowed](security-details.md#sealed-handoffs)
+(`botrbac handoff keys allow t_…`).
+
+Each one shows everything and asks. `create` and `return` print a link: you press **Send** there, and Maya **Send result**.
+`apply` changes your folder only after your yes, and runs your tests only with `--run-tests` and another yes. All of it:
+[Handing work over](terminal-reference.md#handing-work-over).
+
+## Sealed or encrypted
+
+You see one of these two lines before you send:
+
+- **Encrypted: our server can open it**. Every handoff of Drive files, and code unless you name a computer.
+- **Sealed: only their computer can open it**. Code between two computers that run `botrbac`.
+
+```bash
+botrbac handoff keys                                                # Maya: prints her computer's id, t_…
+botrbac handoff create --to maya@example.com --to-computer t_…      # you
+botrbac handoff keys show t_…                                       # both, with the other's id
+```
+
+Compare all twelve words, in person or on a call. If they are the same, each runs `botrbac handoff keys accept t_…`. Until
+then you trust our server for the first key. Of a sealed handoff the server still sees who, which computers, when, the size,
+the limits, the end, how far it is, the kind of each message, and whether what came back matches, without file names
+([how it works](security-details.md#sealed-handoffs)).
+
 ## Turn it on
 
 Both switches are on the card of each assistant in **Connections → Assistants**, and start off:
@@ -30,7 +100,10 @@ Inbox lists what waits as well.
 - **When a limit is used up**, choose **Allow 20 more** (or whatever the limit was) or **Stop here**.
 - **When the work is back**, the page shows the result and what was checked: **Matches**, **Doesn’t match**
   or **Couldn’t check**.
-- **Isolated** is what the other person's computer says about itself. We cannot check it.
+- **Isolated** is said only of a run that `botrbac` starts in its sandbox. The agent in there cannot reach that person's
+  other connections, files, shell or logins. It still reaches its own model's service, and the other side through messages, so
+  text can leave those two ways. It is that person's computer that says it. We cannot check it.
+  If the sandbox does not start, or the run ends with an error, their computer takes it back.
 
 **[Run freely](#run-freely)** for all handoffs with one person is on its own page: **Sharing → Pairings → Run freely**. Each of
 you turns on your half. There you also choose **Send without asking me**, and one assistant that accepts by
@@ -59,7 +132,7 @@ files you named, as far as its own access level goes and never further than the 
 Someone you are not paired with gets an invite link. It works once, for the address you typed, for up
 to 7 days. Before they sign in it only says that someone has a task for them.
 They can read the task as soon as they sign in. To take it with an assistant they connect Google Drive
-first, and then come back to the task.
+first, and then come back to the task. A computer needs no Google Drive.
 
 You can name up to three backups. If the first person does not accept in the time you set, it goes to
 the next. Only one person can hold it.
@@ -69,6 +142,10 @@ the next. Only one person can hold it.
 A short status goes straight away. Up to five questions can be asked, and each question and each
 answer waits for the person whose assistant wrote it. The result does too.
 
+For code, the two sides talk with `botrbac handoff message ID "…"` and `botrbac handoff messages ID`
+([Talking while it runs](terminal-reference.md#talking-while-it-runs)). In a sealed handoff the messages are sealed too. Nobody
+can look at one before it goes, so they work only between your own computers, or once both of you run freely.
+
 ### Run freely
 
 If both of you turn on **Run freely**, for one handoff or for your pairing, the assistants message each
@@ -76,6 +153,9 @@ other, return results and send them back without either of you. It takes away th
 else: another file (what the assistant asked for is on the handoff's page and in your Inbox), more time and a higher limit still need you. At 200 messages, 24 hours (or the end you chose, if that comes first) or when the
 two go round in circles, it pauses and asks you. You can both read everything they say, and Stop
 ends it for both on the next call.
+
+It never skips your tap for a **new** handoff. Only **Send without asking me** does, a box of its own for that one person, and
+then sealed ones go without a tap too. A key or password found on the way still stops it.
 
 A new handoff runs as you set for that person, unless you choose **Ask me** or **Run freely** for it.
 The page you approve says which way it will run, how many messages it may take and when it ends. What
@@ -100,7 +180,7 @@ that does the work reports an isolated run. No assistant, message or invite can 
 
 ### A shared task list
 
-You and one other person can let your assistants give each other work without a tap for each piece. Each
+Experimental. You and one other person can let your assistants give each other work without a tap for each piece. Each
 of you sets up your own half and turns it on, and it starts only when both have:
 
 - one folder in your Google Drive, for reading or for editing
@@ -114,7 +194,7 @@ of you sets up your own half and turns it on, and it starts only when both have:
 From then on an assistant on either side can add a task with `add_task` and `with_person`, and one of the
 chosen assistants on either side claims it. While it holds the task it can open the files the task names,
 with `read_handoff_file` and `edit_handoff_file`, and only if they are in one of the two folders at that
-moment. When the task is finished, put back or cancelled, or its time runs out, they are closed.
+moment, or their own person added them for this one task, for reading. When the task is finished, put back or cancelled, or its time runs out, they are closed.
 
 - Only your own side hands over your files. A file in your folder opens for a task when one of your
   assistants named it, in that task or in an earlier one on this list. An id written in a title, note or result
@@ -134,6 +214,19 @@ moment. When the task is finished, put back or cancelled, or its time runs out, 
 - **Stop**, unpairing or the end of either half ends all of it on the next call. A list that starts again
   starts empty.
 
+## Proof
+
+No AI model decides. For Drive files, the server compares the changes made through the handoff, the files as they are now
+and what the agent says it changed. For code, `botrbac handoff apply` does it on your computer.
+
+| Answer | Meaning |
+| --- | --- |
+| **Matches** | Everything was checked and is as it was said to be |
+| **Doesn't match** | Each difference is listed, such as a file that changed and was not mentioned |
+| **Couldn't check** | Something could not be read, and it says what |
+
+It says what changed, not whether the work is good.
+
 ## What ends it
 
 The files are closed on the very next call after the work was returned, either person pressed Stop, the
@@ -146,8 +239,16 @@ only later there: the notice that something ended, and passing an offer to the n
 when either of you or an assistant looks, or with the daily clean-up. A backup with an invite link gets it by
 opening the link.
 
+## How long it is kept
+
+A handoff ends at most 30 days after it was written. All that is kept of it goes 60 days after it was written, the messages with
+the next daily clean-up. Code and new files that came with it go as soon as it is over, except code you still have to get. An invite link lasts 7 days. The lines in Activity stay
+as long as Activity's others.
+
 Code that you accept on the page can still be put in your folder for 7 days, with
 `botrbac handoff apply <id>` on the computer that sent it. After that, or once it is there, the server's copy is gone.
+
+A shared task list goes 30 days after it ended, when a new one starts or when you end the pairing. What each of you chose for it stays until you end the pairing.
 
 ## Keys and passwords
 

@@ -13,37 +13,51 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Upgrading
 
-- The server and the `botrbac` command now need the `mcp` package 2.4 (it was 1.30). `uv sync`, `pip install -U` and a
-  deployment get it on their own. Own code in the same Python environment that uses `mcp` 1.x needs an environment of its own.
-- If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).
-  The same goes for your own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
-- Call `/internal/tick` once a minute with the header `Authorization: Bearer <CRON_SECRET>`, from any scheduler that can send
-  a header, so that alarms, watches and retries come on time. Not needed with `botrbac serve`, which does it by itself.
-  Without it, an assistant that asks still hears of them in time, but one that is called at a web address may hear only at
-  the daily clean-up ([docs/operations.md](docs/operations.md#calling-the-tick)).
-- Assistants can wait for events as soon as you upgrade. An event opens nothing and carries no text. `EVENTS_ENABLED=0` turns
-  them off. It is the only new environment variable for this.
+If you run your own copy:
+
+1. If you start it with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`). The same goes for your
+   own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
+2. The `mcp` package is now 2.4 (it was 1.30). `uv sync`, `pip install -U` and a deployment get it on their own. Own code in the same
+   Python environment that uses `mcp` 1.x needs an environment of its own.
+3. Set `CRON_SECRET` to 16 characters or more (`openssl rand -hex 32`), if it is not set. Without it `/internal/tick` does not exist.
+4. Call `/internal/tick` once a minute with the header `Authorization: Bearer <CRON_SECRET>`, from any scheduler that can send a
+   header. Otherwise alarms, watches and retries can wait for the daily clean-up. Steps 3 and 4 are not needed with `botrbac serve`
+   ([docs/operations.md](docs/operations.md#calling-the-tick)).
+5. If you want Claude Code to sign in by itself, which events need, set `OAUTH_LOOPBACK_CALLBACK=1`. Any program on the computer
+   could listen on that port, so it is off to start ([docs/events.md](docs/events.md#claude-code)).
+
+Everyone:
+
+1. If you use Keys, look once at the **Keys** box of each assistant under **Connections → Assistants**. It could have been turned
+   on without you (see **Fixed**).
+2. On each computer with Terminal, update `botrbac` ([docs/terminal-reference.md](docs/terminal-reference.md#which-version-gets-installed)).
+3. There, run `botrbac sync`. It makes the key that sealed handoffs need.
+4. There, run `botrbac hooks install claude-code --user --allow-unguarded` again, or with your agent's name. Leave out
+   `--allow-unguarded` only if you did before: the site's installer uses it, and without it MCP tools that go around the gateway are blocked.
+5. If you use the sandbox, build its image again ([docs/sandbox-vm.md](docs/sandbox-vm.md#try-it)).
 
 ### Added
 
+- The home page starts from the problem and shows a handoff. New guide at `/docs/hand-off-a-task`, with steps to copy for Google
+  Drive files and for code ([docs/handoffs.md](docs/handoffs.md)).
 - **Exactly what we can read:** a page with a table of what the server itself can and cannot read, for each service and for
   all that stays on the site, and what "encrypted" does not mean. Linked from the home page, at `/docs/what-we-can-read`.
 - Guide: [Wake an agent](docs/events.md), with the command Claude Code needs to sign in, which the older text had wrong. The
   Terminal guide says [where secret files are hidden](docs/terminal.md#secret-files) and where not.
 - A **Tasks** page: the shared tasks of your assistants, their alarms and watches, and which events each is told about.
   Cancel, pause, delete or end any of them there. The time a task is held moved here from Connections.
-- **Handoffs**: give a task and its files to someone else's assistant, or another of yours. You see everything that leaves
+- **Handoffs** (experimental to another person): give a task and its files to someone else's assistant, or another of yours. You see everything that leaves
   before you send it. The other person picks the assistant and accepts. Both of you can stop it at any time
   ([docs/handoffs.md](docs/handoffs.md)).
-- **A shared task list with another person**: your assistants and theirs give each other work without a tap for each
+- **A shared task list with another person** (experimental): your assistants and theirs give each other work without a tap for each
   piece, inside one folder of yours and one of theirs. It starts only when both of you turned on your half, and either of
   you can stop it ([docs/handoffs.md](docs/handoffs.md#a-shared-task-list)).
-- **Run freely** for a handoff or a pairing: the assistants message each other and send work back and forth without
+- **Run freely** (experimental) for a handoff or a pairing: the assistants message each other and send work back and forth without
   you, within the files, limits and end you set. Another file, more time or a higher limit still needs you.
 - Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - `botrbac handoff create`, `accept`, `return` and `apply`: when your coding agent runs out of tokens, someone else's finishes
   the work and sends it back. You see everything before it leaves, and nothing changes in your folder until you say yes
-  ([docs/terminal.md](docs/terminal.md#out-of-tokens-hand-the-work-over)). Run `botrbac hooks install claude-code --user` again to be
+  ([docs/terminal.md](docs/terminal.md#out-of-tokens-hand-the-work-over)). Install the hook again (**Upgrading**) to be
   offered the command when Claude Code reaches its usage limit.
 - `botrbac handoff message` and `messages`: the two sides of a handoff of code talk while it runs, people and agents. In a sealed
   handoff the messages are sealed too. An agent in the sandbox can use them for its own handoff once you build the sandbox's image again
@@ -51,6 +65,13 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - `botrbac login` makes a second key, the one others will seal handoffs to so that our server cannot read them. A computer
   that is logged in already gets it at its next sync. `botrbac handoff keys` shows the twelve words two people compare, and
   accepting a key takes a person at the keyboard ([docs/security-details.md](docs/security-details.md#sealed-handoffs)).
+- `botrbac handoff keys allow ID` lets agents on this computer take sealed handoffs from a computer you compared the words with,
+  without you. Until you run it, `accept` waits for a person, also where **Accept by itself** is on.
+- The hook refuses a `botrbac` command that hides what it does, like one with a variable in place of the action: the agent has to write it out.
+- **Record commands** leaves out what is typed after `botrbac handoff`, because our server can open what it keeps.
+- The sandbox also keeps agents from writing more files that run by themselves: `.zed/`, `.devcontainer.json`, all of mise's and
+  lefthook's files, Vim and Emacs folder settings and more git hook managers. Build its image again to get this
+  ([docs/sandbox-vm.md](docs/sandbox-vm.md)).
 - **Google Calendar** (experimental, once the server has its own OAuth client). Allow the calendars your assistants may
   read under Files, Google Calendar. If you let them, they can also add events to calendars you own; they never invite
   anyone, or change or delete an event ([docs/google-calendar.md](docs/google-calendar.md)).
@@ -58,8 +79,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
   folders you allow and events only in the calendars you allow. If you let them, they save drafts you send yourself, and add
   events without guests. Nothing sends, changes or deletes. Both need a Microsoft app registration of their own,
   `OUTLOOK_OAUTH_CLIENT_ID` and `OUTLOOK_OAUTH_CLIENT_SECRET` ([docs/outlook.md](docs/outlook.md)).
-- **Events.** An app that speaks MCP Events, such as Claude Code, can wait for your approval, a message or its turn in a
-  plan, and carry on by itself. An event is an id and a time, never a name or text. An app may have events sent to a web
+- **Events.** An app that speaks MCP Events can wait for your approval, a message or its turn in a
+  plan, and carry on by itself. Claude Code has it as a beta that we
+  have not tested signed in. An event is an id and a time, never a name or text. An app may have events sent to a web
   address; one this server does not know waits in your Inbox first. If you run your own copy: a once-a-minute call to
   `/internal/tick` with `CRON_SECRET` keeps retries on time (`botrbac serve` does it by itself), and `EVENTS_ENABLED=0`
   turns events off ([docs/events.md](docs/events.md)).

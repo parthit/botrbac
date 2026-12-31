@@ -59,6 +59,8 @@ SEEN_EVERY = 120
 
 # What an id in an event may look like. Anything else could be a name or text.
 _ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+# Later than any real event (the year 5138), and still a time `datetime` can show.
+LAST_TIME = 1e11
 
 
 @dataclass(frozen=True)
@@ -259,11 +261,19 @@ def canonical(arguments: dict[str, Any] | None) -> str:
 
 
 def _parse(raw: str) -> Row | None:
+    """One stored row, or None for anything `add` would not have written: the log is not
+    signed, and its id reaches an assistant."""
     try:
         row: Any = json.loads(raw)
         event_id, name, ident, to, at, mail = row
-        return Row(str(event_id), str(name), str(ident), str(to), float(at), str(mail))
-    except (ValueError, TypeError):
+        if not all(isinstance(one, str) for one in (event_id, name, ident, to, mail)):
+            return None
+        ids = _ID.fullmatch(event_id) and _ID.fullmatch(ident) and _ID.fullmatch(mail or ident)
+        if not ids or not to or (name not in EVENTS and name != ASKED):
+            return None
+        at = float(at)
+        return Row(event_id, name, ident, to, at, mail) if 0 <= at < LAST_TIME else None
+    except (ValueError, TypeError, OverflowError):
         return None
 
 
