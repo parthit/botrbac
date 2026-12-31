@@ -131,7 +131,7 @@
     <label class="check"><input type="radio" name="mode" value="" checked> <span>Ask me <span class="muted hint">You approve questions and results.</span></span></label>
     <label class="check"><input type="radio" name="mode" value="free"> <span>Run freely <span class="muted hint">They work without asking either of you.</span></span></label>
   </fieldset>
-  {{ place("isolated", h.free.warning) }}
+  {{ place("isolated", h.free.warning, "Where your side runs, if it runs freely") }}
   {% else %}<p class="warn">{{ h.free.warning }}</p>{% endif %}
 </form>
 {% elif takers %}
@@ -297,7 +297,7 @@
 <section class="card" id="free">
   <h2>Run freely</h2>
   <p>{% if will_run %}Starts when they accept.{% elif h.state == "offered" and h.free.you %}Starts when they accept and turn it on too.{% elif h.free.note %}On. {{ h.free.note }}{% elif h.free.you and h.free.them %}On. They work without asking either of you.{% elif h.free.you %}On for you. {{ other }} has not turned it on.{% elif h.free.them %}{{ other }} turned it on. It starts when you do too.{% else %}Off. Each of you approves questions and results.{% endif %}</p>
-  {% if h.free.you or will_run %}<p class="muted">Your side: {{ "any assistant" if h.free.where == "any" else "isolated" }}.</p>
+  {% if h.free.you or will_run %}{% set any = not h.will.note if will_run else h.free.where == "any" %}<p class="muted">You allowed: {{ "any assistant" if any else "isolated only" }}.</p>
   {{ act(h.id, "ask", "Ask me again") }}{% endif %}
   {% if not h.free.you and not will_run or h.free.note %}
   <form class="stack" method="post" action="{{ path }}/act">

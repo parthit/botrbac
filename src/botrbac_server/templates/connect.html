@@ -9,8 +9,9 @@
 <p class="muted lead">You are signed in as <b>{{ owner }}</b>.</p>
 {% else %}
 <h1>Connect Google Drive</h1>
-<p class="muted lead">You are signed in as <b>{{ owner }}</b>. {% if waiting_client %}Next you pick the files your assistants may open.{% else %}This is step 1 of 4. Next you pick the files your assistants may open, then connect an assistant.{% endif %}{% if others %} Your files are somewhere else? <a href="#other-services">Other services</a> are below.{% endif %}</p>
+<p class="muted lead">You are signed in as <b>{{ owner }}</b>. {% if waiting_client %}Next you pick the files your assistants may open.{% elif next.startswith("/handoffs/ho_") %}Then you go back to the task.{% else %}This is step 1 of 4. Next you pick the files your assistants may open, then connect an assistant.{% endif %}{% if others %} Your files are somewhere else? <a href="#other-services">Other services</a> are below.{% endif %}</p>
 {% endif %}
+{% if next.startswith("/handoffs/ho_") and not drive_connected %}<p><a class="btn" href="{{ next }}">Back to the task</a></p>{% endif %}
 {% if waiting_client and not drive_connected %}
 <div class="warn" role="status" id="waiting-client"><b>{{ waiting_client }} is waiting to connect.</b> Connect Google Drive first, then you’ll be asked to Allow it.</div>
 {% endif %}
