@@ -58,6 +58,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - `botrbac handoff keys allow ID` lets agents on this computer take sealed handoffs from a computer you compared the words with,
   without you. Until you run it, `accept` waits for a person, also where **Accept by itself** is on.
 - The hook refuses a `botrbac` command that hides what it does, like `botrbac handoff $A`: the agent has to write it out.
+- A handoff is called **isolated** only while a run lasts that `botrbac` started in the sandbox and checked from outside. Build the
+  sandbox's image again to get this ([docs/handoffs.md](docs/handoffs.md)).
 - **Record commands** leaves out what is typed after `botrbac handoff`, because our server can open what it keeps.
 - The sandbox also keeps agents from writing more files that run by themselves: `.zed/`, `.devcontainer.json`, all of mise's and
   lefthook's files, Vim and Emacs folder settings and more git hook managers. Build its image again to get this
