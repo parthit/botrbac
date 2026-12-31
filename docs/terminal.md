@@ -135,7 +135,9 @@ The audit row's reason, which **Activity** reads, is unchanged.
   with one of them keeps habits in check and does not contain an agent.
 - **Use on.** Tick the computers that should switch to this role when you save; their agents follow it from the
   next check-in. Unticking changes nothing: to move a computer off a role, pick another one for it on **Terminals**.
-- **Templates** (Reviewer, Coding, Coding with a limited shell) fill all of that in for a new role.
+- **Events.** What a server sends by itself has a list of its own, **Events from …**
+  ([events](terminal-reference.md#events-eventservername)).
+- **Templates** (Reviewer, three for coding, two for [Croncierge](croncierge.md)) fill all of that in for a new role.
   Not sure? Start with **Coding** on your own computer.
 
 A line above the list says what the role comes to, for example "Allows 17 of the 30 tools listed. The shell
@@ -285,8 +287,9 @@ missing program.
 | `botrbac add-gateway --agent A` | Add the gateway to Claude Code's (by `claude mcp add`), Cursor's, Codex's or Gemini CLI's config (others kept, backed up) |
 | `botrbac status` | Account, role, policy age, rows waiting, current session. Without a saved role it says that every tool is blocked. `--json` prints one JSON object (`"policy_age_seconds": null` without a saved role; `"fix"` names the command to run when there is one); exit code 1 when not logged in or disconnected on the website (`"disconnected": true`) |
 | `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns. `--json` prints `{"role", "narrowed_to", "roles": [{"id", "name", "patterns", "this_computer"}]}` with every pattern of every role, or `{"error": "not_logged_in"\|"no_policy"\|"no_such_role", …}` with exit code 1 |
-| `botrbac servers add/remove/list [--url U]` | The MCP servers the gateway sits in front of. `add` does not replace a server that is already there. `list --json` prints `{"servers": [{"name", "url"}, {"name", "command", "args"}]}` |
+| `botrbac servers add/remove/list [--url U] [--template croncierge]` | The MCP servers the gateway sits in front of. `add` does not replace a server that is already there. `--template` also has agents act there only [under their own name](terminal-reference.md#sender-names). `list --json` prints `{"servers": [{"name", "url"}, {"name", "command", "args"}]}` |
 | `botrbac gateway [--agent NAME]` | The MCP server your agent starts. Besides your servers' tools it offers `botrbac__vault_list` and `botrbac__vault_read` when the role allows `botrbac/vault_*` ([Vault](vault.md#from-a-computer-bot-rbac-terminal)) |
+| `botrbac listen [--server S] [--event E] [--arguments JSON] [--agent NAME]` | Print the [events](terminal-reference.md#events-eventservername) your servers send and the role allows, one JSON line each, until Ctrl-C |
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
 | `botrbac doctor` | Login (it asks the website, so a disconnected terminal shows as one), policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
 | `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session. Ctrl-C goes to the command (an interrupt from elsewhere, such as `kill -INT`, ends it after 3 seconds), and its exit code is returned (126: it could not be started, 127: not found) |
