@@ -21,7 +21,7 @@ Handing work to **another person**, **Run freely** and [a task list shared with 
    and send to her assistant, in a new chat:
 
    ```text
-   Work on the handoff “Launch checklist” in Bot RBAC.
+   Work on handoff ho_… in Bot RBAC.
    ```
 
 6. Her assistant works, and she sends you the result.
