@@ -19,8 +19,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
   The same goes for your own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
 - Call `/internal/tick` once a minute with the header `Authorization: Bearer <CRON_SECRET>`, from any scheduler that can send
   a header, so that alarms, watches and retries come on time. Not needed with `botrbac serve`, which does it by itself.
-  Without it, an assistant
-  that asks still hears of them in time, but one that is called at a web address may hear only at the daily clean-up ([docs/operations.md](docs/operations.md#calling-the-tick)).
+  Without it, an assistant that asks still hears of them in time, but one that is called at a web address may hear only at
+  the daily clean-up ([docs/operations.md](docs/operations.md#calling-the-tick)).
 - Assistants can wait for events as soon as you upgrade. An event opens nothing and carries no text. `EVENTS_ENABLED=0` turns
   them off. It is the only new environment variable for this.
 
