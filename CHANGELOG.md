@@ -32,6 +32,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
   the question before it goes. They write the answer themselves, or pick one Read only file list and check what their
   assistant drafts from it. Off until both of you turn it on, under Sharing, Pairings
   ([docs/sharing.md](docs/sharing.md#ask)).
+- **Events in Terminal.** `botrbac gateway` passes on the events your MCP servers send, as far as the role allows, with
+  patterns such as `event/croncierge/tasks`. `botrbac listen` prints them. No role but No limits has any until you add them
+  ([docs/terminal-reference.md](docs/terminal-reference.md#events-eventservername)).
+- **Croncierge** behind the gateway, with two role templates. Agents there act only under their own name
+  ([docs/croncierge.md](docs/croncierge.md)).
 
 ### Changed
 
