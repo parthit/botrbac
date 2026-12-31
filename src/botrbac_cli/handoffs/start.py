@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import agents, coverage, session, state
-from . import launcher, talk, verify
+from . import isolated, launcher, talk, verify
 from .bundle import EDIT, READ
 from .carry import Stopped
 
@@ -107,7 +107,9 @@ def start(
     if sandboxed:
         with launcher.serving(lambda asked: talk.on_behalf(api, handoff_id, asked)) as shared:
             args = [*sandbox_args(handoff_id, agent, may, folder), "--talk", str(shared)]
-            return cli([*args, "--", *command])
+            with isolated.watched(api, handoff_id, folder, shared) as ready:
+                return cli([*args, "--ready", str(ready), "--", *command])
+    isolated.say(api, handoff_id, False)
     role = ROLES[may]
     recorded = [*command[:-1], NOT_RECORDED]
     return session.run(

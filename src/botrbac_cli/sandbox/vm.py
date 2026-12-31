@@ -322,6 +322,15 @@ def cmd_run(args: argparse.Namespace) -> int:
 
         extra += [*bind(Path(args.talk), launcher.IN_SANDBOX),
                   "-e", f"{launcher.VARIABLE}={launcher.IN_SANDBOX}"]  # fmt: skip
+    if args.ready:
+        from . import ready
+
+        if _inside(Path(args.ready).resolve(), folder):
+            print("Keep the --ready folder outside the shared folder.", file=sys.stderr)
+            return 2
+        extra += [*bind(Path(args.ready) / ready.SHARED, ready.IN_SANDBOX),
+                  "--cidfile", str(Path(args.ready) / ready.CONTAINER),
+                  "-e", f"{ready.VARIABLE}={ready.IN_SANDBOX}"]  # fmt: skip
     if mode in ("rules", "learn"):
         # Root in the sandbox brings up loopback in the agent's own network namespace;
         # the agent never holds this capability.
@@ -628,6 +637,12 @@ def cmd_confine(args: argparse.Namespace) -> int:
     return run(list(args.command_line))
 
 
+def cmd_ready(args: argparse.Namespace) -> int:
+    from .ready import run
+
+    return run(list(args.command_line))
+
+
 def cmd_why(args: argparse.Namespace) -> int:
     from . import denials
 
@@ -829,7 +844,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
 
 def add_parser(sub: Any) -> None:
     p = sub.add_parser("vm", help="run an agent in a sandbox that sees files only through rules")
-    # The parts the sandbox starts itself (confine, egress, isolate, fs, note, clone-*) get
+    # The parts the sandbox starts itself (confine, ready, egress, isolate, fs, note, clone-*) get
     # no `help`, and this metavar instead of every name, so `vm --help` lists only commands
     # a person runs.
     vm_sub = p.add_subparsers(dest="vm_cmd", required=True, metavar="COMMAND")
@@ -934,6 +949,13 @@ def add_parser(sub: Any) -> None:
         "confine", description="Inside the sandbox: run a command with no namespaces or mounts."
     )
     confine.set_defaults(fn=cmd_confine)
+
+    ready = vm_sub.add_parser(
+        "ready",
+        description="Inside the sandbox, as the agent: say that all is in place, then run a "
+        "command.",
+    )
+    ready.set_defaults(fn=cmd_ready)
 
     network = vm_sub.add_parser("network", help="the network audit: what the agent reached")
     net_sub = network.add_subparsers(dest="network_cmd", required=True)
@@ -1057,6 +1079,7 @@ def _add_layer_options(p: Any) -> None:
         "--role", help="also apply the fs/ rules of this role and of the computer's signed role"
     )
     p.add_argument("--talk", metavar="FOLDER", help=argparse.SUPPRESS)  # handoffs/launcher.py
+    p.add_argument("--ready", metavar="FOLDER", help=argparse.SUPPRESS)  # ready.py
     p.add_argument(
         "--use-role",
         action="store_true",

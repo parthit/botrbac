@@ -1,7 +1,6 @@
 """`botrbac handoff create`, `accept`, `return` and `apply`: two computers with their own botrbac
 folder, two copies of a real git project, and everything that has to stop them."""
 
-import contextlib
 import dataclasses
 import io
 import json
@@ -9,6 +8,7 @@ import os
 import re
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -22,6 +22,7 @@ from botrbac_cli.handoffs import (
     bundle,
     carry,
     commands,
+    isolated,
     known,
     launcher,
     offer,
@@ -31,6 +32,7 @@ from botrbac_cli.handoffs import (
     verify,
 )
 from botrbac_cli.main import main
+from botrbac_cli.sandbox import ready
 from tests import dash
 from tests.conftest import BASE_URL, OWNER_EMAIL
 from tests.terminal_helpers import cache_policy
@@ -892,7 +894,8 @@ def test_the_sandbox_is_asked_for_with_rules_of_its_own(desks, monkeypatch, caps
     assert argv[:2] == ["vm", "run"] and "--secret" in argv and "k" * 40 not in " ".join(argv)
     rules = Path(argv[argv.index("--rules") + 1]).read_text(encoding="utf-8")
     assert rules == "fs/write:**\nnet/allow:api.anthropic.com\n"
-    assert web.record(handoff_id)["where"] == "isolated"
+    # Nothing signalled that a sandbox was in place.
+    assert web.record(handoff_id)["where"] == "not isolated"
     monkeypatch.setattr(cli, "main", lambda argv: 127)  # an image without the agents
     code, said = eve("accept", handoff_id, "--", "claude")
     assert code == 127 and "INSTALL_AGENTS=1" in said
@@ -903,22 +906,77 @@ def test_the_sandbox_is_asked_for_with_rules_of_its_own(desks, monkeypatch, caps
     assert main([*dry, "--dry-run", *argv[cut:]]) == 0, capsys.readouterr().err
 
 
-@pytest.mark.parametrize("ends", [1, 125, 127, KeyboardInterrupt()])
-def test_isolated_is_taken_back_when_the_sandbox_did_not_start(desks, monkeypatch, ends):
-    web, ann, eve = desks
-    handoff_id = handed_over(ann, "--to", EVE, "--to-computer", eve.id)
-    monkeypatch.setattr(verify, "sandbox_ready", lambda: True)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "k" * 40)
+class Label:
+    """What the website says while the stand-in sandbox runs, and what `where` was told."""
 
-    def fails(argv):
-        if isinstance(ends, int):
-            return ends
-        raise ends
+    def __init__(self, desks, monkeypatch, confirmed: str = "", ends=0):
+        self.web, ann, self.eve = desks
+        self.id = handed_over(ann, "--to", EVE, "--to-computer", self.eve.id)
+        self.during, self.told, self.lost = "", [], []
+        monkeypatch.setattr(verify, "sandbox_ready", lambda: True)
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "k" * 40)
+        monkeypatch.setattr(isolated, "EVERY", 0.05)
+        monkeypatch.setattr(isolated, "RETRY", 0.05)
+        monkeypatch.setattr(isolated, "LAST_TRIES", (0, 0, 0))
+        monkeypatch.setattr(ready, "confirm", lambda *a, **k: confirmed)
+        send = isolated.say
 
-    monkeypatch.setattr(cli, "main", fails)
-    with contextlib.suppress(KeyboardInterrupt):
-        eve("accept", handoff_id, "--", "claude")
-    assert web.record(handoff_id)["where"] == "not isolated"
+        def say(api, handoff_id, inside):
+            self.told.append(inside)
+            if inside in self.lost:
+                self.lost.remove(inside)
+                return None
+            return send(api, handoff_id, inside)
+
+        monkeypatch.setattr(isolated, "say", say)
+
+        def runs(argv):
+            private = Path(argv[argv.index("--ready") + 1])
+            end = time.monotonic() + 10
+            while time.monotonic() < end and not (
+                (private / ready.SHARED / ready.GO).read_text() and len(self.told) > 3
+            ):
+                time.sleep(0.01)
+                if confirmed and self.told:
+                    break
+            self.during = self.web.record(self.id)["where"]
+            if isinstance(ends, int):
+                return ends
+            raise ends
+
+        monkeypatch.setattr(cli, "main", runs)
+
+    def accept(self) -> str:
+        try:
+            return self.eve("accept", self.id, "--", "claude")[1]
+        except KeyboardInterrupt:
+            return ""
+
+
+@pytest.mark.parametrize("ends", [0, 1, 127, KeyboardInterrupt()])
+def test_isolated_is_said_only_while_the_checked_run_lasts(desks, monkeypatch, ends):
+    label = Label(desks, monkeypatch, ends=ends)
+    label.accept()
+    assert label.during == "isolated"
+    assert label.web.record(label.id)["where"] == "not isolated"
+    assert label.told.count(True) >= 2 and label.told[-1] is False
+
+
+@pytest.mark.parametrize("why", [ready.OLD_IMAGE, "it is privileged"])
+def test_a_run_that_did_not_pass_goes_on_without_the_label(desks, monkeypatch, why):
+    label = Label(desks, monkeypatch, confirmed=why)
+    said = label.accept()
+    assert label.during == "not isolated" and True not in label.told
+    assert said.count(f"this run is not called isolated: {why}.") == 1
+    assert "To send it back" in said
+
+
+def test_a_report_that_got_lost_is_sent_again(desks, monkeypatch):
+    label = Label(desks, monkeypatch)
+    label.lost = [True, True, False, False]
+    label.accept()
+    assert label.during == "isolated" and label.told[-3:] == [False, False, False]
+    assert label.web.record(label.id)["where"] == "not isolated"
 
 
 # ---- a website that names someone else at the other end ----------------------------------------
@@ -1543,13 +1601,17 @@ def test_the_hook_lets_an_agent_do_these(command, tmp_path, monkeypatch):
         "timeout 5 botrbac $H list", 'botrbac handoff return "$X"',
         "botrbac handoff return --read-only $X",
         "f() { botrbac handoff $1 ho_1; }; f apply", "botrbac > out handoff $A", "botrbac -h $X",
+        "botrbac handoff create --to maya --note $X", "botrbac handoff return ho_1 --note=$X",
+        "botrbac handoff return ho_1 --note a$X", 'botrbac handoff return ho_1 --note "$A"$X',
+        "botrbac handoff return ho_1 --changed *", "botrbac handoff return ho_1 --note $HOME",
+        "botrbac handoff return ho_1 --note `cat x`", 
     ],
 )  # fmt: skip
 def test_the_hook_refuses_words_it_cannot_read(command, tmp_path, monkeypatch):
     """The words that say what botrbac does have to be there as they are."""
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
     assert "Write the command out" in (
-        protect.refusal("Bash", {"command": command}, str(tmp_path)) or ""
+        protect.refusal("Bash", {"command": command}, str(tmp_path / "work")) or ""
     )
 
 
@@ -1558,18 +1620,26 @@ def test_the_hook_refuses_words_it_cannot_read(command, tmp_path, monkeypatch):
     [
         'botrbac handoff message ho_1 "$TEXT"', 'botrbac handoff message "$ID" "$(cat notes)"',
         "botrbac handoff message ho_1 'why * and [x]?'", 'botrbac handoff show "$ID"',
-        'botrbac handoff create --to "$WHO" --note "$NOTE" --file *.py --read-only',
-        'botrbac handoff return ho_1 --note="$NOTE" --changed $F', "botrbac handoff messages $ID",
+        'botrbac handoff create --to "$WHO" --note "$NOTE" --file "$F" --read-only',
+        'botrbac handoff return ho_1 --note="$NOTE" --changed "$F" > log',
+        "botrbac handoff messages $ID",
         "botrbac log --limit $N", "ls ~/botrbac $X", 'grep botrbac "$F"', 'echo "botrbac $V"',
         "pip show botrbac $X", "cd ~/botrbac; $RUN", "git -C ~/botrbac log $REV", "botrbac handoff",
         "uv pip show botrbac $X", "botrbac run -- cmd $X", "botrbac handoff list > $OUT.txt",
         'cat *.md | botrbac handoff message ho_1 -', "botrbac --home /tmp/h status $X",
+        'botrbac handoff return ho_1 --note "works? [yes] $A and $(cat "$F")"',
+        """bash -c 'botrbac handoff create --to maya --note "$X"'""",
         "cat > notes <<'E'\nbotrbac handoff $A ho_1\nE",
     ],
 )  # fmt: skip
 def test_the_hook_lets_a_variable_stand_for_text(command, tmp_path, monkeypatch):
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
     assert protect.refusal("Bash", {"command": command}, str(tmp_path)) is None
+
+
+def test_a_variable_that_the_outer_shell_fills_in_is_not_in_quotes():
+    assert protect._unreadable('bash -c "botrbac handoff return x --note $X"')
+    assert not protect._unreadable("bash -c 'botrbac handoff return x --note \"$X\"'")
 
 
 @pytest.mark.parametrize("short", ["--ye", "--allow-s", "--allow-f", "--include", "--au"])
