@@ -5,6 +5,11 @@
 website with the device-code token exchange, which stores it on the terminal. A terminal
 that logged in before keys existed makes one and registers it at its next token refresh.
 
+The same file holds a second pair, an X25519 one: what others seal a handoff to
+(handoffs/seal.py). It is made with the first. A computer that logged in before it existed
+gets one the first time it is needed. Its public half is registered in a signed request
+(`Api.share_sealing_key`), once: like the signing key it is never replaced.
+
 Each `POST /api/terminal/audit` is signed. It is a simplified HTTP Message Signatures
 (RFC 9421): the signature covers the method, the path, the sha256 of the exact body, a
 timestamp, a one-time nonce and the key id, and travels in these headers:
@@ -35,6 +40,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from . import state
@@ -45,6 +51,9 @@ AUDIT_PATH = "/api/terminal/audit"
 # The Vault, for an agent on this computer (gateway.py). Signed like an audit upload.
 VAULT_LIST_PATH = "/api/terminal/vault/list"
 VAULT_READ_PATH = "/api/terminal/vault/read"
+# Sealed handoffs: registering this computer's public key, and reading another's.
+SEALING_KEY_PATH = "/api/terminal/handoffs/key"
+SEALING_KEYS_PATH = "/api/terminal/handoffs/keys"
 WINDOW = 300  # seconds a signature is good for, either side of the server's clock
 SIGNATURE = "x-botrbac-signature"
 KEY_ID = "x-botrbac-key-id"
@@ -67,7 +76,7 @@ class SignatureError(Exception):
 # ---- keys ----------------------------------------------------------------------------
 
 
-def public_text(key: Ed25519PrivateKey) -> str:
+def public_text(key: Ed25519PrivateKey | X25519PrivateKey) -> str:
     raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     return base64.b64encode(raw).decode()
 
@@ -96,7 +105,16 @@ def _record(key: Ed25519PrivateKey) -> dict[str, Any]:
         "public_key": public,
         "key_id": key_id(public),
         "created": time.time(),
+        _SEALING: _new_sealing_key(),
     }
+
+
+_SEALING = "sealing_private_key"
+_SEALING_SENT = "sealing_registered"
+
+
+def _new_sealing_key() -> str:
+    return base64.b64encode(X25519PrivateKey.generate().private_bytes_raw()).decode()
 
 
 def _load(name: str) -> tuple[Ed25519PrivateKey, dict[str, Any]] | None:
@@ -141,6 +159,52 @@ def ensure() -> dict[str, Any]:
     return {"public_key": found[1]["public_key"], "key_id": found[1]["key_id"]}
 
 
+def signing_key() -> Ed25519PrivateKey:
+    """The private half of this terminal's signing key, for sealing a handoff."""
+    ensure()
+    found = _load(KEY_FILE)
+    if found is None:
+        raise OSError("could not read the terminal key")
+    return found[0]
+
+
+def _sealing_key() -> X25519PrivateKey | None:
+    record = state.read_json(KEY_FILE)
+    try:
+        return X25519PrivateKey.from_private_bytes(base64.b64decode(record[_SEALING]))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def sealing_key() -> X25519PrivateKey:
+    """The private half of what others seal to for this computer. Made now, beside the
+    signing key, on a computer that logged in before there was one. Never sent anywhere."""
+    ensure()
+
+    def add(record: dict[str, Any]) -> None:
+        if _sealing_key() is None:  # another process may have made it meanwhile
+            record[_SEALING] = _new_sealing_key()
+            record.pop(_SEALING_SENT, None)
+
+    found = _sealing_key()
+    if found is None:
+        state.update_json(KEY_FILE, add)
+        found = _sealing_key()
+    if found is None:
+        raise OSError("could not write the terminal key")
+    return found
+
+
+def sealing_registered(terminal_id: str) -> bool:
+    """Whether the website has this computer's sealing key, for this login."""
+    record = state.read_json(KEY_FILE)
+    return isinstance(record, dict) and record.get(_SEALING_SENT) == terminal_id
+
+
+def note_sealing_registered(terminal_id: str) -> None:
+    state.update_json(KEY_FILE, lambda record: record.update({_SEALING_SENT: terminal_id}))
+
+
 def new_pending() -> str:
     """A fresh key for a login in progress. It replaces the terminal's key only once the
     login succeeds, so a login that fails leaves the current terminal working."""
@@ -168,9 +232,13 @@ def remember_policy_key(key: str | None) -> None:
     if not key:
         return
     state.update_json("state.json", lambda data: data.update(policy_key=key))
-    record = state.read_json(KEY_FILE)
-    if isinstance(record, dict) and record.get("private_key") and record.get("policy_key") != key:
-        state.write_json(KEY_FILE, {**record, "policy_key": key})
+
+    def keep(record: dict[str, Any]) -> None:
+        if record.get("private_key"):
+            record["policy_key"] = key
+
+    if isinstance(state.read_json(KEY_FILE), dict):
+        state.update_json(KEY_FILE, keep)
 
 
 def pinned_keys(creds: Any = None) -> set[str]:
