@@ -78,6 +78,7 @@ from .pages.outlook import outlook_pages
 from .pages.push import push_pages
 from .pages.requests import request_pages
 from .pages.settings import settings_pages
+from .pages.shared_list import shared_list_pages
 from .pages.sharing import sharing_pages
 from .pages.signin import signin_pages
 from .pages.tasks import task_pages
@@ -591,6 +592,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     amounts = limits_pages(kit)
     work = task_pages(kit)
     hand = handoff_pages(kit) if ctx.handoffs is not None else None
+    lists = shared_list_pages(kit) if ctx.handoffs is not None and ctx.handoffs.shared else None
     prefs = settings_pages(
         kit,
         drive_row_connected=conn.drive_row_connected,
@@ -776,6 +778,23 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                     "/handoffs/with/{link_id}",
                     csrf_protected(hand.pairing_save),
                     methods=["POST"],
+                ),
+                *(
+                    (
+                        Route("/handoffs/list/{link_id}", owner_only(lists.page), methods=["GET"]),
+                        Route(
+                            "/handoffs/list/{link_id}",
+                            csrf_protected(lists.save),
+                            methods=["POST"],
+                        ),
+                        Route(
+                            "/handoffs/list/{link_id}/act",
+                            csrf_protected(lists.act),
+                            methods=["POST"],
+                        ),
+                    )
+                    if lists is not None
+                    else ()
                 ),
                 Route("/handoffs/{handoff_id}", owner_only(hand.show), methods=["GET"]),
                 Route("/handoffs/{handoff_id}/send", csrf_protected(hand.send), methods=["POST"]),
