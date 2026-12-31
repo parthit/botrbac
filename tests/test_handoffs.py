@@ -705,7 +705,13 @@ def test_between_ones_own_assistants_it_is_one_call(w: World) -> None:
         "Ada Grok", "return_handoff", handoff_id=handoff_id, summary="Short.", changed=[]
     )
     assert out["state"] == "returned"
-    assert _say(w, handoff_id, "again", "Longer", "Ada Claude", w.ada)["isError"] is False
+    # Sent back for the result that was read, and no other one.
+    turn = w.ada.call("Ada Claude", "get_handoff", handoff_id=handoff_id)["turn"]
+    back = {"handoff_id": handoff_id, "kind": "again", "text": "Longer"}
+    assert _code(w.ada.raw("Ada Claude", "message_handoff", **back)) == "invalid_input"
+    late = w.ada.raw("Ada Claude", "message_handoff", **back, turn=turn + 1)
+    assert _code(late) == "invalid_state" and w.state(handoff_id) == "returned"
+    assert w.ada.raw("Ada Claude", "message_handoff", **back, turn=turn)["isError"] is False
     assert w.state(handoff_id) == "working"
 
 

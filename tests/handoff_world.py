@@ -170,7 +170,10 @@ class World:
         self, who: Someone, name: str, handoff_id: str, kind: str, text: str
     ) -> dict[str, Any]:
         """A message by an assistant: the answer, or the refusal."""
-        out = who.raw(name, "message_handoff", handoff_id=handoff_id, kind=kind, text=text)
+        said: dict[str, Any] = {"handoff_id": handoff_id, "kind": kind, "text": text}
+        if kind == "again":
+            said["turn"] = self.book._current(handoff_id)["turn"]
+        out = who.raw(name, "message_handoff", **said)
         return _error(out) if out["isError"] else dict(out["structuredContent"])
 
     def state(self, handoff_id: str) -> str:

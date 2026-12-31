@@ -2264,9 +2264,8 @@ class Handoffs:
         turn: int | None = None,
     ) -> dict[str, Any]:
         """An assistant says something to the other side. `run`: as in `Free.lifted`. `turn`:
-        whose result is sent back; None: the one that is there now."""
+        whose result is sent back, so that a late note never sends back one nobody read."""
         record, side = self._find(agent, handoff_id)
-        turn = record["turn"] if turn is None else turn
         if kind not in KINDS:
             raise invalid(f"kind must be one of {', '.join(KINDS)}.")
         record = self._stands(record)
@@ -2279,6 +2278,8 @@ class Handoffs:
                     "permission_denied",
                     "Only the side that sent it can send it back, and your human decides that.",
                 )
+            if turn is None:
+                raise invalid("Send turn too: the turn of the result you read, from get_handoff.")
         elif not direct:
             if kind == "message" and self.mode(record) == "free":
                 raise HandoffError(
@@ -2298,6 +2299,7 @@ class Handoffs:
                 return self._ask(record, side, said)
             if kind == "answer":
                 return self._draft_answer(record, side, said)
+        turn = record["turn"] if turn is None else turn
         found = [] if own(record) or record["sealed"] else talk.secrets_in(text=said)
         if found:
             return self._hold(record, side, agent.name, kind, said, found, turn)

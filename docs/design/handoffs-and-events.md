@@ -282,7 +282,7 @@ sign-in the address must be the one typed, else the same page. Use is `getdel`, 
 **Backups.** Up to 3, in order, approved together. `accept_by` moves the offer on: `turn` goes up by one in the same compare-and-swap that changes `to`. An accept names the turn it was shown, so the first person
 accepting late is refused. Only the person whose turn it is sees anything.
 
-**Tools:** `create_handoff`, `list_handoffs`, `get_handoff`, `read_handoff_file(id, file_id)`, `edit_handoff_file(id, file_id, content)`, `message_handoff(id, kind, text)`, `return_handoff(id, summary, changed[], tests?)`. In the two file tools `id`
+**Tools:** `create_handoff`, `list_handoffs`, `get_handoff`, `read_handoff_file(id, file_id)`, `edit_handoff_file(id, file_id, content)`, `message_handoff(id, kind, text, turn: for again, whose result it is)`, `return_handoff(id, summary, changed[], tests?)`. In the two file tools `id`
 is a handoff or a claimed task of a shared list. Feature `handoffs`, off until the person turns it on or chooses that assistant for a handoff or a shared list; listed once the person has one.
 
 Result files use the held files people already send each other (`drops.py`), with the handoff in place of the pairing check.

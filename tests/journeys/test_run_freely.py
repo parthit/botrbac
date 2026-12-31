@@ -55,7 +55,8 @@ async def test_run_13_run_freely(w: World, saw: Saw) -> None:
         await b.do("return_handoff", handoff_id=handoff, summary="First go",
                    changed=["ann-budget"])  # fmt: skip
         await a.until("handoff.returned", handoff)
-        await a.do("message_handoff", handoff_id=handoff, kind="again", text="It says four")
+        await a.do("message_handoff", handoff_id=handoff, kind="again", turn=1,
+                   text="It says four")  # fmt: skip
         await b.until("handoff.message", handoff)
         await edit(b, handoff, "ann-budget", "forty-three")
         await b.do("return_handoff", handoff_id=handoff, summary="Second go",

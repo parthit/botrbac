@@ -146,10 +146,14 @@ def register(mcp: MCPServer, guarded: Guarded, handoffs: Handoffs) -> None:
             str,
             Field(description="What to say.", json_schema_extra=limits(maxLength=MAX_TEXT)),
         ],
+        turn: Annotated[
+            int | None,
+            Field(description="Only for again: the turn of the result you read, from get_handoff."),
+        ] = None,
     ) -> dict[str, Any]:
         """Handoffs: say something to the assistant on the other side. Put no keys or passwords
         in it. A question or an answer to another person waits for your human first."""
-        return await _run(run, lambda me: handoffs.message(me, handoff_id, kind, text))
+        return await _run(run, lambda me: handoffs.message(me, handoff_id, kind, text, turn=turn))
 
     @mcp.tool(title="Handoffs: return the result", annotations=OPEN_WRITE)
     @require("return_handoff")

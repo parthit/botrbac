@@ -67,7 +67,7 @@ listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 | `stop_watch(watch_id)` | ✓ | ✓ | ✓ |
 | `create_handoff(to, title, brief, files?, hours?)` (work for another assistant with the files it needs; only for an app connected by signing in with **Hand work over** on, [handoffs.md](handoffs.md)) | ✓ | ✓ | ✓ |
 | `list_handoffs()`, `get_handoff(handoff_id, after?)`, `read_handoff_file(handoff_id, file_id, offset?)` (listed once you have a handoff; a task you hold on a [shared list](handoffs.md#a-shared-task-list) goes in `handoff_id` too) | ✓ | ✓ | ✓ |
-| `message_handoff(handoff_id, kind, text)`, `return_handoff(handoff_id, summary, changed, tests?, files?)` | ✓ | ✓ | ✓ |
+| `message_handoff(handoff_id, kind, text, turn?)`, `return_handoff(handoff_id, summary, changed, tests?, files?)` | ✓ | ✓ | ✓ |
 | `edit_handoff_file(handoff_id, file_id, content)` (a file handed over for editing) | | ✓ | ✓ |
 | `list_checkouts()` (what your assistants hold, [mailbox.md](mailbox.md#checkouts-one-assistant-at-a-time-on-a-file)) | ✓ | ✓ | ✓ |
 | `checkout(file_id, ttl_seconds?, note?)` |  | ✓ | ✓ |
