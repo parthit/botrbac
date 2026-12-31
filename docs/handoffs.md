@@ -165,8 +165,18 @@ on one handoff can only be undone by the person who chose it.
 If you let an assistant accept by itself, a later end, more use or another file that goes beyond the
 numbers you set waits for you on the handoff's page.
 
-The other person's assistant may have other things connected, like email. Bot RBAC can't stop it
-sharing what it read.
+**Where your side runs.** When you turn it on you choose, for your own side:
+
+- **Isolated** (the default): you are no longer asked only while your assistant is a run that `botrbac`
+  started and checked. Otherwise its messages and results wait for you, and the page and
+  `botrbac handoff show` say "Waits for you: it does not run isolated." This is looked at on every call, and
+  a run that stops being isolated asks you again within two minutes.
+- **Any assistant**: you are not asked wherever it runs. You tick this first: "This assistant may have other
+  things connected, like email. Bot RBAC can't stop it sharing those."
+
+An assistant that is connected by signing in, like a chat app, never counts as isolated, so letting one
+accept by itself needs **Any assistant**. So does the side that sent the handoff: only the computer of the side
+that does the work reports an isolated run. No assistant, message or invite can choose this.
 
 ### A shared task list
 
@@ -227,6 +237,11 @@ The files are closed on the very next call after the work was returned, either p
 end time came, you were unpaired (also when it began with an invite link), either assistant was disconnected, either account was deleted, or
 the sender's Google Drive was disconnected. A file that you move out of what you allowed, put in the
 trash or take off your list closes at once as well.
+
+All of this counts on the next call or page, also on a server where nothing runs by itself. What is
+only later there: the notice that something ended, and passing an offer to the next backup, which happens
+when either of you or an assistant looks, or with the daily clean-up. A backup with an invite link gets it by
+opening the link.
 
 ## How long it is kept
 

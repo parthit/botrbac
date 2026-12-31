@@ -289,6 +289,15 @@ Result files use the held files people already send each other (`drops.py`), wit
 
 ## Run freely
 
+**Each side's `where`.** Whoever turns it on (for the pairing, in a draft, while accepting, or on one handoff) also says where
+their own side runs: `isolated` (the default, also when a form or an older record leaves it out) or `any`, which needs a tick beside
+the warning each time it is saved. With `isolated`, that side's approvals are lifted only while its holder is a run that `botrbac`
+started and checked; otherwise it is Ask me for that side and says "Waits for you: it does not run isolated." Decided on every call.
+A report of `isolated: true` counts for 120 seconds, and only while the handoff is accepted or working; the computer repeats it every
+30 seconds, and a repeat that changes nothing writes no Activity row. Only the receiving computer reports, so the sending side is
+lifted only with `any`. Accept by itself with an assistant that is not a computer needs `any`. No tool, message, terminal request or
+invite sets it. In `view`, `mode` is what holds for the viewer's side now, and `free` is `{you, them, on, where, note, warning}`.
+
 A switch each side sets on the dashboard, for a pairing (in the signed link record, as `ask` is) or for one handoff. Each side's choice is a random id, new each time. The mode is on only while both ids are there, and a
 handoff notes both when it starts: turning it off and on does not bring an old run back.
 

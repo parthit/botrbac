@@ -6,6 +6,11 @@ A handoff notes both ids when it starts to run freely, and `mode` compares them 
 every call: turned off by either, it asks people again from the next call on, and turning it
 on later is another id, so nothing that was over comes back.
 
+Each also says where its own side runs. "isolated", also when nothing was said: that side's
+approvals are lifted only while its assistant is a run that `botrbac` started and checked, as
+its computer said a moment ago (`place` in records.py); else it asks as before. "any": its
+person read the warning and ticked it.
+
 It takes away approvals and nothing else. What may be opened, the level, the limits, the end,
 the secrets check and the rows on Activity are decided where they always are.
 
@@ -28,7 +33,18 @@ from ..bridge.common import _id, person_only
 from ..external import acting_as
 from ..jsontext import json_object
 from ..store.change import KeepsChangingError, change_key
-from .records import DAY, OPEN, RETURNED, HandoffError, Record, invalid, own
+from .records import (
+    DAY,
+    ISOLATED,
+    OPEN,
+    RETURNED,
+    HandoffError,
+    Record,
+    invalid,
+    is_computer_id,
+    own,
+    place,
+)
 
 if TYPE_CHECKING:
     from .service import Handoffs
@@ -42,6 +58,11 @@ NOT_ISOLATED = (
     "sharing those."
 )
 
+ANY = "any"
+# Why a side is asked although both turned it on.
+WAITS = "Waits for you: it does not run isolated."
+WILL_WAIT = "Waits for you unless it runs isolated."
+
 # Beside Send without asking.
 SEALED_ONES = (
     "Sealed handoffs are checked for keys and passwords only on your computer. "
@@ -49,6 +70,15 @@ SEALED_ONES = (
 )
 
 _MOST = {"reads": 10_000, "changes": 10_000, "hours": 30 * 24, "open": 20}
+
+
+def chosen_place(where: object, warned: object) -> str:
+    """Where a person lets their own side run, as their form says it."""
+    if where not in (ISOLATED, ANY):
+        raise invalid("where is isolated or any.", field="where")
+    if where == ANY and warned is not True:
+        raise invalid("Read the note about that assistant and tick it.", field="warned")
+    return str(where)
 
 
 def _sides(link: dict[str, Any], name: str) -> dict[str, Any]:
@@ -129,6 +159,7 @@ class Free:
             "you": yours is not None,
             "them": theirs is not None,
             "on": yours is not None and theirs is not None,
+            "where": ANY if rules.get("where") == ANY else ISOLATED,
             "accept": rules.get("accept"),
             "send_without_asking": rules.get("send") is True,
             "send_when_out": rules.get("auto") is True,
@@ -145,16 +176,25 @@ class Free:
         limits: dict[str, Any] | None = None,
         send_without_asking: bool = False,
         send_when_out: bool = False,
+        where: str = ISOLATED,
+        warned: bool = False,
     ) -> dict[str, Any]:
         """This person's half. `accept_with`: the assistant (or computer) that new handoffs
-        from the other person go to, up to `limits` {reads, changes, hours, open}."""
+        from the other person go to, up to `limits` {reads, changes, hours, open}. `where`:
+        "isolated" or "any", which takes a tick beside NOT_ISOLATED (`warned`)."""
         person_only()
+        runs = chosen_place(where, warned) if on else ISOLATED
         _link, side, them = self.mine(email, link_id)
         rule: dict[str, Any] | None = None
         picked: list[Any] = []
         if on and accept_with:
             agent = self._service.agent_for(email, accept_with)
             picked = [agent]
+            if not agent.is_computer and runs != ANY:
+                raise invalid(
+                    f"{agent.name} does not run isolated. Choose any assistant, or a computer.",
+                    field="accept",
+                )
             rule = {"to": agent.id, "name": agent.name}
             for name, most in _MOST.items():
                 value = (limits or {}).get(name)
@@ -163,7 +203,12 @@ class Free:
                 rule[name] = value
         if send_when_out and not send_without_asking:
             raise invalid("Sending by itself needs Send without asking.")
-        rules = {"accept": rule, "send": bool(send_without_asking), "auto": bool(send_when_out)}
+        rules = {
+            "accept": rule,
+            "send": bool(send_without_asking),
+            "auto": bool(send_when_out),
+            "where": runs,
+        }
 
         def edit(stored: dict[str, Any]) -> bool:
             ids, all_rules = _sides(stored, "free"), _sides(stored, "free_rules")
@@ -263,10 +308,11 @@ class Free:
         return all((self._noted(record, name, link) or {}).get("id") for name in ("from", "to"))
 
     @staticmethod
-    def chosen(on: bool) -> dict[str, Any]:
+    def chosen(on: bool, where: str = ISOLATED, warned: bool = False) -> dict[str, Any]:
         """One person's choice for one handoff. Off has no id, and nothing but another choice
         of the same person replaces it."""
-        return {"by": "handoff", "id": secrets.token_urlsafe(9) if on else None}
+        runs = chosen_place(where, warned) if on else ISOLATED
+        return {"by": "handoff", "id": secrets.token_urlsafe(9) if on else None, "where": runs}
 
     def _stands(self, record: Record, name: str, link: dict[str, Any] | None) -> bool:
         noted = record["free"][name]
@@ -285,6 +331,24 @@ class Free:
             return "ask"
         return "free" if self._both(record, link) else "ask"
 
+    def where(self, record: Record, name: str, link: dict[str, Any] | None) -> str:
+        """Where this side's person lets it run, as chosen now."""
+        noted = self._noted(record, name, link)
+        kept = noted
+        if noted is None or noted["by"] == "pairing":
+            kept = self.rules(link, str(record[name].get("email")))
+        return ANY if kept is not None and kept.get("where") == ANY else ISOLATED
+
+    def lifted(self, record: Record, name: str, link: dict[str, Any] | None, now: float) -> bool:
+        """Whether what this side's assistant does goes on without this side's person. Both
+        have to have turned it on, and this side has to run where its person said."""
+        if self.mode(record, link) != "free":
+            return False
+        if self.where(record, name, link) == ANY:
+            return True
+        # Only the receiving side's computer starts a run for a handoff and says so.
+        return name == "to" and place(record, now) == ISOLATED
+
     # ---- accept by itself ----------------------------------------------------------------
 
     def accepts(self, record: Record, link: dict[str, Any] | None, now: float) -> str | None:
@@ -300,7 +364,10 @@ class Free:
         wanted, to = record["to"].get("terminal"), str(rule.get("to"))
         if wanted and wanted != to or not self._fits(record, rule, now, 1):
             return None
-        return to if self._service.can_receive(email, to, record["kind"]) else None
+        agent = self._service.can_receive(email, to, record["kind"])
+        # An assistant that is connected by signing in never runs isolated.
+        fits = is_computer_id(to) or self.where(record, "to", link) == ANY
+        return to if agent and fits else None
 
     @staticmethod
     def _fits(record: Record, rule: dict[str, Any], since: float, times: int) -> bool:

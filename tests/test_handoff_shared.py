@@ -34,10 +34,10 @@ NOWHERE = "no-such-file-0001"
 class Shared(World):
     """Both people have two assistants with the task tools. Ada shares Projects, Eve a folder."""
 
-    def __init__(self, world: Any, store: Any, oauth: Any) -> None:  # noqa: F811
+    def __init__(self, world: Any, store: Any, oauth: Any, **settings: Any) -> None:  # noqa: F811
         world.add(FOR_ADA, "For Ada", FOLDER_MIME, ["eve-root"], owner=EVE)
         world.add(PLAN, "plan.txt", "text/plain", [FOR_ADA], b"plan one", owner=EVE)
-        super().__init__(world, store, oauth)
+        super().__init__(world, store, oauth, **settings)
         self.lists = self.book.shared
         for who in (self.ada, self.eve):
             for name in who.grants:

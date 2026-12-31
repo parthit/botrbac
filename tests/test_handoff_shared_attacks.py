@@ -300,7 +300,7 @@ def test_the_limit_form_lifts_nothing_of_a_list(w: Shared) -> None:
 def _rule(w: Shared, email: str, **more) -> None:
     token = current_actor.set(email)
     try:
-        w.book.free.set_pairing(email, w.link, True, **more)
+        w.book.free.set_pairing(email, w.link, True, where="any", warned=True, **more)
     finally:
         current_actor.reset(token)
 

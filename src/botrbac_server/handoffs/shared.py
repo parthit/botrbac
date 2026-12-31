@@ -1654,7 +1654,16 @@ class Shared:
         return True
 
     def forget_old(self) -> None:
-        """Once a day: what is left of a list that its pairing no longer names."""
+        """Once a day: a list whose time is over, and what is left of one that its pairing no
+        longer names."""
+        for key in self.store.scan_keys("handoff:list:"):
+            found = self.get(key.removeprefix("handoff:list:"))
+            if found is None or found["id"] is None or self._runs(found):
+                continue
+            if not found["stopped"]:
+                self._end(found["link_id"], "ended")
+            else:
+                self._tidied(found)
         ids = {
             ":".join(key.split(":")[2:4])
             for prefix in ("handoff:tasks:", "handoff:talk:")
