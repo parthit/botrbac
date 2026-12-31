@@ -308,7 +308,8 @@ botrbac handoff return ho_abc123 --note "Done, tests pass"                # Ben,
 botrbac handoff apply ho_abc123                                           # you
 ```
 
-Each step shows everything first and asks. Your files stay as they are until you say yes to `apply`. What is
+Each step shows everything first and asks. To another person, `create` and `return` also print a link: press **Send** or **Send result** there.
+Handing work to another person is Experimental. Your files stay as they are until you say yes to `apply`. What is
 sent, what is refused and what an agent may do by itself: [Handing work
 over](terminal-reference.md#handing-work-over).
 

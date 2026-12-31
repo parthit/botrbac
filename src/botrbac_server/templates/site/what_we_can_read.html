@@ -26,7 +26,7 @@
 <p>A site may not offer all of these. Signing in with Google opens nothing but your email address.</p>
 
 <h2 id="kept">What you or your assistants leave here</h2>
-<p class="answer">In every row the answer to “can the server read it?” is yes. The table says what is encrypted in the database, and what is not.</p>
+<p class="answer">In every row of this table the answer to “can the server read it?” is yes. The table says what is encrypted in the database, and what is not.</p>
 <div class="gtable-wrap" tabindex="0" role="region" aria-labelledby="kept-caption">
 <table class="gtable cards">
   <caption id="kept-caption">What passes through or stays on the server</caption>
@@ -47,9 +47,25 @@
 </div>
 <p>A large file on its way in parts waits for up to 15 minutes without our encryption. How long the rest is kept is in the <a href="/privacy#stored">privacy policy</a>.</p>
 
+<h2 id="handoffs">Tasks you hand to someone</h2>
+<p class="answer">A handoff carries one of two labels. You see it before you send, and so does the person who gets it.</p>
+<div class="gtable-wrap" tabindex="0" role="region" aria-labelledby="handoffs-caption">
+<table class="gtable cards">
+  <caption id="handoffs-caption">What the server can read of a handoff</caption>
+  <thead><tr><th scope="col">Handoff</th><th scope="col">Its label</th><th scope="col">The server can read</th><th scope="col">It cannot read</th></tr></thead>
+  <tbody>
+    <tr data-reads="handoffs handoff-files"><th scope="row">Google Drive files, for an assistant</th><td data-label="Its label"><span><b>Encrypted: our server can open it</b></span></td><td data-label="The server can read"><span>The title, the task, the file names, what the assistants say, the result, and each file while it is read or changed</span></td><td data-label="It cannot read"><span>The rest of your Drive</span></td></tr>
+    <tr data-reads="handoff-code"><th scope="row">Code from a computer, if you do not name the other computer</th><td data-label="Its label"><span><b>Encrypted: our server can open it</b></span></td><td data-label="The server can read"><span>All of it: the code, the note, the file names, the messages and what came back</span></td><td data-label="It cannot read"><span>Files that were not sent</span></td></tr>
+    <tr data-reads="handoff-code-sealed"><th scope="row">Code between two computers that run <code>botrbac</code></th><td data-label="Its label"><span><b>Sealed: only their computer can open it</b></span></td><td data-label="The server can read"><span>Who and which two computers, when, how big, the limits, the end, how far it is, the kind, time and size of each message, whether the agent runs in the sandbox, and whether what came back matches</span></td><td data-label="It cannot read"><span>The title, the note, the code, the file names, the messages, what came back and the tests</span></td></tr>
+    <tr data-reads="shared-list"><th scope="row">A task list you share with another person</th><td data-label="Its label"><span>None. Our server can open it</span></td><td data-label="The server can read"><span>Every task, note and result, which folder and limits each of you chose, and each file while it is read or changed</span></td><td data-label="It cannot read"><span>The rest of your Drive</span></td></tr>
+  </tbody>
+</table>
+</div>
+<p>In a sealed handoff the server passes on the first key. Until both of you <a href="/docs/hand-off-a-task#sealed">compare twelve words</a>, you trust it to pass on the right one. If <b>Record commands</b> is on, what an agent runs on that computer is kept where the server can open it, and can hold names of files from a sealed handoff.</p>
+
 <h2 id="encrypted">What “encrypted” means here</h2>
 <p class="answer">The server has the key. Someone who steals only the database cannot read what is encrypted. Someone who runs the server, or breaks into it, can.</p>
-<p>So encrypted does not mean that we can’t read it. On your own copy the key is yours: <a href="/docs/self-hosting">run your own</a> if that matters to you.</p>
+<p>So encrypted does not mean that we can’t read it. Only a <a href="#handoffs">sealed</a> handoff is closed to the server. On your own copy the key is yours: <a href="/docs/self-hosting">run your own</a> if that matters to you.</p>
 
 <h2 id="never">What never reaches us</h2>
 <ul class="pts">

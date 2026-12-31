@@ -23,22 +23,26 @@ lists everything you have to do yourself. How to move a copy to a release is in
   the daily clean-up ([docs/operations.md](docs/operations.md#calling-the-tick)).
 - Assistants can wait for events as soon as you upgrade. An event opens nothing and carries no text. `EVENTS_ENABLED=0` turns
   them off. It is the only new environment variable for this.
+- To hand over code from a computer: update `botrbac` there, run `botrbac sync`, and run
+  `botrbac hooks install claude-code --user` again (or your agent's name). There is no new setting on the server.
 
 ### Added
 
+- The home page starts from the problem and shows a handoff. New guide at `/docs/hand-off-a-task`, with steps to copy for Google
+  Drive files and for code ([docs/handoffs.md](docs/handoffs.md)).
 - **Exactly what we can read:** a page with a table of what the server itself can and cannot read, for each service and for
   all that stays on the site, and what "encrypted" does not mean. Linked from the home page, at `/docs/what-we-can-read`.
 - Guide: [Wake an agent](docs/events.md), with the command Claude Code needs to sign in, which the older text had wrong. The
   Terminal guide says [where secret files are hidden](docs/terminal.md#secret-files) and where not.
 - A **Tasks** page: the shared tasks of your assistants, their alarms and watches, and which events each is told about.
   Cancel, pause, delete or end any of them there. The time a task is held moved here from Connections.
-- **Handoffs**: give a task and its files to someone else's assistant, or another of yours. You see everything that leaves
+- **Handoffs** (experimental to another person): give a task and its files to someone else's assistant, or another of yours. You see everything that leaves
   before you send it. The other person picks the assistant and accepts. Both of you can stop it at any time
   ([docs/handoffs.md](docs/handoffs.md)).
-- **A shared task list with another person**: your assistants and theirs give each other work without a tap for each
+- **A shared task list with another person** (experimental): your assistants and theirs give each other work without a tap for each
   piece, inside one folder of yours and one of theirs. It starts only when both of you turned on your half, and either of
   you can stop it ([docs/handoffs.md](docs/handoffs.md#a-shared-task-list)).
-- **Run freely** for a handoff or a pairing: the assistants message each other and send work back and forth without
+- **Run freely** (experimental) for a handoff or a pairing: the assistants message each other and send work back and forth without
   you, within the files, limits and end you set. Another file, more time or a higher limit still needs you.
 - Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - `botrbac handoff create`, `accept`, `return` and `apply`: when your coding agent runs out of tokens, someone else's finishes

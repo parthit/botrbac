@@ -17,12 +17,12 @@
 <h2 id="stored">What Bot RBAC stores, and how</h2>
 <p class="answer">Bot RBAC keeps your sign-ins, lists, connections and pairings so it can check calls. File contents an assistant reads pass through and are not kept. A file sent to you or attached to a message is held for a limited time.</p>
 <ul class="pts">
-  <li><b>Encrypted:</b> the sign-in tokens for each connected service, Vault values and saved API keys, mailbox text between your assistants, the words of shared tasks, alarms and watches, requests between people, and files sent to people or attached to messages while they are held.</li>
+  <li><b>Encrypted:</b> the sign-in tokens for each connected service, Vault values and saved API keys, mailbox text between your assistants, the words of shared tasks, handoffs, alarms and watches, requests between people, and files sent to people or attached to messages while they are held.</li>
   <li><b>Hashed:</b> assistants’ access and refresh tokens and pre-shared API tokens. Only SHA-256 hashes are stored, compared in constant time.</li>
   <li><b>Signed:</b> records that decide access, such as allowlist entries, connected assistants and pairings, carry a signature, so someone who can write to the database but lacks the key cannot add or widen one.</li>
   <li><b>Kept readable:</b> the names of items on your lists and the addresses of people you are paired with, so the dashboard can show them.</li>
 </ul>
-<p>Encrypted protects a stolen database. The server itself has the key and can read all of it: <a href="/docs/what-we-can-read">exactly what we can read</a>. The <a href="/privacy">privacy policy</a> says how long each of these is kept.</p>
+<p>Encrypted protects a stolen database. The server itself has the key and can read all of it, except a handoff labelled <b>Sealed: only their computer can open it</b>: <a href="/docs/what-we-can-read">exactly what we can read</a>. The <a href="/privacy">privacy policy</a> says how long each of these is kept.</p>
 
 <h2 id="checked">What is checked on each call</h2>
 <p class="answer">Bot RBAC fetches the requested item fresh from the service and walks up its parent folders until it reaches an allowed item; otherwise the call is refused. Searches only look inside allowed folders, and each result is checked again. An access level or item that cannot be read refuses the call rather than allowing it.</p>
@@ -41,6 +41,13 @@
   <li><b>Google Calendar.</b> Its permission also covers the whole account. Assistants read only the calendars you allow, and see private events only as busy times. If you let them, they can add events, never invite anyone.</li>
   <li><b>Outlook.</b> Assistants read only mail in the folders and events in the calendars you allow. If you turn them on, an assistant can save a draft you send yourself, or add an event without guests.</li>
   <li><b>X.</b> Assistants read only posts of the accounts and lists you allow, and do only what you turn on.</li>
+</ul>
+
+<h2 id="handoffs">Handoffs</h2>
+<p class="answer">An agent you <a href="/docs/hand-off-a-task">hand a task to</a> can open the files you named and nothing next to them, until the work is back, the time is up or one of you presses Stop. To another person nothing goes before you send it, unless you turned on sending without asking for that person. Experimental.</p>
+<ul class="pts">
+  <li><b>It cannot take back what was read.</b> The other person’s assistant may have other things connected, like email.</li>
+  <li><b>Isolated</b> is said only for a run that <code>botrbac</code> started in its sandbox. It keeps out the person’s other connections, files, shell and logins. Text can still leave to the agent’s own model service and in messages to the other side. The other person’s computer says it, and we cannot check it.</li>
 </ul>
 
 <h2 id="injection">Prompt injection</h2>
