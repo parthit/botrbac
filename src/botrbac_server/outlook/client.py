@@ -124,6 +124,7 @@ class OutlookApi(Protocol):
     def folders(self, names: list[str]) -> dict[str, dict[str, Any]]: ...
     def folder_tree(self, closed: set[str]) -> list[dict[str, Any]]: ...
     def list_messages(self, folder_id: str, query: str, limit: int) -> dict[str, Any]: ...
+    def newest_message(self, folder_id: str) -> dict[str, Any] | None: ...
     def message(self, message_id: str) -> dict[str, Any]: ...
     def conversation(self, conversation_id: str, most: int) -> tuple[list[Any], bool]: ...
     def create_draft(self, message: dict[str, Any]) -> dict[str, Any]: ...
@@ -273,6 +274,18 @@ class HttpOutlookApi:
         else:
             params["$orderby"] = "receivedDateTime desc"
         return self._get(f"/me/mailFolders/{quote(folder_id, safe='=')}/messages", params)
+
+    def newest_message(self, folder_id: str) -> dict[str, Any] | None:
+        """The id of the newest message directly in one folder, and when it came."""
+        rows = self._get(
+            f"/me/mailFolders/{quote(folder_id, safe='=')}/messages",
+            {
+                "$top": 1,
+                "$select": "id,parentFolderId,receivedDateTime",
+                "$orderby": "receivedDateTime desc",
+            },
+        ).get("value")
+        return rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
 
     def message(self, message_id: str) -> dict[str, Any]:
         return self._get(

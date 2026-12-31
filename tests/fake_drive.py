@@ -36,6 +36,7 @@ class FakeFile:
     app_properties: dict[str, str] = field(default_factory=dict)
     # Bytes Drive returns for files.export in a given format; others get `content`.
     exports: dict[str, bytes | Exception] = field(default_factory=dict)
+    modified: str = "2026-01-01T00:00:00Z"
 
     def as_api(self, fields: str) -> dict[str, Any]:
         full = {
@@ -46,7 +47,7 @@ class FakeFile:
             "trashed": self.trashed,
             "size": str(len(self.content)),
             "createdTime": "2026-01-01T00:00:00Z",
-            "modifiedTime": "2026-01-01T00:00:00Z",
+            "modifiedTime": self.modified,
             "webViewLink": f"https://drive.google.com/file/d/{self.id}/view",
         }
         if self.mime_type == FOLDER_MIME:
