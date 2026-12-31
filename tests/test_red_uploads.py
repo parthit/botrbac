@@ -173,8 +173,9 @@ def _returned(w: Any, **more: Any) -> str:
     return handoff_id
 
 
-def _again(w: Any, handoff_id: str) -> Any:
-    return w.laptop.send("again", id=handoff_id, note=f"Once more {secrets.token_hex(4)}")
+def _again(w: Any, handoff_id: str, turn: int = 1) -> Any:
+    note = f"Once more {secrets.token_hex(4)}"
+    return w.laptop.send("again", id=handoff_id, turn=turn, note=note)
 
 
 @pytest.mark.parametrize("against", ["again", "stop", "off", "their off", "accept"])
@@ -234,7 +235,7 @@ def test_a_note_about_one_result_does_not_send_back_the_next(w) -> None:
     held: list[Any] = []
     page, post = w.laptop.who.page, w.laptop.who.page.post
     page.post = lambda *a, **k: held.append((a, k))
-    w.laptop.send("again", id=handoff_id, note="About the first result")
+    w.laptop.send("again", id=handoff_id, turn=1, note="About the first result")
     page.post = post
     assert _again(w, handoff_id).status_code == 200
     assert Try(w.eves, handoff_id, "Better", turn=2).all() == 200

@@ -85,7 +85,7 @@ SEALED_FIELDS: dict[str, frozenset[str]] = {
     "message": frozenset({"id", "kind", "box", "run"}),
     "messages": frozenset({"id", "after"}),
     "return": frozenset({"id", "turn", "parts", "size", "run", "upload"}),
-    "again": frozenset({"id", "box"}),
+    "again": frozenset({"id", "turn", "box"}),
     "close": frozenset({"id", "proof"}),  # and of the proof only its answer
     "where": frozenset({"id", "isolated", "checks", "run", "over"}),
 }
@@ -818,8 +818,10 @@ class Code:
             text = sealed_text(said.get("box"))
         elif "box" in said or not isinstance(text, str):
             raise invalid("Write the note as plain text.")
+        turn: Any = said.get("turn")
+        service._about_this(record, turn)
         if service._direct(record, "from"):
-            service.message(computer, record["id"], "again", text)
+            service.message(computer, record["id"], "again", text, turn=turn)
             return self.show(computer, {"id": record["id"]})
         record = service._stands(record)
         text = text if sealed else talk.clean(text, what="note")
@@ -827,9 +829,9 @@ class Code:
             raise stands(record, "from")
         if record["again"]:
             raise HandoffError("invalid_state", "It was already sent back once.")
-        if not any(one["kind"] == "again" for one in record["held"]):
+        if not any(one["kind"] == "again" and one.get("turn") == turn for one in record["held"]):
             found = [] if sealed else talk.secrets_in(text=text)
-            service._hold(record, "from", computer.name, "again", text, found)
+            service._hold(record, "from", computer.name, "again", text, found, turn)
         return self.show(computer, {"id": record["id"]})
 
     def close(self, computer: "Agent", handoff_id: object, proof: object) -> dict[str, Any]:

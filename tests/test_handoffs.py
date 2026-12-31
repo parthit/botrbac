@@ -761,12 +761,12 @@ def test_sent_back_once_with_a_note(w: World) -> None:
         w.by(EVE, "release_result", handoff_id)
 
     give_back()
-    w.by(OWNER_EMAIL, "send_back", handoff_id, "Not quite: gamma.")
+    w.by(OWNER_EMAIL, "send_back", handoff_id, "Not quite: gamma.", 1)
     got = w.eve.call("Eve Claude", "get_handoff", handoff_id=handoff_id)
     assert got["state"] == "working" and "gamma" in json.dumps(got)
     assert _read(w, handoff_id)["isError"] is False
     give_back()
-    assert w.no(OWNER_EMAIL, "send_back", handoff_id, "Again") == "invalid_state"
+    assert w.no(OWNER_EMAIL, "send_back", handoff_id, "Again", 2) == "invalid_state"
     w.by(OWNER_EMAIL, "close", handoff_id)
 
 
@@ -995,7 +995,7 @@ def test_the_sender_and_receiver_cannot_swap_places(w: World) -> None:
         ("extend", (5,)),
         ("allow_more", ()),
         ("close", ()),
-        ("send_back", ("note",)),
+        ("send_back", ("note", 1)),
         ("refuse_file", (BESIDE,)),
     ):
         assert w.no(EVE, name, handoff_id, *args) == "not_found", name

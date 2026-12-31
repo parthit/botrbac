@@ -82,7 +82,7 @@ def test_between_two_own_computers_and_back(w) -> None:
     got = w.laptop.ask("get_part", id=handoff_id, turn=1, direction="back", seq=1)["data"]
     assert bundle.load(got, back=True).notes == "Done."
     # Back once more: the next turn counts its pieces from 1 again.
-    assert w.laptop.ask("again", id=handoff_id, note="And a test")["turn"] == 2
+    assert w.laptop.ask("again", id=handoff_id, turn=1, note="And a test")["turn"] == 2
     ask = {"id": handoff_id, "seq": 1}
     assert w.laptop.no("get_part", **ask, turn=1, direction="back") == "invalid_state"
     assert w.desk.ask("get_part", **ask, turn=2, direction="out")["data"] == text
@@ -199,7 +199,7 @@ def test_to_another_person_it_waits_for_a_tap(w) -> None:
     w.by(EVE, "release_result", handoff_id)
     assert w.laptop.ask("show", id=handoff_id)["result"]["summary"] == "Done."
     # So does a note that goes back with it: it leaves this side.
-    held = w.laptop.ask("again", id=handoff_id, note="One more thing")
+    held = w.laptop.ask("again", id=handoff_id, turn=1, note="One more thing")
     assert held["state"] == "returned" and held["approve_url"]
     assert "One more thing" not in json.dumps(w.eves.ask("show", id=handoff_id))
     waiting = w.by(OWNER_EMAIL, "view", handoff_id)["held"]
@@ -433,7 +433,7 @@ def test_other_computers_and_people_find_nothing(w) -> None:
         "message": {"kind": "status", "text": "hi"},
         "messages": {"after": 0},
         "return": {"turn": 1, "parts": 1, "size": 1},
-        "again": {"note": "x"},
+        "again": {"turn": 1, "note": "x"},
         "close": {"proof": {}},
         "where": {"isolated": True, "checks": {}},
     }
@@ -445,7 +445,7 @@ def test_other_computers_and_people_find_nothing(w) -> None:
         assert real.text == made_up.text
     # The one it is for cannot do what is the sender's, nor the sender what is its.
     assert w.desk.no("close", id=handoff_id, proof={}) == "not_found"
-    assert w.desk.no("again", id=handoff_id, note="x") == "not_found"
+    assert w.desk.no("again", id=handoff_id, turn=1, note="x") == "not_found"
     assert w.laptop.no("accept", id=handoff_id, turn=1) == "not_found"
     assert w.laptop.no("return", id=handoff_id, turn=1, parts=1, size=1) == "not_found"
     # A handoff of files is not there for a computer, nor this for an assistant.
@@ -533,7 +533,7 @@ def test_it_is_isolated_only_when_every_check_held(w) -> None:
     # Another turn is another start.
     w.eves.give(handoff_id)
     w.by(EVE, "release_result", handoff_id)
-    w.by(OWNER_EMAIL, "send_back", handoff_id, "again please")
+    w.by(OWNER_EMAIL, "send_back", handoff_id, "again please", 1)
     assert w.eves.ask("show", id=handoff_id)["where"] == "not isolated"
 
 
@@ -708,7 +708,7 @@ def test_a_named_run_is_still_isolated_in_the_next_round(w) -> None:
     assert _run(w, handoff_id, ONE) == "not isolated"  # nobody works now, but it goes on
     w.later(100)
     _run(w, handoff_id, ONE)
-    w.by(OWNER_EMAIL, "send_back", handoff_id, "Once more, please")
+    w.by(OWNER_EMAIL, "send_back", handoff_id, "Once more, please", 1)
     assert _run_says(w, handoff_id, ONE) == "sent"
     w.by(OWNER_EMAIL, "stop", handoff_id)
     assert _run(w, handoff_id, ONE) == "invalid_state"
@@ -734,7 +734,7 @@ def test_the_sending_side_is_asked_unless_it_chose_any(w) -> None:
     assert _says(w, w.eves, handoff_id) == "sent"
     w.eves.give(handoff_id)
     # Sending it back waits for Ada as well.
-    assert w.laptop.ask("again", id=handoff_id, note="Once more")["state"] == "returned"
+    assert w.laptop.ask("again", id=handoff_id, turn=1, note="Once more")["state"] == "returned"
     assert len(w.by(OWNER_EMAIL, "view", handoff_id)["held"]) == 1
 
 
@@ -754,21 +754,21 @@ def test_going_back_the_same_way_again_and_again_pauses_it(w) -> None:
     handoff_id = _back_freely(w)
     for turn in (2, 3):
         note = "Shorter!" if turn == 2 else "shorter"
-        assert w.laptop.ask("again", id=handoff_id, note=note)["turn"] == turn
+        assert w.laptop.ask("again", id=handoff_id, turn=turn - 1, note=note)["turn"] == turn
         w.eves.give(handoff_id, turn=turn)
-    assert w.laptop.no("again", id=handoff_id, note="Shorter") == "handoff_paused"
+    assert w.laptop.no("again", id=handoff_id, turn=3, note="Shorter") == "handoff_paused"
     record = w.book._current(handoff_id)
     assert (record["state"], record["paused"], record["turn"]) == ("returned", "loop", 3)
-    assert w.laptop.no("again", id=handoff_id, note="Something new") == "handoff_paused"
+    assert w.laptop.no("again", id=handoff_id, turn=3, note="Something new") == "handoff_paused"
     w.by(OWNER_EMAIL, "allow_more", handoff_id)
-    assert w.laptop.ask("again", id=handoff_id, note="Shorter")["turn"] == 4
+    assert w.laptop.ask("again", id=handoff_id, turn=3, note="Shorter")["turn"] == 4
     said = w.laptop.ask("messages", id=handoff_id, after=0)["messages"]
     assert [row["kind"] for row in said].count("again") == 3
 
 
 def test_going_back_uses_up_the_messages(w) -> None:
     handoff_id = _back_freely(w)
-    w.laptop.ask("again", id=handoff_id, note="Shorter")
+    w.laptop.ask("again", id=handoff_id, turn=1, note="Shorter")
     subject = w.book._subject(w.book._current(handoff_id))
     limit = w.book.limits.read(subject)
     used = w.book.limits.used(subject.email, {subject.name: limit})[subject.name]
@@ -793,14 +793,46 @@ def test_nothing_goes_back_behind_a_stop(w, monkeypatch, change: str) -> None:
 
     monkeypatch.setattr(w.book, "_metered", late)
     refused = {"stop": "invalid_state", "pause": "handoff_paused", "off": "permission_denied"}
-    assert w.laptop.no("again", id=handoff_id, note="Shorter") == refused[change]
+    assert w.laptop.no("again", id=handoff_id, turn=1, note="Shorter") == refused[change]
     record = w.book._current(handoff_id)
     assert record["turn"] == 1 and record["again"] == []
 
 
+@pytest.mark.parametrize("turn", [None, 0, 2, "1", True, 1.0])
+@pytest.mark.parametrize("eves", ["any", "off"])
+def test_a_note_says_which_result_it_is_about(w, turn, eves: str) -> None:
+    handoff_id = _back_freely(w, eves)
+    more = {} if turn is None else {"turn": turn}
+    assert w.laptop.no("again", id=handoff_id, note="Shorter", **more) == "invalid_state"
+    record = w.book._current(handoff_id)
+    assert (record["turn"], record["held"]) == (1, [])
+
+
+def test_a_note_that_waited_does_not_send_back_a_newer_result(w) -> None:
+    handoff_id = _back_freely(w, eves="off")
+    w.laptop.ask("again", id=handoff_id, turn=1, note="About the first")
+    (old,) = w.by(OWNER_EMAIL, "view", handoff_id)["held"]
+    w.by(OWNER_EMAIL, "send_back", handoff_id, "From the page", 1)
+    w.eves.give(handoff_id, turn=2)
+    w.by(EVE, "release_result", handoff_id)
+    assert w.no(OWNER_EMAIL, "send_held", handoff_id, old["id"]) == "invalid_state"
+    assert w.no(OWNER_EMAIL, "send_back", handoff_id, "A page left open", 1) == "invalid_state"
+    record = w.book._current(handoff_id)
+    assert (record["state"], record["turn"], len(record["held"])) == ("returned", 2, 1)
+
+
+def test_a_note_that_is_stale_does_not_hide_a_new_one(w) -> None:
+    handoff_id = _back_freely(w)
+    w.laptop.ask("again", id=handoff_id, turn=1, note=f"Use {SECRET}")
+    w.laptop.ask("again", id=handoff_id, turn=1, note="Without it")
+    w.eves.give(handoff_id, turn=2)
+    w.laptop.ask("again", id=handoff_id, turn=2, note=f"Use {SECRET}")
+    assert [one["turn"] for one in w.book._current(handoff_id)["held"]] == [1, 2]
+
+
 def test_with_one_side_on_it_goes_back_only_with_a_tap(w) -> None:
     handoff_id = _back_freely(w, eves="off")
-    answer = w.laptop.ask("again", id=handoff_id, note="Shorter")
+    answer = w.laptop.ask("again", id=handoff_id, turn=1, note="Shorter")
     assert (answer["state"], answer["turn"]) == ("returned", 1) and answer["approve_url"]
 
 
@@ -953,12 +985,12 @@ def test_a_note_back_for_a_sealed_one_is_sealed(w) -> None:
     handoff_id = _sealed_and_back(w)
     ask = {"id": handoff_id}
     for box in (NAMED, seal.PREFIX + NAMED + " it", seal.PREFIX, "", None, 5):
-        assert w.laptop.no("again", **ask, box=box) == "invalid_input"
-    assert w.no(OWNER_EMAIL, "send_back", handoff_id, NAMED) == "invalid_input"
+        assert w.laptop.no("again", **ask, turn=1, box=box) == "invalid_input"
+    assert w.no(OWNER_EMAIL, "send_back", handoff_id, NAMED, 1) == "invalid_input"
     page = w.ada.page.get(f"/handoffs/{handoff_id}").text
     assert "What should change?" not in page and f"botrbac handoff again {handoff_id}" in page
     box = seal.PREFIX + "REVG"
-    assert w.laptop.ask("again", **ask, box=box)["turn"] == 2
+    assert w.laptop.ask("again", **ask, turn=1, box=box)["turn"] == 2
     ((note),) = w.desk.ask("show", **ask)["sent_back"]
     assert note["box"] == box and "note" not in note
     page = w.ada.page.get(f"/handoffs/{handoff_id}").text
@@ -967,7 +999,7 @@ def test_a_note_back_for_a_sealed_one_is_sealed(w) -> None:
     plain = w.laptop.create("desk")
     w.desk.ask("accept", id=plain, turn=1)
     w.desk.give(plain)
-    assert w.laptop.no("again", id=plain, box=box) == "invalid_input"
+    assert w.laptop.no("again", id=plain, turn=1, box=box) == "invalid_input"
 
 
 def test_to_another_person_a_sealed_note_waits(w) -> None:
@@ -978,7 +1010,7 @@ def test_to_another_person_a_sealed_note_waits(w) -> None:
     w.eves.ask("part", id=handoff_id, turn=1, direction="back", seq=1, data=box)
     w.eves.ask("return", id=handoff_id, turn=1, parts=1, size=len(box))
     w.by(EVE, "release_result", handoff_id)
-    assert w.laptop.ask("again", id=handoff_id, box=box)["approve_url"]
+    assert w.laptop.ask("again", id=handoff_id, turn=1, box=box)["approve_url"]
     page = w.ada.page.get(f"/handoffs/{handoff_id}").text
     assert box not in page and "Only the two computers can read this." in page
     (held,) = w.by(OWNER_EMAIL, "view", handoff_id)["held"]

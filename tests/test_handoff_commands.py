@@ -1917,6 +1917,39 @@ def test_the_hook_lets_no_other_way_to_send_work_back_through(command, tmp_path,
     assert protect.refusal("Bash", {"command": command}, str(tmp_path))
 
 
+MCP = "mcp__shell__run"
+
+
+@pytest.mark.parametrize("words", [
+    ["botrbac", "handoff", "apply", "ho_1"], ["/usr/bin/botrbac", "handoff", "stop", "ho_1"],
+    ["python", "-m", "botrbac_cli", "handoff", "apply", "ho_1"], ["uv", "run", "botrbac", "login"],
+    ["env", "A=b", "botrbac", "handoff", "decline", "ho_1"], ["botrbac", "login"],
+    ["botrbac", "handoff", "create", "--to", "maya", "--yes"], ["botrbac", "hooks", "remove"],
+    ["botrbac", "handoff", "accept", "ho_theirs"], ["botrbac", "handoff", "keys", "allow", "t_1"],
+    ["botrbac", "handoff", "again", "ho_1", "--note", "x", "--yes"],
+    ["pip", "uninstall", "botrbac"], ["bash", "-c", "botrbac handoff apply ho_1"],
+])  # fmt: skip
+def test_the_hook_reads_a_command_given_as_words(words, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
+    for given in ({"command": words}, {"argv": words}, {"steps": [{"run": words}]},
+                  {"command": words[0], "args": words[1:]},
+                  {"args": words[1:], "program": words[0]}):  # fmt: skip
+        assert protect.refusal(MCP, given, str(tmp_path)), given
+
+
+@pytest.mark.parametrize("given", [
+    {"command": ["botrbac", "handoff", "again", "ho_1", "--note", "Shorter; and why?"]},
+    {"command": ["botrbac", "handoff", "message", "ho_1", "is $5 | 6 right?"]},
+    {"command": "botrbac", "args": ["handoff", "list"]},
+    {"tags": ["the botrbac docs", "handoff", "apply"]}, {"labels": ["handoff", "stop", "botrbac"]},
+    {"title": "Notes on botrbac", "tags": ["handoff", "apply"]}, {"words": ["login", "botrbac"]},
+    {"names": ["notes.txt", "botrbac", "login"]}, {"list": []}, {"list": [1, ["a"], None]},
+])  # fmt: skip
+def test_an_ordinary_list_is_no_command(given, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
+    assert protect.refusal(MCP, given, str(tmp_path)) is None
+
+
 def test_a_second_command_beside_it_is_still_read(tmp_path, monkeypatch):
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "h"))
     good, bad = "botrbac handoff again ho_1 --note x", "botrbac handoff apply ho_1"

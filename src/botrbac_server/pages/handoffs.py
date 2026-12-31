@@ -91,7 +91,11 @@ ACTS: dict[str, tuple[str, str, Callable[[Mapping[str, str]], tuple[Any, ...]]]]
     "decline": ("Declined.", "decline", _nothing),
     "stop": ("Stopped.", "stop", _nothing),
     "close": ("Done.", "close", _nothing),
-    "again": ("Sent back.", "send_back", lambda form: (form.get("note") or "",)),
+    "again": (
+        "Sent back.",
+        "send_back",
+        lambda form: (form.get("note") or "", number(form, "turn") or 0),
+    ),
     "free": ("Saved.", "set_free", lambda form: (True, *_place(form))),
     "ask": ("Saved.", "set_free", lambda _form: (False,)),
     "more": ("It goes on.", "allow_more", _nothing),
@@ -119,7 +123,7 @@ EVERY_FORM = frozenset({"csrf", "action", "next"})
 TAKES: dict[str, frozenset[str]] = {
     "accept": frozenset({"turn", "grant", "mode", "where", "warned"}),
     "free": frozenset({"where", "warned"}),
-    "again": frozenset({"note"}),
+    "again": frozenset({"turn", "note"}),
     "extend": frozenset({"hours"}),
     "answer": frozenset({"id", "text"}),
     "file_add": frozenset({"id", "may"}),

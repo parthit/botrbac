@@ -66,7 +66,7 @@ ACTIONS: dict[str, tuple[frozenset[str], Callable[[Code, Agent, Said], Said]]] =
     ),
     "return": (_RETURN, lambda code, me, said: code.give_back(me, said)),
     "again": (
-        frozenset({"id", "note", "box"}),
+        frozenset({"id", "turn", "note", "box"}),
         lambda code, me, said: code.again(me, said),
     ),
     "close": (

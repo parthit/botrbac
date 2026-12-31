@@ -293,7 +293,7 @@ def test_the_senders_isolated_side_always_asks(pcs: Shared) -> None:
     assert _pc_says(w.laptop, one) == "permission_denied"
     assert w.eves.give(one)["state"] == "returned"
     # Sending it back waits for her person.
-    w.laptop.send("again", id=one, note="More please")
+    w.laptop.send("again", id=one, turn=1, note="More please")
     assert w.state(one) == "returned"
 
 
@@ -307,7 +307,7 @@ def test_isolated_ends_with_the_turn_and_with_the_handoff(pcs: Shared) -> None:
     w.eves.ask("where", **said)
     assert w.eves.give(one)["state"] == "returned"
     assert w.eves.no("where", **said) == "invalid_state"
-    w.laptop.ask("again", id=one, note="Once more")
+    w.laptop.ask("again", id=one, turn=1, note="Once more")
     # At once, while the report of the turn before is still fresh.
     assert _pc_says(w.eves, one) == "permission_denied"
     assert w.eves.give(one, turn=2)["state"] == "working"
@@ -340,11 +340,11 @@ def test_an_accepted_result_is_only_for_the_computer_that_sent_it(pcs: Shared) -
         for way in ("back", "out", "file"):
             assert pc.send("get_part", **{**piece, "direction": way}).status_code >= 400
         assert pc.send("close", id=one, proof=None).status_code >= 400
-        assert pc.send("again", id=one, note="x").status_code >= 400
+        assert pc.send("again", id=one, turn=1, note="x").status_code >= 400
     for more in ({"direction": "out"}, {"turn": 2}, {"seq": 2}):
         assert w.laptop.send("get_part", **{**piece, **more}).status_code >= 400
     # It is over for everything else.
-    assert w.laptop.send("again", id=one, note="More").status_code >= 400
+    assert w.laptop.send("again", id=one, turn=1, note="More").status_code >= 400
     data = w.laptop.ask("get_part", **piece)["data"]
     assert w.laptop.send("part", **piece, data=data).status_code >= 400
     assert w.eves.send("part", **piece, data=data).status_code >= 400
@@ -363,7 +363,7 @@ def test_a_result_that_was_stopped_or_sent_back_is_not_kept(pcs: Shared) -> None
         w.eves.ask("accept", id=one, turn=1)
         w.eves.give(one)
         w.by(EVE, "release_result", one)
-        w.by(OWNER_EMAIL, how, one, *(["again please"] if how == "send_back" else []))
+        w.by(OWNER_EMAIL, how, one, *(["again please", 1] if how == "send_back" else []))
         piece = {"id": one, "turn": 1, "direction": "back", "seq": 1}
         assert w.laptop.send("get_part", **piece).status_code >= 400, how
         assert w.store.get(f"handoff:part:{one}:1.back.1") is None

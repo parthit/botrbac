@@ -2322,6 +2322,30 @@ def _patched_files(text: str) -> list[str]:
     return [path.strip() for path in _PATCH_FILE.findall(text)]
 
 
+# Programs whose words are read as a command where a tool takes them as a list.
+_OF_BOTRBAC = re.compile(rf"{_BOTRBAC.pattern}|{_INSTALLERS}|{_RUNNERS.pattern}")
+
+
+def _worded(value: Any, depth: int = 0) -> list[str]:
+    """The command lines in a tool's input that are given as lists of words (`["botrbac",
+    "handoff", …]`, or a program and `args` beside it). Another list of strings is none."""
+    if depth > 6 or not isinstance(value, dict | list):
+        return []
+    inner = list(value.values()) if isinstance(value, dict) else value
+    lists = [[v for v in one if isinstance(v, str)] for one in inner if isinstance(one, list)]
+    if isinstance(value, dict):
+        names = [one for one in inner if isinstance(one, str) and not re.search(r"\s", one)]
+        lists += [[name, *words] for name in names for words in lists]
+    elif depth == 0:
+        lists.append([v for v in value if isinstance(v, str)])
+    found = []
+    for words in lists:
+        args = _command_args(words)
+        if args and _OF_BOTRBAC.fullmatch(os.path.basename(args[0]).lower()):
+            found.append(shlex.join(args))
+    return found + [line for one in inner for line in _worded(one, depth + 1)]
+
+
 def _normalised(raw: list[str]) -> list[str]:
     """The text as written, as the shell reads it (quotes taken out, spaces collapsed),
     and with every quote dropped (`"disableAll""Hooks"`), all lower case."""
@@ -2545,6 +2569,9 @@ def refusal(
         return "it names botrbac's login file or key, which hold its tokens"
     if read_only:
         return None
+    if worded := _worded(arguments):
+        lines = list(dict.fromkeys([*lines, *worded]))
+        texts = list(dict.fromkeys([*texts, *_normalised(worded)]))
     found = next((m for t in texts for m in sorted(protected) if m in t), None) or found
     if found is None:
         what = next((said for t in texts if (said := _says(t))), None)
