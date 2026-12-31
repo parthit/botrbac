@@ -16,8 +16,15 @@ Handing work to **another person**, **Run freely** and [a task list shared with 
    ```
 
 3. Open it under **Handoffs**, read what will leave, and choose **Send**.
-4. Maya picks one of her assistants and accepts. Her assistant works, and she sends you the result.
-5. The page shows which files changed. Choose **Accept result** or **Send back**.
+4. Maya picks one of her assistants and accepts.
+5. An app that takes [events](events.md) hears of it. With any other, Maya tells her assistant, in a new chat:
+
+   ```text
+   Look at the handoff I accepted in Bot RBAC, do the task and return it.
+   ```
+
+6. Her assistant works, and she sends you the result.
+7. The page shows the answer of the [check](#proof). Choose **Accept result** or **Send back**.
 
 Without an assistant, start at **Handoffs → New handoff**.
 
@@ -30,10 +37,19 @@ botrbac handoff create --to maya@example.com --note "sub() is half done"   # you
 
 botrbac handoff list                                                       # Maya, in her copy
 botrbac handoff accept ID                                                  # the same; makes a new folder
-botrbac handoff return --note "Done, tests pass"                           # Maya, in the new folder
+botrbac handoff return --changed calc.py --note "Done, tests pass"         # Maya, in the new folder
 
 botrbac handoff apply ID                                                   # you
 ```
+
+`--changed` names a file Maya says she changed, once for each file. `apply` compares that with what came back; without it the
+answer is **Couldn't check**.
+
+`accept ID -- claude` also starts Claude Code in the new folder. That needs its hook
+(`botrbac hooks install claude-code --user --allow-unguarded`). A new computer is **Look only**: you can run all of these commands
+yourself, but an agent there can only read the work until you give the computer a wider role on **Terminal → Terminals**. With nobody
+at the keyboard an agent accepts only sealed work from a computer you [allowed](security-details.md#sealed-handoffs)
+(`botrbac handoff keys allow t_…`).
 
 Each one shows everything and asks. `create` and `return` print a link: you press **Send** there, and Maya **Send result**.
 `apply` changes your folder only after your yes, and runs your tests only with `--run-tests` and another yes. All of it:
@@ -84,7 +100,7 @@ Inbox lists what waits as well.
 - **When a limit is used up**, choose **Allow 20 more** (or whatever the limit was) or **Stop here**.
 - **When the work is back**, the page shows the result and what was checked: **Matches**, **Doesn’t match**
   or **Couldn’t check**.
-- **Isolated** is said only of a run that `botrbac` started in its sandbox. The agent in there cannot reach that person's
+- **Isolated** is said only of a run that `botrbac` starts in its sandbox. The agent in there cannot reach that person's
   other connections, files, shell or logins. It still reaches its own model's service, and the other side through messages, so
   text can leave those two ways. It is that person's computer that says it. We cannot check it.
   If the sandbox does not start, or the run ends with an error, their computer takes it back.
@@ -168,7 +184,7 @@ of you sets up your own half and turns it on, and it starts only when both have:
 From then on an assistant on either side can add a task with `add_task` and `with_person`, and one of the
 chosen assistants on either side claims it. While it holds the task it can open the files the task names,
 with `read_handoff_file` and `edit_handoff_file`, and only if they are in one of the two folders at that
-moment. When the task is finished, put back or cancelled, or its time runs out, they are closed.
+moment, or their own person added them for this one task, for reading. When the task is finished, put back or cancelled, or its time runs out, they are closed.
 
 - Only your own side hands over your files. A file in your folder opens for a task when one of your
   assistants named it, in that task or in an earlier one on this list. An id written in a title, note or result
@@ -207,6 +223,14 @@ The files are closed on the very next call after the work was returned, either p
 end time came, you were unpaired (also when it began with an invite link), either assistant was disconnected, either account was deleted, or
 the sender's Google Drive was disconnected. A file that you move out of what you allowed, put in the
 trash or take off your list closes at once as well.
+
+## How long it is kept
+
+A handoff ends at most 30 days after it was written. All that is kept of it goes 60 days after it was written, the messages with
+the next daily clean-up. Code and new files that came with it go as soon as it is over. An invite link lasts 7 days. The lines in Activity stay
+as long as Activity's others.
+
+A shared task list goes 30 days after it ended, when a new one starts or when you end the pairing. What each of you chose for it stays until you end the pairing.
 
 ## Keys and passwords
 

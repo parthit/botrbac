@@ -151,7 +151,7 @@ Optional features, each offered only when it is configured
   terminal/     Beta           the server side of the botrbac CLI    docs/terminal.md
   external.py, drops.py, drop_storage.py, peer_requests.py, shared_sources.py
                 Beta           sharing and sending files to people   docs/sharing.md
-  events/       Experimental   MCP Events: the log, polls, webhooks    docs/mailbox.md
+  events/       Experimental   MCP Events: the log, polls, webhooks    docs/events.md
                                and the tick for what falls due
   bridge/       Beta / Experimental
                                pairing (Beta); the mailbox and plans between your own

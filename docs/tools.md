@@ -97,12 +97,12 @@ listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 | `onedrive_search(query, max_results?, page_token?)` | ✓ | ✓ | ✓ |
 | `onedrive_create_folder(name, parent_id?)` |  | ✓ | ✓ |
 | `onedrive_upload_file(name, content_text \| content_base64, parent_id?)` |  | ✓ | ✓ |
-| `onedrive_start_upload(name, size, sha256, parent_id?, chunk_size?)` (then `append_chunk` and `finish_upload`) |  | ✓ | ✓ |
+| `onedrive_start_upload(name, size, sha256, parent_id?, chunk_size?, direct?)` (then `append_chunk` and `finish_upload`) |  | ✓ | ✓ |
 | `onedrive_update_file(file_id, content_text \| content_base64)` |  | ✓ | ✓ |
 | `onedrive_rename_file(file_id, new_name)` |  | ✓ | ✓ |
 | `twitter_list_allowed()` (only when X is configured, [twitter.md](twitter.md)) | ✓ | ✓ | ✓ |
 | `twitter_read_timeline(source, max_results?)` | ✓ | ✓ | ✓ |
-| `twitter_read_post(post_id)` | ✓ | ✓ | ✓ |
+| `twitter_read_post(post_id, offset?)` | ✓ | ✓ | ✓ |
 | `twitter_search(query, max_results?)` | ✓ | ✓ | ✓ |
 | `twitter_create_post(text, reply_to?)` (only with `TWITTER_ALLOW_POST=1`; a public post on the person's X account, [twitter.md](twitter.md#posting)) |  | ✓ | ✓ |
 | `twitter_like(post_id)`, `twitter_repost(post_id)` (only with `TWITTER_ALLOW_ENGAGE=1`; a post by an allowed account, [twitter.md](twitter.md#liking-and-reposting)) |  | ✓ | ✓ |
@@ -136,7 +136,7 @@ listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 | `vault_save(name, description, value?, content_base64?, filename?, mime_type?)` (adds an item; never changes or deletes one) |  | ✓ | ✓ |
 | `notion_create_page(parent_page_id, title, content?, properties?)` (only with `NOTION_ALLOW_CREATE=1`; new page under an allowed Notion page, or new row in an allowed database, [notion.md](notion.md#creating-a-page)) |  | ✓ | ✓ |
 | `create_folder(name, parent_id?)` |  | ✓ | ✓ |
-| `create_doc(title, content, parent_id?)` |  | ✓ | ✓ |
+| `create_doc(title, content?, parent_id?)` |  | ✓ | ✓ |
 | `upload_file(name, mime_type, content_text \| content_base64, parent_id?)` |  | ✓ | ✓ |
 | `start_upload(name, mime_type, size, sha256, parent_id?, chunk_size?, owner?, direct?, for_message?)` |  | ✓ | ✓ |
 | `append_chunk(upload_id, index, content_base64)` |  | ✓ | ✓ |
@@ -217,6 +217,7 @@ person now:
 - the plan, board, checkout and wake-up tools once your assistants have used one of them, or once you tick
   **Plans, board and checkouts** for the app ([below](#plans-board-and-checkouts));
 - the task tools and the alarm tools once you tick their switches for the app;
+- the handoff tools once the app may hand work over, or you have a handoff or a shared list;
 - the attachment tools once the app may open attachments;
 - the shared files and `send_file` once you are paired with another person, and the files you received then too,
   or while someone's file is waiting for you;
