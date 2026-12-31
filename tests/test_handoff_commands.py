@@ -1870,6 +1870,7 @@ def test_a_variable_that_the_outer_shell_fills_in_is_not_in_quotes():
         "botrbac handoff again ho_1 --note=x",
         """botrbac handoff again ho_1 --note 'two\nlines, and not --yes or handoff apply'""",
         'botrbac handoff again ho_1 --note "$TEXT"',
+        'botrbac handoff again ho_1 --note "$A$B1 costs $5 or $50"',
         'botrbac  handoff again ho_1 --note "${T} ok"\n',
     ],
 )  # fmt: skip

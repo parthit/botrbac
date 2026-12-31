@@ -300,9 +300,10 @@ _HANDOFF_PERSON = re.compile(
 # The one form of `again` that an agent may type, as the whole command line: the id and a note,
 # in quotes or one plain word. In double quotes a variable is fine, a command is not. The website
 # lets it through only while the two people run freely.
+# Each text can be read in one way only (`$` takes one letter), or a long one never ends.
 _HANDOFF_AGAIN = re.compile(
     r"""\s*botrbac[ \t]+handoff[ \t]+again[ \t]+[a-z0-9][\w-]*[ \t]+--note(?:=|[ \t]+)(?:"""
-    r"""\w[\w.,-]*|'[^']*'|"(?:[^"\\$`]|\\.|\$\w+|\$\{\w+\})*")\s*""",
+    r"""\w[\w.,-]*|'[^']*'|"(?:[^"\\$`]|\\.|\$\w|\$\{\w+\})*")\s*""",
     re.ASCII | re.DOTALL | re.IGNORECASE,
 )
 _HANDOFF_ACCEPT = re.compile(r"\Aaccept\b(?:[\s'\",\\]+([A-Za-z0-9_-]+))?")

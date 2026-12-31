@@ -1,11 +1,13 @@
 """Red team, third round: work that comes in with nobody there, and words with half characters."""
 
 import json
+import time
 
 import pytest
 
 from botrbac_cli.handoffs import bundle, carry, known, seal
 from botrbac_cli.handoffs.seal import Place
+from botrbac_cli.protect import refusal
 from tests.conftest import OWNER_EMAIL
 from tests.test_handoff_bundle import other, project  # noqa: F401
 from tests.test_handoff_commands import desks, handed_over, nothing_left, worked_on  # noqa: F401
@@ -75,3 +77,23 @@ def test_a_note_with_half_a_character_is_refused_and_not_a_crash(desks, command)
         code, said = desk(command, handoff_id, "--note", note)
     assert code in (0, 1) and "Traceback" not in said
     assert json.dumps(said)
+
+
+def test_a_long_note_does_not_hold_the_hook_up() -> None:
+    """An agent's hook that takes too long is given up on, and the call goes ahead."""
+    line = 'botrbac handoff again 0 --note="$' + "00$" * 26
+    start = time.monotonic()
+    assert refusal("Bash", {"command": line})
+    assert time.monotonic() - start < 5
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        """python3 -c "import pty; pty.spawn(['botrbac','handoff','keys','allow','x'])\"""",
+        'script -qc "botrbac handoff keys allow x" /dev/null',
+        "botrbac handoff again ho_1 --note a; botrbac handoff keys allow x",
+    ],
+)
+def test_allowing_a_computer_is_refused_with_a_terminal_of_its_own_too(command: str) -> None:
+    assert refusal("Bash", {"command": command})

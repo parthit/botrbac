@@ -34,7 +34,7 @@ button:disabled { opacity: .5; cursor: default; }
   var back = document.getElementById("back");
   var again = document.getElementById("again");
   var host = window.parent;
-  var asked = {};
+  var asked = new Map();
   var last = 0;
   // What Refresh asks for again, and the list that Back leads to.
   var here = ["find_tasks", {}];
@@ -54,7 +54,7 @@ button:disabled { opacity: .5; cursor: default; }
   }
   function ask(method, params, then) {
     last += 1;
-    asked[last] = then;
+    asked.set(last, then);
     send({ id: last, method: method, params: params });
   }
   function el(tag, text, css) {
@@ -191,8 +191,8 @@ button:disabled { opacity: .5; cursor: default; }
     var message = event.data;
     if (event.source !== host || !message || message.jsonrpc !== "2.0") return;
     if (!message.method) {
-      var then = asked[message.id];
-      delete asked[message.id];
+      var then = asked.get(message.id);
+      asked.delete(message.id);
       if (then) then(message.result, message.error);
     } else if (message.method === "ui/notifications/tool-result") {
       show(message.params);
