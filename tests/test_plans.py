@@ -539,7 +539,9 @@ class Heard(list):
     """The events reported about plans, each `once` counted once, as the real log does.
     The mail that hands a step over is an event of its own (tests/test_events.py)."""
 
-    def __call__(self, email: str, name: str, id: str, *, to: str, once: str) -> None:
+    def __call__(
+        self, email: str, name: str, id: str, *, to: str, once: str, mail: str = ""
+    ) -> None:
         if name.startswith("plan.") and (email, name, id, to, once) not in self:
             self.append((email, name, id, to, once))
 

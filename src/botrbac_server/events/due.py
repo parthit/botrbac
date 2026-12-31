@@ -16,7 +16,7 @@ from ..audit import app_tag
 from ..errors import report_exception
 from ..external import acting_as
 from ..store import KeyValueStore
-from . import Due
+from . import MAIL, Due
 from .log import SEEN_KEY, EventLog
 
 logger = logging.getLogger(__name__)
@@ -113,7 +113,6 @@ def _when(raw: str) -> float:
 
 # A field of `events:seen`: a wake-up held back because the assistant was told another way.
 _HELD = "held|"
-MAIL = "mail.received"
 # An assistant that polled for mail this lately is listening, and has this long to come back.
 LISTENING_FOR = 180
 
@@ -138,9 +137,35 @@ class HeldWakes:
         # Send the wake-up of a message now, unless it was read or has woken its reader.
         self.wake = wake
         self.watch = watch
+        # What an assistant has sent to a web address, and whether it may hear of an event.
+        self.heard_by: Callable[[str, str], set[str]] = lambda _email, _grant: set()
+        self.may_hear: Callable[[str, str, str], bool] = lambda _email, _grant, _name: True
 
-    def told(self, email: str, grant: str, msg_id: str) -> str | None:
-        """How this assistant hears of a message just sent to it, if not by its wake-up:
+    def choose(self, email: str, grant: str, names: tuple[str, ...]) -> str:
+        """The one event that tells this assistant of something that several could: the first
+        it listens for now, else the one it listened for last. It may come back with a place
+        in each list it used, and must find this once, in one of those."""
+        tag = app_tag(grant)
+        seen = self.log.store_for(email).hgetall(SEEN_KEY)
+        sent = self.heard_by(email, grant)
+        now = self.log.clock()
+
+        def last(name: str) -> tuple[bool, float]:
+            polled = _when(seen.get(f"{tag}|{name}", ""))
+            until = min(_when(seen.get(f"{tag}|{name}|web", "")), now)
+            if name in sent or now - polled < LISTENING_FOR:
+                return True, 0.0
+            return False, max(polled, until)
+
+        # `max` and `sorted` keep the order of `names` between equals.
+        for name in sorted(names, key=last, reverse=True):
+            if self.may_hear(email, grant, name):
+                return name
+        return names[0]
+
+    def told(self, email: str, grant: str, msg_id: str, name: str = MAIL) -> str | None:
+        """How this assistant hears of a message just sent to it, if not by its wake-up. `name`
+        is the event that tells of it:
         "sent" (its webhook took it), "pending" (being sent) or "listening" (it polls)."""
         held = self.mark_of(msg_id)
         if held == "1":
@@ -149,10 +174,10 @@ class HeldWakes:
         how = None
         if held is not None:
             how = "pending"
-        elif self.log.clock() - self.log.last_listened(email, tag, MAIL) < LISTENING_FOR:
+        elif self.log.clock() - self.log.last_listened(email, tag, name) < LISTENING_FOR:
             how = "listening"
         if how is not None:
-            at = f"{self.log.clock():.0f}|{how}|{tag}"
+            at = f"{self.log.clock():.0f}|{how}|{tag}|{name}"
             self.log.store_for(email).hset(SEEN_KEY, _HELD + msg_id, at)
             self.watch(email)
         return how
@@ -165,11 +190,11 @@ class HeldWakes:
             if not field.startswith(_HELD):
                 continue
             at, _, rest = raw.partition("|")
-            how, _, tag = rest.partition("|")
+            how, _, listener = rest.partition("|")
             if now - _when(at) < LISTENING_FOR or self.log.clock() >= deadline:
                 left = True
                 continue
-            came_back = how == "listening" and _when(seen.get(f"{tag}|{MAIL}", "")) > _when(at)
+            came_back = how == "listening" and _when(seen.get(listener, "")) > _when(at)
             if not came_back:
                 self.wake(field.removeprefix(_HELD))
             store.hdel(SEEN_KEY, field)

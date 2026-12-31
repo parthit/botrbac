@@ -12,7 +12,7 @@ from botrbac_server.auth import current_actor
 from botrbac_server.bridge import Mailbox, as_assistant
 from botrbac_server.events import Due
 from botrbac_server.events.due import LISTENING_FOR, PEOPLE_KEY, Runner
-from botrbac_server.events.log import SEEN_KEY
+from botrbac_server.events.log import SEEN_KEY, Place
 from botrbac_server.serve import start_ticking
 from botrbac_server.server import build_app
 from botrbac_server.store import MemoryStore, PrefixedStore
@@ -362,3 +362,143 @@ def test_a_low_message_wakes_nobody_either_way(m) -> None:
     m.subscribe(grant=READER.grant_id)
     assert m.send(priority="low")["wake"]["status"] == "skipped"
     assert m.receiver.got == [] and m.pings == []
+
+
+# ---- a step handed over in a plan is one happening too ----
+
+TURN, OVER = "plan.your_turn", "plan.finished"
+
+
+class Plans(Mail):
+    def listen(self, *names: str) -> None:
+        for name in names:
+            self.events.log.note_listening(OWNER_EMAIL, app_tag(READER.grant_id), name)
+
+    def hand(self, *steps: dict) -> dict:
+        """The sender starts a plan whose first step is the reader's."""
+        with as_assistant(SENDER):
+            return self.box.start_plan(OWNER_EMAIL, "A plan", list(steps) or [{"title": "One"}])
+
+    def heard(self, name: str, began: str = "") -> list[str]:
+        """What a poll of the reader finds after the event `began`."""
+        place = Place(began, self.clock())
+        tag = app_tag(READER.grant_id)
+        return [row.id for row in self.events.log.read(OWNER_EMAIL, name, tag, place).events]
+
+    def unread(self) -> list[str]:
+        with as_assistant(READER):
+            inbox = self.box.list_inbox(OWNER_EMAIL, unread_only=True)
+        return [row["msg_id"] for row in inbox["messages"]]
+
+
+@pytest.fixture
+def p() -> Plans:
+    return Plans()
+
+
+def test_a_step_reaches_a_web_address_as_the_plans_event_only(p) -> None:
+    for name in (MAIL, TURN):
+        p.subscribe(name=name, grant=READER.grant_id)
+    readable = []
+
+    def read() -> None:
+        with as_assistant(READER):
+            readable.append(p.box.list_plans(OWNER_EMAIL)["plans"][0]["plan_id"])
+
+    p.receiver.before = read
+    plan = p.hand()
+    # One post, about a plan that can be read by then, no wake-up, and the mail is there.
+    assert p.receiver.ids() == [plan["plan_id"]] == readable and p.pings == []
+    assert p.receiver.got[0]["name"] == TURN and plan["wake"]["status"] == "sent"
+    assert p.unread() == [plan["msg_id"]]
+    p.tick_after(LISTENING_FOR + 1)
+    assert len(p.receiver.got) == 1 and p.pings == [] and p.heard(MAIL) == []
+
+
+def test_a_step_reaches_one_that_polls_as_one_event(p) -> None:
+    p.listen(MAIL, TURN)
+    plan = p.hand()
+    assert p.heard(TURN) == [plan["plan_id"]] and p.heard(MAIL) == [] and p.pings == []
+    assert plan["wake"]["status"] == "listening" and p.unread() == [plan["msg_id"]]
+    p.clock.advance(100)
+    p.listen(TURN)
+    p.tick_after(LISTENING_FOR)
+    assert p.pings == []
+
+
+def test_one_that_polled_for_its_turn_and_stopped_is_woken_once(p) -> None:
+    p.listen(TURN)
+    p.hand()
+    p.clock.advance(100)
+    p.listen(MAIL)  # not what it would have heard of it by
+    for _ in range(2):
+        p.tick_after(LISTENING_FOR + 1)
+    assert len(p.pings) == 1
+
+
+def test_one_that_listens_for_mail_only_hears_of_a_step_as_mail(p) -> None:
+    p.subscribe(grant=READER.grant_id)
+    plan = p.hand()
+    assert p.receiver.ids() == [plan["msg_id"]] and p.pings == []
+    assert p.heard(TURN) == []
+
+
+def test_one_that_polls_for_mail_only_hears_of_a_step_as_mail(p) -> None:
+    p.listen(MAIL)
+    plan = p.hand()
+    assert p.heard(MAIL) == [plan["msg_id"]] and p.heard(TURN) == [] and p.pings == []
+
+
+def test_one_that_listens_for_nothing_gets_the_wake_up_for_a_step(p) -> None:
+    assert p.hand()["wake"]["status"] == "sent"
+    assert len(p.pings) == 1 and p.receiver.got == []
+
+
+def test_a_plans_event_that_failed_leaves_it_to_the_wake_up(p) -> None:
+    p.subscribe(name=TURN, grant=READER.grant_id)
+    p.receiver.status = 500
+    assert p.hand()["wake"]["status"] == "sent" and len(p.pings) == 1
+    p.receiver.status = 200
+    p.tick_after(LISTENING_FOR + 1)
+    assert p.receiver.got == [] and len(p.pings) == 1
+
+
+@pytest.mark.parametrize("names", [(MAIL,), (TURN,), (TURN, MAIL)])
+def test_one_that_comes_back_later_finds_a_step_once_where_it_listened(p, names) -> None:
+    """Its places from before are still good, whichever events they are for."""
+    p.listen(*names)
+    p.clock.advance(3600)
+    plan = p.hand()
+    found = [ident for name in names for ident in p.heard(name)]
+    assert found == [plan["plan_id"] if TURN in names else plan["msg_id"]]
+
+
+def test_one_whose_web_address_ran_out_finds_a_step_where_it_listened(p) -> None:
+    p.subscribe(grant=READER.grant_id, ttl=60)
+    p.clock.advance(3600)
+    plan = p.hand()
+    assert p.heard(MAIL) == [plan["msg_id"]] and p.heard(TURN) == []
+
+
+def test_one_that_may_no_longer_read_plans_hears_of_a_step_as_mail(p) -> None:
+    for name in (MAIL, TURN):
+        p.subscribe(name=name, grant=READER.grant_id)
+    p.tools.discard("get_plan")
+    plan = p.hand()
+    assert p.receiver.ids() == [plan["msg_id"]] and p.pings == []
+
+
+def test_two_steps_handed_over_together_are_one_event(p) -> None:
+    p.subscribe(name=TURN, grant=READER.grant_id)
+    p.hand({"title": "One"}, {"title": "Two", "after": []})
+    assert len(p.receiver.got) == 1
+
+
+def test_a_finished_plan_is_told_once(p) -> None:
+    for name in (MAIL, OVER):
+        p.subscribe(name=name, grant=READER.grant_id)
+    plan = p.hand({"title": "One", "owner": "me"})["plan_id"]
+    p.receiver.got.clear()
+    with as_assistant(SENDER):
+        p.box.update_step(OWNER_EMAIL, plan, 1, "done", result="ok")
+    assert [body["name"] for body in p.receiver.got] == [OVER] and p.pings == []

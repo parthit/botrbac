@@ -81,9 +81,11 @@ class Mailbox(
         self.on_passed: Callable[[str, str], None] | None = None
         self.wake = wake or WakeSettings()
         # Reports new mail and plan turns as events, and says who hears of them that way.
-        # server.py sets both, unless events are off.
+        # server.py sets them, unless events are off. `choose` picks the one event that tells
+        # of a message when a plan's event says the same.
         self.emit: Emit | None = None
-        self.told: Callable[[str, str, str], str | None] | None = None
+        self.told: Callable[[str, str, str, str], str | None] | None = None
+        self.choose: Callable[[str, str, tuple[str, ...]], str] | None = None
         # Called with (a, b) when two people stop being paired, so each person's Sharing
         # list stops naming the other: re-pairing later must not bring that access back.
         self.on_unpaired: Callable[[str, str], None] | None = None

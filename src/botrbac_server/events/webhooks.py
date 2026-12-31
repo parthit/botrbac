@@ -264,6 +264,7 @@ class Webhooks:
                 "retry", "The subscription kept changing. Try again in a moment."
             ) from None
         assert saved is not None
+        self.log.note_address(email, tag, name, expires)
         self.watch(email)
         if not before:
             self._note(principal, "events_subscribe", "allow", "ok", name, host)
@@ -504,6 +505,21 @@ class Webhooks:
         if ids:
             wait([self._pool.submit(self._send, email, one) for one in ids], timeout=SEND_WAIT)
 
+    def heard_by(self, email: str, grant: str) -> set[str]:
+        """The events this assistant has sent to a web address now."""
+        live = self._live(self._rows(email)).values()
+        return {sub["name"] for sub in live if sub["active"] and sub["grant"] == grant}
+
+    def may_hear(self, email: str, grant: str, name: str) -> bool:
+        """Whether this assistant may hear of this event now."""
+        principal = self.principal_of(grant)
+        return (
+            principal is not None
+            and principal.email == email
+            and self.offered(EVENTS[name].tool)
+            and may_receive(principal, name)
+        )
+
     def run(self, email: str, now: float, *, grant: str | None, deadline: float) -> bool:
         """`Due`: what earlier tries left, and what came while an assistant's hours were
         closed. True while the person has a live subscription."""
@@ -583,8 +599,8 @@ class Webhooks:
         held = json.dumps({**sub, "out": out, "busy": now + _HOLD})
         if not _swap(store, sub_id, raw, held):
             return True  # someone else has it now, or it changed: look again
-        mail = event.id if event is not None and name == MAIL else None
-        if mail is not None and self.claim_mark(mail) == "1":
+        mail = "" if event is None else event.id if name == MAIL else event.mail
+        if mail and self.claim_mark(mail) == "1":
             # Its wake-up already woke the assistant for this message.
             self._settle(store, sub_id, out, last=last)
             return True
@@ -592,7 +608,7 @@ class Webhooks:
         shown = event.shown() if event else {"type": "gap"}
         body = json.dumps({**shown, "cursor": cursor}, separators=(",", ":"))
         failed, status = self._try(sub_id, sub, str(out["id"]), body)
-        if mail is not None:
+        if mail:
             self.end_mark(mail, failed is None)
         if failed is None:
             self._settle(

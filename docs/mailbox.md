@@ -461,4 +461,6 @@ Python client, not with Claude Code's own waiting.
 - An API token can ask for events (poll), but not have them sent.
 
 One message starts an assistant once: one that got the event, or is listening for it, gets no wake-up on top. If it stops
-listening without reading the message, the wake-up follows after three minutes.
+listening without reading the message, the wake-up follows after three minutes. A plan step handed over is one happening
+too: an assistant that listens for `plan.your_turn` gets that event and no `mail.received` for the message, one that listens
+for mail only gets `mail.received`, and one that listens for neither gets its wake-up. A finished plan works the same way.
