@@ -33,6 +33,7 @@ from .api import (
     NotTheWebsite,
     disconnected,
 )
+from .handoffs import keys as handoff_keys
 from .patterns import (
     RESERVED_SERVERS,
     chain_allows_command,
@@ -173,6 +174,9 @@ def cmd_login(args: argparse.Namespace) -> int:
             if not fresh:
                 _say("Logged in, but the role could not be fetched. Run: botrbac sync")
                 return 0
+            from .sync import share_sealing_key
+
+            share_sealing_key(api)
             role = fresh.get("role", {}).get("name", "?")
             _say(f"Logged in as {fresh.get('email', '?')}, role {role}")
             return 0
@@ -1364,6 +1368,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--cron", action="store_true", help="with --init: also make CRON_SECRET (Vercel's cron)"
     )
     p.set_defaults(fn=cmd_serve)
+    handoff_keys.add_parser(sub)
     vm.add_parser(sub)
     return parser
 
@@ -1454,6 +1459,7 @@ _NEEDS_INTACT: dict[str, tuple[str, ...]] = {
     "login": ("state.json",),
     "hooks": ("state.json",),
     "trailer": ("credentials.json",),
+    "handoff": ("credentials.json", "policy.json"),
 }
 
 
