@@ -51,7 +51,7 @@ ALSO = {
     "get_thread": ["thread_id"], "reply": ["msg_id"], "list_attachments": ["thread_id"],
     "upload_file": ["content_text"], "update_file_content": ["content"],
     "send_file": ["content_text"], "change_plan": ["add_steps"], "vault_save": ["value"],
-    "set_alarm": ["every_minutes"],
+    "set_alarm": ["every_minutes"], "update_task": ["renew"],
 }  # fmt: skip
 
 
@@ -336,16 +336,31 @@ def build(store: MemoryStore, **settings: Any) -> World:
     alarm = {"note": "Look again", "zone": "UTC", "every_minutes": 60}
     rings = world.call("set_alarm", **alarm)
     watch = world.call("watch_item", service="drive", item="proj-notes")
+    # Work from the other assistant, one for each tool that changes one.
+    handed: dict[str, Any] = {}
+    for tool in ("get_handoff", "edit_handoff_file", "message_handoff", "return_handoff"):
+        given = world.other(
+            "create_handoff",
+            to="Grok Bot",
+            title="Tidy the list",
+            brief="Put it in order.",
+            files=[{"id": "proj-notes", "may": "edit"}],
+        )
+        handed[f"{tool}:handoff_id"] = one = _found(given, "handoff_id", "id")
+        world.call("get_handoff", handoff_id=one)  # which starts the work
+    handed["handoff_id"] = handed["get_handoff:handoff_id"]
     world.cookies = dict(owner.cookies)
     world.fakes = {
         "drive": drive, "notion": notion, "onedrive": onedrive, "twitter": x, "gmail": g,
         "google_calendar": cal,
         "outlook": o,
     }  # fmt: skip
-    world.ids |= tasks | {f"set_alarm:{param}": given for param, given in alarm.items()}
+    world.ids |= tasks | handed | {f"set_alarm:{param}": given for param, given in alarm.items()}
     world.ids |= {
         "alarm_id": _found(rings, "alarm_id"), "watch_id": _found(watch, "watch_id"),
         "watch_item:service": "drive", "watch_item:item": "proj-deep-doc",
+        "create_handoff:to": "Claude", "brief": "Put it in order.", "summary": "Done.",
+        "message_handoff:kind": "status",
         "link_id": link, "msg_id": msg_id, "message_id": msg_id, "thread_id": thread,
         "plan_id": _found(plan, "plan_id"), "request_id": _found(asked, "request_id"),
         "rid": _found(asked, "request_id"), "upload_id": _found(upload, "upload_id"),

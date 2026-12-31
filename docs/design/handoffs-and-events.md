@@ -85,12 +85,13 @@ or text. `id` is what the agent passes to an ordinary tool, which checks access 
 | `task.available` | task id | `find_tasks` | every assistant that may claim on that list |
 | `task.lease_ending` | task id | `find_tasks` | the holder, 5 minutes before the end |
 | `task.finished` | task id | `find_tasks` | the creator |
-| `handoff.offered`, `.accepted`, `.returned`, `.ended` | handoff id | `get_handoff` | the assistant on the side that must know |
+| `handoff.offered`, `.accepted`, `.message`, `.returned`, `.ended` | handoff id | `get_handoff` | the assistant on the side that must know |
 | `clock.due` | clock id | `list_alarms` | the assistant that set it |
 | `file.changed`, `message.arrived` | monitor id | `list_watches` | the assistant that set it |
 
-A message inside a handoff is `handoff.returned` when the result comes, and `mail.received` with the handoff's id otherwise,
-read with `get_handoff`: no event name is added for it.
+`handoff.message` is for the assistant on the other side: something was said, or its person changed the handoff. A talk makes one event
+until that assistant reads the handoff again, so a busy one does not flood the log. A message that is held makes none. The result is
+`handoff.returned`.
 
 **One log per person.** `events.emit(email, name, id, to=<grant or "*">, once=<string>)` makes one `log_row` call: it writes the row
 unless `once` was seen. `eventId` is a digest of person, name and `once`, so two servers that notice the same thing at the
@@ -401,6 +402,18 @@ For a sealed handoff `title`, `brief`, `files`, `base`, `summary`, `claimed`, `t
 - `get_part` with direction `out` works for the chosen receiver already while `offered`, so that everything is checked before accepting. The approval page says that they can read it before they accept.
 - `auto` is the one receiver the person set **send by itself when an agent runs out of tokens** for. Missing means never.
 - A `code` view has `auto_accepted`: whether **accept by itself** took it. The hook lets an agent's `accept` through only for the person's own handoffs and those.
+
+**Order and rules the parts agreed on while building:**
+
+- `create` comes first and leaves a `draft`, empty when sealed. From then on `keys` answers the two computers of that handoff. Then come the parts. With the last one in, it goes out if it may; that answer carries `state`, and `approve_url` when it waits. A draft whose parts are not all in cannot be approved and goes after an hour.
+- `to_terminal` has to be a computer of the person in `to`, paired with the sender. Everything else gets one and the same refusal.
+- Only **Send without asking** for that receiver skips the tap for a new handoff, sealed or not. **Run freely** never does: a new file needs a tap. The page says that a sealed one was checked for secrets only on the sending computer.
+- `return` and `again` towards another person wait on the dashboard unless the handoff runs freely. The answer is the view and `approve_url`.
+- The server reads and compares unsealed bundles itself. A secret found in a file is let through only by its exact name, typed by the person: `approve(email, id, digest, allow_files=[...])`. One found in the title, the brief or a note has no way through.
+- `return` comes after its parts, and `parts` and `size` are checked then. `claimed` missing means the agent did not say; `[]` means it said nothing changed.
+- `ends_at` is in seconds since 1970. An unknown id and somebody else's are the same 404.
+- Neither `create` nor `return` runs the tests a side names. `apply` does, only after the person said yes.
+- `apply` also takes a folder where other files were committed since; a file of the patch that changed there is a conflict.
 
 **View:** the record as one side may see it: `id, state, turn, mode, kind, protection, title, brief, from {name, email}, to {name, email}, yours: "sent" | "received", items, limits_text, used_text, ends_at, accept_by, where, result?, proof?, parts, size, paused?, history`.
 Other parties' text is wrapped for tools, plain (and escaped by the template) for pages, plain for the CLI, which prints it with control characters removed.

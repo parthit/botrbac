@@ -12,3 +12,8 @@ Research: scratchpad `research-events-sdk.md`. ChatGPT's docs host is blocked he
 - [ ] Step 3: handoff server, handoff CLI, proof, interface, site+docs
 - [ ] Step 4: red teams (access, injection, races+crypto), new user, truth check
 - [ ] 14 runs, scripts/check, browser, sandbox, PR
+
+## For the owner at the end
+- An invited new person must connect Google Drive before an assistant can accept (server.py `signed_in` = has a stored Drive sign-in; it is also what cuts assistants off on disconnect). Narrow option: mark a connection as handoff-only when it is made and exempt only those. Patch of the page part: scratchpad `consent-without-drive.patch`. Not done on purpose.
+- Sandbox tests ran on a stand-in image (Ubuntu base), because deb.debian.org is blocked here; CI builds the real one.
+- `developers.openai.com` blocked: ChatGPT not checked.

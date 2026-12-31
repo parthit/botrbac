@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_handoff.html" import act, items, pill, words with context %}
+{% from "_handoff.html" import act, changed_files, items, pill, words with context %}
 {% block title %}{{ h.title }} · Handoffs{% endblock %}
 {% macro facts(h) -%}
 <dl class="outcome hand-facts">
@@ -21,6 +21,9 @@
 {%- endmacro %}
 {% macro time(name, label) -%}
 <label>{{ label }} <select name="{{ name }}">{% for value, words in hours %}<option value="{{ value }}"{% if value == 24 %} selected{% endif %}>{{ words }}</option>{% endfor %}</select></label>
+{%- endmacro %}
+{% macro found_in(rows) -%}
+<ul>{% for one in rows %}<li>{% if one.file %}<bdi class="hand-path">{{ one.where }}</bdi>{% else %}{{ {"brief": "What to do", "title": "Title"}.get(one.where, one.where | capitalize) }}{% endif %}{% if one.line %}, line {{ one.line }}{% endif %}: {{ one.kind }}</li>{% endfor %}</ul>
 {%- endmacro %}
 {% macro form_open(action, one="") -%}
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ action }}">{% if one %}<input type="hidden" name="id" value="{{ one }}">{% endif %}
@@ -64,18 +67,25 @@
 {% if h.wants_free %}<p class="warn">Run freely. {{ h.free.warning }}</p>{% endif %}
 {% for one in h.needs_link %}<p class="muted">You get a link to send to {{ one }}.</p>{% endfor %}
 {% for one in h.cannot_sign_in %}<p class="warn">{{ one }} can’t sign in here, so they can’t accept it.</p>{% endfor %}
+{% set words_found = h.found | rejectattr("file") | list %}
+{% set coming = h.ready is defined and not h.ready %}
+{% if coming %}<p role="status">Not all of it has arrived from your computer yet.</p>{% endif %}
 {% if h.found %}
-<div class="warn" role="alert"><p><b>{{ secret }}</b> Take it out before you send it.</p>
-  <ul>{% for one in h.found %}<li>{{ {"brief": "What to do", "title": "Title", "files": "File names"}.get(one.where, one.where) }}, line {{ one.line }}: {{ one.kind }}</li>{% endfor %}</ul></div>
+<div class="warn" role="alert"><p><b>{{ secret }}</b>{% if words_found %} Take it out before you send it.{% endif %}</p>
+  {{ found_in(h.found) }}</div>
+{% endif %}
+{% if not words_found and not coming %}
+<form class="stack" id="send" method="post" action="{{ path }}/send">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="digest" value="{{ digest }}">
+  {% for name in h.found | map(attribute="where") | unique(true) %}
+  <label>To send it anyway, type <bdi class="hand-path">{{ name }}</bdi>
+    <input type="text" name="allow:{{ loop.index }}" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  {% endfor %}
+</form>
 {% endif %}
 <div class="actions">
-  {% if not h.found %}
-  <form class="inline" method="post" action="{{ path }}/send">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="digest" value="{{ digest }}">
-    <button class="primary" type="submit">Send</button>
-  </form>
-  {% endif %}
+  {% if not words_found and not coming %}<button class="primary" type="submit" form="send">Send</button>{% endif %}
   {% if h.kind == "files" %}<a class="btn" href="{{ path }}/change">Change</a>{% endif %}
   {{ act(h.id, "stop", "Delete", "danger", "Delete this draft?") }}
 </div>
@@ -116,10 +126,22 @@
 {% if not over %}
 {% for one in h.held %}
 <section class="card">
-  <h2>Not sent yet</h2>
-  <p>{{ secret }}</p>
+  <h2>{{ "To send back" if one.kind == "again" else "Not sent yet" }}</h2>
   {{ words("Your assistant’s message", one.text) }}
-  <div class="actions">{{ act(h.id, "held_drop", "Don’t send", "primary", one=one.id) }} {{ act(h.id, "held_send", "Send it as it is", ask="Send it with what looks like a key or a password?", one=one.id) }}</div>
+  {% if one.found %}<p class="warn">{{ secret }}</p>{% endif %}
+  <div class="actions">{% if one.found %}{{ act(h.id, "held_drop", "Don’t send", "primary", one=one.id) }} {{ act(h.id, "held_send", "Send it as it is", ask="Send it with what looks like a key or a password?", one=one.id) }}{% else %}{{ act(h.id, "held_send", "Send", "primary", one=one.id) }} {{ act(h.id, "held_drop", "Don’t send", one=one.id) }}{% endif %}</div>
+</section>
+{% endfor %}
+{% for file in h.asked_files %}
+<section class="card">
+  <h2>They ask for a file</h2>
+  {% if file.name %}<p><span dir="auto">{{ file.name }}</span> <span class="pill">{{ "Edit" if file.may == "edit" else "Read" }}</span></p>{% else %}<p>No such file in your Drive.</p>{% endif %}
+  <div class="actions">
+    {% if file.name %}<form class="inline" method="post" action="{{ path }}/act">
+      {{ form_open("file_add", file.id) }}<input type="hidden" name="may" value="{{ file.may }}">
+      <button class="primary" type="submit">Add</button></form>{% endif %}
+    {{ act(h.id, "file_deny", "Deny", one=file.id) }}
+  </div>
 </section>
 {% endfor %}
 {% for one in h.questions if running %}
@@ -148,8 +170,8 @@
   <h2>A result to send</h2>
   {{ words("Your assistant’s summary", h.result_draft.summary) }}
   {% if h.result_draft.tests %}{{ words("Tests", h.result_draft.tests) }}{% endif %}
-  {{ result_files(h.result_draft.files) }}
-  {% if h.result_draft.found %}<p class="warn">{{ secret }}</p>{% endif %}
+  {{ result_files(h.result_draft.files) }}{{ changed_files(h.result_draft.code) }}
+  {% if h.result_draft.found %}<div class="warn"><p>{{ secret }}</p>{{ found_in(h.result_draft.found) }}</div>{% endif %}
   <div class="actions">{{ act(h.id, "result_send", "Send result", "primary") }} {{ act(h.id, "result_drop", "Not good enough") }}</div>
 </section>
 {% endif %}
@@ -160,7 +182,7 @@
   <h2>Result</h2>
   {{ words(theirs if sent else "What you sent", h.result.summary) }}
   {% if h.result.tests %}{{ words("Tests, as they said" if sent else "Tests", h.result.tests) }}{% endif %}
-  {{ result_files(h.result.files) }}
+  {{ result_files(h.result.files) }}{{ changed_files(h.result.code) }}
 </section>
 {% endif %}
 {% if proof %}

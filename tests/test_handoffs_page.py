@@ -6,10 +6,11 @@ import re
 
 import pytest
 
+from botrbac_cli.handoffs import bundle
 from botrbac_server.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
-from tests.dash import client, login, post
-from tests.handoff_world import NOTES, SECRET, World
+from tests.dash import client, post, sign_in
+from tests.handoff_world import BESIDE, NOTES, PATCH, SECRET, Computer, World
 from tests.test_multi_user import CAROL
 
 HOSTILE = '<img src=x onerror="alert(1)">'
@@ -248,7 +249,12 @@ def test_an_invite_link(both, caplog):
     assert status == 404 and (status, wrong) == made_up[:2]
 
     # Signing in comes back to it, and the address it was sent to opens it.
-    assert login(stranger, "carol-code").status_code == 303
+    # without asking for a Google Drive of theirs: the work is in the sender's.
+    r = sign_in(stranger, "carol-code", "/auth/login?next=/handoff/i")
+    assert (r.status_code, r.headers["location"]) == (303, "/handoff/i")
+    # That is only so for somebody who followed a link.
+    r = sign_in(client(both.app), "carol-code", "/auth/login?next=/handoff/i")
+    assert r.headers["location"].startswith("/connect")
     status, _, r = tried(stranger, token)
     assert (status, r.headers["location"]) == (303, path)
     assert "Fix the notes" in read(stranger, path)
@@ -316,3 +322,99 @@ def test_questions_results_and_sending_back(both):
     do(eve, one, "result_send")
     do(ada, one, "close")
     assert "Done" in read(ada.page, path) and 'action="/handoffs' not in read(ada.page, path)
+
+
+def test_a_send_back_that_waits_for_its_own_person(both):
+    """It says what it is, and the warning is there only when something was found."""
+    ada, one = both.ada, both.open()
+    waiting = {"by": "from", "name": "Ada", "kind": "again", "text": "Also the title."}
+    both.book.book.change(
+        one,
+        lambda found: found["held"].extend(
+            [
+                waiting | {"id": "plain", "found": []},
+                waiting | {"id": "odd", "found": [{"line": 1}]},
+            ]
+        ),
+    )
+    page = read(ada.page, f"/handoffs/{one}")
+    assert page.count("To send back") == 2 and page.count(">Send it as it is<") == 1
+    assert page.count("This looks like it holds a key or a password.") == 1
+    assert "To send back" not in read(both.eve.page, f"/handoffs/{one}")
+    do(both.eve, one, "held_drop", id="plain")  # not Eve's
+    do(ada, one, "held_drop", id="plain")
+    assert read(ada.page, f"/handoffs/{one}").count("To send back") == 1
+
+
+def test_code_that_holds_a_secret_is_named_by_hand(both):
+    """The page says in which file and on which line, never what. The words of a handoff have
+    no way round, and nothing is sent by a form that names less than all."""
+    ada, laptop = both.ada, Computer(both, both.ada, "laptop")
+    leak = bundle.Untracked("config.txt", "100644", f"a\nkey = {SECRET}\n".encode())
+    env = bundle.Untracked(".env", "100644", b"A=1\n")
+    path = "/handoffs/" + laptop.create(
+        EVE, bundle.Bundle("a" * 40, "b" * 40, PATCH, (leak, env), title="Leaky", brief="Fix.")
+    )
+    page = read(ada.page, path)
+    assert "config.txt</bdi>, line 2" in page and SECRET not in page
+    assert "They can read it before they accept" in page
+    assert page.count('name="allow:') == 2 and "“Leaky”" in read(ada.page, "/inbox")
+    right = digest(ada.page, path)
+    for names in ({}, {"allow:1": "config.txt"}, {"allow:1": "config.txt", "allow:2": ".ENV"}):
+        post(ada.page, f"{path}/send", digest=right, **names)
+        assert both.state(path.rsplit("/", 1)[1]) == "draft", names
+    assert "exactly as the page shows it" in read(ada.page, path)
+    post(ada.page, f"{path}/send", digest=right, **{"allow:1": ".env", "allow:2": "config.txt"})
+    assert both.state(path.rsplit("/", 1)[1]) == "offered"
+    offered = read(both.eve.page, path)
+    assert "botrbac handoff accept" in offered and "looks like it holds" not in offered
+
+    named = bundle.Bundle("a" * 40, "b" * 40, PATCH, title="T", brief=f"Use {SECRET}")
+    page = read(ada.page, "/handoffs/" + laptop.create(EVE, named))
+    assert "Take it out before you send it" in page
+    assert 'name="digest"' not in page and 'name="allow:' not in page
+
+
+def test_code_that_is_still_on_its_way(both):
+    laptop = Computer(both, both.ada, "laptop")
+    body, _text = laptop.fields(EVE)
+    path = "/handoffs/" + laptop.ask("create", **body)["id"]
+    page = read(both.ada.page, path)
+    assert "Not all of it has arrived" in page and 'name="digest"' not in page
+    assert "for eve@example.com is not sent yet" not in read(both.ada.page, "/inbox")
+
+
+def test_send_without_asking_stands_on_its_own(both):
+    """It is a rule about what leaves, so it does not need Run freely; and the page says what
+    is not looked into."""
+    path = f"/handoffs/with/{both.link}"
+    computer = Computer(both, both.eve, "eve-pc")
+    assert "eve-pc (code)" in read(both.eve.page, path)
+    assert "eve-pc" not in read(both.ada.page, path)
+    numbers = {"reads": "50", "changes": "5", "hours": "12", "open": "1"}
+    post(both.eve.page, path, send="on", **numbers)
+    page = read(both.eve.page, path)
+    assert re.search(r'name="send" value="on" checked', page)
+    assert "Sealed handoffs are checked for keys and passwords only on your computer" in page
+    post(both.eve.page, path, free="on", accept=computer.id, **numbers)
+    assert f'value="{computer.id}" selected' in read(both.eve.page, path)
+
+
+def test_a_file_the_other_side_asks_for(both):
+    """It waits for the sender alone, who adds it as it was asked for or does not."""
+    ada, eve, one = both.ada, both.eve, both.open()
+    path, madeup = f"/handoffs/{one}", "madeUpFileId0000001"
+    for wanted in (BESIDE, madeup):
+        eve.refused("Eve Claude", "read_handoff_file", handoff_id=one, file_id=wanted)
+    page = read(ada.page, path)
+    assert page.count("They ask for a file") == 2 and "beside.txt" in page
+    assert page.count("No such file in your Drive") == 1
+    assert page.count('value="file_add"') == 1 and page.count('value="file_deny"') == 2
+    assert "They ask for a file" not in read(eve.page, path)
+    assert "Waiting for you" in read(ada.page, "/inbox")
+    do(eve, one, "file_add", id=BESIDE, may="read")  # not hers to add
+    eve.refused("Eve Claude", "read_handoff_file", handoff_id=one, file_id=BESIDE)
+    do(ada, one, "file_deny", id=madeup)
+    do(ada, one, "file_add", id=BESIDE, may="read")
+    assert "They ask for a file" not in read(ada.page, path)
+    eve.call("Eve Claude", "read_handoff_file", handoff_id=one, file_id=BESIDE)

@@ -139,6 +139,12 @@ EVENTS: dict[str, Kind] = {
         "Work you handed over was accepted.",
         "The handoff_id to pass to get_handoff",
     ),
+    "handoff.message": Kind(
+        "get_handoff",
+        "Handoff message",
+        "The other side wrote to you about a handoff, or its person changed it.",
+        "The handoff_id to pass to get_handoff",
+    ),
     "handoff.returned": Kind(
         "get_handoff",
         "Handoff returned",
