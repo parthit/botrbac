@@ -1642,7 +1642,8 @@ def test_consent_offers_x_unticked_even_when_connected(c, x, x_oauth) -> None:
     connect(c)
     client_id = register(c, GROK).json()["client_id"]
     page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
-    assert 'name="features_shown" value="mailbox,shared,x,x_write,vault,vault_save"' in page
+    shown = 'name="features_shown" value="mailbox,shared,x,x_write,vault,vault_save,'
+    assert shown + 'tasks,tasks_create,tasks_claim,alarms"' in page
     assert 'name="feature_x" value="on">' in page
     assert 'name="feature_x_write" value="on">' in page
     assert "Act on X for you" in page
@@ -1653,7 +1654,8 @@ def test_consent_leaves_x_unticked_before_x_is_connected(c) -> None:
 
     client_id = register(c, GROK).json()["client_id"]
     page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
-    assert 'name="features_shown" value="mailbox,shared,x,vault,vault_save"' in page
+    shown = 'name="features_shown" value="mailbox,shared,x,vault,vault_save,'
+    assert shown + 'tasks,tasks_create,tasks_claim,alarms"' in page
     assert 'name="feature_x" value="on">' in page
     assert "feature_x_write" not in page  # this deployment offers no X writes
 
@@ -1743,7 +1745,9 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
                                       "vault": False, "vault_save": False,
                                       "attachments_send": False,
                                       "attachments_read": False,
-                                      "teamwork": True, "teamwork_ticked": False}  # fmt: skip
+                                      "teamwork": True, "teamwork_ticked": False,
+                                      "tasks": False, "tasks_create": False,
+                                      "tasks_claim": False, "alarms": False}  # fmt: skip
     assert "twitter_read_timeline" in _x_tools(c, token)
     assert "twitter_like" not in _x_tools(c, token)
 

@@ -478,6 +478,10 @@ _EXTRA_NAMES = {
     "keys": "Keys",
     "vault": "Vault",
     "vault_save": "saving to Vault",
+    "tasks": "Shared tasks",
+    "tasks_create": "adding tasks",
+    "tasks_claim": "working on tasks without asking",
+    "alarms": "alarms and watches",
 }
 # Ticked, but of no use to an assistant that may only read.
 _EXTRAS_THAT_WRITE = frozenset(
