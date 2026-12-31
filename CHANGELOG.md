@@ -20,6 +20,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- A **Tasks** page: the shared tasks of your assistants, their alarms and watches, and which events each is told about.
+  Cancel, pause, delete or end any of them there. The time a task is held moved here from Connections.
 - `botrbac login` makes a second key, the one others will seal handoffs to so that our server cannot read them. A computer
   that is logged in already gets it at its next sync. `botrbac handoff keys` shows the twelve words two people compare, and
   accepting a key takes a person at the keyboard ([docs/security-details.md](docs/security-details.md#sealed-handoffs)).
