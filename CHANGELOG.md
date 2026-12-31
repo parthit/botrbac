@@ -36,6 +36,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
   before you send it. The other person picks the assistant and accepts. Both of you can stop it at any time
   ([docs/handoffs.md](docs/handoffs.md)).
 - Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
+- Chat apps that show MCP Apps can show the shared tasks as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
+- `botrbac handoff create`, `accept`, `return` and `apply`: when your coding agent runs out of tokens, someone else's finishes
+  the work and sends it back. You see everything before it leaves, and nothing changes in your folder until you say yes
+  ([docs/terminal.md](docs/terminal.md#out-of-tokens-hand-the-work-over)). Run `botrbac hooks install claude-code --user` again to be
+  offered the command when Claude Code reaches its usage limit.
 - `botrbac login` makes a second key, the one others will seal handoffs to so that our server cannot read them. A computer
   that is logged in already gets it at its next sync. `botrbac handoff keys` shows the twelve words two people compare, and
   accepting a key takes a person at the keyboard ([docs/security-details.md](docs/security-details.md#sealed-handoffs)).

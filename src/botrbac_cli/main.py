@@ -33,7 +33,7 @@ from .api import (
     NotTheWebsite,
     disconnected,
 )
-from .handoffs import keys as handoff_keys
+from .handoffs import commands as handoffs
 from .patterns import (
     RESERVED_SERVERS,
     chain_allows_command,
@@ -1439,7 +1439,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--cron", action="store_true", help="with --init: also make CRON_SECRET (Vercel's cron)"
     )
     p.set_defaults(fn=cmd_serve)
-    handoff_keys.add_parser(sub)
+    handoffs.add_parser(sub)
     vm.add_parser(sub)
     return parser
 

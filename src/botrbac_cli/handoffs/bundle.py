@@ -403,13 +403,15 @@ def load(
 def find(bundle: Bundle, secret: Collection[str] = ()) -> list[Finding]:
     """Everything shaped like a key or token, wherever it is in the bundle: added, removed and
     unchanged lines of the diff, new files, binary parts, the brief, notes and test output.
-    `secret`: the exact files whose contents a person let through."""
+    `secret`: the exact files whose contents a person let through. The brief, the note and the
+    test output are not files, so nothing lets those through."""
     found = find_secrets_in_diff(bundle.patch.decode("utf-8", "surrogateescape"))
     for change in read_patch(bundle.patch):
         for data in change.packed:
             found += find_secrets(data.decode("utf-8", "surrogateescape"), change.path)
     for new in bundle.untracked:
         found += find_secrets(new.content.decode("utf-8", "surrogateescape"), new.path)
+    found = [f for f in found if f.file not in secret]
     tests = bundle.tests or {}
     for name, text in (
         ("the title", bundle.title), ("the brief", bundle.brief), ("the note", bundle.notes),
@@ -418,4 +420,4 @@ def find(bundle: Bundle, secret: Collection[str] = ()) -> list[Finding]:
         ("the claimed files", "\n".join(bundle.claimed or ())),
     ):  # fmt: skip
         found += find_secrets(text, name)
-    return [f for f in dict.fromkeys(found) if f.file not in secret]
+    return list(dict.fromkeys(found))

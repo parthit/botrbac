@@ -41,6 +41,7 @@ from typing import Any
 
 from . import agents, deadline, envfile, genuine, handoff, policy, provenance, repeats, state
 from .coverage import GATEWAY_NAME, UnreadableConfig
+from .handoffs import offer
 from .patterns import RESERVED_SERVERS, normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
@@ -401,6 +402,8 @@ def run(agent: str, tool: str | None, block_unguarded: bool, fmt: str) -> int:
                 except ValueError:
                     payload = _UNREADABLE
                 event = provenance.event_name(payload)
+                if event == offer.EVENT:
+                    return offer.quietly(payload)
                 if event in PROMPT_EVENTS or event in RESULT_EVENTS:
                     return _observe_quietly(agent, payload, event)
             if payload is _UNREADABLE:
@@ -408,7 +411,7 @@ def run(agent: str, tool: str | None, block_unguarded: bool, fmt: str) -> int:
             else:
                 allowed, reason = _check(agent, payload, tool, block_unguarded)
     except deadline.OutOfTime:
-        if event in PROMPT_EVENTS or event in RESULT_EVENTS:
+        if event in PROMPT_EVENTS or event in RESULT_EVENTS or event == offer.EVENT:
             return 0
         allowed, reason = False, _TOO_SLOW
     except state.Damaged as exc:  # one of botrbac's files: name it and the fix
