@@ -46,7 +46,7 @@
           <span class="inbox-text">
             <span class="inbox-title">{% if it.unread %}<span class="sr-only">Unread: </span>{% endif %}{{ it.title }}</span>
             <span class="inbox-kind">{{ it.kind_label }} · {{ it.at | when }}</span>
-            {% if it.status %}<span><span class="pill {{ it.status_class }}">{{ it.status }}</span></span>{% endif %}
+            {% if it.status %}<span><span class="pill {{ it.status_class }}">{% if it.status_class == "pending" %}<span aria-hidden="true">●</span> {% endif %}{{ it.status }}</span></span>{% endif %}
           </span>
         </a>
       </li>
