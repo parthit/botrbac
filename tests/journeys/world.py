@@ -13,8 +13,10 @@ import html.parser
 import http.server
 import json
 import os
+import pty
 import re
 import secrets
+import select
 import socket
 import subprocess
 import sys
@@ -570,6 +572,46 @@ class Computer:
         assert code is None or done.returncode == code, f"{args} ended {done.returncode}:\n{said}"
         self.ended = done.returncode
         return said
+
+    def ask(self, *args: str, answers: str = "", cwd: Path | None = None, code: int = 0) -> str:
+        """Run `botrbac` as a person does, at a terminal of its own, typing one letter of
+        `answers` and Enter at each question. Another question than expected fails."""
+        ours, theirs = pty.openpty()
+        program = subprocess.Popen(  # noqa: S603 - our own program
+            self.line(*args), cwd=cwd or self.folder, env=self.env,
+            stdin=theirs, stdout=theirs, stderr=theirs, start_new_session=True,
+        )  # fmt: skip
+        os.close(theirs)
+        said, left = b"", list(answers)
+        try:
+            while True:
+                ready, _, _ = select.select([ours], [], [], 60)
+                assert ready, f"{args} is waiting:\n{said.decode()}"
+                try:
+                    more = os.read(ours, 65536)
+                except OSError:  # the program closed its end
+                    break
+                if not more:
+                    break
+                said += more
+                if said.endswith(b"[y/N] "):
+                    assert left, f"{args} asks one more question:\n{said.decode()}"
+                    os.write(ours, left.pop(0).encode() + b"\n")
+            ended = program.wait(60)
+        finally:
+            program.kill()
+            program.wait()
+            os.close(ours)
+        text = said.decode("utf-8", "replace").replace("\r\n", "\n")
+        assert ended == code and not left, f"{args} ended {ended}, unasked {left}:\n{text}"
+        return text
+
+    @property
+    def id(self) -> str:
+        """As `botrbac handoff keys` prints it."""
+        found = re.search(r"This computer: (\S+)", self.run("handoff", "keys"))
+        assert found
+        return found[1]
 
     def log_in(self, person: Person, role: str = "read-only") -> None:
         """`botrbac login`, and the person approving it on the website with this tool role."""
