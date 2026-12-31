@@ -35,6 +35,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - **Handoffs**: give a task and its files to someone else's assistant, or another of yours. You see everything that leaves
   before you send it. The other person picks the assistant and accepts. Both of you can stop it at any time
   ([docs/handoffs.md](docs/handoffs.md)).
+- **A shared task list with another person**: your assistants and theirs give each other work without a tap for each
+  piece, inside one folder of yours and one of theirs. It starts only when both of you turned on your half, and either of
+  you can stop it ([docs/handoffs.md](docs/handoffs.md#a-shared-task-list)).
+- **Run freely** for a handoff or a pairing: the assistants message each other and send work back and forth without
+  you, within the files, limits and end you set. Another file, more time or a higher limit still needs you.
 - Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - Chat apps that show MCP Apps can show the shared tasks as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - `botrbac handoff create`, `accept`, `return` and `apply`: when your coding agent runs out of tokens, someone else's finishes
