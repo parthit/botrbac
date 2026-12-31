@@ -18,6 +18,10 @@ One word for each thing. The website, the docs and the messages an assistant get
 | **Extra** | A part beyond the core (Files, Connections, Activity): Mailbox, Vault, Keys, X, Gmail, Google Calendar, Outlook and others. Off until you turn it on. README.md says which are beta or experimental | "feature", "switch" in the code |
 | **Vault item** | A stored value an assistant may read by asking, each read logged | |
 | **Key** | A Vault item an assistant can use and never read | |
+| **Event** | A short notice an assistant can wait for: which kind, an id and the time, never the content | "MCP Events" |
+| **Task** | A piece of work on the list your assistants share. One of them holds it at a time | "claim", "lease" in the tools |
+| **Alarm**, **watch** | A time, or a file or mailbox, an assistant asked to be told about. Experimental | `clock.due`, `file.changed` in events |
+| **Limit** | How much an assistant or a person may use before it stops or asks | |
 | **Admin** | The person who runs a copy of Bot RBAC (`OWNER_EMAIL`). Not an access level | "operator", "owner" in the settings |
 | **MCP** | Model Context Protocol, how assistants plug into outside tools. Bot RBAC is an MCP server at `…/mcp` | |
 | **OAuth** | The "sign in and allow" screens. No password is ever given to Bot RBAC | |

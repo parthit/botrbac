@@ -502,3 +502,11 @@ def test_a_finished_plan_is_told_once(p) -> None:
     with as_assistant(SENDER):
         p.box.update_step(OWNER_EMAIL, plan, 1, "done", result="ok")
     assert [body["name"] for body in p.receiver.got] == [OVER] and p.pings == []
+
+
+def test_who_polls_for_what_leaves_out_web_addresses_and_held_wake_ups(p) -> None:
+    p.subscribe(name=TURN, grant=READER.grant_id)
+    p.listen(MAIL)
+    p.send()
+    tag = app_tag(READER.grant_id)
+    assert p.events.log.heard_from(OWNER_EMAIL) == [(tag, MAIL, p.clock())]

@@ -17,9 +17,22 @@ lists everything you have to do yourself. How to move a copy to a release is in
   deployment get it on their own. Own code in the same Python environment that uses `mcp` 1.x needs an environment of its own.
 - If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).
   The same goes for your own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
+- Call `/internal/tick` once a minute with the header `Authorization: Bearer <CRON_SECRET>`, from any scheduler that can send
+  a header, so that alarms, watches and retries come on time. Not needed with `botrbac serve`, which does it by itself.
+  Without it, an assistant that asks still hears of them in time, but one that is called at a web address may hear only at
+  the daily clean-up ([docs/operations.md](docs/operations.md#calling-the-tick)).
+- Assistants can wait for events as soon as you upgrade. An event opens nothing and carries no text. `EVENTS_ENABLED=0` turns
+  them off. It is the only new environment variable for this.
 
 ### Added
 
+- **Exactly what we can read:** a page with a table of what the server itself can and cannot read, for each service and for
+  all that stays on the site, and what "encrypted" does not mean. Linked from the home page, at `/docs/what-we-can-read`.
+- Guide: [Wake an agent](docs/events.md), with the command Claude Code needs to sign in, which the older text had wrong. The
+  Terminal guide says [where secret files are hidden](docs/terminal.md#secret-files) and where not.
+- A **Tasks** page: the shared tasks of your assistants, their alarms and watches, and which events each is told about.
+  Cancel, pause, delete or end any of them there. The time a task is held moved here from Connections.
+- Chat apps that show MCP Apps can show the shared tasks as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - `botrbac login` makes a second key, the one others will seal handoffs to so that our server cannot read them. A computer
   that is logged in already gets it at its next sync. `botrbac handoff keys` shows the twelve words two people compare, and
   accepting a key takes a person at the keyboard ([docs/security-details.md](docs/security-details.md#sealed-handoffs)).
@@ -34,7 +47,7 @@ lists everything you have to do yourself. How to move a copy to a release is in
   plan, and carry on by itself. An event is an id and a time, never a name or text. An app may have events sent to a web
   address; one this server does not know waits in your Inbox first. If you run your own copy: a once-a-minute call to
   `/internal/tick` with `CRON_SECRET` keeps retries on time (`botrbac serve` does it by itself), and `EVENTS_ENABLED=0`
-  turns events off ([docs/mailbox.md](docs/mailbox.md#events-an-assistant-that-waits-by-itself)).
+  turns events off ([docs/events.md](docs/events.md)).
 - Files, X: a search box over the allowed accounts and lists, once there are more than eight.
 - **Ask.** Your assistant can put one question to a person you are paired with, and read their one answer. You check
   the question before it goes. They write the answer themselves, or pick one Read only file list and check what their

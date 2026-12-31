@@ -211,11 +211,11 @@ def test_activity_names_the_task_and_not_its_text(app, c) -> None:
     assert "finished a shared task" in page
 
 
-def test_the_lease_length_is_set_on_connections(app, c) -> None:
-    assert 'action="/tasks/lease"' not in c.get("/connections").text  # nobody has the list
+def test_the_lease_length_is_set_on_tasks(app, c) -> None:
+    assert 'action="/tasks/lease"' not in c.get("/tasks").text  # nobody has the list
     token = assistant(c, "Works", *ALL)
     assert post(c, "/tasks/lease", minutes="45").status_code == 303
-    assert 'value="45" min="5" max="1440"' in c.get("/connections").text
+    assert 'value="45" min="5" max="1440"' in c.get("/tasks").text
     task_id = ok(c, token, "add_task", title="Count")["task_id"]
     assert ok(c, token, "claim_task", task_id=task_id)["minutes"] == 45
     ctx = app.state.dashboard

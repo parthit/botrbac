@@ -16,7 +16,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
 from time import time
 from typing import Any
@@ -25,13 +25,15 @@ import anyio.to_thread
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.extension import Extension
 from mcp.server.lowlevel import Server
+from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.server.mcpserver import Context, MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, InputRequiredResult, TextContent
+from mcp.types import Resource as MCPResource
 from mcp.types import Tool as MCPTool
-from pydantic import ValidationError
+from pydantic import AnyUrl, ValidationError
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -41,6 +43,7 @@ from starlette.types import Receive, Scope, Send
 
 from botrbac_cli import __version__
 
+from . import apps as apps_module
 from . import audit as audit_module
 from . import paging
 from .access import OWNER_INDEX, REQUEST_TTL, AccessRequest, AccessRequests, AccessService
@@ -364,6 +367,7 @@ class ScopedMCP(MCPServer[Any]):
         """Puts the instructions for the connection that asked into the answer to its first
         request. The caller is already signed in (BearerAuthMiddleware). What this person
         has not set up is a store read, so it is made in a thread."""
+        apps_module.shows_apps.set(apps_module.can_show(ctx))
         answer = await call_next(ctx)
         if ctx.method not in _OPENINGS or not isinstance(answer, dict):
             return answer
@@ -453,8 +457,23 @@ class ScopedMCP(MCPServer[Any]):
                 for service, variant in FAMILIES.get(name, {}).items()
                 if variant.tool in shown
             }
-            out.append(self._listed(tool, also, left_out(name, may_use)))
+            out.append(apps_module.with_page(self._listed(tool, also, left_out(name, may_use))))
         return out
+
+    async def list_resources(self) -> list[MCPResource]:
+        """The pages for chat apps (apps.py), for a client that can show them and a caller
+        that may use the tool they belong to."""
+        if not apps_module.shows_apps.get():
+            return []
+        shown = apps_module.pages_for(current_principal.get())
+        return [r for r in await super().list_resources() if str(r.uri) in shown]
+
+    async def read_resource(
+        self, uri: AnyUrl | str, context: Context[Any, Any] | None = None
+    ) -> Iterable[ReadResourceContents] | InputRequiredResult:
+        if str(uri) not in apps_module.pages_for(current_principal.get()):
+            raise ResourceNotFoundError(f"Unknown resource: {uri}")
+        return await super().read_resource(uri, context)
 
     def _listed(
         self,
@@ -1920,7 +1939,10 @@ def build_app(
         tasks=tasks,
         clocks=clocks,
         monitors=monitors,
-        extensions=[EventsExtension(events)] if events is not None else (),
+        extensions=[
+            *([EventsExtension(events)] if events is not None else []),
+            apps_module.work_apps(),
+        ],
     )
     if events is not None:
         events.offered = mcp.offers

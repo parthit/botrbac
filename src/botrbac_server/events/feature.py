@@ -2,7 +2,7 @@
 the server its `emit` and `runner`."""
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from ..audit import app_tag
@@ -12,6 +12,9 @@ from ..wake import WakeSettings
 from .due import HeldWakes, Runner
 from .log import ASKED, EVENTS, EventLog, may_receive, token_tag
 from .webhooks import Webhooks
+
+# How long after its last question an app still counts as listening, on its person's page.
+POLLED_FOR = 3600
 
 
 class Events:
@@ -105,6 +108,18 @@ class Events:
             if self.webhooks and self.uses_webhooks(email)
             else []
         )
+
+    def polls(self, email: str, grants: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
+        """Dashboard: the events each connected app asked for in the last hour, by its grant.
+        A poll leaves nothing to end: it stops with the app's switch or its connection."""
+        of = {app_tag(grant): grant for grant in grants}
+        found: dict[str, list[dict[str, Any]]] = {}
+        now = self.log.clock()
+        for tag, name, at in sorted(self.log.heard_from(email)):
+            if tag in of and name in EVENTS and at > now - POLLED_FOR:
+                row = {"event": name, "title": EVENTS[name].title, "at": at}
+                found.setdefault(of[tag], []).append(row)
+        return found
 
     def end(self, email: str, sub_id: str) -> bool:
         return self.webhooks.end(email, sub_id) if self.webhooks else False

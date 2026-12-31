@@ -293,7 +293,7 @@ def test_without_the_events_nothing_is_there(world, memstore, oauth) -> None:
         oauth=oauth,
     )
     me = Person(app)
-    assert "extensions" not in ok(me.ask("server/discover"))["capabilities"]
+    assert ID not in ok(me.ask("server/discover"))["capabilities"].get("extensions", {})
     assert code(me.ask("events/poll", name=APPROVED)) == -32601
     me.request()
     assert not [key for key in memstore.scan_keys("", "list") if "events:" in key]

@@ -380,6 +380,13 @@ class EventLog:
         """A web address hears of `name` until then, unless it is asked for again."""
         self.store_for(email).hset(SEEN_KEY, f"{tag}|{name}|web", str(int(until)))
 
+    def heard_from(self, email: str) -> list[tuple[str, str, float]]:
+        """Who polls for what: (tag, event name, when it last asked)."""
+        rows = self.store_for(email).hgetall(SEEN_KEY).items()
+        polls = [(*key.partition("|")[::2], _number(at)) for key, at in rows]
+        # Not `note_address`, nor a wake-up held back (due.py).
+        return [(tag, name, at) for tag, name, at in polls if name in EVENTS]
+
     def forget_listener(self, email: str, tag: str) -> None:
         """An assistant was disconnected."""
         store = self.store_for(email)
