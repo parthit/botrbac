@@ -473,6 +473,9 @@ The CLI's `verify.check(bundle_sent, bundle_back, claimed, repo, run_tests) -> R
 | Interface | `pages/{handoffs,tasks}.py`, templates, `apps.py` | `dashboard.py`, `inbox.py`, `ui.js`, `app.css` |
 
 Pages carry no stage tags (`tests/test_repo_guards.py`), so **Experimental** is said in the README, the guides and the site, not on the dashboard.
+
+## Settled while testing
+
 - Where it runs: `isolated` is said only after the sandbox signalled that everything is in place and `botrbac` checked it from outside. It is repeated every 30 seconds, holds 120 seconds from the last report, and is taken back when the run ends.
 - After a person accepts a returned result on the website, its pieces stay 7 days for `apply`, and are deleted once it is applied.
 - The claim comes from `--changed`, or from a person's yes to the list they were shown. An agent has to name the files.
