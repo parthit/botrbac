@@ -92,7 +92,8 @@ def test_prints_one_line_an_event_and_ends_on_ctrl_c(listening) -> None:
     assert "ev__alerts" not in err and "ev__mine needs agent" in err
     rows = [r for r in AuditQueue().pending() if r.get("tool", "").startswith("event/")]
     assert {r["agent"] for r in rows} == {"listen"} and {r["decision"] for r in rows} == {"allow"}
-    assert "caf" not in json.dumps(rows)
+    said = json.dumps(rows, ensure_ascii=False)
+    assert "café" not in said and "[31m" not in said  # "caf" alone can be in a random id
     # No agent can call this gateway's tools, so the hook is told of none.
     assert not (state.home() / state.ROUTES_FILE).exists()
 
