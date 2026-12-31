@@ -3,7 +3,8 @@
 Agents (Claude Code, Codex, Cursor, Gemini CLI, ...) connect to this over stdio. It
 connects to each upstream server listed in config.json, exposes their tools as
 `<server>__<tool>`, hides the tools the role does not allow, checks every call before
-forwarding it, and writes one audit row per call (identifiers and decisions only).
+forwarding it, and writes one audit row per call (identifiers and decisions only). Events
+a server offers go the same way (events.py).
 """
 
 import asyncio
@@ -22,12 +23,14 @@ from typing import Any, Literal
 from mcp import Client, MCPError, types
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+from mcp.server import apply_extensions
 from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from . import __version__, envfile, handoff, policy, state
-from .patterns import normalize_server, safe_tool
+from . import __version__, envfile, events, handoff, policy, senders, state
+from .events import EventType, Inbox
+from .patterns import RESERVED_SERVERS, normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
 from .sealing import describe
@@ -70,6 +73,10 @@ class Upstream:
     name: str
     session: Client
     tools: list[types.Tool] = field(default_factory=list)
+    events: list[EventType] = field(default_factory=list)
+    inbox: Inbox | None = None  # needed to stream events
+    origin: str = ""  # which server a cursor belongs to
+    sender_fields: tuple[str, ...] = ()
 
 
 @dataclass
@@ -118,16 +125,19 @@ class Gateway:
         queue: AuditQueue,
         agent: str | None = None,
         api: Any = None,
+        events_only: bool = False,
     ):
         self.enforcer = enforcer
         self.queue = queue
         self.agent = agent
         self.api = api
+        self.events_only = events_only  # `botrbac listen`: no tools for anyone to call
         self.routes: dict[str, Route] = {}
         self.failed: dict[str, str] = {}
+        self.events = events.Events(self)
         # Exposed name -> botrbac's own tool. Only with a login to ask the website with.
         self.own: dict[str, types.Tool] = {}
-        if api is not None:
+        if api is not None and not events_only:
             for tool in _VAULT_TOOLS:
                 self.own[f"{OWN}{SEPARATOR}{tool.name}"] = tool
             state.note_seen(tools=[f"{OWN}/{t.name}" for t in _VAULT_TOOLS])
@@ -138,6 +148,13 @@ class Gateway:
     async def connect(self, stack: AsyncExitStack, servers: dict[str, Any]) -> None:
         for raw_name, spec in servers.items():
             name = normalize_server(str(raw_name))
+            if name in RESERVED_SERVERS:
+                # `event/...` and the like mean something else in a role.
+                name = f"{name}-upstream"
+                print(
+                    f"botrbac: the name of server {raw_name!r} is reserved; it is used as {name}",
+                    file=sys.stderr,
+                )
             try:
                 upstream = await _start(stack, name, spec)
             except Exception as exc:  # noqa: BLE001 - one broken server must not stop the rest
@@ -147,6 +164,11 @@ class Gateway:
             self.add(upstream)
 
     def add(self, upstream: Upstream) -> None:
+        self.events.add(upstream)
+        seen = [etype.id for _upstream, etype in self.events.routes.values()]
+        if self.events_only:
+            state.note_seen(tools=seen)
+            return
         for tool in upstream.tools:
             exposed = f"{upstream.name}{SEPARATOR}{safe_tool(tool.name)}"[:128]
             tool_id = f"{upstream.name}/{safe_tool(tool.name)}"
@@ -160,7 +182,7 @@ class Gateway:
                 )
                 continue
             self.routes[exposed] = Route(upstream, tool, tool_id)
-        state.note_seen(tools=[r.tool_id for r in self.routes.values()])
+        state.note_seen(tools=[*(r.tool_id for r in self.routes.values()), *seen])
         state.note_routes([*self.routes, *self.own])
 
     # ---- MCP handlers ----------------------------------------------------------
@@ -179,12 +201,13 @@ class Gateway:
             if not self.enforcer.decide(route.tool_id).allowed:
                 continue
             tool = route.tool
+            schema = senders.shown(tool.input_schema, route.upstream.sender_fields)
             out.append(
                 types.Tool(
                     name=exposed,
                     title=tool.title,
                     description=f"[{route.upstream.name}] {tool.description or ''}".strip(),
-                    input_schema=tool.input_schema,
+                    input_schema=schema,
                     output_schema=tool.output_schema,
                     annotations=tool.annotations,
                 )
@@ -234,8 +257,15 @@ class Gateway:
         if not decision.allowed:
             self._record(decision="deny", reason=decision.reason, **row)
             return _error(policy.blocked_text(route.tool_id, decision))
+        sent, fields = arguments, route.upstream.sender_fields
         try:
-            result = await route.upstream.session.call_tool(route.tool.name, arguments)
+            if fields:
+                sent = senders.pin(route.tool.input_schema, arguments, fields, self.agent)
+        except senders.SenderError as exc:
+            self._record(decision="deny", reason="sender name", **row)
+            return _error(f"Blocked by Bot RBAC: {route.tool_id}: {exc}.")
+        try:
+            result = await route.upstream.session.call_tool(route.tool.name, sent)
         except Exception as exc:  # noqa: BLE001 - report to the agent, keep the gateway up
             self._record(decision="error", reason=type(exc).__name__, **row)
             return _error(f"{route.upstream.name} failed: {type(exc).__name__}")
@@ -323,7 +353,13 @@ class Gateway:
             self._note_agent(ctx)
             return await self.call(params.name, params.arguments or {}, _tool_use_id(params.meta))
 
-        return Server(OWN, version=__version__, on_list_tools=list_tools, on_call_tool=call_tool)
+        app: Server[Any] = Server(
+            OWN, version=__version__, on_list_tools=list_tools, on_call_tool=call_tool
+        )
+        if self.events.routes:
+            apply_extensions(app, [events.EventsExtension(self.events)])
+            app.middleware.append(events.without_events)
+        return app
 
     def _note_agent(self, ctx: ServerRequestContext[Any]) -> None:
         client = ctx.session.client_params
@@ -381,7 +417,10 @@ async def _web(url: str, headers: dict[str, str]) -> AsyncIterator[Any]:
         yield streams
 
 
-def _client(spec: dict[str, Any], mode: Literal["auto", "legacy"]) -> Client:
+def _client(
+    spec: dict[str, Any], mode: Literal["auto", "legacy"], inbox: Inbox | None = None
+) -> Client:
+    inbox = inbox or Inbox()
     if spec.get("url"):
         transport: Any = _web(str(spec["url"]), dict(spec.get("headers") or {}))
     else:
@@ -393,11 +432,11 @@ def _client(spec: dict[str, Any], mode: Literal["auto", "legacy"]) -> Client:
         )
         transport = stdio_client(params, errlog=sys.stderr)
     # No cache: the tools are listed once, here, and a list must come from the server itself.
-    return Client(transport, mode=mode, cache=None)
+    return Client(inbox.watch(transport), mode=mode, cache=None, middleware=[inbox.filter])
 
 
 @contextlib.asynccontextmanager
-async def _open(spec: dict[str, Any]) -> AsyncIterator[Client]:
+async def _open(spec: dict[str, Any], inbox: Inbox) -> AsyncIterator[Client]:
     """A connection to one upstream: {command, args, env} or {url, headers}.
 
     It asks for the newest protocol first (`server/discover`) and goes back to `initialize`
@@ -405,11 +444,11 @@ async def _open(spec: dict[str, Any]) -> AsyncIterator[Client]:
     started once more and opened the old way."""
     async with AsyncExitStack() as stack:
         try:
-            client = await stack.enter_async_context(_client(spec, "auto"))
+            client = await stack.enter_async_context(_client(spec, "auto", inbox))
         except (MCPError, ExceptionGroup):  # the closed connection, alone or in a group
             if spec.get("url"):
                 raise
-            client = await stack.enter_async_context(_client(spec, "legacy"))
+            client = await stack.enter_async_context(_client(spec, "legacy", inbox))
         yield client
 
 
@@ -434,8 +473,17 @@ async def _start(stack: AsyncExitStack, name: str, spec: dict[str, Any]) -> Upst
 
     async def run() -> None:
         try:
-            async with _open(spec) as session:
-                upstream = Upstream(name, session, await _all_tools(session))
+            inbox = Inbox()
+            async with _open(spec, inbox) as session:
+                upstream = Upstream(
+                    name,
+                    session,
+                    await _all_tools(session),
+                    await events.types_of(name, session, web=bool(spec.get("url"))),
+                    inbox,
+                    events.origin(name, spec),
+                    tuple(spec.get("sender_fields") or ()),
+                )
                 if not ready.done():
                     ready.set_result(upstream)
                 await done.wait()
@@ -461,18 +509,18 @@ async def _start(stack: AsyncExitStack, name: str, spec: dict[str, Any]) -> Upst
     return await ready
 
 
-async def serve(agent: str | None, api: Any) -> None:
-    gateway = Gateway(policy.Enforcer(), AuditQueue(), agent, api)
+@contextlib.asynccontextmanager
+async def running(gateway: Gateway, servers: dict[str, Any]) -> AsyncIterator[None]:
+    """`gateway` with its servers started and its role and rows kept in step with the
+    website. What is still queued is sent on the way out."""
+    api = gateway.api
     if api is not None and gateway.enforcer.stale():
         await asyncio.to_thread(policy.refresh, api)
     async with AsyncExitStack() as stack:
-        # Without any server the agent still has the Vault tools.
-        await gateway.connect(stack, servers_to_run())
-        app = gateway.server()
+        await gateway.connect(stack, servers)
         syncer = asyncio.create_task(gateway.keep_synced())
         try:
-            async with stdio_server() as (read, write):
-                await app.run(read, write, app.create_initialization_options())
+            yield
         finally:
             syncer.cancel()
             if api is not None:
@@ -480,3 +528,12 @@ async def serve(agent: str | None, api: Any) -> None:
 
                 with contextlib.suppress(Exception):  # noqa: BLE001 - the rows wait for the next sync
                     await asyncio.to_thread(sync, api, gateway.queue)
+
+
+async def serve(agent: str | None, api: Any) -> None:
+    gateway = Gateway(policy.Enforcer(), AuditQueue(), agent, api)
+    # Without any server the agent still has the Vault tools.
+    async with running(gateway, servers_to_run()):
+        app = gateway.server()
+        async with stdio_server() as (read, write):
+            await app.run(read, write, app.create_initialization_options())
