@@ -9,6 +9,7 @@ text reaches the other side, never before: what waits for a person is kept with 
 import hashlib
 import logging
 import unicodedata
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
 from botrbac_cli.secretfiles import find_secrets
@@ -36,15 +37,55 @@ def clean(text: object, most: int = MAX_TEXT, what: str = "text") -> str:
     return said
 
 
-def secrets_in(**texts: str) -> list[dict[str, Any]]:
-    """Where the texts hold something that looks like a key or a token: the text's name, the
-    line and the kind, never the value."""
+def _strings(value: object) -> Iterator[str]:
+    """Every string in it, however deep, the keys too."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for key, one in value.items():
+            yield from _strings(key)
+            yield from _strings(one)
+    elif isinstance(value, list | tuple):
+        for one in value:
+            yield from _strings(one)
+
+
+def secrets_in(**values: object) -> list[dict[str, Any]]:
+    """Where the values hold something that looks like a key or a token: the value's name, the
+    line and the kind, never what it is. Whoever sends gives it all that crosses, ids too: a
+    key can be written where an id belongs."""
     return [
         {"where": name, "line": one.line, "kind": one.kind}
-        for name, text in texts.items()
+        for name, value in values.items()
+        for text in _strings(value)
         if text
         for one in find_secrets(text, name)
     ]
+
+
+def seen(value: Any) -> Any:
+    """The same with every text as a person reads it: `visible_text` on each string."""
+    if isinstance(value, str):
+        return visible_text(value)
+    if isinstance(value, list):
+        return [seen(one) for one in value]
+    return {k: seen(one) for k, one in value.items()} if isinstance(value, dict) else value
+
+
+def claimed(changed: object, files: Iterable[str]) -> list[str] | None:
+    """The files an assistant says it changed. Only ids of the files it was given: anything
+    else would be words to the other side that no person read. It is not repeated."""
+    if changed is None:
+        return None
+    given = set(files)
+    if not isinstance(changed, list) or not all(
+        isinstance(one, str) and one in given for one in changed
+    ):
+        raise invalid(
+            "changed takes only the ids of files you were given with this work. Nothing was sent.",
+            field="changed",
+        )
+    return list(dict.fromkeys(changed))
 
 
 def _digest(text: str) -> str:
@@ -53,11 +94,13 @@ def _digest(text: str) -> str:
 
 
 def went_round(state: dict[str, Any], text: str) -> bool:
-    """Count one more message in `state` (`recent`, `quiet`), and say whether the two are
-    going round in circles."""
+    """Count one more step in `state` (`recent`, `quiet`), and say whether the two are going
+    round in circles. A step without a text only counts."""
+    state["quiet"] += 1
+    if not text:
+        return bool(state["quiet"] >= QUIET)
     digest = _digest(text)
     state["recent"] = [*state["recent"], digest][-AMONG:]
-    state["quiet"] += 1
     return state["recent"].count(digest) >= SAME or state["quiet"] >= QUIET
 
 

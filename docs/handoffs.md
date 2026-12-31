@@ -179,6 +179,9 @@ moment. When the task is finished, put back or cancelled, or its time runs out, 
 - Limits count for the whole list, on both sides. The lower one holds, so many small tasks get no further than
   one big one. When something runs out, or the two sides go round in circles, the list pauses until
   the person whose limit it is says to go on.
+- What you let go on counts for your side only. If the other person's limit is reached as well, they are asked too.
+- Taking a task and putting it back count as messages. A task that was taken five times with no file opened waits
+  for the person whose assistant added it.
 - A task, note or result that looks like it holds a key or a password waits for the person whose assistant wrote it.
 - Both of you see every task, who did it, what it opened and changed, and whether that matches what the
   assistant said.
