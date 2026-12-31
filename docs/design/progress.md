@@ -4,8 +4,9 @@ Integration branch: `claude/clever-bell-i3yh9p`. Builders work in `/home/user/wt
 Research: scratchpad `research-events-sdk.md`. ChatGPT's docs host is blocked here.
 
 - [x] Read docs and code, open PRs (268 approvals, 271 demo, 280 blue look: none overlaps; 280 will conflict in app.css)
-- [ ] Baseline of scripts/check on 44abcd5
+- [x] Baseline of scripts/check on 44abcd5: all passed. 9613 passed, 59 skipped; wall clock 165 passed; coverage 92.68%; 18m47s
 - [x] Design doc
+- [x] Store: `incr(by)`, signed key kinds (7fbfd67c)
 - [ ] Step 1: SDK 2
 - [ ] Step 2: events, tasks+time, gateway, limits, crypto+secrets
 - [ ] Step 3: handoff server, handoff CLI, proof, interface, site+docs
