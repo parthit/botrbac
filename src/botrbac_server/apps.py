@@ -1,5 +1,5 @@
 """What the server shows inside a chat app that can show MCP Apps: a small page
-(templates/apps/work.html) beside the answer of a tool.
+(chat_app/work.html) beside the answer of a tool.
 
 The page is the same for everybody and holds nobody's data. What it shows is the answer of a
 tool this assistant called, or calls again through the chat app, so it passes the same access
@@ -15,6 +15,7 @@ import base64
 import hashlib
 import re
 from contextvars import ContextVar
+from pathlib import Path
 from typing import Any
 
 from mcp.server.apps import Apps, ResourceCsp, client_supports_apps
@@ -23,7 +24,6 @@ from mcp.types import Tool as MCPTool
 
 from .auth import Principal
 from .policy import may_call
-from .static_assets import TEMPLATES_DIR
 
 WORK = "ui://bot-rbac/work.html"
 # The tools whose answer the page can show, and the page.
@@ -61,9 +61,9 @@ def with_page(tool: MCPTool) -> MCPTool:
 
 
 def page(name: str) -> str:
-    """A page of templates/apps with a content policy that lets its own script and style run
+    """A page of chat_app with a content policy that lets its own script and style run
     and nothing else."""
-    text = (TEMPLATES_DIR / "apps" / name).read_text(encoding="utf-8")
+    text = (Path(__file__).parent / "chat_app" / name).read_text(encoding="utf-8")
 
     def own(tag: str) -> str:
         parts = re.findall(rf"<{tag}>(.*?)</{tag}>", text, re.DOTALL)

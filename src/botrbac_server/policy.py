@@ -460,6 +460,7 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     "tasks_create": False,
     "tasks_claim": False,
     "alarms": False,
+    "handoffs": False,
     "handoffs_send": False,
 }
 

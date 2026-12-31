@@ -115,7 +115,7 @@
   {{ form_open("accept") }}
   <input type="hidden" name="turn" value="{{ h.turn }}">
   <label>Which assistant takes it?
-    <select name="grant" required>{% for one in takers %}<option value="{{ one.id }}"{% if one.why %} disabled{% elif one == can[0] %} selected{% endif %}>{{ one.name }}{% if one.why %} ({{ one.why }}){% endif %}</option>{% endfor %}</select></label>
+    <select name="grant" required>{% for one in takers %}<option value="{{ one.id }}"{% if one.why %} disabled{% elif one == can[0] %} selected{% endif %}>{{ one.name }}{% if one.why or one.turns_on %} ({{ one.why or one.turns_on }}){% endif %}</option>{% endfor %}</select></label>
   <p class="warn">{{ h.free.warning }}</p>
 </form>
 {% elif takers %}
