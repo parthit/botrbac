@@ -79,6 +79,7 @@ from .pages.requests import request_pages
 from .pages.settings import settings_pages
 from .pages.sharing import sharing_pages
 from .pages.signin import signin_pages
+from .pages.tasks import task_pages
 from .pages.twitter import twitter_pages
 from .pages.vault import vault_pages
 from .peer_request_pages import Kit as PeerRequestKit
@@ -587,6 +588,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     account = account_pages(kit)
     times = hours_pages(kit)
     amounts = limits_pages(kit)
+    work = task_pages(kit)
     prefs = settings_pages(
         kit,
         drive_row_connected=conn.drive_row_connected,
@@ -758,7 +760,20 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             csrf_protected(prefs.notifications_save),
             methods=["POST"],
         ),
-        Route("/tasks/lease", csrf_protected(prefs.lease_save), methods=["POST"]),
+        *(
+            [
+                Route(
+                    "/tasks",
+                    owner_only(work.tasks_page, alongside=warming(my_grants)),
+                    methods=["GET"],
+                ),
+                Route("/tasks/cancel", csrf_protected(work.task_cancel), methods=["POST"]),
+                Route("/tasks/alarms", csrf_protected(work.alarm_act), methods=["POST"]),
+                Route("/tasks/lease", csrf_protected(work.lease_save), methods=["POST"]),
+            ]
+            if ctx.tasks is not None
+            else []
+        ),
         Route("/roles/save", csrf_protected(prefs.role_save), methods=["POST"]),
         Route("/roles/delete", csrf_protected(prefs.role_delete), methods=["POST"]),
         Route("/oauth/grants/rename", csrf_protected(prefs.oauth_grant_rename), methods=["POST"]),
@@ -887,6 +902,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     app.state.owner_email = settings.owner_email
     app.state.terminal_tab = ctx.terminal is not None
     app.state.mailbox_part = ctx.mailbox is not None
+    app.state.tasks_part = ctx.tasks is not None
     app.state.vault_part = ctx.item_vault is not None
     app.state.notion_create = ctx.notion_create
     # How long things are kept, as this server is set up: /privacy states them.
