@@ -348,3 +348,14 @@ def test_a_path_made_to_be_slow_is_answered_at_once():
         secret_file(path)
         runs_later(path)
     assert time.process_time() - start < 5
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-16-be"])
+def test_a_token_in_a_file_saved_as_utf_16_is_found(encoding: str) -> None:
+    """Older PowerShell writes such a file with `>`."""
+    token = "ghp_" + "a1B2c3D4e5F6" * 3
+    saved = f"caf\u00e9\r\nname = 1\r\nkey = {token}\r\n".encode(encoding)
+    found = find_secrets(saved.decode("utf-8", "surrogateescape"), "notes.txt")
+    assert [(one.file, one.line) for one in found] == [("notes.txt", 3)]
+    plain = "nothing to see\r\nhere\r\n".encode(encoding)
+    assert not find_secrets(plain.decode("utf-8", "surrogateescape"), "notes.txt")
