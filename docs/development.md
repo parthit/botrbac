@@ -71,7 +71,8 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   so nothing is marked read.
 - The header menu lists every page as a plain link: Overview, Inbox, Files, Connections, Activity, Sharing,
   Mailbox, Vault, Terminal (the last four only where the server offers them), then **Help** (the public
-  guides), **Settings** and **Sign out** as round icon buttons at the right. Admins reach Manage people from
+  guides), **Settings** and **Sign out** as round icon buttons at the right. **Organizations** comes after
+  Terminal only for someone who is in one or invited to one; anyone can make one under Settings. Admins reach Manage people from
   Settings. The names of the round buttons are tooltips and visually hidden labels on wide screens and
   written out in the phone menu. Icons come from `icon()` in `_icons.html`: line drawings in
   `currentColor`, always `aria-hidden`, always beside text that names them. Overview's cards and the

@@ -67,6 +67,7 @@ from .oauth_keys import (
     _hours_key,
     _label_key,
     _of_key,
+    _org_key,
     _pinned_key,
     _retired_key,
     _revoked_key,
@@ -1384,7 +1385,7 @@ class McpOAuth:
             return None
         # Every call pays for this, so the grant and its side keys are one round trip.
         # Nothing read here is used unless the grant below is the one the token names.
-        grant_raw, role, chosen, seen, label, features, hours, listed = read_many(
+        grant_raw, role, chosen, seen, label, features, hours, org, listed = read_many(
             self.store,
             [
                 (GRANTS_KEY, grant_id),
@@ -1394,6 +1395,7 @@ class McpOAuth:
                 (_label_key(grant_id), None),
                 (_features_key(grant_id), None),
                 (_hours_key(grant_id), None),
+                (_org_key(grant_id), None),
                 (_of_key(str(saved.get("email", ""))), grant_id),
             ],
         )
@@ -1425,6 +1427,7 @@ class McpOAuth:
             bound_role=grant.agent_role,
             tools_off=tools_off(_features_from(features, grant.features_saved)),
             hours=Hours.from_json(hours, grant.hours_saved),
+            org=org,
             # Which agent of a trusted issuer this is, for the activity log only.
             workload=str(saved["workload"])[:MAX_WAG_AGENT] if saved.get("workload") else None,
         )
@@ -1844,6 +1847,17 @@ class McpOAuth:
             return grant.client_name
         self.store.set(_label_key(grant.id), cleaned)
         return cleaned
+
+    def set_org(self, email: str, grant_id: str, pointer: str | None) -> bool:
+        """Which organization this connection's activity is recorded for (orgs.py). It
+        changes nothing about what the connection may do."""
+        if self._own_grant(grant_id, email) is None:
+            return False
+        if pointer is None:
+            self.store.delete(_org_key(grant_id))
+        else:
+            self.store.set(_org_key(grant_id), pointer)
+        return True
 
     def _note_use(self, grant_id: str, current: str | None) -> None:
         """Write down the last use, at most once a minute. `current` is what is stored."""

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_org.html" import person_list %}
+{% block title %}Join {{ invite.org }}{% endblock %}
+{% block content %}
+<h1>Join {{ invite.org }}?</h1>
+<p class="muted lead">{{ invite.by }} invited you{% if invite.title %} as {{ invite.title }}{% endif %}{% if invite.admin %}, as an admin{% endif %}.</p>
+{% if invite.member %}
+<div class="card"><p>You are already in this organization.</p></div>
+{% else %}
+<div class="card">
+  <h2>Who will see your activity</h2>
+  {{ person_list(invite.viewers) }}
+  <p class="muted">Nobody beside you or below you. If someone new is put above you, you are told, and they see past activity too.</p>
+</div>
+<div class="card" id="what">
+  <h2>What they will see</h2>
+  <ul>
+    <li>Your place, title, when you were last active, and the names of the assistants and computers you assign.</li>
+    <li>What those did after you assigned them: the action, the kind of item with a code (the same code for the same item), allowed or denied, and when. On a computer, also which coding agent and tool.</li>
+    <li>What you do in this organization, such as inviting someone.</li>
+    <li>File names and email subjects: <b>{{ "shown" if invite.names else "hidden" }}</b>. You are told if this changes.</li>
+  </ul>
+  <p>You see who looked.</p>
+  <p>Never file contents, emails, messages, commands, Vault values or tokens. They cannot use your assistants or open your files.</p>
+</div>
+<div class="card" id="keep">
+  <h2>How long</h2>
+  <ul>
+    <li>Activity is deleted after {{ invite.keep_days }} days.</li>
+    <li>You can leave at any time. Nothing new is visible from then on. Those above your place then can see past activity for {{ invite.after_days }} more days, then it is deleted.</li>
+    <li>Deleting your Bot RBAC account deletes it at once.</li>
+  </ul>
+</div>
+<div class="actions">
+  <form class="inline" method="post" action="/orgs/invite/{{ invite.id }}/accept">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="terms" value="{{ invite.terms }}">
+    <button class="primary" type="submit">Join</button>
+  </form>
+  <form class="inline" method="post" action="/orgs/invite/{{ invite.id }}/decline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="danger" type="submit">Don’t join</button>
+  </form>
+</div>
+<p class="muted small">Ends {{ invite.expires | when(date_only=True) }}. Nothing is assigned until you choose it.</p>
+{% endif %}
+{% endblock %}

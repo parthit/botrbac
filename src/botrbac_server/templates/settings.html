@@ -60,6 +60,16 @@
 <script src="{{ asset_url('push.js') }}" defer></script>
 {% endif %}
 
+{% if org_part %}
+<section id="organizations" aria-labelledby="orgs-h">
+<h2 id="orgs-h">Organizations</h2>
+<div class="card">
+  <p class="muted">See the activity of people who report to you, and of their assistants.</p>
+  <p><a class="btn" href="/orgs">Organizations</a></p>
+</div>
+</section>
+{% endif %}
+
 <section id="your-data" aria-labelledby="your-data-h">
 <h2 id="your-data-h">Your data</h2>
 <div class="card set-rows">

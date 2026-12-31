@@ -106,6 +106,7 @@ from .observability import (
 from .onedrive.client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
 from .onedrive.service import OneDriveService
 from .ops import READY_PATH, readiness_route, sweep_route, usable_cron_secret
+from .orgs import APP, TERMINAL, Orgs, conn_id
 from .outlook.calendar import OutlookCalendarService
 from .outlook.client import HttpOutlookApi, OutlookApi
 from .outlook.mail import OutlookService
@@ -1387,6 +1388,37 @@ def _push_notifier(settings: Settings, directory: TenantDirectory) -> PushNotifi
     return PushNotifier(keys, directory.store_for)
 
 
+def _connect_orgs(
+    orgs: Orgs, mcp_oauth: McpOAuth | None, terminal: TerminalFeature, mailbox: Mailbox
+) -> None:
+    """What organizations need to know of a person's connections, and when one ends."""
+
+    def connections(email: str) -> list[dict[str, str]]:
+        grants = mcp_oauth.list_grants(email) if mcp_oauth is not None else []
+        held = [(APP, g.id, g.client_name) for g in grants]
+        held += [(TERMINAL, t.id, t.name) for t in terminal.terminals.for_person(email)]
+        return [
+            {"id": conn_id(kind, ref), "kind": kind, "ref": ref, "name": name}
+            for kind, ref, name in held
+        ]
+
+    orgs.connections_of = connections
+    terminal.on_rows = lambda email, tid, rows: orgs.activity.record_terminal(
+        email, tid, conn_id(TERMINAL, tid), rows
+    )
+    terminal.terminals.on_revoke = lambda email, tid: orgs.connection_ended(email, TERMINAL, tid)
+    if mcp_oauth is not None:
+        orgs.set_app_org = mcp_oauth.set_org
+
+        def app_ended(email: str, grant_id: str) -> None:
+            try:
+                mailbox.end_assistant_links(email, grant_id)
+            finally:
+                orgs.connection_ended(email, APP, grant_id)
+
+        mcp_oauth.on_revoke = app_ended
+
+
 def build_app(
     settings: Settings | None = None,
     drive_client: DriveClient | None = None,
@@ -1501,7 +1533,11 @@ def build_app(
     # A refusal with nobody signed in (an account that may not sign in) has no person of
     # its own: it goes to the admin's list, on purpose and nowhere else.
     nobody_log = ActivityLog(directory.store_for(settings.owner_email))
-    audit_module.set_sinks([lambda rec: (activity if current_actor.get() else nobody_log)(rec)])
+
+    def own_activity(record: dict[str, Any]) -> None:
+        (activity if current_actor.get() else nobody_log)(record)
+
+    audit_module.set_sinks([own_activity])
 
     drive_noted = _drive_noter_for_actor(directory)
 
@@ -1883,6 +1919,12 @@ def build_app(
         install_from_pypi=settings.terminal_install_from_pypi,
         item_vault=item_vault,
     )
+    orgs = (
+        Orgs(kv, enc_key, notify=pusher.notify if pusher is not None else None) if enc_key else None
+    )
+    if orgs is not None:
+        _connect_orgs(orgs, mcp_oauth, terminal, mailbox)
+        audit_module.set_sinks([own_activity, orgs.activity.record_call])
     # Only while ENCRYPTION_KEY_PREVIOUS names an old key.
     rotation = (
         KeyRotation(kv, enc_key)
@@ -1926,6 +1968,7 @@ def build_app(
         item_vault=item_vault,
         drops=drop_box,
         asks=asks,
+        orgs=orgs,
         terminal=terminal,
         notifier=notifier,
         pusher=pusher,
@@ -1971,6 +2014,8 @@ def build_app(
         if mcp_oauth is not None:
             jobs["unused_approvals"] = mcp_oauth.prune
             jobs["unlisted_connections"] = mcp_oauth.relist_grants
+        if orgs is not None:
+            jobs["organizations"] = lambda: orgs.sweep(prefixed.scan_keys("org:"))
         if rotation is not None:
             jobs["old_key_records"] = rotation.job
         routes.append(sweep_route(cron_secret, jobs, note=metrics.record_job))
@@ -2017,6 +2062,7 @@ def build_app(
     app.state.shared_with_me = shared_with_me
     app.state.drops = drop_box
     app.state.asks = asks
+    app.state.orgs = orgs
     app.state.pusher = pusher
     app.state.terminal = terminal
     return app

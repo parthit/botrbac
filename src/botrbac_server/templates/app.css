@@ -393,7 +393,7 @@ button.soft:hover, .btn.soft:hover { background: var(--accent); border-color: va
 .btn.ghost { background: transparent; }
 .btn[aria-disabled="true"], button:disabled { opacity: 0.45; pointer-events: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-input[type="text"], input[type="email"], input[type="search"], input[type="url"], input[type="password"], #new-hours input:is([type="time"], [type="date"]), select {
+input[type="text"], input[type="email"], input[type="search"], input[type="url"], input[type="password"], #new-hours input:is([type="time"], [type="date"]), .term-filters input[type="date"], select {
   font: 400 16px/1.4 var(--font);
   padding: 0 12px;
   height: 44px;
@@ -664,7 +664,7 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   .gsi-button { line-height: 44px; }
   #site-nav a { height: 44px; }
   footer a { min-height: 44px; }
-  input[type="text"], input[type="search"], input[type="url"], input[type="password"], #new-hours input:is([type="time"], [type="date"]), select { height: 44px; }
+  input[type="text"], input[type="search"], input[type="url"], input[type="password"], #new-hours input:is([type="time"], [type="date"]), .term-filters input[type="date"], select { height: 44px; }
   /* Names that are links (file rows, table cells) get a taller hit area, same layout. */
   /* Vertical padding on an inline link grows its hit area without moving any line. */
   .file-name a, table.cards td a:not(.btn) { padding: 11px 0; }
@@ -2324,4 +2324,16 @@ html:has(form:focus-within > .term-save) { scroll-padding-bottom: 96px; }
   .inbox-row[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .pill, .flash, .warn, .toast { border: 1px solid CanvasText; }
   .setup-steps .tick, .inbox-row.unread .inbox-dot { border: 1px solid CanvasText; }
+}
+
+/* Organizations: the tree is nested lists, each level set in a little. */
+.org-tree, .org-tree ul { list-style: none; margin: 0; padding: 0; }
+.org-tree.card { max-width: none; margin-bottom: 20px; padding: 8px 20px; }
+.org-tree li, .card > .plain-list, .card > .plain-list li { max-width: none; }
+.org-tree ul { margin-left: 8px; padding-left: 16px; border-left: 1px solid var(--line); }
+.org-node { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; min-height: 44px; }
+.org-who { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .org-tree.card { padding: 8px 14px; }
+  .org-tree ul { margin-left: 2px; padding-left: 10px; }
 }

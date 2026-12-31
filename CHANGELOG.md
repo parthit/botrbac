@@ -18,6 +18,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- **Organizations.** Invite people and arrange them in any reporting tree. Everyone sees the activity of the people below
+  them and of the assistants and computers those people assigned: what was done, on what kind of item, and whether it was
+  allowed, never contents. File names and email subjects are hidden unless the organization turns them on. People join by
+  accepting an invite that says who will see what, and see who looked. Under Settings
+  ([docs/organizations.md](docs/organizations.md)).
 - **Google Calendar** (experimental, once the server has its own OAuth client). Allow the calendars your assistants may
   read under Files, Google Calendar. If you let them, they can also add events to calendars you own; they never invite
   anyone, or change or delete an event ([docs/google-calendar.md](docs/google-calendar.md)).

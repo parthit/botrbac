@@ -197,6 +197,10 @@
         encrypted. Kept for {{ terminal_days }} days or {{ "{:,}".format(terminal_rows) }} rows, whichever comes first.</li>
     <li><b>Tab Guard.</b> The sites you listed, and the site name (never the full address) when
         something was blocked. Kept with the Terminal rows, not encrypted by us.</li>
+    <li><b>Organizations.</b> The name, and each person’s email address, place and title. For the assistants and
+        computers you assign: time, action, kind of item, and whether it was allowed; file names and email
+        subjects only while the organization shows them, and those are encrypted. Who looked at your
+        activity. Kept for 90 days, and for 30 after you leave. The rest is not encrypted by us.</li>
     <li><b>Notifications.</b> The address and keys your browser gives for push messages, until you turn them
         off or the browser ends them. Not encrypted by us. A push message carries no file name. An email about a request says which app is
         asking and for which service, and never names the file.</li>
@@ -232,6 +236,9 @@
      send them. If you let an assistant use a saved API key, the service that key is for
      receives the key and what the assistant sends it. If you send Terminal activity to another
      system, the address you gave receives each new row, with commands only if you include them.</p>
+  <p>If you join an organization, the people above you in it see the activity of the assistants and
+     computers you assign to it, never the content of your files or mail. You join only by accepting an
+     invite that names those people.</p>
   <p>If you turn on push notifications, your browser’s maker (Google, Apple, Mozilla or Microsoft)
      delivers them. If this server sends email, its mail provider delivers it.</p>
   <p>Vercel also measures how fast pages load and how many times each page is viewed
@@ -294,6 +301,6 @@
   <p>Bot RBAC is not directed at children under 13 and does not knowingly collect
      their information.</p>
   <p>See also the <a href="/terms">terms of service</a>.</p>
-  <p class="muted">Last updated December 30, 2026.</p>
+  <p class="muted">Last updated December 31, 2026.</p>
 </div>
 {% endblock %}

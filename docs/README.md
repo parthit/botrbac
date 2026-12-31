@@ -30,6 +30,7 @@ Open the page for your task; each can be followed on its own.
 | [roles.md](roles.md) | File lists: giving an agent only part of your list |
 | [hours.md](hours.md) | Hours: letting an assistant use something only at set times |
 | [sharing.md](sharing.md) | Pairing with people, sharing and sending files |
+| [organizations.md](organizations.md) | A reporting tree where managers see activity, never files |
 | [mailbox.md](mailbox.md) | Your own assistants writing to each other: messages, tasks, plans |
 | [tools.md](tools.md) | Every MCP tool and the level that may use it |
 | [notion.md](notion.md), [onedrive.md](onedrive.md), [gmail.md](gmail.md), [google-calendar.md](google-calendar.md), [outlook.md](outlook.md), [twitter.md](twitter.md) | The optional connections |

@@ -1734,11 +1734,11 @@
   // the home page must not see a skeleton of the Overview.
   if (!main || !window.URL || !document.getElementById("site-nav")) return;
   var WAIT = 120;
-  var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|keys\/[^/.]+$|activity$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
+  var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|keys\/[^/.]+$|activity$|settings$|admin$|device$|orgs(?:$|\/invite\/[^/.]+$|\/[^/.]+(?:$|\/activity$|\/you$|\/settings$|\/people\/[^/.]+$))|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
   var TITLES = {
     "/": "Overview", "/overview": "Overview", "/inbox": "Inbox", "/files": "Files", "/connections": "Connections",
     "/files?tab=vault": "Vault", "/activity?tab=mailbox": "Mailbox", "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity",
-    "/settings": "Settings", "/admin": "People", "/terminal": "Terminal",
+    "/settings": "Settings", "/admin": "People", "/orgs": "Organizations", "/terminal": "Terminal",
     "/terminal/roles": "Terminal roles", "/terminal/activity": "Terminal activity",
     "/device": "Connect a terminal"
   };
@@ -1854,6 +1854,8 @@
     if (p.indexOf("/keys/") === 0) return [["text", 2], ["h2", 1], ["table", 2], ["h2", 1], ["card", 3], ["h2", 1], ["table", 5]];
     if (p === "/activity") return [["text", 1], ["table", 9]];
     if (p === "/settings") return [["card", 3], ["card", 3], ["card", 2]];
+    if (/^\/orgs\/.+\/activity$/.test(p)) return [["text", 2], ["table", 9]];
+    if (p.indexOf("/orgs") === 0) return [["text", 2], ["card", 6], ["card", 3]];
     if (p === "/admin") return [["card", 2], ["table", 6]];
     if (p === "/terminal") return [["card", 3], ["table", 4]];
     if (p.indexOf("/terminal/") === 0 || p === "/device") return [["text", 1], ["card", 3], ["table", 5]];

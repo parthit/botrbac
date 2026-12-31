@@ -160,6 +160,8 @@ HELPERS = {
     "item_vault.py:_log": "items:log:other",
     "item_vault.py:add": "items:index",
     "item_vault.py:replace_value": "items:index",
+    "org_activity.py:_push": "org:log:*",
+    "org_activity.py:note_view": "org:views:*",
     "peer_requests.py:create": "peerreq:*",
     "store/protocol.py:log_row_in_steps": "activity",
     "store/protocol.py:log_rows_in_steps": "term:activity:*",
@@ -207,6 +209,15 @@ def shared(email: str, n: str) -> Rows:
     )
     file = json.dumps({"att_id": att, "msg_id": msg, "link_id": link, "name": "their file.pdf"})
     box = json.dumps({"id": term, "email": email, "name": "their laptop"})
+    org, mem = f"org_own-of-{n}", f"mem_own-of-{n}"
+    member = {"email": email, "manager": None, "title": "", "admin": True, "joined": 1}
+    computer = {"kind": "terminal", "ref": term, "name": "laptop", "since": 1, "ended": 0}
+    own_org = json.dumps(
+        {
+            **{"id": org, "name": "Theirs", "created": 1, "names": 0, "former": {}, "invites": {}},
+            "members": {mem: {**member, "conns": {"c1": computer}}},
+        }
+    )
     s = "string"
     return {
         "acct:sub:*": [(f"acct:sub:{email}", s, _digest(email))],
@@ -237,6 +248,7 @@ def shared(email: str, n: str) -> Rows:
                 "rolepinned",
                 "features",
                 "hours",
+                "org",
                 "label",
                 "seen",
                 "revoked",
@@ -294,6 +306,16 @@ def shared(email: str, n: str) -> Rows:
         "bridge:hookerr:*": [(f"bridge:hookerr:{me}", s, "timeout")],
         "bridge:hookwas:*": [(f"bridge:hookwas:{email}", "hash", f"{grant}=https://x.example")],
         "bridge:hooklast:*": [(f"bridge:hooklast:{me}", s, "{}")],
+        # An organization of their own. Places in other people's: tests/test_orgs.py.
+        "org:rec:*": [(f"org:rec:{org}", s, own_org)],
+        "org:of:*": [(f"org:of:{email}", "hash", f"{org}=in")],
+        "org:notes:*": [(f"org:notes:{email}", "list", "{}")],
+        "org:term:*": [(f"org:term:{term}", s, f"{org}:{mem}")],
+        **{
+            f"org:{kind}:*": [(f"org:{kind}:{org}:{mem}", "list", "{}")]
+            for kind in ("log", "kept", "denied", "computer", "views", "exports")
+        },
+        "org:seen:*": [(f"org:seen:{org}", "hash", f"{mem}:-=1")],
         "term:terminals:*": [(f"term:terminals:{email}", "hash", f"{term}=1")],
         "term:terminal:*": [
             (f"term:terminal:{term}", s, box),
@@ -330,6 +352,8 @@ def shared(email: str, n: str) -> Rows:
 SERVER["bridge:attbytes-all:*"] = "everyone's file bytes in a day"
 SERVER["bridge:attempts:*"] = "a digest and a count that expire (bridge/common.py counted_as)"
 SERVER["bridge:boardrate:*"] = "as above"
+SERVER["rl:orginvite:*"] = "as above, for invites to organizations"
+SERVER["rl:orginvite:no:*"] = "that an invite was declined, under a digest, for 30 days"
 
 
 def put(store: MemoryStore, rows: Rows) -> None:

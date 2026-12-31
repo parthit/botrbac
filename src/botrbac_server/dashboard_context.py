@@ -95,6 +95,8 @@ class DashboardContext:
     drops: Any = None
     # One question and one answer between paired people (asks.Asks). None hides Ask.
     asks: Any = None
+    # Organizations (orgs.Orgs), when ENCRYPTION_KEY is set. None hides them.
+    orgs: Any = None
     # Bot RBAC Terminal (terminal.TerminalFeature): roles for agents on people's own
     # computers. None leaves its pages out (tests that build a bare context).
     terminal: Any = None

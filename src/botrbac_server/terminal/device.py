@@ -90,6 +90,8 @@ class Terminals:
     # Whether this email may still use the app (ALLOWED_EMAILS, account not deleted).
     signed_in: Callable[[str], bool] = lambda _email: True
     clock: Callable[[], float] = field(default=time.time)
+    # Called with (email, terminal id) after a terminal was revoked.
+    on_revoke: Callable[[str, str], object] | None = None
 
     # ---- device flow -----------------------------------------------------------
 
@@ -464,4 +466,9 @@ class Terminals:
         self.store.delete(self._pk_key(terminal_id))
         self.store.delete(f"term:terminal:{terminal_id}:seen")
         self.store.delete(f"term:terminal:{terminal_id}")
+        if self.on_revoke is not None:
+            try:
+                self.on_revoke(email, terminal_id)
+            except Exception:
+                logger.exception("clean-up after a revoked terminal failed")
         return True

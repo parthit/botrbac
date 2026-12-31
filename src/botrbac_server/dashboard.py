@@ -49,6 +49,7 @@ from .metrics import ADMIN_METRICS_PATH
 from .oauth import refresh_access_token
 from .observability import current_request_id
 from .ops import store_check
+from .org_pages import OrgKit, org_routes
 from .pages.account import DELETE_PATH, DELETED_PATH, account_pages
 from .pages.admin import admin_pages
 from .pages.common import (
@@ -116,6 +117,8 @@ PICKER_LIMIT = 30
 SEARCH_LIMIT = 40
 BATCH_LIMIT = 30
 DATA_LIMIT = 6
+# Exports of an organization's activity: each may read every row its people have.
+ORG_EXPORT_LIMIT = 10
 # The pieces of a held file, sent or fetched one after another, are counted on their own.
 PIECES_LIMIT = 900
 
@@ -216,6 +219,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         request.state.reconsent = False
         request.state.mailbox_count = 0
         request.state.own_pair_count = 0
+        request.state.in_org = False
 
         waiting: list[int] = []
 
@@ -232,7 +236,17 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                     counts.start_soon(add, peer_requests.pending_count, actor)
                 if ctx.asks is not None and actor:
                     counts.start_soon(add, ctx.asks.waiting_count, actor)
+                counts.start_soon(organizations)
             request.state.pending_count = sum(waiting)
+
+        async def organizations() -> None:
+            if ctx.orgs is None or not actor:
+                return
+            try:
+                request.state.in_org, invites = await blocking(ctx.orgs.menu, actor)
+                waiting.append(invites)
+            except Exception:
+                logger.exception("organization check failed")
 
         async def reconsent() -> None:
             try:
@@ -382,6 +396,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             limits["dash-batch"] = BATCH_LIMIT
         elif path == "/settings/data.json":
             limits["dash-data"] = DATA_LIMIT
+        elif path.startswith("/orgs/") and path.endswith("/activity/export"):
+            limits["dash-org-export"] = ORG_EXPORT_LIMIT
         return limits
 
     def slow_down(request: Request) -> Response:
@@ -846,6 +862,11 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             else []
         ),
         *(
+            org_routes(ctx.orgs, OrgKit(owner_only, csrf_protected, render, flash))
+            if ctx.orgs is not None
+            else []
+        ),
+        *(
             peer_request_routes(
                 peer_requests,
                 PeerRequestKit(
@@ -879,6 +900,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     app.state.owner_email = settings.owner_email
     app.state.terminal_tab = ctx.terminal is not None
     app.state.mailbox_part = ctx.mailbox is not None
+    app.state.org_part = ctx.orgs is not None
     app.state.vault_part = ctx.item_vault is not None
     app.state.notion_create = ctx.notion_create
     # How long things are kept, as this server is set up: /privacy states them.

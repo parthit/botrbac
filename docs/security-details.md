@@ -5,7 +5,7 @@ threat model, what is stored and how to cut access off.
 
 On this page: [Security notes](#security-notes) · [How the restriction works](#how-the-restriction-works) ·
 [Notion](#notion) · [OneDrive](#onedrive) · [Gmail](#gmail) · [Google Calendar](#google-calendar) · [Outlook](#outlook) · [X (Twitter)](#x-twitter) · [Keys](#keys) ·
-[Terminal](#terminal)
+[Terminal](#terminal) · [Organizations](#organizations)
 
 ## Security notes
 
@@ -600,6 +600,34 @@ Pairing, shared items and files people send each other.
     the meantime, so a sender can put a piece back for up to 15 minutes. Nobody can read it (no record
     points at it), and Blob's expiry and the sweep delete it. A browser without Web Crypto, or one
     that cannot reach Blob, sends through the app, which encrypts with `ENCRYPTION_KEY` as before.
+
+## Organizations
+
+What people see: [organizations.md](organizations.md). The code: `orgs.py`, `org_activity.py`, `org_pages.py`.
+
+- **One check.** `Orgs.access` answers whether this person may see (or change) that person now. Every page, filter, export and
+  change goes through it. An id that never was, one from another organization and one out of sight get the same 404.
+- **Only a signed-in person can ask.** The check refuses any call made for an assistant, and no MCP tool or token route leads
+  to it. Seeing someone's activity gives no access to their lists, files, requests or assistants: nothing in the tool path
+  reads an organization, except to write a row.
+- **One signed record per organization**, changed by compare-and-swap. Permission is checked on the version that is written over,
+  so two moves at once cannot make a loop, and an admin removed a moment ago cannot finish a change. A record without exactly one
+  person at the top, or with a loop, is never saved; one found damaged shows nobody anything.
+- **Joining is a click on terms.** The form carries a digest of what the page said (who sees, what, for how long, names shown or not).
+  If any of it changed, the page is shown again. An invite works only for its address, for 7 days, and only while whoever
+  sent it could still send it. Inviting never says whether an address has an account or is elsewhere in the tree.
+- **Rows are built field by field**, never copied from a call: person, connection, tool, decision, time, kind of item. The item's
+  id is an HMAC over organization, person, id and a value that changes when names are turned on or off, cut to 8 hex digits: a
+  manager who opens a file cannot look up who else did, and a name shown once does not name earlier rows. A row has a name or a code, never both.
+  Names are kept only while the setting is on, encrypted with a key of their own, and only for the person's own files, pages and mail.
+- **Assignment is read from the record at each call.** The pointer beside a connection only says where to look, so an old or
+  copied one records nothing.
+- **Looking is written down first.** If the note cannot be saved, the feed is not shown. A page a browser fetched ahead gets nothing.
+- **Bounded reads.** One page reads at most 20,000 rows, matching or not, an export 250,000, and exports are limited per minute.
+- **Text in rows is untrusted**: cleaned of invisible characters, escaped on pages, and prefixed in CSV where a spreadsheet
+  would run it.
+- **Not covered.** A computer's owner can withhold or alter its rows. An organization can lose its oldest rows of one kind when
+  there are more than 5,000. Whoever runs the server can read all of it.
 
 ## How the restriction works
 

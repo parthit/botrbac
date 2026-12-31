@@ -16,6 +16,7 @@ from ..inbox import (
     drop_items,
     gather,
     mail_items,
+    org_items,
     pairing_items,
     peer_items,
     request_items,
@@ -55,6 +56,8 @@ def inbox_pages(kit: Kit) -> InboxPages:
             groups.append(peer_items(*peer_requests.inbox(email)))
         if ctx.asks is not None:
             groups.append(ask_items(ctx.asks.views(email)))
+        if ctx.orgs is not None:
+            groups.append(org_items(ctx.orgs.mine(email)[1], ctx.orgs.notes(email)))
         if ctx.mailbox is not None:
             groups.append(pairing_items(ctx.mailbox.list_links(email)["links"]))
             groups.append(

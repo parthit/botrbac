@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from .auth import current_actor
 from .bridge.attachments import give_back_held
+from .orgs import Orgs
 from .store import (
     EXTERNAL_ALLOWLIST_KEY,
     SIGNED_MARK,
@@ -65,6 +66,7 @@ SHARED_PREFIXES = (
     "meta:",
     "site:",
     "drops:blob:",
+    "org:",
 )
 # Counters under `rl:` that are kept per person, not per server (item_vault.py).
 _PERSON_COUNTERS = ("rl:vault:", "rl:vaultapp:", "rl:vaultsave:")
@@ -90,6 +92,8 @@ _VALUE_SKIP = (
     "bridge:hookerr:",
     "oauth:label:",
     "oauth:wagjwks",
+    # Whole organizations, and rows about other members: orgs.py `forget` takes this person out.
+    "org:",
 )
 # The fields of a shared record that say whose it is, or which record of theirs it belongs
 # to. Only these count: any other text in it (a message's subject, the name an app gave
@@ -181,7 +185,16 @@ def _owners_in(key: str) -> set[str]:
         # `bridge:rate:{digest}:{link}:{hour}`
         named = parts[2:4]
     elif key.startswith(
-        ("bridge:", "term:", "oauth:", "acct:", "sessions:", "upload:open:", "upload:starts:")
+        (
+            "bridge:",
+            "term:",
+            "oauth:",
+            "acct:",
+            "sessions:",
+            "org:",
+            "upload:open:",
+            "upload:starts:",
+        )
     ):
         named = parts[2:3]
     else:
@@ -344,6 +357,10 @@ class _Records:
                     if isinstance(path, str) and path:
                         self.drop_blob(path)
 
+    def _from_orgs(self, keys: list[str]) -> None:
+        # The names of an organization's activity are not opened here, so any key will do.
+        self.done.mentions += Orgs(self.directory.store, "erase").forget(self.email, keys)
+
     def _from_shared_lists(self, keys: list[str]) -> None:
         """Rows about them in lists that other people's records share."""
         for key in keys:
@@ -422,6 +439,8 @@ class _Records:
     def run(self) -> ErasedRecords:
         keys = self.raw.scan_keys("")
         self._own_ids()
+        # Before the list of their organizations goes.
+        self._try("organizations", lambda: self._from_orgs(keys))
         shared = self._shared_keys(keys)
         self._try(HELD_FILES, lambda: self._files(keys))
         self._try("shared lists", lambda: self._from_shared_lists(keys))
@@ -434,7 +453,11 @@ class _Records:
                 # Which Google account the address is goes last of all (erase_records):
                 # while it is there, another account with this address cannot sign in.
                 # So does what the services did not confirm.
-                if key not in (account_id_key(self.email), self.prefix + UNCONFIRMED_KEY):
+                # And the list of their organizations, if they are still in one.
+                later = [account_id_key(self.email), self.prefix + UNCONFIRMED_KEY]
+                if "organizations" in self.done.failed:
+                    later.append(f"org:of:{self.email}")
+                if key not in later:
                     self._delete(key)
             for grant_id in list(self.raw.hgetall("oauth:grants")):
                 if grant_id in self.mine:
