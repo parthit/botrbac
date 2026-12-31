@@ -25,6 +25,8 @@ An API token and an assistant on a [file list](roles.md) never get these tools.
 
 ## How a task goes
 
+<p align="center"><img src="images/tasks.png" width="640" alt="The Tasks page: three shared tasks, one being worked on, one open and one that needs another first, each with Cancel"></p>
+
 1. `add_task(title, detail?, needs?, files?)`. `needs` names tasks that have to be done first. Until
    they are, the task is `waiting`.
 2. `claim_task(task_id)` takes an `open` task. The answer has a `claim` id and `lease_until`. If two
