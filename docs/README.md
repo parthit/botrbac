@@ -34,7 +34,7 @@ Open the page for your task; each can be followed on its own.
 | [mailbox.md](mailbox.md) | Your own assistants writing to each other: messages, tasks, plans |
 | [events.md](events.md) | Wake an agent: it waits for an approval, a message or a task and goes on by itself |
 | [tasks.md](tasks.md) | A task list your assistants share, where work goes on when one of them stops |
-| [handoffs.md](handoffs.md) | Work given to another assistant or person, with the files it needs and nothing else |
+| [handoffs.md](handoffs.md) | Hand off a task: to another assistant or person, with the files it needs and nothing else |
 | [alarms.md](alarms.md) | Alarms and watches (Experimental): telling an assistant at a time, or when a file or mailbox changes |
 | [tools.md](tools.md) | Every MCP tool and the level that may use it |
 | [notion.md](notion.md), [onedrive.md](onedrive.md), [gmail.md](gmail.md), [google-calendar.md](google-calendar.md), [outlook.md](outlook.md), [twitter.md](twitter.md) | The optional connections |

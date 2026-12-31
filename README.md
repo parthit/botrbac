@@ -4,7 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.12, 3.13 and 3.14](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue.svg)
 
-**Access control for AI agents. You pick what they may use; everything else is refused.**
+**Hand a task to any agent, yours or someone else's, with only these files, these limits and this end time.**
+Access control for AI agents: you pick what they may use, and everything else is refused.
 
 An AI assistant connected to your Google Drive can usually read all of it. A coding agent in your terminal
 can usually run anything. Bot RBAC sits in between and checks every call against a list you made on a web
@@ -74,6 +75,7 @@ account.
 | Run it for my team, and add or remove people | [docs/teams.md](docs/teams.md) |
 | Limit one assistant to only some of my files | [File lists](docs/roles.md) |
 | See exactly what the server can read | [What we can read](https://botrbac.com/docs/what-we-can-read) |
+| Hand a task to another agent, mine or someone else's | [Hand off a task](docs/handoffs.md) |
 | Have an agent wait and go on by itself | [Wake an agent](docs/events.md) |
 | Know what data it holds and where it goes | [Data and permissions at a glance](docs/security.md#data-and-permissions-at-a-glance) |
 | Limit Claude Code, Codex, Cursor or Gemini CLI on my computer | [Terminal: set up](docs/terminal.md#set-up) |
@@ -91,7 +93,7 @@ account.
   the person running it can't reach the rest of your Drive. The allowlist is a second check on top: an
   assistant only gets the picked items you allowed, at the access level you gave it.
 - **Allowed items are reachable by the server.** They are read with an encrypted refresh token held by
-  whoever runs the server. What is stored encrypted, the server can open: it has the key. On botrbac.com that is the
+  whoever runs the server. What is stored encrypted, the server can open: it has the key. Only [sealed handoffs](docs/handoffs.md#sealed-or-encrypted) are closed to it. On botrbac.com that is the
   maintainer. [Run your own copy](#run-your-own-copy)
   if you'd rather hold that token yourself.
 - **Only Drive has that first wall.** Notion limits the server to the pages you share on Notion's own
@@ -220,6 +222,7 @@ Extras, all built on the same check.
 | [Google Calendar](docs/google-calendar.md) | Read the calendars you allow, and add events if you let it | Experimental |
 | [Vault](docs/vault.md), [Keys](docs/keys.md) | Stored values an assistant reads by asking; API keys it uses and never sees | Experimental |
 | [Mailbox and plans](docs/mailbox.md#mailbox) | Your own assistants message each other | Experimental |
+| [Handoffs](docs/handoffs.md) | Give one task to another assistant or person, with its files, limits and end, and see what changed | Experimental |
 | [Events](docs/events.md) | An agent waits for your approval, a message or a task, and goes on by itself | Experimental |
 | [Shared tasks](docs/tasks.md) | A task list your assistants share: one holds a task, and another takes over if it stops | Experimental |
 | [Alarms and watches](docs/alarms.md) | An assistant is told at a time, or when a file or mailbox changes | Experimental |

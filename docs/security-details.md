@@ -1165,7 +1165,8 @@ it on and cannot read or change it (`src/botrbac_cli/handoffs/`, [the commands](
   agents, as strongly as it refuses `botrbac hooks remove`: it reads the command's text, so an agent whose role lets
   it run any program can get past it.
 - **What it does not do.** Until the words are compared, you trust our server for the first key, and the command
-  says so. Sizes, times and who hands what to whom are visible to the server. Someone who later takes a
+  says so. Sizes, times, limits, who hands work to whom, and whether what came
+  back matches are visible to the server. File names are not. Someone who later takes a
   computer's key file can open the boxes sealed to it that they kept.
 
 ### Handoffs of code
