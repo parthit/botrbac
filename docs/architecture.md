@@ -92,7 +92,7 @@ sequenceDiagram
    was not approved for. On plain `/mcp` it passes the call on.
 6. **`StatelessMCPEndpoint`** runs the MCP server for this one request. It answers clients on the 2026-07-28
    protocol and on every older one the same way.
-7. **`policy.require("read_file")`** checks the role and the assistant's [hours](hours.md), writes the audit row whatever happens, and maps
+7. **`policy.require("read_file")`** checks the role and the assistant's [hours](hours.md), counts the call on its [limit](limits.md), writes the audit row whatever happens, and maps
    errors. Registration refuses any tool that is not wrapped this way for its own name
    (`ScopedMCP.add_tool`), so there is no tool this step does not cover.
 8. **`DriveService`** asks **`ScopeGuard`** whether the file is in scope. The guard fetches the file's
