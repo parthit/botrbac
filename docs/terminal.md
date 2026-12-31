@@ -236,6 +236,10 @@ to wrap.
 - `cmd/` rules are not a sandbox. A program that can run anything (`python3`, `npm`, `make`) still can once a
   role allows it; `botrbac doctor` and the role page say which of yours do. For a hard boundary, run the agent
   in a container or a virtual machine.
+- **Secret files are not hidden by default.** A role that allows reading lets the agent's own tools open `.env`,
+  `*.pem` or `~/.ssh` like any other file: roles say which tools run, not which files they open. Only botrbac's
+  own login and keys are refused whatever the role. In the [sandbox](sandbox-vm.md) those files are hidden
+  unless you allow them by name ([the list](sandbox-vm.md#built-in-rules)).
 - If the `botrbac` program is missing or removed, most agents skip its hook and let calls through.
 - Offline, it uses the last role the site signed until the grace period ends. Then every tool is blocked.
 
@@ -296,6 +300,7 @@ missing program.
 | `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor`. Any other agent exits 2 and says how to set its hook up by hand |
 | `botrbac hooks remove A [--user]` | Take botrbac's hook out of that agent's file (others kept, backed up) |
 | `botrbac check --agent A [--tool T] [--format json] [--block-unguarded]` | The hook adapter (reads the tool call on stdin) |
+| `botrbac handoff keys` (`show ID`, `accept ID`) | The computers this one can seal a handoff to, the twelve words to compare with the other screen, and accepting a key after you compared them. `accept` needs a person at the keyboard ([Sealed handoffs](security-details.md#sealed-handoffs)) |
 | `botrbac sync [--retry-rejected]` | Send waiting rows and fetch the role now (`--retry-rejected` also resends rows the site refused). Exit code 1 when it could not: `Offline` means the site was not reached, `Not sent` that it answered but did not take the rows; it also says when nobody is logged in, the terminal was disconnected or the role could not be fetched |
 | `botrbac log [-n N] [--json]` | Show the last N rows (20) |
 | `botrbac verify [--offline]` | Check `audit.db`'s hash chain and the site's signed checkpoint |
@@ -310,7 +315,7 @@ missing program.
 with (`ts`, `decision`, `tool`, `reason`, …) and `status` (`waiting`, `sent` or `rejected`).
 
 Files live in `$BOTRBAC_HOME`, by default `~/.config/botrbac`: `credentials.json` (mode 0600),
-`terminal_key.json` (the terminal's signing key, mode 0600), `policy.json`, `config.json`, `audit.db`,
+`terminal_key.json` (the terminal's signing and sealing keys, mode 0600), `handoff_keys.json` (other computers' keys it has met), `policy.json`, `config.json`, `audit.db`,
 `handoff.db` (the hook's ids for gateway calls, mode 0600, kept two minutes), `sessions/`, `state.json`,
 `git-cache.json` and `repeats.json` (a digest of each agent session's last call and how often it failed
 in a row, mode 0600).

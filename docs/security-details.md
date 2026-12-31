@@ -1125,3 +1125,48 @@ covers `botrbac` itself, not its dependencies, which uv or pipx resolve from PyP
 who controls the site controls the script it serves, as with any `curl … | sh` installer: read it first at
 the same address. With no pin (a deployment that names no version) the installer says so and installs the
 default branch.
+
+### Sealed handoffs
+
+What one computer hands to another can be sealed so that only the other computer opens it: our server passes
+it on and cannot read or change it (`src/botrbac_cli/handoffs/`). Today this is the key, the words and the
+sealing itself; the command that sends a handoff is not there yet.
+
+- **Keys.** `botrbac login` makes an X25519 key beside the signing key, in the same file (`terminal_key.json`,
+  0600). The private half never leaves the computer. A computer that logged in before gets one at its next sync.
+  The public half is registered in a request signed with the computer's own signing key, once, and is never
+  replaced; a new login is a new computer. Disconnecting the computer deletes it, and so does deleting the
+  account. A computer can read the keys of its own person's computers and nobody else's. The keys on the server
+  are signed like other records that decide access.
+- **The box.** X25519 with a one-time key, HKDF-SHA256, AES-256-GCM, signed with the sender's Ed25519 key. The
+  version, the handoff, both addresses, both computers' ids and keys, the turn, the direction and the
+  sequence number are all covered. A box moved to any other place, sent to or from another computer, or with
+  one bit changed does not open. Only version 1 opens; there is no way back to an older one.
+- **Once, in order.** The receiving computer notes what it opened. A box that comes twice, or after a missing one,
+  is refused.
+- **Words to compare.** The server hands out the keys, so it could hand out its own. Both screens show the same
+  twelve words, made from both computers' addresses, ids and keys (`botrbac handoff keys show`). Twelve words
+  from a list of 1024 are 120 bits. A server in the middle can try keys on both sides until two sets of words
+  agree, which takes about 2^60 tries on each side, and each try is a slow one (scrypt, 32 MB). Six words would
+  have been 2^30, which one graphics card does in days. It holds only if people compare all twelve, in
+  person or on a call.
+- **Remembered.** A computer remembers each key it has met. If the server then offers another key, or another
+  computer for the same person, sending and opening stop and the old and new words are shown.
+  `botrbac handoff keys accept`, by a person at the keyboard, is the only way on. The hook refuses it to
+  agents, as strongly as it refuses `botrbac hooks remove`: it reads the command's text, so an agent whose role lets
+  it run any program can get past it.
+- **What it does not do.** Until the words are compared, you trust our server for the first key, and the command
+  says so. Sizes, times and who hands what to whom are visible to the server. Someone who later takes a
+  computer's key file can open the boxes sealed to it that they kept.
+
+### Secrets in what is handed over
+
+One list, `src/botrbac_cli/secretfiles.py`, names the files that usually hold secrets (`.env`, private keys,
+`.ssh`, …) and finds secrets in text and diffs: private key blocks, tokens of AWS, GitHub, GitLab, Google, Slack,
+Stripe, OpenAI, Anthropic, npm, PyPI and Bot RBAC, JWTs, webhook secrets, passwords in web addresses, and a long
+random string beside a word such as `secret`, `token` or `password`. A finding says the file, the line and the
+kind, never the value. The sandbox uses the same file names.
+
+It is there for a key sent by accident. It does not stop someone who hides one on purpose (encoded, or split
+over two lines), and it does not see a short or guessable password, a random string with no such word beside
+it on the line, or what is inside a binary file.
