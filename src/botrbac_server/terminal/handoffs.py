@@ -3,7 +3,8 @@
 Each is a POST that the computer signed with its own key (feature.py checks that and which
 computer it is). Here only the shape of the request is checked: every action takes the fields
 it is listed with and no others, so nothing in a request can ask for what only a person may
-decide. What it may do is decided in handoffs/code.py.
+decide. For a sealed handoff it is fewer fields (`Code.sealed_only`). What a request may do is
+decided in handoffs/code.py.
 """
 
 from collections.abc import Callable
@@ -63,8 +64,8 @@ ACTIONS: dict[str, tuple[frozenset[str], Callable[[Code, Agent, Said], Said]]] =
     ),
     "return": (_RETURN, lambda code, me, said: code.give_back(me, said)),
     "again": (
-        frozenset({"id", "note"}),
-        lambda code, me, said: code.again(me, said.get("id"), said.get("note")),
+        frozenset({"id", "note", "box"}),
+        lambda code, me, said: code.again(me, said),
     ),
     "close": (
         frozenset({"id", "proof"}),
@@ -91,7 +92,8 @@ def answer(code: Code, terminal: Terminal, action: str, said: Said) -> tuple[int
         name = one_line(sorted(set(said) - fields)[0], 40)
         return 400, {"error": "invalid_input", "message": f"{action} does not take {name}."}
     try:
-        return 200, run(code, agent(terminal), said)
+        me = agent(terminal)
+        return 200, run(code, me, code.sealed_only(me, action, said))
     except HandoffError as exc:
         status = STATUS.get(exc.code, 409)
         return status, {**exc.details, "error": exc.code, "message": exc.message}

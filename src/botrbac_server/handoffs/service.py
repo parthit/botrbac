@@ -1345,7 +1345,8 @@ class Handoffs:
     def send_back(self, email: str, handoff_id: str, text: str) -> dict[str, Any]:
         """Back to the same assistant, with a note: once, or as often as it takes while both
         people run it freely."""
-        self._of_sender(email, handoff_id)
+        if self._of_sender(email, handoff_id)["sealed"]:
+            raise invalid("It is sealed, so the note is too: send it back from your computer.")
         said = self._own_words(text, "note")
         return self._shown(self._send_back(handoff_id, said, SENDER, ""), "from")
 
@@ -2081,7 +2082,7 @@ class Handoffs:
         record = self._stands(record)
         direct = self._direct(record)
         self._must_run(record, side, returned=kind == "again")
-        said = talk.clean(text)
+        said = code.sealed_text(text) if record["sealed"] else talk.clean(text)
         if kind == "again":
             if side != "from" or not direct:
                 raise HandoffError(
@@ -2101,7 +2102,7 @@ class Handoffs:
                 return self._ask(record, side, said)
             if kind == "answer":
                 return self._draft_answer(record, side, said)
-        found = [] if own(record) else talk.secrets_in(text=said)
+        found = [] if own(record) or record["sealed"] else talk.secrets_in(text=said)
         if found:
             return self._hold(record, side, agent.name, kind, said, found)
         if kind == "again":
