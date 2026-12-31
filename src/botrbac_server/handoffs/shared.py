@@ -7,20 +7,22 @@ pairing is active. All of that is read again on every call.
 
 The tasks are `TaskList` (tasks.py) in a space of the two (`ListSpace`). Holding a task is the
 grant: the holder opens the files the task names, while its claim runs, through the same
-`HandedFiles` as a handoff, and each time the file has to be under the folder now. A file from
-outside puts the task on hold until its person decides. Limits count for the whole list and on
-both sides, so many small tasks get no further than one big one.
+`HandedFiles` as a handoff, and each time the file has to be under the folder now and named by
+the side it belongs to. Any other file puts the task on hold until its person decides. Limits
+count for the whole list and on both sides, so many small tasks get no further than one big one.
 
 What looks like a secret waits for its own person; the other side is told nothing. Records:
 
     handoff:list:<link id>        both sides' set-up, and how the list stands
-    handoff:tasks:<list id>:...   the tasks, and for each what was opened and changed
+    handoff:tasks:<list id>:...   the tasks, for each what was opened and changed, and which
+                                  files each side named
     handoff:talk:<list id>        what was written, in order
 
 A list id is `<link id>:<random>`, new each time a list starts, so nothing of an old one comes
 back.
 """
 
+import hashlib
 import json
 import logging
 import secrets
@@ -44,10 +46,12 @@ from ..limits import (
     Subject,
     may_have_happened,
     metering,
+    more_text,
     size_of,
 )
 from ..limits import used_text as limit_used_text
 from ..scope import ForbiddenError, InvalidInputError, validate_drive_id
+from ..store import read_many
 from ..store.change import KeepsChangingError, change_key
 from ..tasks import WORKED, Member, Task, TaskError, TaskList, Tasks, What, is_task_id, quote
 from ..untrusted import wrap
@@ -80,7 +84,10 @@ TASKS_OPEN, TASKS_A_DAY = 20, 50
 MOST_OPEN, MOST_A_DAY = 200, 1000
 MAX_HELD = 20
 MAX_ASSISTANTS = 20
+# What an assistant needs on to work on a list. Choosing it for one turns them on.
+PARTS = ("handoffs", "tasks")
 MAX_EDITS = 200
+MAX_NAMED = 2000
 SIDES = ("a", "b")
 
 List = dict[str, Any]
@@ -117,7 +124,9 @@ class ListSpace:
         self.store = shared.store
         self.prefix = f"handoff:tasks:{record['id']}:"
         self.most_open = min(record["sides"][s]["tasks_open"] for s in SIDES)
-        # The files of a new task that are in neither folder (`admit`).
+        # The files of a new task: those its own side hands over, and those that somebody
+        # has to look at first (`admit`).
+        self.given: list[str] = []
         self.outside: list[str] = []
 
     @property
@@ -139,7 +148,19 @@ class ListSpace:
 
     def admit(self, files: list[str]) -> bool:
         self._shared.count_task(self.record)
-        self.outside = [one for one in files if self._shared.opening(self, one) is None]
+        mine = str(self.mine)
+        reached = self._shared.reached
+        self.given = [one for one in files if reached(self, one, mine) is not None]
+        rest = [one for one in files if one not in self.given]
+        # A file of the other side counts only when that side named it. One it did not name
+        # gets the answer of one that is not there, and Google Drive is not asked about it.
+        theirs = other(mine)
+        self.outside = [
+            one
+            for one in rest
+            if not self._shared.named(self.record, theirs, one)
+            or reached(self, one, theirs) is None
+        ]
         return not self.outside
 
     def sees(self, task: Task) -> bool:
@@ -150,10 +171,7 @@ class ListSpace:
         return self._shared.tasks.lease_minutes(self.agent.email)
 
     def reach(self, files: list[str]) -> list[dict[str, Any]]:
-        return [
-            {"file_id": one, "allowed": self._shared.opening(self, one) is not None}
-            for one in files
-        ]
+        return []  # `ListTasks.claim` says it: that takes the task they are named in
 
     def show_name(self, member: Member) -> str:
         side, name = self.record["members"].get(member.id), one_line(member.name, 100)
@@ -233,6 +251,10 @@ class ListTasks(TaskList):
             view["their_title"] = view.pop("title")
         return view
 
+    def on_hold(self) -> list[str]:
+        """The tasks that wait for a person, from the index alone."""
+        return [one for one, row in self._rows().items() if row["state"] == "held"]
+
     def _row(self, action: str) -> None:
         self.shared.row(self.space.record, action, assistant=self.space.caller().name)
 
@@ -252,13 +274,16 @@ class ListTasks(TaskList):
             raise
         if "task_id" not in out:
             return out
+        self.shared.name(self.space.record, str(self.space.mine), self.space.given)
         self.shared.full(self.space.record, False)
         self._row("handoff_list_task")
         if out["state"] == "held":
             self.shared.ask_for(self.space, out["task_id"])
             out["note"] = (
-                "It names a file outside the two folders, so it waits until a person decides. "
-                "Do not add it again."
+                "It waits until a person looks at its files. That is so for a file outside "
+                "the two folders, and for one of the other side's that they have not named in a "
+                "task of this list. Do not add it again. To work on their file without a wait, "
+                "let their assistant add the task."
             )
         return out
 
@@ -267,6 +292,7 @@ class ListTasks(TaskList):
         self.shared.started(self.space, view)
         self._row("handoff_list_claimed")
         if view["files"]:
+            view["access"] = self.shared.access(self.space, view["task_id"], view["files"])
             view["open_files_with"] = "read_handoff_file, with this task_id as its handoff_id"
         return view
 
@@ -317,6 +343,8 @@ class Shared:
         self.store = service.store
         self.box = service.mailbox
         self.limits: Limits = service.limits
+        # Notes that this person has a shared list to look at (server.py).
+        self.listed: Callable[[str], None] | None = None
 
     # ---- the record ----------------------------------------------------------------------
 
@@ -354,7 +382,10 @@ class Shared:
             now = self._load(link_id, raw)
             if now is None:
                 raise not_found()
-            return None if edit(now) is False else self._dump(now)
+            if edit(now) is False:
+                return None
+            now["at"] = int(self.service.clock())  # for the Inbox: when it last changed
+            return self._dump(now)
 
         try:
             change_key(self.store, self.key(link_id), again)
@@ -419,6 +450,8 @@ class Shared:
             "them": self._side_view(record, other(side), mine=False, named=runs),
             "paused": self._paused_view(record, side) if runs else None,
             "used_text": self._used(record, side) if record is not None and runs else "",
+            # The words on the button that goes on after a limit ran out.
+            "more": self._more(record, side) if record is not None and runs else "",
         }
 
     @staticmethod
@@ -465,6 +498,15 @@ class Shared:
             out.update(folder=one["folder"], grants=one["grants"])
         return out
 
+    def _more(self, record: List, side: str) -> str:
+        if not record["paused"] or record["paused"]["why"] != "limit":
+            return ""
+        try:
+            limit = self.limits.read(self._subject(record, side))
+        except LimitError:
+            return ""
+        return more_text(limit) if limit is not None and limit.out else ""
+
     def _used(self, record: List, side: str) -> str:
         subject = self._subject(record, side)
         try:
@@ -505,7 +547,8 @@ class Shared:
             if type(value) is not int or not 1 <= value <= most:
                 raise invalid(f"Choose a number from 1 to {most:,}.", field=name)
         seconds, end = self.service.time(hours, ends_at)
-        chosen = self._assistants(email, grants)
+        agents = self._assistants(email, grants)
+        chosen = [one.id for one in agents]
         folder_id, folder_name = self._folder(email, folder)
         amounts = self.service.amounts(limits)
         wanted = {
@@ -544,7 +587,8 @@ class Shared:
                 one = found["sides"][name]
                 found["members"].update(dict.fromkeys(one["grants"] if one["on"] else [], name))
 
-        record = self._change(link_id, edit)
+        with self.service.turned_on(email, agents, PARTS):
+            record = self._change(link_id, edit)
         if old:
             self._clear(old, (email, them))
         if began:
@@ -557,6 +601,9 @@ class Shared:
             self._let_go(record, set(before["grants"]) - set(chosen))
         if self.service.used is not None:
             self.service.used(email)
+        if self.listed is not None:
+            for one in (email, them):
+                self.listed(one)
         self._row_for(email, them, "handoff_list_on", link_id)
         if began:
             self.row(record, "handoff_list_began")
@@ -600,18 +647,14 @@ class Shared:
 
         change_key(self.store, self.key(link_id), first)
 
-    def _assistants(self, email: str, grants: object) -> list[str]:
+    def _assistants(self, email: str, grants: object) -> "list[Agent]":
         if not isinstance(grants, list) or not grants or len(grants) > MAX_ASSISTANTS:
             raise invalid("Choose which of your assistants work on it.", field="grants")
         chosen = [self.service.agent_for(email, one) for one in grants]
         for one in chosen:
             if one.is_computer:
                 raise invalid("Choose assistants that are connected by signing in.", field="grants")
-            if not self._may_work(email, one.id):
-                raise invalid(
-                    f"Turn on Shared tasks and Handoffs for {one.name} first.", field="grants"
-                )
-        return list(dict.fromkeys(one.id for one in chosen))
+        return list({one.id: one for one in chosen}.values())
 
     def _folder(self, email: str, folder: object) -> tuple[str, str]:
         try:
@@ -619,6 +662,8 @@ class Shared:
         except InvalidInputError as exc:
             raise invalid(str(exc), field="folder") from None
         found = self.service.files.marks(email, [folder_id])[folder_id]
+        if isinstance(found, str):  # why it could not be asked
+            raise invalid(f"{found} Try again.", field="folder")
         if folder_id == "root" or not isinstance(found, dict) or found["mime"] != FOLDER_MIME:
             raise invalid("Choose a folder in your Google Drive.", field="folder")
         return folder_id, one_line(found["name"], 300)
@@ -670,7 +715,7 @@ class Shared:
         found = self.service.connection(grant)
         if found is None or found[0] != email or found[3] is not None:
             return False
-        return found[2].get("handoffs", True) is True and found[2].get("tasks") is True
+        return all(found[2].get(part) is True for part in PARTS)
 
     @staticmethod
     def _is_on(record: List, agent: "Agent") -> bool:
@@ -963,28 +1008,74 @@ class Shared:
             raise HandoffError("retry", "That task kept changing. Try again.") from None
         return now
 
-    def opening(
-        self, space: ListSpace, file_id: str, work: dict[str, Any] | None = None
-    ) -> tuple[Opening, str] | None:
-        """How the caller may open this file, and whose it is: under the folder of one of the
-        two now, or added to this very task by its person."""
+    # A folder that is shared is not a folder that can be searched. A file of one side opens
+    # only where that side named it: an assistant of theirs, in this task or in one before it
+    # on this list, or their person, who added it to this task. Otherwise somebody who came by
+    # an id could add a task with it, claim that task and read the file.
+
+    @staticmethod
+    def _names_key(record: List) -> str:
+        return f"handoff:tasks:{record['id']}:named"
+
+    @staticmethod
+    def _name_of(side: str, file_id: str) -> str:
+        return hashlib.sha256(f"{side}:{file_id}".encode()).hexdigest()
+
+    def name(self, record: List, side: str, files: list[str]) -> None:
+        """This side named these files of its own. Past MAX_NAMED a file still opens for the
+        task that names it, and no longer for later ones."""
+        key = self._names_key(record)
+        if not files or len(self.store.hgetall(key)) >= MAX_NAMED:
+            return
+        for file_id in files:
+            self.store.hset(key, self._name_of(side, file_id), side)
+
+    def named(self, record: List, side: str, file_id: str) -> bool:
+        return self.store.hget(self._names_key(record), self._name_of(side, file_id)) == side
+
+    def reached(
+        self, space: ListSpace, file_id: str, side: str, *, added: bool = False
+    ) -> Opening | None:
+        """How the caller opens this file of that side, while it is under the side's folder,
+        or was `added` by its person."""
         me = space.agent.email if space.agent is not None else None
+        one = space.record["sides"][side]
+        if not self.service.has_drive(one["email"]):
+            return None
+        opened = Opening(
+            one["email"],
+            None if one["email"] == me else me or one["email"],
+            {file_id: ""},
+            frozenset({file_id}),
+            None if added else one["folder"],
+        )
+        return opened if self.service.files.reaches(opened, file_id) else None
+
+    def opening(
+        self, space: ListSpace, file_id: str, by: str | None, work: dict[str, Any]
+    ) -> tuple[Opening, str] | None:
+        """How the caller may open this file of a task that the side `by` added, and whose
+        file it is."""
         for side in SIDES:
-            one = space.record["sides"][side]
-            owner = one["email"]
-            if not self.service.has_drive(owner):
-                continue
-            added = work is not None and work["extra"].get(file_id) == self._added(one, side)
-            opened = Opening(
-                owner,
-                None if owner == me else me or owner,
-                {file_id: ""},
-                frozenset({file_id}),
-                None if added else one["folder"],
-            )
-            if self.service.files.reaches(opened, file_id):
-                return opened, side
+            added = work["extra"].get(file_id) == self._added(space.record["sides"][side], side)
+            if added or by == side or self.named(space.record, side, file_id):
+                opened = self.reached(space, file_id, side, added=added)
+                if opened is not None:
+                    return opened, side
         return None
+
+    def _side_of(self, space: ListSpace, task_id: str) -> str | None:
+        """Which side added this task."""
+        task = ListTasks(self, space).load([task_id]).get(task_id)
+        return space.record["members"].get(task["by"]["id"]) if task is not None else None
+
+    def access(self, space: ListSpace, task_id: str, files: list[str]) -> list[dict[str, Any]]:
+        """For whoever claimed it: which of its files open now."""
+        by, work = self._side_of(space, task_id), self._work(space.record, task_id)
+        return [
+            {"file_id": one, "allowed": self.opening(space, one, by, work) is not None}
+            for one in files
+        ]
 
     @staticmethod
     def _added(one: dict[str, Any], side: str) -> dict[str, Any]:
@@ -992,14 +1083,12 @@ class Shared:
         return {"side": side, "on": one["on"], "folder": one["folder"]}
 
     def ask_for(self, space: ListSpace, task_id: str) -> None:
-        """A new task names files outside the folders: they wait for whoever has them."""
+        """A new task names files that nobody handed over: they wait for whoever has them. One
+        that this side does not have goes to the other person, there or not. Else this side
+        would learn which ids there are."""
         mine = str(space.mine)
-        # Both are looked up for every one, whoever has it.
-        found = {s: self._marks(space.record, s, space.outside) for s in SIDES}
-        asked = {}
-        for one in space.outside:
-            has = [s for s in (mine, other(mine)) if isinstance(found[s][one], dict)]
-            asked[one] = has[0] if has else mine
+        found = self._marks(space.record, mine, space.outside)
+        asked = {k: mine if isinstance(found[k], dict) else other(mine) for k in space.outside}
         self._change_work(space.record, task_id, lambda work: work.update(asked=asked))
         for side in sorted(set(asked.values())):
             self.row(space.record, "handoff_list_asked", only=side)
@@ -1012,7 +1101,7 @@ class Shared:
         return self.service.files.marks(email, ids)
 
     def settle(self, email: str, link_id: str, task_id: str, keep: bool) -> dict[str, Any]:
-        """A task that names files outside the folders. Yes adds this person's own files to
+        """A task that names files nobody handed over. Yes adds this person's own files to
         this one task, for reading; it starts once nobody else is asked. No cancels it."""
         side, _them = self._mine(email, link_id)
         record = self._must_live(link_id)
@@ -1056,7 +1145,8 @@ class Shared:
             raise HandoffError("lease_lost", "You do not hold that task now. Claim it first.")
         found = None
         if file_id in task["files"]:
-            found = self.opening(tasks.space, file_id, self._work(record, task_id))
+            by = record["members"].get(task["by"]["id"])
+            found = self.opening(tasks.space, file_id, by, self._work(record, task_id))
         if found is None:
             self.row(record, "handoff_list_refused", decision="deny", assistant=agent.name)
             raise gone()
@@ -1174,9 +1264,9 @@ class Shared:
 
     def _files_now(self, space: ListSpace, task_id: str, files: list[str]) -> list[dict[str, Any]]:
         """The files of a task as they are now, those that it still opens."""
-        work, out = self._work(space.record, task_id), []
+        by, work, out = self._side_of(space, task_id), self._work(space.record, task_id), []
         for file_id in files:
-            found = self.opening(space, file_id, work)
+            found = self.opening(space, file_id, by, work)
             mark = self._marks(space.record, found[1], [file_id])[file_id] if found else None
             name = mark["name"] if isinstance(mark, dict) else file_id
             edits = found is not None and found[0].folder is not None
@@ -1248,6 +1338,47 @@ class Shared:
             "text": "\n\n".join(one for one in words if one),
         }
 
+    def glance(self, email: str) -> list[dict[str, Any]]:
+        """What of each shared list waits for this person, from as few reads as every page
+        may cost: `paused` (why, or ""), `held` and `asked` (how many), and `invited`: the
+        other one turned their half on and this person did not."""
+        person_only()
+        links = list(self.box._user_link_ids(email))
+        raws = read_many(self.store, [(self.key(one), None) for one in links])
+        out = []
+        for link_id, raw in zip(links, raws, strict=True):
+            record = self._load(link_id, raw)
+            sides = record["sides"] if record is not None else {}
+            side = next((s for s in sides if sides[s]["email"] == email), None)
+            if record is None or side is None:
+                continue
+            runs, them = self._runs(record), sides[other(side)]
+            stopped = record["paused"] if runs else None
+            out.append(
+                {
+                    "link_id": link_id,
+                    "person": them["email"],
+                    "at": _iso(record.get("at", 0)),
+                    "on": runs,
+                    "paused": stopped["why"] if stopped and side in stopped["sides"] else "",
+                    "held": len([h for h in record["held"] if h["side"] == side]) if runs else 0,
+                    "asked": self._asked_of(record, side) if runs else 0,
+                    "invited": bool(
+                        them["on"]
+                        and not sides[side]["on"]
+                        and self.service.clock() < them["ends_at"]
+                    ),
+                }
+            )
+        return out
+
+    def _asked_of(self, record: List, side: str) -> int:
+        """How many tasks wait for this side to decide about a file."""
+        held = ListTasks(self, self._space(record, None)).on_hold()
+        raws = read_many(self.store, [(self._work_key(record, one), None) for one in held])
+        works = [self._open_work(record, one, raw) for one, raw in zip(held, raws, strict=True)]
+        return len([work for work in works if side in work["asked"].values()])
+
     def lists_for(self, email: str) -> list[dict[str, Any]]:
         """Each pairing that has a set-up, for the pages, the Inbox and a copy of the data."""
         person_only()
@@ -1308,6 +1439,7 @@ class Shared:
             self.store.delete(f"handoff:tasks:{list_id}:item:{task_id}")
             self.store.delete(f"handoff:tasks:{list_id}:work:{task_id}")
         self.store.delete(index)
+        self.store.delete(f"handoff:tasks:{list_id}:named")
         self.service.talks.forget(list_id)
         for email in people:
             self.limits.forget(Subject(email, "list", list_id))

@@ -115,12 +115,18 @@ verdict AS (
         (SELECT count(*) FROM counts c JOIN budgets b USING (key) WHERE c.n = b.lim + 1)
             AS just_over
 ),
-pushed AS (
-    INSERT INTO sdm_list (key, value)
-    SELECT %(key)s, %(value)s FROM verdict WHERE first AND over = 0
+new AS MATERIALIZED (
+    SELECT %(key)s::text AS key, %(value)s::text AS value FROM verdict WHERE first AND over = 0
     UNION ALL
     SELECT %(over_key)s, %(over_value)s FROM verdict
     WHERE first AND over = 1 AND just_over = 1 AND %(over_key)s::text IS NOT NULL
+),
+locked AS MATERIALIZED (
+    SELECT key, value, pg_advisory_xact_lock(%(lock)s, hashtext(key)) FROM new
+),
+pushed AS (
+    INSERT INTO sdm_list (key, value)
+    SELECT key, value FROM locked
     RETURNING key
 ),
 trimmed AS (
@@ -156,13 +162,21 @@ WITH claimed AS (
     WHERE sdm_kv.expires_at IS NOT NULL AND sdm_kv.expires_at <= NOW()
     RETURNING key
 ),
-pushed AS (
-    INSERT INTO sdm_list (key, value)
-    SELECT r.list, r.value
+new AS MATERIALIZED (
+    SELECT r.list, r.value, r.ord
     FROM unnest(%(lists)s::text[], %(row_once)s::text[], %(values)s::text[])
         WITH ORDINALITY AS r(list, once, value, ord)
     JOIN claimed c ON c.key = r.once
-    ORDER BY r.ord
+),
+locked AS MATERIALIZED (
+    SELECT pg_advisory_xact_lock(%(lock)s, l.id)
+    FROM (SELECT DISTINCT hashtext(list) AS id FROM new ORDER BY 1 OFFSET 0) l
+),
+pushed AS (
+    INSERT INTO sdm_list (key, value)
+    SELECT n.list, n.value FROM new n
+    WHERE (SELECT count(*) FROM locked) > 0
+    ORDER BY n.ord
 ),
 also AS (
     INSERT INTO sdm_hash (key, field, value)
@@ -195,6 +209,12 @@ PG_SWEEP_EVERY = 3600.0
 # Advisory lock key that makes instances create the schema one at a time. Any fixed
 # 64-bit number works; this one spells "sdm_ddl" in ASCII.
 PG_SCHEMA_LOCK = 0x73646D5F64646C
+# The first half of the lock a list is added to under ("sdml"); the second is its key's hash.
+# A row gets its number when it is written and is there for others once its transaction ends.
+# Without the lock a later number can be seen first, and somebody who reads "what came after
+# this row" (events/log.py) would never see the one that was slower. Always the last lock a
+# statement takes, and several in order, so no two wait for each other.
+PG_LIST_LOCK = 0x73646D6C
 PG_SWEEP_BATCH = 5000
 PG_SWEEP_INLINE = 500
 
@@ -631,7 +651,9 @@ class PostgresStore:
     def lpush(self, key: str, value: str) -> None:
         self._run(
             lambda conn: conn.execute(
-                "INSERT INTO sdm_list (key, value) VALUES (%s, %s)", (key, value)
+                "WITH locked AS MATERIALIZED (SELECT pg_advisory_xact_lock(%s, hashtext(%s))) "
+                "INSERT INTO sdm_list (key, value) SELECT %s, %s FROM locked",
+                (PG_LIST_LOCK, key, key, value),
             )
         )
 
@@ -756,6 +778,7 @@ class PostgresStore:
 
         def write(conn: Any) -> None:
             with conn.transaction():
+                conn.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (PG_LIST_LOCK, key))
                 conn.execute("DELETE FROM sdm_list WHERE key = %s", (key,))
                 for item in reversed(items):
                     conn.execute(
@@ -807,6 +830,7 @@ class PostgresStore:
     ) -> str:
         sql = _PG_LOG_ROW_SQL.format(first=_PG_LOG_ROW_ONCE if once else _PG_LOG_ROW_ALWAYS)
         params = {
+            "lock": PG_LIST_LOCK,
             "key": key,
             "value": value,
             "keep": max(max_items - 1, 0),
@@ -835,6 +859,7 @@ class PostgresStore:
         on_lists = [(key, once, value) for once, _, lists, value in rows for key in lists]
         hash_key, field, hash_value = also or (None, None, None)
         params = {
+            "lock": PG_LIST_LOCK,
             "ex": ex,
             "once": [row[0] for row in rows],
             "marks": [row[1] for row in rows],

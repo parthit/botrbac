@@ -182,7 +182,8 @@ from .store import (
     build_store,
     signing_key,
 )
-from .store.keys import HANDOFFS_USED_KEY
+from .store.change import change_key
+from .store.keys import HANDOFFS_USED_KEY, SHARED_LISTS_KEY
 from .tasks import Tasks
 from .terminal import TerminalFeature
 from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
@@ -1914,7 +1915,12 @@ def build_app(
     )
     if handoffs is not None:
         handoffs.files.held_by_others = checkout_tools.write_gate(mailbox, guard.is_in_scope)
-        handoffs.used = lambda email: directory.store_for(email).set(HANDOFFS_USED_KEY, "1")
+
+        def handoffs_used(email: str) -> None:
+            store = directory.store_for(email)
+            change_key(store, HANDOFFS_USED_KEY, lambda old: None if old == "1" else "1")
+
+        handoffs.used = handoffs_used
 
     def pairing_ended(link_id: str, people: tuple[str, str]) -> None:
         """A pairing ended: what was only possible because of it ends too."""
@@ -1944,6 +1950,12 @@ def build_app(
     mailbox.lease_minutes = tasks.lease_minutes
     if handoffs is not None:
         handoffs.shared = SharedLists(handoffs, tasks)
+
+        def lists_noted(email: str) -> None:
+            store = directory.store_for(email)
+            change_key(store, SHARED_LISTS_KEY, lambda old: None if old == "1" else "1")
+
+        handoffs.shared.listed = lists_noted
     clocks = Clocks(actor_kv, clock=time, encryption_key=enc_key)
     # What can be watched, each through its own service's check (monitors.py).
     sources = {"drive": Source(FILE_CHANGED, "get_metadata", service.revision)}
@@ -2047,6 +2059,9 @@ def build_app(
         if handoffs is not None:
             handoffs.connection = mcp_oauth.connection
             handoffs.grants = mcp_oauth.list_grants
+            handoffs.switch = lambda email, grant, part, on: mcp_oauth.switch_part(
+                grant, email, part, on
+            )
 
         def assistant_gone(email: str, grant_id: str) -> None:
             """Disconnecting an app (or its grant being dropped) ends its own-assistant

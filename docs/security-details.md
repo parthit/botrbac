@@ -1152,20 +1152,49 @@ it on and cannot read or change it (`src/botrbac_cli/handoffs/`, [the commands](
   sequence number are all covered. A box moved to any other place, sent to or from another computer, or with
   one bit changed does not open. Only version 1 opens; there is no way back to an older one.
 - **Once, in order.** The receiving computer notes what it opened. A box that comes twice, or after a missing one,
-  is refused.
+  is refused. Messages are counted apart from the work: one that comes twice or late is refused, and a missing one is said.
+  A number is never used again, also when our server refused the message; the next one says which were refused. If the last
+  message is held back, nobody can notice until a later one comes.
+- **With the same computer to the end.** The first computer keeps who it sealed the work to, and the second who it came from: the
+  address, the computer and both its keys. Every later step uses only that. If the server then names someone
+  else or leaves it out, or if nothing was kept, it stops and nothing is sent or opened.
+- **What our server learns.** Both people and both computers with their public keys; when each thing happened; how many
+  parts and how large; the limits, the end time, the turn and the state; the check code; whether the agent runs in the sandbox; the
+  kind, time and size of each message; and whether the result matched, didn't or couldn't be checked. Not the title, brief,
+  branch, paths, number of files, test command, messages, notes or what the check found. Each request about a sealed
+  handoff has its own short list of fields (`SEALED_FIELDS` in `handoffs/code.py`), and anything else is refused. An older
+  `botrbac` that sends the whole check has it cut to its answer.
+- **The check code** is a short fingerprint of the work. Someone who already has the exact content can confirm with it that
+  this is what was sent.
+- **Record commands** keeps what agents ran where our server can open it, so the words of a handoff are left out. Of a command, prompt
+  or tool input that has `botrbac handoff` in it, only which handoff command it was and the names of the other programs in the same
+  line are recorded, with no size or fingerprint (`src/botrbac_cli/unrecorded.py`). The brief that `accept` starts an agent with is left out
+  too. The commands are recognised as the hook does it: one that a script puts together itself is not seen. An agent can use this to keep
+  another command out of the record, by putting both in one line; the line says that something was left out. What your agent
+  itself does with the work is your record of your own agent, so on a computer with Record commands on it can hold names of files,
+  and text, from a sealed handoff. `accept` says so.
 - **Words to compare.** The server hands out the keys, so it could hand out its own. Both screens show the same
   twelve words, made from both computers' addresses, ids and keys (`botrbac handoff keys show`). Twelve words
   from a list of 1024 are 120 bits. A server in the middle can try keys on both sides until two sets of words
   agree, which takes about 2^60 tries on each side, and each try is a slow one (scrypt, 32 MB). Six words would
   have been 2^30, which one graphics card does in days. It holds only if people compare all twelve, in
   person or on a call.
-- **Remembered.** A computer remembers each key it has met. If the server then offers another key, or another
-  computer for the same person, sending and opening stop and the old and new words are shown.
+- **Remembered.** A computer remembers each key it has met. If the server then offers another key, another
+  computer for the same person, or the same computer as someone else's, sending and opening stop and the old and new words are shown.
   `botrbac handoff keys accept`, by a person at the keyboard, is the only way on. The hook refuses it to
   agents, as strongly as it refuses `botrbac hooks remove`: it reads the command's text, so an agent whose role lets
   it run any program can get past it.
+- **With nobody at the keyboard** an agent can accept only what is sealed, from a computer whose words you compared and that you then
+  allowed on this computer (`botrbac handoff keys allow ID`; `keys ask ID` undoes it). Your own other computers need this too.
+  From another person, **Accept by itself** must have taken it on the website as well. Out of tokens, work is sent by itself only to
+  a computer you allowed. A changed key takes the leave away. The hook refuses `keys allow` to agents.
+- **What is still taken from our server's word.** The very first key, until the words are compared. Whether **Accept by itself** took a
+  handoff, and within its limits: a dishonest server could say so of any sealed handoff from a computer you allowed. Whether both of
+  you **run freely**: it could say so and let your agent's messages and results go without asking, though only to the
+  computer the handoff began with. And when a handoff ends or is stopped.
 - **What it does not do.** Until the words are compared, you trust our server for the first key, and the command
-  says so. Sizes, times and who hands what to whom are visible to the server. Someone who later takes a
+  says so. Sizes, times, limits, who hands work to whom, and whether what came
+  back matches are visible to the server. File names are not. Someone who later takes a
   computer's key file can open the boxes sealed to it that they kept.
 
 ### Handoffs of code
@@ -1178,8 +1207,11 @@ Work that comes from another computer is read as if an enemy had written it (`ha
   the sender gave. Only then are files written, never through a link.
 - **`apply`** compares your folder with what was sent, which is kept in botrbac's own folder. It keeps a copy of each file it
   writes and puts them back if anything fails. It runs nothing from the patch.
-- **Text from the other side** is shown with control and invisible characters written out. To an agent the brief is given
+- **Text from the other side** is shown with control and invisible characters written out and `  > ` before each line, so
+  that it can't pass for botrbac's own. The diff has its own marks. To an agent the brief is given
   between two marked lines, as a description and not as orders. An agent can still be talked into things; its role is what holds.
+- **Names that need an OK** (`secretfiles.py`, `paths.py`): files that known tools, editors, CI and agents act on by themselves. Such a list
+  can't be complete. `apply` shows the whole diff.
 - **What it does not do.** It does not judge whether the code is good. Read the diff: code you apply and then run can do
   anything you can. Outside the sandbox, the same goes for the agent's tests on the other computer.
 

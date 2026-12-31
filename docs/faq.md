@@ -25,6 +25,8 @@ something here doesn't match what you see, [open an issue](https://github.com/pa
 | Have my assistant ask someone a question | Pair with them, both turn on **Ask**, then tell your assistant ([sharing.md](sharing.md#ask)) |
 | Have Claude Code go on by itself after I approve | Let it wait for the event ([events.md](events.md)) |
 | Have an assistant start again at a time, or when a file changes | Turn on **Alarms and watches** for it (Experimental, [alarms.md](alarms.md)) |
+| Hand a task to someone else's agent | Choose the files, limits and end ([handoffs.md](handoffs.md), Experimental) |
+| Go on when my coding agent is out of tokens | `botrbac handoff create --to maya@example.com` ([handoffs.md](handoffs.md#start-unfinished-code)) |
 | Let an assistant read only so much | Set a limit ([limits.md](limits.md)) |
 | Share a file with a colleague | Pair with them first (the steps are in [sharing.md](sharing.md)), then choose **Share** next to the file on **Files** |
 
@@ -93,7 +95,8 @@ and Google enforces that. On top of that, an assistant only gets the picked item
 [What we can read](https://botrbac.com/docs/what-we-can-read) is a table of both.
 
 **Encrypted: does that mean you can't read it?** No. The server has the key. Encryption protects a stolen copy of the
-database, not what the server itself could read. Run your own copy if you want to hold the key.
+database, not what the server itself could read. Only a handoff labelled **Sealed: only their computer can open it** is closed
+to the server. Run your own copy if you want to hold the key.
 
 **Can a coding agent read my `.env`?** Under a tool role, yes, if it may read files. The experimental sandbox hides it
 ([secret files](terminal.md#secret-files)).

@@ -2,7 +2,7 @@
 {% block title %}Access control for your AI agents{% endblock %}
 {#- The brand leads the homepage title, so it is not appended a second time. -#}
 {% block full_title %}Bot RBAC: Role-based access control for AI assistants{% endblock %}
-{% block og_title %}Bot RBAC: Pick what agents see. Refuse the rest.{% endblock %}
+{% block og_title %}Bot RBAC: Your AI can read your whole Drive. It needs one folder.{% endblock %}
 {% block canonical_path %}/{% endblock %}
 {% block description %}Access control for AI agents and assistants. Connect Claude, ChatGPT or Cursor to Drive, Notion or OneDrive; they open only files you allow. Free, open source.{% endblock %}
 {% block meta %}
@@ -11,9 +11,7 @@
 {{ ld.software_app() }}
 {{ ld.speakable([".hero h1", ".hero .sub"]) }}
 {% endblock %}
-{#- The home page has its own colours: body.home in app.css. -#}
 {% block body_attrs %} class="home"{% endblock %}
-{% block theme_color %}#ffffff{% endblock %}
 {% block nav_more %}
 
       <a class="nav-wide" href="/docs/security">Security</a>
@@ -23,9 +21,9 @@
 <section class="hero">
   <div class="wrap">
     <div class="hero-text">
-      <h1>Pick what agents see.<br>Refuse the rest.</h1>
+      <h1>Your AI can read your whole Drive.<br>It needs one folder.</h1>
       <div>
-        <p class="sub">Bot RBAC sits between your AI assistants and your files. Claude, ChatGPT or Grok open only the Google Drive, Notion and OneDrive files you allow.</p>
+        <p class="sub">Claude, ChatGPT or Grok open only the Google Drive, Notion and OneDrive files you allow. Hand a task to any agent, yours or someone else’s, with only these files, limits and end time.</p>
         {#- Google asks for the data disclosure right before the sign-in button: keep it there. -#}
         <p class="disclosure">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick.</p>
         <div class="ctas">
@@ -35,27 +33,28 @@
       </div>
     </div>
     <figure class="mock" aria-labelledby="mock-caption">
-      <figcaption id="mock-caption" class="sr-only">An example of the Bot RBAC dashboard: the activity log, with allowed and blocked requests, and a request from Claude waiting for a decision.</figcaption>
+      <figcaption id="mock-caption" class="sr-only">An example of the Bot RBAC dashboard: the activity log of a task handed to Maya’s Claude, with a blocked file, and a second handoff waiting to be sent.</figcaption>
       <div class="mock-log">
         <p class="mock-title">Activity</p>
         <ul>
-        <li><span class="mock-time">9:41</span><span class="mock-who">Claude</span><span class="mock-what">asked for access to “Vendor contracts”</span><span class="mock-state asked">Asked</span></li>
-        <li><span class="mock-time">9:40</span><span class="mock-who">Claude</span><span class="mock-what">tried to read “Vendor contracts”. It isn’t on your list</span><span class="mock-state blocked">Blocked</span></li>
-        <li><span class="mock-time">9:32</span><span class="mock-who">ChatGPT</span><span class="mock-what">read “Budget 2027”</span><span class="mock-state allowed">Allowed</span></li>
-        <li><span class="mock-time">9:32</span><span class="mock-who">ChatGPT</span><span class="mock-what">created a document in “Q1 planning”</span><span class="mock-state allowed">Allowed</span></li>
-        <li><span class="mock-time">9:15</span><span class="mock-who">You</span><span class="mock-what">approved a request for “Press release draft”</span><span class="mock-state approved">Approved</span></li>
-        <li><span class="mock-time">9:14</span><span class="mock-who">ChatGPT</span><span class="mock-what">tried to read “Payroll 2026”. It isn’t on your list</span><span class="mock-state blocked">Blocked</span></li>
+        <li><span class="mock-time">9:56</span><span class="mock-who">Claude</span><span class="mock-what">wrote a handoff to Maya. You have not sent it</span><span class="mock-state asked">Asked</span></li>
+        <li><span class="mock-time">9:48</span><span class="mock-who">Maya’s Claude</span><span class="mock-what">changed “Vendor list”</span><span class="mock-state allowed">Allowed</span></li>
+        <li><span class="mock-time">9:41</span><span class="mock-who">Maya’s Claude</span><span class="mock-what">asked for “Payroll 2026”. It isn’t in the handoff</span><span class="mock-state blocked">Blocked</span></li>
+        <li><span class="mock-time">9:40</span><span class="mock-who">Maya’s Claude</span><span class="mock-what">read “Vendor contracts”</span><span class="mock-state allowed">Allowed</span></li>
+        <li><span class="mock-time">9:38</span><span class="mock-who">Maya</span><span class="mock-what">accepted your handoff for her Claude</span><span class="mock-state approved">Approved</span></li>
+        <li><span class="mock-time">9:36</span><span class="mock-who">You</span><span class="mock-what">sent Maya the handoff “Check the vendor list”</span><span class="mock-state approved">Approved</span></li>
         </ul>
       </div>
       <div class="mock-request">
-        <p class="mock-meta"><span class="mock-title">Access request</span> <span class="mock-state asked">Waiting for you</span></p>
-        <p class="mock-head">Claude asks for “Vendor contracts”</p>
+        <p class="mock-meta"><span class="mock-title">Handoff</span> <span class="mock-state asked">Not sent yet</span></p>
+        <p class="mock-head">Compare the two invoices</p>
         <dl>
-          <dt>Type</dt><dd>Google Drive folder</dd>
-          <dt>Access level</dt><dd>Read only</dd>
-          <dt>Until you decide</dt><dd>Refused</dd>
+          <dt>To</dt><dd>maya@example.com</dd>
+          <dt>Files</dt><dd>Invoice May, Read<br>Invoice June, Read</dd>
+          <dt>Limits</dt><dd>20 reads, then ask me</dd>
+          <dt>Ends</dt><dd>3 days after you send it</dd>
         </dl>
-        <p class="mock-actions" aria-hidden="true"><span class="mock-btn primary">Approve</span><span class="mock-btn">Deny</span></p>
+        <p class="mock-actions" aria-hidden="true"><span class="mock-btn primary">Send</span><span class="mock-btn">Change</span></p>
       </div>
     </figure>
   </div>
@@ -63,6 +62,14 @@
 
 <section class="band" id="how" aria-labelledby="how-title">
   <div class="wrap">
+    <h2 id="handoff-title">Hand off a task, not your account</h2>
+    <p class="lead">The files, the limits and the end go with the task. <a href="/docs/hand-off-a-task">Hand off a task</a></p>
+    <ol class="checks handoff">
+      <li><h3>You choose</h3><p>Which files, read or edit, how many reads and when it ends. You see all of it before you send.</p></li>
+      <li><h3>The agent works</h3><p>It opens those files and nothing next to them. Either of you can stop it.</p></li>
+      <li><h3>You get proof</h3><p>Which files changed, next to what the agent says it changed.</p></li>
+    </ol>
+    <p class="small muted">Handing work to another person is Experimental.</p>
     <h2 id="how-title">Every Drive request passes three checks before a file is opened</h2>
     <ol class="checks">
       <li><h3>Access level</h3><p>Does this assistant’s level allow the action? Read only cannot write.</p></li>

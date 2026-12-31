@@ -172,6 +172,15 @@ ALARM_TOOLS = {
     "list_watches",
     "stop_watch",
 }
+HANDOFF_TOOLS = {
+    "create_handoff",
+    "list_handoffs",
+    "get_handoff",
+    "read_handoff_file",
+    "message_handoff",
+    "return_handoff",
+}
+HANDOFF_EDIT_TOOLS = {"edit_handoff_file"}
 OPTIONAL_TOOLS = (
     GMAIL_DRAFT_TOOLS
     | CALENDAR_READ_TOOLS
@@ -182,6 +191,8 @@ OPTIONAL_TOOLS = (
     | VAULT_SAVE_TOOLS
     | TASK_TOOLS
     | ALARM_TOOLS
+    | HANDOFF_TOOLS
+    | HANDOFF_EDIT_TOOLS
     | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | ONEDRIVE_WRITE_TOOLS
@@ -200,6 +211,7 @@ SHARED_WRITE_TOOLS = {
 VIEWER_EXPECTED = (
     TASK_TOOLS
     | ALARM_TOOLS
+    | HANDOFF_TOOLS
     | {
         "list_allowed",
         "search_files",
@@ -245,10 +257,13 @@ EXPECTED = {
     | VAULT_SAVE_TOOLS
     | CALENDAR_WRITE_TOOLS
     | GMAIL_DRAFT_TOOLS
-    | OUTLOOK_WRITE_TOOLS,
+    | OUTLOOK_WRITE_TOOLS
+    | HANDOFF_EDIT_TOOLS,
     Role.ADMIN: set(VALID_ARGS)
     | TASK_TOOLS
     | ALARM_TOOLS
+    | HANDOFF_TOOLS
+    | HANDOFF_EDIT_TOOLS
     | {"list_checkouts"}
     | CHECKOUT_TOOLS
     | MAILBOX_TOOLS

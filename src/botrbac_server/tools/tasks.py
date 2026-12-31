@@ -131,14 +131,17 @@ def register(
         files: Annotated[
             list[str] | None,
             Field(
-                description="Drive file ids the work is about. Naming one gives no access to it.",
+                description="Drive file ids the work is about. On your human's own list, naming "
+                "one gives no access to it.",
                 json_schema_extra=limits(maxItems=MAX_FILES),
             ),
         ] = None,
         with_person: Annotated[str | None, PERSON] = None,
     ) -> dict[str, Any]:
         """Tasks: add work to the list for any of your human's assistants to claim, or with
-        with_person for the other person's too. Put nothing secret in it."""
+        with_person for the other person's too. There, naming a file of your human's hands it to
+        whoever claims the task. A task waits for the other person if it names a file of theirs
+        that their side has not named yet. Put nothing secret in it."""
         return await _run(run, lambda own: own.add(title, detail, needs, files), with_person)
 
     @mcp.tool(title="Tasks: claim one", annotations=WRITE)

@@ -28,8 +28,9 @@
   <label>Accept by itself with
     <select name="accept">
       <option value="">Nobody, ask me</option>
-      {% for one in mine %}<option value="{{ one.id }}"{% if rule.to == one.id %} selected{% endif %}>{{ one.name }}</option>{% endfor %}
+      {% for one in mine %}<option value="{{ one.id }}"{% if rule.to == one.id %} selected{% endif %}>{{ one.name }}{% if one.turns_on %} ({{ one.turns_on }}){% endif %}</option>{% endfor %}
     </select></label>
+  <p class="muted small">On a computer with <code>botrbac</code>, an agent still waits for you unless you allowed the sender there: <code>botrbac handoff keys allow ID</code>.</p>
   <fieldset class="hand-limits">
     <legend>At most, for each it accepts</legend>
     {{ amount("reads", "Reads", rule, 100) }}

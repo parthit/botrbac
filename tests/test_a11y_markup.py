@@ -182,23 +182,27 @@ def _contrast(one: str, two: str) -> float:
     return (light + 0.05) / (dark + 0.05)
 
 
-def test_home_page_colours_are_readable_in_light_and_dark() -> None:
+def test_colours_are_readable_in_light_and_dark() -> None:
     """WCAG 2.2 AA asks for 4.5:1 for text and 3:1 for the edge of a control."""
     css = (TEMPLATES / "app.css").read_text()
-    blocks = re.findall(r"body\.home \{(.*?)\}", css, re.S)
+    blocks = re.findall(r":root \{(.*?)\}", css, re.S)
     assert len(blocks) == 2
     light = dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", blocks[0]))
     dark = light | dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", blocks[1]))
     for mode, c in (("light", light), ("dark", dark)):
         for ground in ("paper", "card", "wash"):
-            for text in ("ink", "ink2", "ink3", "accent", "ok", "bad"):
+            for text in ("ink", "ink2", "ink3", "accent", "ok", "bad", "warn"):
                 assert _contrast(c[text], c[ground]) >= 4.5, (mode, text, ground)
         assert _contrast(c["on-accent"], c["accent"]) >= 4.5, mode
+        assert _contrast(c["on-accent"], c["bad"]) >= 4.5, mode
+        assert _contrast(c["bad"], c["bad-wash"]) >= 4.5, mode
+        for text in ("ink", "accent", "accent-hover"):
+            assert _contrast(c[text], c["accent-wash"]) >= 4.5, (mode, text)
         for text in ("on-deep", "on-deep2"):
             assert _contrast(c[text], c["deep"]) >= 4.5, (mode, text)
         assert _contrast(c["line2"], c["wash"]) >= 3, mode
     # Yellow is not readable as text on white, so it only ever fills a dot beside a word.
-    assert re.findall(r"([\w-]+): var\(--asked\)", css) == ["background"]
+    assert set(re.findall(r"([\w-]+): var\(--asked\)", css)) == {"background"}
 
 
 # ---- every page, from the shared parts ------------------------------------------------

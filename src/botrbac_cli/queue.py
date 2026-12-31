@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from . import chain, identity, policy, provenance, sealing, state
+from . import chain, identity, policy, provenance, sealing, state, unrecorded
 from .jsontext import json_object
 
 SEND_BATCH = 500
@@ -75,7 +75,8 @@ class AuditQueue:
         """Queue a row. `command` (what the agent ran) is kept only sealed to the
         website's key, and only when the person turned on "Record commands"; it is
         never written to this file as text. With it go `input_digest` and `input_size`
-        of the whole command, before sealing cuts it.
+        of the whole command, before sealing cuts it. The words of a `botrbac handoff`
+        command are left out first, and the two with them (unrecorded.py).
 
         `sealed` holds other text fields ({"task": ...}), sealed
         the same way with `event_id:<name>` as associated data, so one cannot be moved
@@ -98,8 +99,10 @@ class AuditQueue:
         if key and command is not None:
             try:
                 text = str(command)
-                row["command"] = sealing.seal(key, row["event_id"], text)
-                row.update(provenance.input_digest(text))
+                instead = unrecorded.without_handoffs(text)
+                row["command"] = sealing.seal(key, row["event_id"], instead or text)
+                if instead is None:
+                    row.update(provenance.input_digest(text))
             except Exception as exc:  # noqa: BLE001 - the row says so (command_error)
                 for name in ("command", "input_digest", "input_size"):
                     row.pop(name, None)

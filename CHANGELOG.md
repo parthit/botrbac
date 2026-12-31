@@ -23,32 +23,44 @@ lists everything you have to do yourself. How to move a copy to a release is in
   the daily clean-up ([docs/operations.md](docs/operations.md#calling-the-tick)).
 - Assistants can wait for events as soon as you upgrade. An event opens nothing and carries no text. `EVENTS_ENABLED=0` turns
   them off. It is the only new environment variable for this.
+- To hand over code from a computer: update `botrbac` there, run `botrbac sync`, and run
+  `botrbac hooks install claude-code --user` again (or your agent's name). There is no new setting on the server.
 
 ### Added
 
+- The home page starts from the problem and shows a handoff. New guide at `/docs/hand-off-a-task`, with steps to copy for Google
+  Drive files and for code ([docs/handoffs.md](docs/handoffs.md)).
 - **Exactly what we can read:** a page with a table of what the server itself can and cannot read, for each service and for
   all that stays on the site, and what "encrypted" does not mean. Linked from the home page, at `/docs/what-we-can-read`.
 - Guide: [Wake an agent](docs/events.md), with the command Claude Code needs to sign in, which the older text had wrong. The
   Terminal guide says [where secret files are hidden](docs/terminal.md#secret-files) and where not.
 - A **Tasks** page: the shared tasks of your assistants, their alarms and watches, and which events each is told about.
   Cancel, pause, delete or end any of them there. The time a task is held moved here from Connections.
-- **Handoffs**: give a task and its files to someone else's assistant, or another of yours. You see everything that leaves
+- **Handoffs** (experimental to another person): give a task and its files to someone else's assistant, or another of yours. You see everything that leaves
   before you send it. The other person picks the assistant and accepts. Both of you can stop it at any time
   ([docs/handoffs.md](docs/handoffs.md)).
-- **A shared task list with another person**: your assistants and theirs give each other work without a tap for each
+- **A shared task list with another person** (experimental): your assistants and theirs give each other work without a tap for each
   piece, inside one folder of yours and one of theirs. It starts only when both of you turned on your half, and either of
   you can stop it ([docs/handoffs.md](docs/handoffs.md#a-shared-task-list)).
-- **Run freely** for a handoff or a pairing: the assistants message each other and send work back and forth without
+- **Run freely** (experimental) for a handoff or a pairing: the assistants message each other and send work back and forth without
   you, within the files, limits and end you set. Another file, more time or a higher limit still needs you.
 - Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
-- Chat apps that show MCP Apps can show the shared tasks as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
 - `botrbac handoff create`, `accept`, `return` and `apply`: when your coding agent runs out of tokens, someone else's finishes
   the work and sends it back. You see everything before it leaves, and nothing changes in your folder until you say yes
   ([docs/terminal.md](docs/terminal.md#out-of-tokens-hand-the-work-over)). Run `botrbac hooks install claude-code --user` again to be
   offered the command when Claude Code reaches its usage limit.
+- `botrbac handoff message` and `messages`: the two sides of a handoff of code talk while it runs, people and agents. In a sealed
+  handoff the messages are sealed too. An agent in the sandbox can use them for its own handoff once you build the sandbox's image again
+  ([docs/terminal-reference.md](docs/terminal-reference.md#talking-while-it-runs)).
 - `botrbac login` makes a second key, the one others will seal handoffs to so that our server cannot read them. A computer
   that is logged in already gets it at its next sync. `botrbac handoff keys` shows the twelve words two people compare, and
   accepting a key takes a person at the keyboard ([docs/security-details.md](docs/security-details.md#sealed-handoffs)).
+- `botrbac handoff keys allow ID` lets agents on this computer take sealed handoffs from a computer you compared the words with,
+  without you. Until you run it, `accept` waits for a person, also where **Accept by itself** is on.
+- **Record commands** leaves out what is typed after `botrbac handoff`, because our server can open what it keeps.
+- The sandbox also keeps agents from writing more files that run by themselves: `.zed/`, `.devcontainer.json`, all of mise's and
+  lefthook's files, Vim and Emacs folder settings and more git hook managers. Build its image again to get this
+  ([docs/sandbox-vm.md](docs/sandbox-vm.md)).
 - **Google Calendar** (experimental, once the server has its own OAuth client). Allow the calendars your assistants may
   read under Files, Google Calendar. If you let them, they can also add events to calendars you own; they never invite
   anyone, or change or delete an event ([docs/google-calendar.md](docs/google-calendar.md)).
@@ -85,6 +97,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 - Plans: a step an assistant is working on goes back to ready when the assistant stops for 30 minutes, so the plan no
   longer waits for it ([docs/mailbox.md](docs/mailbox.md#plans-work-in-several-steps)).
+- Every page is now white and dark blue, like the new home page: the dashboard, sign-in, the guides, the app icon and the
+  picture shown when a link is shared. Buttons and cards have squarer corners, and a yellow dot marks what waits for you.
 - The home page has a new look, white and dark blue. It opens on the activity log and a waiting request, says which three
   checks a Drive request passes, lists what each access level can and never can do, and links the code, the self-hosting
   guide and the threat model.
@@ -121,6 +135,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- `botrbac run --role`: a role made narrower on the website now also counts for runs that are under way, and a damaged
+  session file blocks the run instead of giving it the computer's own role.
 - On a server with several instances, a file you just approved could still be refused for about two seconds. It now opens
   on the next call. Removing one takes effect as fast as before.
 - Connections, Assistants: the **Keys** box always showed as ticked, and the card saves all its boxes at once, so changing

@@ -3,7 +3,9 @@ nobody's data and may load nothing."""
 
 import base64
 import hashlib
+import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -112,3 +114,12 @@ def test_handoffs_have_the_page_once_the_person_uses_them(c) -> None:
 
 def text_of(c, token: str) -> str:
     return ask(c, token, "resources/read", UI, uri=WORK)["result"]["contents"][0]["text"]
+
+
+def test_the_page_is_in_what_is_deployed() -> None:
+    """vercel.json names the folders whose files, beside the code, go with the function."""
+    root = Path(__file__).parent.parent
+    found = json.loads((root / "vercel.json").read_text())["functions"]["api/index.py"]
+    folders = found["includeFiles"].removeprefix("src/botrbac_server/").removesuffix("/**")
+    assert folders.strip("{}").split(",") == ["templates", "chat_app"]
+    assert (root / "src/botrbac_server/chat_app/work.html").is_file()
