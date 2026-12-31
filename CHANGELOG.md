@@ -32,6 +32,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
   the question before it goes. They write the answer themselves, or pick one Read only file list and check what their
   assistant drafts from it. Off until both of you turn it on, under Sharing, Pairings
   ([docs/sharing.md](docs/sharing.md#ask)).
+- **Limits.** Let an assistant, or a person you share with, use only so much: "20 reads, then ask me." Set it under
+  Connections, Limits. When it is reached you get one Inbox item, with **Allow 20 more** and **Stop here**
+  ([docs/limits.md](docs/limits.md)).
 
 ### Changed
 
