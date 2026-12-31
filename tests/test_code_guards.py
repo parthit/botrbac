@@ -259,6 +259,8 @@ LASTING = {
     "drops:off": ONE,
     "drops:pending": "MAX_HELD, and expired ones are swept",
     "drops:trusted": "one for each person paired with",
+    "events:people": "one for each account with something due",
+    "events:subs": "MAX_PER_APP for each app, and one question and one note",
     "files_hidden": "one for each file the person hides by hand",
     "items:index": "MAX_ITEMS",
     "items:value:*": "MAX_ITEMS",

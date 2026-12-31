@@ -53,6 +53,10 @@ OWN = {
     "drops:sent:*",
     "drops:trusted",
     "drops:upload:*",
+    "events:log",
+    "events:once:*",
+    "events:seen",
+    "events:subs",
     "files_hidden",
     "first_read_seen:*",
     "first_reads",
@@ -211,6 +215,7 @@ def shared(email: str, n: str) -> Rows:
     return {
         "acct:sub:*": [(f"acct:sub:{email}", s, _digest(email))],
         "users:index": [("users:index", "hash", f"{email}=1")],
+        "events:people": [("events:people", "hash", f"{email}=0")],
         "session:*": [(f"session:{_digest('s' + n)}", s, email)],
         "sessions:of:*": [(f"sessions:of:{email}", "hash", f"session:{_digest('s' + n)}=9999")],
         "reqowner:*": [(f"reqowner:req{n}", s, email)],
