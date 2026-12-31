@@ -27,6 +27,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
   folders you allow and events only in the calendars you allow. If you let them, they save drafts you send yourself, and add
   events without guests. Nothing sends, changes or deletes. Both need a Microsoft app registration of their own,
   `OUTLOOK_OAUTH_CLIENT_ID` and `OUTLOOK_OAUTH_CLIENT_SECRET` ([docs/outlook.md](docs/outlook.md)).
+- **Events.** An app that speaks MCP Events, such as Claude Code, can wait for your approval, a message or its turn in a
+  plan, and carry on by itself. An event is an id and a time, never a name or text. An app may have events sent to a web
+  address; one this server does not know waits in your Inbox first. If you run your own copy: a once-a-minute call to
+  `/internal/tick` with `CRON_SECRET` keeps retries on time (`botrbac serve` does it by itself), and `EVENTS_ENABLED=0`
+  turns events off ([docs/mailbox.md](docs/mailbox.md#events-an-assistant-that-waits-by-itself)).
 - Files, X: a search box over the allowed accounts and lists, once there are more than eight.
 - **Ask.** Your assistant can put one question to a person you are paired with, and read their one answer. You check
   the question before it goes. They write the answer themselves, or pick one Read only file list and check what their
@@ -90,6 +95,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
   that it was made, not that it failed.
 - X: a list of posts cut to `max_results` says so (`truncated`).
 - Gmail: `gmail_list_allowed` names only tools the assistant has.
+- Connections: after **Remove wake-up** or **Disconnect** the assistant's card changes at once. It used to stay until the
+  page was loaded again.
 
 ## [0.5.0] - 2026-12-27
 
