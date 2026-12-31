@@ -789,7 +789,7 @@ def test_a_note_back_for_a_sealed_one_is_sealed(w) -> None:
     ((note),) = w.desk.ask("show", **ask)["sent_back"]
     assert note["box"] == box and "note" not in note
     page = w.ada.page.get(f"/handoffs/{handoff_id}").text
-    assert box not in page and "Only the two computers can open sealed messages." in page
+    assert box not in page and "Only the two computers can read this." in page
     # And one that is not sealed takes no box.
     plain = w.laptop.create("desk")
     w.desk.ask("accept", id=plain, turn=1)

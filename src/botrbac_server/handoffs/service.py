@@ -478,7 +478,9 @@ class Handoffs:
         nobody is asked about what this side does, and `free` says who turned it on, where
         their own side may run, and why they are asked all the same."""
         noted, now = record["free"], self._now()
-        needed = record["link_id"] and (record["mode"] == "free" or any(noted.values()))
+        # While it is only offered nothing is noted yet, and the pairing says what will count.
+        noted_or_soon = any(noted.values()) or record["state"] == OFFERED
+        needed = record["link_id"] and (record["mode"] == "free" or noted_or_soon)
         link = self._link_of(record) if needed else None
         on = self.free.mode(record, link) == "free"
         lifted = self.free.lifted(record, side, link, now)
