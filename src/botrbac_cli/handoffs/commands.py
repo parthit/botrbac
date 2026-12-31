@@ -27,7 +27,7 @@ from . import brief, bundle, carry, keys, known, start, verify, worktree
 from .bundle import EDIT, MAX_OUTPUT, READ, BadBundle, Bundle, Untracked
 from .carry import ENCRYPTED, SEALED, Peer, Stopped
 from .report import text as report_text
-from .seal import BACK, OUT, SealError
+from .seal import BACK, OUT, Own, SealError
 from .worktree import Changed, GitError, MissingBase, Repo, Scratch
 
 Command = Callable[[argparse.Namespace], int]
@@ -66,15 +66,19 @@ def _ways_through(problems: list[str]) -> None:
         print("To send a file of secrets anyway: --allow-secret PATH", file=sys.stderr)
 
 
-def _ask(args: argparse.Namespace, question: str) -> bool:
+def _can_ask(args: argparse.Namespace) -> None:
     from .. import main  # it imports this module for the command line
 
-    if args.yes:
-        return True
-    if not main._interactive():
+    if not args.yes and not main._interactive():
         raise Stopped(
             "This needs a person to say yes. Run it yourself in a terminal, or add --yes there"
         )
+
+
+def _ask(args: argparse.Namespace, question: str) -> bool:
+    _can_ask(args)
+    if args.yes:
+        return True
     try:
         return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
     except EOFError:
@@ -163,23 +167,48 @@ def _tests(args: argparse.Namespace, inside: Path | None = None) -> dict[str, An
     return said
 
 
-def _receiver(args: argparse.Namespace, api: Api) -> tuple[str, Peer | None]:
-    """(`to` for the website, the computer to seal to or None when it is not sealed)."""
+@dataclasses.dataclass(frozen=True)
+class To:
+    """Who it goes to: `name` for the website, and the computer to seal to, if any."""
+
+    name: str
+    own: Own | None = None
+    computer: str = ""
+    email: str | None = None
+
+    @property
+    def sealed(self) -> bool:
+        return self.own is not None
+
+    def peer(self, api: Api) -> Peer | None:
+        """The computer with its key checked. The website gives another person's key only
+        between the two computers of a handoff, so this comes after `create` made the draft."""
+        return carry.peer(api, self.own, self.computer, self.email) if self.own else None
+
+
+def _receiver(args: argparse.Namespace, api: Api) -> To:
     to = args.to.strip()
     if args.not_sealed:
-        return to, None
+        return To(to)
     try:
         own = keys.this_computer(api)
     except ApiError as exc:
         if exc.status != 404 or args.sealed or args.to_computer:
             raise
-        return to, None  # a website from before sealed handoffs
+        return To(to)  # a website from before sealed handoffs
     ids: list[str] = []
     email: str | None = to.lower() if "@" in to else None
     if args.to_computer:
         ids = [args.to_computer]
     elif to.startswith("t_"):
         ids = [to]
+        if to not in {row["id"] for row in api.sealing_keys()}:
+            email = next((c.email for c, _ in known.remembered() if c.id == to), None)
+            if email is None:
+                raise Stopped(
+                    f"{to} is not one of your computers. Say whose it is: "
+                    f"--to ADDRESS --to-computer {to}"
+                )
     elif email:
         ids = [c.id for c, _ in known.remembered() if c.email == email and c.id != own.computer.id]
     else:
@@ -197,10 +226,9 @@ def _receiver(args: argparse.Namespace, api: Api) -> tuple[str, Peer | None]:
                 f"This computer has met no computer of {to}, so it cannot seal to one. "
                 "Ask them for its id (botrbac handoff keys, on theirs) and add --to-computer"
             )
-        return to, None
-    # A computer met before whose key is gone stops here: never quietly without the seal.
-    them = carry.peer(api, own, ids[0], email)
-    return to if email else them.them.id, them
+        return To(to)
+    # Decided here, and never quietly undone: if its key is gone or changed, nothing is sent.
+    return To(email or ids[0], own, ids[0], email)
 
 
 def _in_words(them: Peer | None) -> None:
@@ -269,9 +297,9 @@ def cmd_create(args: argparse.Namespace) -> int:
     _no_secrets(made, args.allow_secret)
     text = bundle.dump(made)
     api = _api(args)
-    to, them = _receiver(args, api)
+    to = _receiver(args, api)
 
-    print(f"Hand over to {brief.one_line(to)}: {brief.one_line(title)}\n")
+    print(f"Hand over to {brief.one_line(to.name)}: {brief.one_line(title)}\n")
     print(brief.clean(words))
     left = _left_out(repo, made)
     if left:
@@ -281,33 +309,46 @@ def cmd_create(args: argparse.Namespace) -> int:
         if len(left) > 20:
             print(f"  and {len(left) - 20} more")
     print(f"\nLeaves this computer: the changes to {_files(len(changes))} and the text above, "
-          f"{_size(carry.travels(text, them is not None))}.")  # fmt: skip
+          f"{_size(carry.travels(text, to.sealed))}.")  # fmt: skip
     print("They may look only." if args.read_only else "They may change it and send it back.")
-    _in_words(them)
-    if not _ask(args, "Send it?"):
+    print(SEALED if to.sealed else ENCRYPTED)
+    _can_ask(args)  # with nobody to ask there is no draft either
+    # Sealed: asked in there, once the empty draft let us check their key and show its words.
+    if not to.sealed and not _ask(args, "Send it?"):
         print("Not sent.")
         return 1
-    answer = _send_out(api, args, repo, made, text, to, them)
-    print(f"Sent: {answer['id']}\nCheck code: {bundle.check_code(text)}")
-    if answer.get("approve_url"):
-        print(f"It waits for your OK on the website: {answer['approve_url']}")
+    answer = _send_out(api, args, repo, made, text, to)
+    if answer is None:
+        print("Not sent.")
+        return 1
+    waits = _waits(answer)
+    print(f"{'Ready' if waits else 'Sent'}: {answer['id']}\nCheck code: {bundle.check_code(text)}")
+    if waits and args.allow_secret and not to.sealed:
+        print("If the website finds a secret in it too, it asks you for the file's name there.")
     print(f"What came back is not applied by itself: botrbac handoff apply {answer['id']}")
     return 0
 
 
+def _waits(answer: dict[str, Any]) -> bool:
+    """Is it still for the person to say yes on the website? Says where."""
+    url = answer.get("approve_url")
+    if url:
+        print(f"It waits for your OK: {brief.one_line(url, 500)}")
+    return bool(url)
+
+
 def _send_out(
-    api: Api, args: argparse.Namespace, repo: Repo, made: Bundle, text: str, to: str,
-    them: Peer | None,
-) -> dict[str, Any]:  # fmt: skip
+    api: Api, args: argparse.Namespace, repo: Repo, made: Bundle, text: str, to: To
+) -> dict[str, Any] | None:  # fmt: skip
     body: dict[str, Any] = {
-        "to": to, "kind": "code", "sealed": them is not None,
-        "parts": len(carry.pieces(text)), "size": carry.travels(text, them is not None),
+        "to": to.name, "kind": "code", "sealed": to.sealed,
+        "parts": len(carry.pieces(text)), "size": carry.travels(text, to.sealed),
         "check": bundle.check_code(text),
     }  # fmt: skip
     if args.until:
         body["ends_at"] = args.until
-    if them is not None:
-        body["to_terminal"] = them.them.id
+    if to.sealed:
+        body["to_terminal"] = to.computer
     else:
         body |= {
             "title": made.title, "brief": made.brief, "base": made.base,
@@ -320,21 +361,31 @@ def _send_out(
         turn = answer.get("turn")
         if type(turn) is not int or turn < 1:
             raise Stopped("The website did not say which turn it is.")
+        them = to.peer(api)
+        if them:
+            print(f"To the computer {them.them.id} of {them.them.email}. {them.said()}")
+            if not _ask(args, "Send it?"):
+                _drop(api, handoff_id)
+                return None
         # Kept before it leaves: `apply` compares with this, whatever the website says later.
         carry.keep(
-            handoff_id, side="sent", folder=str(repo.top), sent=text, title=made.title, to=to,
-            sealed=them is not None, allow_file=args.allow_file, allow_secret=args.allow_secret,
+            handoff_id, side="sent", folder=str(repo.top), sent=text, title=made.title, to=to.name,
+            sealed=to.sealed, allow_file=args.allow_file, allow_secret=args.allow_secret,
         )  # fmt: skip
-        carry.send(api, handoff_id, turn, OUT, text, them)
+        last = carry.send(api, handoff_id, turn, OUT, text, them)
     except BaseException:
-        # Half of it is of no use to anyone, and must not wait there.
-        try:
-            api.handoff("stop", id=handoff_id)
-        except (ApiError, httpx.HTTPError):
-            print(f"It was not sent whole. Run: botrbac handoff stop {handoff_id}", file=sys.stderr)
-        state.remove(f"handoffs/{handoff_id}.json")
+        # A draft without its work, or half of it, must not wait there.
+        _drop(api, handoff_id)
         raise
-    return answer
+    return {"id": handoff_id, **last}
+
+
+def _drop(api: Api, handoff_id: str) -> None:
+    try:
+        api.handoff("stop", id=handoff_id)
+    except (ApiError, httpx.HTTPError):
+        print(f"A draft is left there. Run: botrbac handoff stop {handoff_id}", file=sys.stderr)
+    state.remove(f"handoffs/{handoff_id}.json")
 
 
 # ---- by itself, when the agent ran out of tokens -----------------------------------------
@@ -597,8 +648,9 @@ def cmd_return(args: argparse.Namespace) -> int:
             body["claimed"] = list(back.claimed)
         if back.tests:
             body["tests"] = brief.clean(back.tests["command"])
-    api.handoff("return", **body)
-    print(f"Sent back. The folder stays: {place}")
+    if not _waits(api.handoff("return", **body)):
+        print("Sent back.")
+    print(f"The folder stays: {place}")
     return 0
 
 
@@ -791,8 +843,8 @@ def cmd_again(args: argparse.Namespace) -> int:
     if not _ask(args, f"Send it back to them with: {brief.one_line(args.note)!r}?"):
         print("Nothing changed.")
         return 1
-    api.handoff("again", id=args.id, note=args.note)
-    print("Sent back to them.")
+    if not _waits(api.handoff("again", id=args.id, note=args.note)):
+        print("Sent back to them.")
     return 0
 
 

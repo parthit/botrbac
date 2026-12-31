@@ -436,10 +436,15 @@ hook saw here and its exit code, if your role limits commands (only then is the 
 What you typed to your agent goes along only with `--include-prompts` (Claude Code only). You see all of it, the size, and
 one of two lines, then you are asked:
 
-- **Sealed: only their computer can open it.** Between two computers that run botrbac: name the computer (`--to t_…`,
-  or your own by its name). After that its owner's address is enough. If its key changed or is gone, it stops;
-  it is never sent unsealed instead. [Compare the words](security-details.md#sealed-handoffs) once.
+- **Sealed: only their computer can open it.** Between two computers that run botrbac: name the computer (`--to ADDRESS
+  --to-computer t_…`, or your own by its name). After that its owner's address is enough. If its key changed or is gone, it stops;
+  it is never sent unsealed instead. The website gives out another person's key only for a handoff between you two, so an
+  empty draft is made before you are asked, and stopped if the key is not right or you say no. [Compare the words](security-details.md#sealed-handoffs) once.
 - **Encrypted: our server can open it.** To anyone else, or with `--not-sealed`. `--sealed` stops instead.
+
+What goes to another person also waits for your OK on the website, and the command prints the link. New work goes at once only
+to a receiver with **Send without asking**; what is sent back, only while the two of you **run freely**. A secret you let through here is asked about again there when the
+website can read the work.
 
 **`accept`** gets the work and checks it before it asks. If the base commit is not in your copy, it says how to get it and
 stops. The work goes into a new folder beside your project, `<project>-handoff-<id>`, on the new branch `handoff/<id>`, as

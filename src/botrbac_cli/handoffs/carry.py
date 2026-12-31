@@ -127,14 +127,21 @@ def travels(text: str, sealed: bool) -> int:
     return sum(len(PREFIX) + 4 * ((32 + 12 + 64 + len(p) + 16 + 2) // 3) for p in pieces(text))
 
 
-def send(api: Api, handoff_id: str, turn: int, direction: str, text: str, to: Peer | None) -> None:
+def send(
+    api: Api, handoff_id: str, turn: int, direction: str, text: str, to: Peer | None
+) -> dict[str, Any]:
+    """The answer to the last piece: with all of it there, the website says if it went out."""
+    answer: dict[str, Any] = {}
     for seq, piece in enumerate(pieces(text), 1):
         data = piece
         if to is not None:
             known.check(to.own.computer, to.them)
             place = Place(handoff_id, turn, direction, seq)
             data = seal(piece.encode(), place, to.own, to.them)
-        api.handoff("part", id=handoff_id, turn=turn, direction=direction, seq=seq, data=data)
+        answer = api.handoff(
+            "part", id=handoff_id, turn=turn, direction=direction, seq=seq, data=data
+        )
+    return answer
 
 
 def fetch(
