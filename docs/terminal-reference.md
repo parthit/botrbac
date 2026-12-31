@@ -472,8 +472,9 @@ system; links and submodules; more than 5 MB or 1,000 files. Files that run by t
 with the exact name lets one through. Files travel as they are on disk: Git LFS and line-end filters are not run.
 
 **What an agent may do.** The hook refuses it `apply`, `stop`, `decline`, `again`, `--yes`, `--allow-file`, `--allow-secret`,
-`--include-prompts` and `keys accept`, and `accept` for anything but your own handoffs and those that **accept by itself**
-took. The rest asks for a person when there is one to ask, and stops when there is none; `return` goes without asking
+`--include-prompts`, `keys accept` and `keys allow`, and `accept` for anything but sealed handoffs from a computer you
+[allowed](security-details.md#sealed-handoffs) (`botrbac handoff keys allow ID`, after you compared the words): your own, and
+those that **Accept by itself** took. The rest asks for a person when there is one to ask, and stops when there is none; `return` goes without asking
 only between your own computers or while both of you **run freely**. The hook reads the command's text, so an agent whose
 role lets it run any program can get past it.
 
@@ -510,7 +511,8 @@ What the other side says is marked as their words, with control characters writt
 Terminals differ in which notifications they show, and Claude Code's `rate_limit` can also be a short "too many
 requests". Nothing is sent by itself, unless you turned on **Send without asking** for one receiver on the website. Then the
 work goes to them when the error speaks of a usage limit, once for the same state, without new files, and not
-at all when there is a secret in it. Nobody looks at it first, so it only goes sealed, to a computer of theirs that yours has met.
+at all when there is a secret in it. Nobody looks at it first, so it only goes sealed, to the one computer of theirs that you compared the words with and allowed
+(`botrbac handoff keys allow ID`).
 
 ## Browser extensions: `site/<host>`
 

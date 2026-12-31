@@ -12,6 +12,10 @@ command says so. From then on this computer remembers the key itself:
 `accept`, by a person who compared the words, is the only way on (`botrbac handoff keys
 accept`). A check that stops writes nothing.
 
+With nobody at the keyboard, work is taken from (or sent to) a computer only when its words were
+compared and a person here also said so for that computer (`let`, `botrbac handoff keys allow`).
+What the website says is never enough for that. A changed key takes both away.
+
 `open_next` opens a box and remembers that it did: each box of a handoff opens once, in order,
 so one that comes twice, late, or after a missing one is refused. The talk of a handoff (`talk`)
 is counted apart from its work. One may be missing before a message, which the caller says; twice
@@ -144,6 +148,34 @@ def accept(own: Computer, them: Computer) -> None:
         _save(them, compared=True)  # part of this same update
 
     state.update_json(KEYS_FILE, forget)
+
+
+def let(them: Computer, yes: bool) -> None:
+    """Whether agents here may take handoffs from `them` with nobody at the keyboard. Only after
+    a person said so there. `them` must be a computer whose words were compared."""
+    state.require_intact(KEYS_FILE)
+    done: list[bool] = []
+
+    def change(rows: dict[str, Any]) -> None:
+        row = rows.get(_name(them))
+        if row and _computer(_name(them), row) == them and row["compared"] is True:
+            row["let"] = yes
+            done.append(True)
+
+    state.update_json(KEYS_FILE, change)
+    if not done:
+        raise SealError("the words were not compared with this computer yet")
+
+
+def let_in() -> list[Computer]:
+    """The computers `let` said yes to, with the keys that were compared."""
+    state.require_intact(KEYS_FILE)
+    rows = state.read_json(KEYS_FILE, {})
+    return [
+        _computer(name, row)
+        for name, row in rows.items()
+        if row["compared"] is True and row.get("let") is True
+    ]
 
 
 def open_next(

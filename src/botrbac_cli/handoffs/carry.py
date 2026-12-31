@@ -139,10 +139,26 @@ def records() -> dict[str, dict[str, Any]]:
 
 
 def note_seen(views: list[dict[str, Any]]) -> None:
-    """Remember which handoffs an agent here may accept: the person's own, and those that
-    "accept by itself" took. The hook reads it (`agent_may_accept`)."""
-    may = {str(v.get("id")): own_work(v) or v.get("auto_accepted") is True for v in views}
+    """Remember which handoffs an agent here may accept. The hook reads it (`agent_may_accept`);
+    `accept` checks it again with the keys themselves."""
+    let = {(c.email, c.id) for c in known.let_in()} if views else set()
+    may = {str(v.get("id")): _sender_of(v) in let and by_itself(v) for v in views}
     state.update_json(SEEN_FILE, lambda kept: kept.update(may))
+
+
+def _sender_of(view: dict[str, Any]) -> tuple[str, Any]:
+    who = view.get("from")
+    who = who if isinstance(who, dict) else {}
+    return str(who.get("email") or "").lower(), who.get("terminal")
+
+
+def by_itself(view: dict[str, Any], sealed: Peer | None = None) -> bool:
+    """Is it one that may be accepted with no one asked, as far as the website says: sealed, and
+    the person's own or taken by their "accept by itself"? That alone is never enough: its
+    sender must be one a person let in on this computer (`known.let_in`)."""
+    if view.get("protection") != SEALED:
+        return False
+    return own_work(view, sealed) or view.get("auto_accepted") is True
 
 
 def agent_may_accept(handoff_id: str) -> bool:
