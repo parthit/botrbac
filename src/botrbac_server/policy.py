@@ -135,11 +135,29 @@ VAULT_SAVE_TOOLS: frozenset[str] = frozenset({"vault_save"})
 # can tell an app that reads every item from one that reads only the items naming it.
 VAULT_ALL = "vault:all"
 
-# Tools that use or hand out a secret the person stored (Keys, the Vault), so they are
+# The task list a person's own assistants share (tasks.py). Three switches, all off for every
+# app until its owner ticks them: seeing the list, adding to it, and claiming work from it.
+# None of them opens a file: a task only names files, and the usual checks decide.
+TASK_ADD_TOOLS: frozenset[str] = frozenset({"add_task", "cancel_task"})
+TASK_CLAIM_TOOLS: frozenset[str] = frozenset(
+    {"claim_task", "update_task", "finish_task", "release_task"}
+)
+TASK_TOOLS: frozenset[str] = TASK_ADD_TOOLS | TASK_CLAIM_TOOLS | {"find_tasks"}
+# Alarms (clocks.py) and watches on items the app may already read (monitors.py). One switch,
+# off for every app.
+ALARM_TOOLS: frozenset[str] = frozenset(
+    {"set_alarm", "list_alarms", "delete_alarm", "watch_item", "list_watches", "stop_watch"}
+)
+
+# Tools that belong to one connected app, so an API token has none of them. First those that
+# use or hand out a secret the person stored (Keys, the Vault), so they are
 # only for a connected app whose owner turned the feature's switch on. A pre-shared API
 # token has no switch to turn on and never gets them; a named role does not carry them
-# (AGENT_ROLE_TOOLS).
-APP_ONLY_TOOLS: frozenset[str] = KEYS_TOOLS | VAULT_TOOLS | VAULT_SAVE_TOOLS
+# (AGENT_ROLE_TOOLS). Then those that go by which assistant is calling: tasks, alarms and
+# watches. A named role does not carry these either.
+APP_ONLY_TOOLS: frozenset[str] = (
+    KEYS_TOOLS | VAULT_TOOLS | VAULT_SAVE_TOOLS | TASK_TOOLS | ALARM_TOOLS
+)
 
 # Ask (asks.py): one question to a paired person and one answer. Writing a question is
 # for a connection that may edit, like send_file; reading the answer to your own is not.
@@ -169,6 +187,8 @@ VIEWER_TOOLS: frozenset[str] = (
     | OUTLOOK_CALENDAR_TOOLS
     | KEYS_TOOLS
     | VAULT_TOOLS
+    | TASK_TOOLS
+    | ALARM_TOOLS
     | frozenset(
         {
             # What this connection can reach, in one call (tools/discovery.py).
@@ -367,6 +387,13 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     # Not a switch of its own: whether the owner ticked "teamwork" for this app, rather
     # than never having been asked (chosen_features). It refuses nothing.
     TEAMWORK_TICKED: frozenset({TEAMWORK_ALL}),
+    # "tasks": the task list of the person's own assistants at all, for this app. The other
+    # two need it: adding tasks, and working on them without being asked each time.
+    "tasks": TASK_TOOLS,
+    "tasks_create": TASK_ADD_TOOLS,
+    "tasks_claim": TASK_CLAIM_TOOLS,
+    # "alarms": being told at a time, or when an item it may read changes.
+    "alarms": ALARM_TOOLS,
 }
 FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
 # A part with no saved choice for an app is on, as for every app connected before the
@@ -393,6 +420,10 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     # Every app connected before the "teamwork" switch may still use those tools; what is
     # not known is whether its owner wants them listed.
     TEAMWORK_TICKED: False,
+    "tasks": False,
+    "tasks_create": False,
+    "tasks_claim": False,
+    "alarms": False,
 }
 
 
@@ -417,6 +448,8 @@ HOUR_PARTS: dict[str, frozenset[str]] = {
     "outlook_calendar": FEATURE_TOOLS["outlook_calendar"],
     "keys": KEYS_TOOLS,
     "vault": VAULT_TOOLS | VAULT_SAVE_TOOLS,
+    "tasks": TASK_TOOLS,
+    "alarms": ALARM_TOOLS,
 }
 
 
@@ -605,6 +638,9 @@ SENDING_TOOLS: frozenset[str] = frozenset(
         "vault_read",
         # An answer for another person, handed to this human to check.
         "draft_answer",
+        # Work on the shared list, and what will wake an assistant later.
+        *(TASK_TOOLS - {"find_tasks"}),
+        *(ALARM_TOOLS - {"list_alarms", "list_watches"}),
     }
 )
 
@@ -635,6 +671,12 @@ DENIED_PAYLOAD_CODES: frozenset[str] = frozenset(
         "vault_rate_limited",
         # Outside the hours the person set for the assistant or the item.
         "outside_hours",
+        # Tasks, alarms and watches: a change that came too late, or a limit.
+        "lease_lost",
+        "not_your_task",
+        "tasks_full",
+        "too_many_alarms",
+        "too_many_watches",
     }
 )
 
@@ -672,6 +714,9 @@ _AUDITED_ID_ARGS = (
     "drop_id",
     # A question between two people (asks.py). Never its words.
     "question_id",
+    "task_id",
+    "alarm_id",
+    "watch_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
@@ -918,6 +963,10 @@ _CODE_ACTIONS: dict[str, str] = {
             "upload_not_received",
             "version_conflict",
             "keys_not_found",
+            # The message says which call gives a task that can be worked on.
+            "lease_lost",
+            "not_your_task",
+            "task_not_open",
         ),
         FIX_ARGUMENTS,
     ),

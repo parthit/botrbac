@@ -155,6 +155,23 @@ KEYS_TOOLS = {
 # connected app whose owner turned Vault on (test_vault.py), never for these tokens.
 VAULT_TOOLS = {"vault_list", "vault_read"}
 VAULT_SAVE_TOOLS = {"vault_save"}
+TASK_TOOLS = {
+    "find_tasks",
+    "add_task",
+    "cancel_task",
+    "claim_task",
+    "update_task",
+    "finish_task",
+    "release_task",
+}
+ALARM_TOOLS = {
+    "set_alarm",
+    "list_alarms",
+    "delete_alarm",
+    "watch_item",
+    "list_watches",
+    "stop_watch",
+}
 OPTIONAL_TOOLS = (
     GMAIL_DRAFT_TOOLS
     | CALENDAR_READ_TOOLS
@@ -163,6 +180,8 @@ OPTIONAL_TOOLS = (
     | KEYS_TOOLS
     | VAULT_TOOLS
     | VAULT_SAVE_TOOLS
+    | TASK_TOOLS
+    | ALARM_TOOLS
     | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | ONEDRIVE_WRITE_TOOLS
@@ -179,7 +198,9 @@ SHARED_WRITE_TOOLS = {
     "rename_shared_file",
 }
 VIEWER_EXPECTED = (
-    {
+    TASK_TOOLS
+    | ALARM_TOOLS
+    | {
         "list_allowed",
         "search_files",
         "list_folder",
@@ -226,6 +247,8 @@ EXPECTED = {
     | GMAIL_DRAFT_TOOLS
     | OUTLOOK_WRITE_TOOLS,
     Role.ADMIN: set(VALID_ARGS)
+    | TASK_TOOLS
+    | ALARM_TOOLS
     | {"list_checkouts"}
     | CHECKOUT_TOOLS
     | MAILBOX_TOOLS

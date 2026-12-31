@@ -1753,6 +1753,23 @@ class McpOAuth:
             return None
         return grant.email, Role(self.role_of(grant)), self._features(grant), grant.agent_role
 
+    def principal_now(self, grant_id: str) -> Principal | None:
+        """Who a connected app is at this moment, read anew, for work the server does for it
+        between its calls (monitors.py). None once it was disconnected or its owner can no
+        longer sign in, and for one on a file list."""
+        grant = self._grant(grant_id) if _GRANT_ID.fullmatch(grant_id or "") else None
+        if grant is None or not self._may_act(grant.email) or grant.agent_role is not None:
+            return None
+        return Principal(
+            token_name=_principal_name(grant.client_name),
+            role=Role(self.role_of(grant)),
+            email=grant.email,
+            grant_id=grant.id,
+            client_name=grant.client_name,
+            tools_off=tools_off(self._features(grant)),
+            hours=self._hours(grant),
+        )
+
     def may_still(self, grant_id: str, tool: str) -> bool:
         """Whether a connected app, not one on a file list, may use `tool` at this moment,
         read anew: its connection, level, switches and hours."""

@@ -50,6 +50,11 @@ class DashboardContext:
     # Whether this person's assistants use plans, the board, checkouts or a wake-up
     # (tool_listing.TeamworkUse).
     teamwork: Any = None
+    # The task list of a person's assistants, their alarms and their watches (tasks.py,
+    # clocks.py, monitors.py).
+    tasks: Any = None
+    clocks: Any = None
+    monitors: Any = None
     # This person's named roles (agent_roles.py). None hides the Roles section.
     agent_roles: Any = None
     # The list other people's assistants may read (external.py). None disables Sharing.
