@@ -158,10 +158,11 @@ def test_the_list_shows_what_this_caller_can_read_here(me, monkeypatch) -> None:
         assert event["delivery"] == ["poll", "webhook"]
         assert event["inputSchema"]["additionalProperties"] is False
         assert set(event["payloadSchema"]["properties"]) == {"type", "id", "at"}
-    # Tasks, alarms and watches are off for an app until its human turns them on, and a tool
-    # this server does not have has no events here either.
-    assert not {name for name in listed if name.startswith(("task.", "clock.", "file."))}
-    on = {"tasks": True, "tasks_claim": True, "alarms": True}
+    # Tasks, alarms, watches and handoffs are off for an app until its human turns them on, and
+    # a tool this server does not have has no events here either.
+    off = ("task.", "clock.", "file.", "handoff.")
+    assert not {name for name in listed if name.startswith(off)}
+    on = {"tasks": True, "tasks_claim": True, "alarms": True, "handoffs": True}
     assert me.oauth.set_features(me.grant, OWNER_EMAIL, on)
     listed = {event["name"] for event in ok(me.ask("events/list"))["events"]}
     assert listed == {n for n, kind in EVENTS.items() if me.app.state.mcp.offers(kind.tool)}
