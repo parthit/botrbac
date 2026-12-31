@@ -67,6 +67,8 @@ class Principal:
     hours: Hours = ANY_TIME
     # OAuth only: how much its owner lets this app do, when they set that (limits.py).
     limits: "Held | None" = None
+    # OAuth only: this person has had a handoff, so its tools are listed (tool_listing.py).
+    handoffs: bool = False
     # WAG only (wag.py): which agent of a trusted issuer made this call, as the issuer
     # names it. For the activity log; never used to decide what the call may do.
     workload: str | None = None

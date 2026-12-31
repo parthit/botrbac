@@ -79,6 +79,10 @@ class Resp:
     def eval(self, script, keys, args):
         return self._call("EVAL", script, len(keys), *keys, *args)
 
+    def scan(self, cursor, match, count, type=None):
+        kind = ["TYPE", type] if type else []
+        return self._call("SCAN", cursor, "MATCH", match, "COUNT", count, *kind)
+
     def close(self) -> None:
         self._file.close()
         self._sock.close()
