@@ -83,6 +83,10 @@ def _refused(command: str) -> str | None:
         "git apply large-agent.diff",
         # the others
         "env -C ~ tee .bashrc",
+        "env -S 'tee ../.bashrc'",
+        "env -iS 'git -C .. checkout .'",
+        "env --split-string='tee ../.bashrc' x",
+        "env -C .. -S 'tee .bashrc'",
         "env --chdir=~ tee .bashrc",
         "env -C ~ sh -c 'echo x > .bashrc'",
         "env -u A -C .. cp src/x .bashrc",
@@ -127,6 +131,7 @@ def test_a_protected_file_is_found_from_the_folder_the_command_works_in(command)
         "tar -czf out.tgz -C src .",
         "env -C src make",
         "env FOO=1 pytest -q",
+        "env -S 'python3 src/app.py'",
         "curl --output-dir src -o a.json https://x.test/a",
     ],
 )

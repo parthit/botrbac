@@ -8,6 +8,7 @@ what a folder's name resolves to, and whether it holds anything protected, is de
 
 import os
 import re
+import shlex
 from typing import NamedTuple
 
 from .gitcmd import git_command
@@ -73,6 +74,29 @@ def folder_options(name: str, args: list[str]) -> list[str]:
     """The folders a program is told to work in, each counted from the one before."""
     letter, long = _FOLDER_OPTIONS.get(name, ("", ""))
     return _values(args, letter, long) if letter or long else []
+
+
+def env_split(seg: list[str]) -> list[str]:
+    """A command with the text of `env -S 'tee FILE'` as the words env makes of it."""
+    at = next((i for i, w in enumerate(seg) if os.path.basename(w) == "env"), None)
+    i = len(seg) if at is None else at + 1
+    while i < len(seg) and (seg[i].startswith("-") or seg[i - 1] in _WRAPPERS["env"][1] | {"-C"}):
+        word = seg[i]
+        name, eq, value = word.partition("=")
+        long = len(name) > 2 and "--split-string".startswith(name)
+        short = re.fullmatch(r"(-[a-zA-Z0]*?)S(.*)", word, re.DOTALL)
+        if long or short:
+            value = value if long else short[2] if short else ""
+            after = i + 1 if (eq if long else value) else i + 2
+            value = value or "".join(seg[i + 1 : i + 2])
+            try:
+                words = shlex.split(value)
+            except ValueError:
+                words = value.split()
+            flags = [short[1]] if short and len(short[1]) > 1 else []
+            return [*seg[:i], *flags, *words, *seg[after:]]
+        i += 1
+    return seg
 
 
 def unwrapped(seg: list[str], skip: frozenset[str]) -> tuple[list[str], list[str]]:

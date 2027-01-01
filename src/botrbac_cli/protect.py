@@ -988,7 +988,8 @@ def _runs(
     after it. A command told to work in another folder (`git -C DIR`, `tar -C DIR`) comes
     again for each such folder, without its redirects, which the shell opens in its own; one
     started by `env -C DIR` comes again there as a command of its own."""
-    for index, seg in enumerate(segments):
+    for index, given in enumerate(segments):
+        seg = elsewhere.env_split(given)
         args = _command_args(seg)
         if not args:
             continue
