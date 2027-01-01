@@ -4,7 +4,7 @@ do not write to it at the same time (bridge/holds.py)."""
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..auth import current_principal
@@ -97,7 +97,7 @@ def write_gate(
     return gate
 
 
-def register(mcp: FastMCP, guarded: Guarded, service: DriveService, box: Mailbox) -> None:
+def register(mcp: MCPServer, guarded: Guarded, service: DriveService, box: Mailbox) -> None:
     def run(fn: Callable[..., dict[str, Any]], *args: Any, **kwargs: Any) -> dict[str, Any]:
         principal = current_principal.get()
         email = principal.email if principal else None

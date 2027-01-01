@@ -1,7 +1,9 @@
 """Browser push notifications (webpush.py): the standard's cryptography, where messages may
 go, what they hold, and the hooks that send them."""
 
+import ast
 import json
+import re
 import time
 
 import pytest
@@ -15,6 +17,7 @@ from botrbac_server import webpush
 from botrbac_server.server import build_app
 from botrbac_server.store import MemoryStore
 from botrbac_server.webpush import (
+    _ITEM,
     PushError,
     PushNotifier,
     PushSubscriptions,
@@ -29,6 +32,7 @@ from botrbac_server.webpush import (
 )
 from tests.conftest import EVE, OWNER_EMAIL, make_settings
 from tests.dash import client, csrf, login, mcp_call
+from tests.store_families import SRC
 from tests.test_drops import _send
 from tests.test_external_sharing import _pair
 from tests.test_multi_user import _accounts, _extend
@@ -508,3 +512,47 @@ def test_a_request_from_a_paired_person_pushes_to_the_owner(paired) -> None:
     pushed = app.state.pusher.post.sent
     assert len(pushed) == 1
     assert json.loads(browser.decrypt(pushed[0][1]))["item"].startswith("peer:")
+
+
+def _told_kinds() -> dict[str, set[str]]:
+    """The kinds of Inbox key that the code notifies with, and where. A function that hands
+    one of its own arguments on to `notify` is followed to whoever calls it."""
+    trees = {p: ast.parse(p.read_text()) for p in SRC.rglob("*.py") if p.name != "webpush.py"}
+
+    def name_of(call: ast.Call) -> str:
+        return getattr(call.func, "attr", None) or getattr(call.func, "id", "")
+
+    tell = {(None, "notify")}
+    for path, tree in trees.items():
+        for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+            mine = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
+            for call in [n for n in ast.walk(fn) if isinstance(n, ast.Call)]:
+                given = {
+                    n.id for a in call.args[1:] for n in ast.walk(a) if isinstance(n, ast.Name)
+                }
+                plain = not any(isinstance(a, ast.JoinedStr) for a in call.args)
+                if name_of(call) == "notify" and plain and given & mine:
+                    tell.add((path, fn.name))
+    found: dict[str, set[str]] = {}
+    for path, tree in trees.items():
+        for call in [n for n in ast.walk(tree) if isinstance(n, ast.Call)]:
+            if not {(None, name_of(call)), (path, name_of(call))} & tell:
+                continue
+            for part in [n for a in call.args for n in ast.walk(a) if isinstance(n, ast.JoinedStr)]:
+                kind = re.match(r"([a-z]+):", str(getattr(part.values[0], "value", "")))
+                assert kind, f"{path.name}:{call.lineno} notifies with a key of no kind"
+                found.setdefault(kind[1], set()).add(path.name)
+    return found
+
+
+def test_every_key_the_code_notifies_with_reaches_a_phone() -> None:
+    """The filter here and the service worker both drop a key they do not know."""
+    told = _told_kinds()
+    assert {"request", "peer", "drop", "ask", "handoff", "list", "limit"} <= set(told), told
+    worker = (SRC / "templates" / "sw.js").read_text()
+    (pattern,) = re.findall(r"var ITEM = /(.+)/;", worker)
+    said = set(re.findall(r"^  ([a-z]+): \"[^\"]+\",?$", worker, re.M))
+    for kind, where in told.items():
+        key = f"{kind}:lnk_a-B9"
+        assert _ITEM.fullmatch(key), (kind, where)
+        assert re.match(pattern, key) and kind in said, (kind, where)

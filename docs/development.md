@@ -14,13 +14,23 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
 
 ### MCP and the server
 
-- Uses the official MCP Python SDK's `FastMCP` (`mcp>=1.30,<2`). In `mcp` 2.x `FastMCP` was renamed to `MCPServer`,
-  so the 1.x line is pinned.
+- Uses the official MCP Python SDK (`mcp>=2.4,<2.5`). `ScopedMCP` in `server.py` is its `MCPServer` with our
+  listing, role check and refusals. A minor version may move something we use, so the pin is to one: read its
+  release notes, move the pin, and let `tests/test_wire.py` say what changed on the wire.
+- Two protocols, one behaviour. A client up to 2025-11-25 opens with `initialize`; one from 2026-07-28 sends no
+  opening, names its version in every request and may ask `server/discover`. The SDK picks by the
+  `MCP-Protocol-Version` header. `ScopedMCP._opening_for_caller` puts the caller's own instructions in either
+  answer. `tests/test_wire.py` holds the older clients to what they were always sent, and
+  `tests/test_protocol_eras.py` holds the two protocols to the same answers. The gateway on a person's computer
+  speaks both too, to the agent and to each server behind it (`tests/test_gateway_protocols.py`).
+- To add an MCP method, write an SDK `Extension` and pass it to `create_mcp(extensions=[...])`. Its tools go
+  through `ScopedMCP.add_tool`, so one without the role check is refused at startup. Its methods have no such
+  net: each handler must read `current_principal` and decide.
 - The dashboard is a separate Starlette app mounted next to `/mcp` and `/health`; `/mcp` is wrapped in the
   bearer middleware on its own, so the dashboard cookie and the MCP bearer are not interchangeable. `/mcp`
   accepts either a pre-shared `API_TOKENS` bearer or an OAuth access token from `/oauth/token`. Discovery
   documents under `/.well-known/` are public.
-- The server runs in stateless JSON mode. Instead of relying on the ASGI lifespan to start FastMCP's
+- The server runs in stateless JSON mode. Instead of relying on the ASGI lifespan to start the SDK's
   session manager (serverless runtimes may skip lifespan, or send the first request before startup finishes),
   `/mcp` starts a short-lived stateless session manager **inside each request**. This works the same under
   uvicorn, Vercel and test clients without lifespan.

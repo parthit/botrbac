@@ -257,7 +257,10 @@ def load_session(session_id: str | None) -> dict[str, Any] | None:
     if not session_id.replace("-", "").isalnum():
         return None
     data = state.read_json(f"sessions/{session_id}.json")
-    return data if isinstance(data, dict) else None
+    # One that does not say which roles narrow it is damaged. Read as a session without
+    # any, it would give the run back everything the computer's own role allows.
+    whole = isinstance(data, dict) and data.get("id") == session_id and data.get("chain")
+    return data if whole else None
 
 
 @dataclass
@@ -321,8 +324,8 @@ class Enforcer:
             session = load_session(self.session_id)
             if session is None:
                 return [], name, "unknown session"
-            ids = [str(s) for s in session.get("lineage") or [self.session_id]]
-            if set(ids) & set(policy.get("revoked_sessions") or []):
+            lineage = [str(s) for s in session.get("lineage") or [self.session_id]]
+            if set(lineage) & set(policy.get("revoked_sessions") or []):
                 return [], name, "this session was revoked on the website"
             name = str(session.get("role_name") or name)
             chain = [list(p) for p in session.get("chain") or []]
@@ -330,7 +333,20 @@ class Enforcer:
             names = session.get("role_names")
             if not isinstance(names, list) or len(names) != len(chain):
                 names = [name] * len(chain)
-            layers += [(str(n), p) for n, p in zip(names, chain, strict=True)]
+            # Each role as it was when the run started, and as it is now: one made narrower
+            # on the website counts for a run that is under way, one made wider does not.
+            ids = session.get("role_ids")
+            if not isinstance(ids, list) or len(ids) != len(chain):
+                ids = [None] * (len(chain) - 1) + [session.get("role_id")]
+            now = {
+                r.get("id"): list(r.get("patterns") or [])
+                for r in policy.get("roles") or []
+                if isinstance(r, dict) and r.get("id")
+            }
+            for n, patterns, role_id in zip(names, chain, ids, strict=True):
+                layers.append((str(n), patterns))
+                if now.get(role_id, patterns) != patterns:
+                    layers.append((str(n), now[role_id]))
         return layers, name, ""
 
     def chain(self) -> tuple[list[list[str]], str, str]:

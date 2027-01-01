@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from botrbac_cli.patterns import PatternError, is_tool_id, validate_all
+from botrbac_cli.patterns import EVENT_SERVER, PatternError, is_event_id, is_tool_id, validate_all
 
 from ..jsontext import json_object
 
@@ -103,6 +103,65 @@ BUILTIN: dict[str, Role] = {
         description="Blocks every tool. Use it to pause a terminal.",
     ),
 }
+# ---- templates on the role page: a name, a line about it, its patterns -------------------
+
+_LOOK = [
+    "claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS",
+    "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode",
+    "cursor/Read", "gemini/glob",
+]  # fmt: skip
+_CODE = [
+    *_LOOK,
+    "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite",
+    "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput",
+    "claude-code/KillShell",
+]  # fmt: skip
+_LOOKING = [
+    "cmd/git", "cmd/gh", "cmd/ls", "cmd/cat", "cmd/grep", "cmd/cd", "cmd/pwd", "cmd/echo",
+    "cmd/head", "cmd/tail", "cmd/wc", "cmd/true", "cmd/test",
+]  # fmt: skip
+_BUILDING = ["cmd/npm", "cmd/node", "cmd/python3", "cmd/uv"]
+_READS = ["*/read*", "*/get*", "*/list*", "*/search*"]
+# Croncierge 0.2.0's tools that change nothing, by name: a tool added later is not in.
+_CRONCIERGE_READS = [
+    "claude-code/ToolSearch",
+    *(
+        f"croncierge/{name}"
+        for name in (
+            "get_agent_monitor", "get_clock", "get_decision_monitor", "list_agent_monitors",
+            "list_clocks", "list_decision_monitors", "list_events", "list_tasks", "read_board",
+            "read_channel", "read_thread", "show_activity", "show_board", "show_tasks",
+        )
+    ),
+]  # fmt: skip
+TEMPLATES: tuple[tuple[str, str, list[str]], ...] = (
+    ("Reviewer", "Reads code. No edits, no shell.", [*_LOOK, *_READS]),
+    ("Coding", "Reads, edits and runs any command.", [*_CODE, *_READS]),
+    (
+        "Coding, limited shell",
+        "Runs only listed programs. Some of them, such as npm, can run any code.",
+        [*_CODE, *_LOOKING, *_BUILDING, *_READS],
+    ),
+    (
+        "Coding, strict shell",
+        "Runs git, gh and programs that only look. No tests or builds.",
+        [*_CODE, *_LOOKING, *_READS],
+    ),
+    ("Croncierge viewer", "Reads tasks and messages. Changes nothing.", _CRONCIERGE_READS),
+    (
+        "Croncierge worker",
+        "Also takes and finishes tasks, and gets its own events.",
+        [
+            *_CRONCIERGE_READS,
+            "croncierge/claim_task",
+            "croncierge/update_task",
+            "croncierge/finish_task",
+            "event/croncierge/messages",
+            "event/croncierge/tasks",
+        ],
+    ),
+)
+
 # What the built-in roles were called before 2026-12-22, for Activity rows that say so.
 FORMER_NAMES = {"Read-only": READ_ONLY, "Full access": FULL}
 # What a new terminal gets. A terminal whose role was deleted gets No tools instead.
@@ -204,10 +263,15 @@ class TerminalRoles:
                 known[tool] = now
 
     def seen_tools(self, email: str) -> dict[str, list[str]]:
-        """server -> sorted tool names."""
+        """server -> sorted tool names. A server's events are under `event/server`."""
         grouped: dict[str, list[str]] = {}
         for tool in self.store.hgetall(TOOLS_KEY.format(email=email)):
             server, _, name = tool.partition("/")
+            if is_event_id(tool):
+                server, name = tool.rsplit("/", 1)
+            elif server == EVENT_SERVER:
+                # Noted when an MCP server could still be called "event".
+                continue
             grouped.setdefault(server, []).append(name)
         return {server: sorted(names) for server, names in sorted(grouped.items())}
 

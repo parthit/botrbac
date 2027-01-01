@@ -3,7 +3,7 @@ connected, the first allowed items of each, and the size limits."""
 
 from typing import Any, Protocol, runtime_checkable
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from ..auth import Principal, current_principal
 from ..config import Role
@@ -40,7 +40,7 @@ ROOTS = 25
 
 @runtime_checkable
 class SetUp(Protocol):
-    """The server's own FastMCP: it knows what this person has not set up."""
+    """The server's own MCPServer: it knows what this person has not set up."""
 
     def not_set_up(self, principal: Principal | None) -> list[dict[str, str]]: ...
 
@@ -64,7 +64,7 @@ def _stored(list_roots: Any, list_tool: str, service: str | None = None) -> dict
 
 
 def register(
-    mcp: FastMCP,
+    mcp: MCPServer,
     service: DriveService,
     notion: NotionService | None,
     onedrive: OneDriveService | None,

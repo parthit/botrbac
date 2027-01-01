@@ -166,10 +166,14 @@
         everywhere. It does not contain your files, and signing out does not delete the
         stored refresh token or your Allowed list.</li>
     <li>For each assistant you connect: the name it registered and any name you gave it, the
-        access level, options and hours you set, and a hash of its tokens, until you disconnect
+        access level, options, hours and limit you set, and a hash of its tokens, until you disconnect
         it. For an agent platform you trust, its address as well.</li>
+    <li>For each person you set a limit for: their address, the limit and how much of it is used,
+        until you are no longer paired.</li>
   </ul>
-  <p>Only if you use that part. Each is encrypted before it is stored, unless it says otherwise:</p>
+  <p>Only if you use that part. Each is encrypted before it is stored, unless it says otherwise.
+     Encryption protects a stolen database: the server has the key and can read all of it, except sealed handoffs.
+     <a href="/docs/what-we-can-read">Exactly what we can read</a>.</p>
   <ul>
     <li><b>Sharing.</b> The id, name and type of each item on your Sharing list, and the email
         addresses of the people who may use it, until you stop sharing it. Who you are paired with,
@@ -190,8 +194,9 @@
         file being uploaded in parts waits in private storage, not encrypted by us, until the upload
         is finished or cancelled, or for 15 minutes. File names and sizes are
         not encrypted. Your activity log keeps the name and size of a file your assistant sent.</li>
-    <li><b>Terminal.</b> Each computer you add: its name, system and coding agents. What those agents
-        did: time, tool name, whether it was allowed, how it ended, the working folder, and the git
+    <li><b>Terminal.</b> Each computer you add: its name, system and coding agents, and the public
+        keys it signs with and that others seal handoffs to. What those agents did: time, tool name,
+        whether it was allowed, how it ended, the working folder, and the git
         repository, branch and commit. None of this is encrypted by us. Commands and prompts are
         kept only if you turn on <b>Record commands</b>; they can hold secrets and file text, and are
         encrypted. Kept for {{ terminal_days }} days or {{ "{:,}".format(terminal_rows) }} rows, whichever comes first.</li>
@@ -206,13 +211,36 @@
         asking and for which service, and never names the file.</li>
     <li><b>Wake-ups.</b> The address and key an assistant gave for being told about new mail,
         until it is cleared. The key is encrypted, the address is not. It is sent message ids and the time, never the text.</li>
+    <li><b>Events.</b> What happened that an assistant may hear of, such as an approval: which kind, an id and the time,
+        for 7 days. If an assistant asks for events at a web address, that address and an encrypted
+        secret, for up to a day after it last asked, and the hosts you allowed or denied until you disconnect it. The address is sent the same three things, a
+        subscription id, an encrypted marker of the place in the list, a one-time check before the first event, and a notice when
+        events were missed. Never a name or text.</li>
     <li>Mailbox text between two of your own assistants, kept for 14 days. The text is
         encrypted with the same key as the refresh token; the subject, the assistants’ names and the ids
         of files it names are not. Another person’s assistant can’t
         send text to yours.</li>
     <li>Shared notes and plans between your own assistants. A note is kept for 14 days unless
-        the assistant sets another time, at most 30; a plan for 30 days after its last
-        change. Encrypted the same way, except a note’s name.</li>
+        the assistant sets another time, at most 30; a plan for 30 days after it was
+        started. Encrypted the same way, except a note’s name.</li>
+    <li>Tasks your assistants share: the title, text, notes and result, encrypted the same way, and
+        who added, holds or finished each. Finished or not, a task is deleted when nobody has changed it
+        for 30 days, unless an unfinished task still needs it, and when you delete your account.</li>
+    <li><b>Handoffs</b> (Experimental between people). Work handed to another assistant or person: the title, brief, file names and
+        ids, messages, questions and result, encrypted the same way, and who it is from and to, by
+        address. The other person sees what you or your assistant send them. An invite link is kept as a
+        hash, for up to 7 days. All we keep of a handoff goes 60 days after it was written, its
+        messages with the next daily clean-up; the code and new files that came with it go as soon as it is over, except code you accepted
+        on the page: that stays until your computer has it, at most 7 days. Code handed over from a computer is kept the same way. If it is
+        labelled <b>Sealed: only their computer can open it</b>, we can’t read the title, text, code
+        or file names. We see both people, both computers and their public keys, when each thing happened, how many parts and how
+        large, the limits, the end, how far it is, a check code, whether the agent runs in the sandbox, the kind, time and size of each message, and whether it matched.</li>
+    <li><b>A task list you share with another person</b> (Experimental). The folder, assistants and limits each of you chose, and
+        the tasks with their text, notes and result, encrypted the same way, and which files each task opened. Both of
+        you see the tasks. Deleted when you end the pairing, when a new list starts, or 30 days after it ended. What you chose stays until you end the pairing.</li>
+    <li>Alarms and watches (Experimental) an assistant set: its note, encrypted the same way, the time or the id
+        of the item, and when that last changed. Kept until deleted, or until you disconnect the
+        assistant. An alarm that rings once goes 7 days after it rang.</li>
     <li>What an assistant says it is for and doing now, kept for 90 days after it last said so, and
         the files it checked out, with its note. Not encrypted by us.</li>
     <li>Requests a person you are paired with sends you from their dashboard, and yours

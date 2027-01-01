@@ -222,6 +222,8 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     ctx.setdefault("vault_part", getattr(request.app.state, "vault_part", False))
     ctx.setdefault("org_part", getattr(request.app.state, "org_part", False))
     ctx.setdefault("in_org", getattr(request.state, "in_org", False))
+    ctx.setdefault("handoffs_part", getattr(request.app.state, "handoffs_part", False))
+    ctx.setdefault("tasks_part", getattr(request.app.state, "tasks_part", False))
     ctx.setdefault("in_mailbox", request.url.path == "/activity" and tab == "mailbox")
     ctx.setdefault("in_vault", request.url.path == "/files" and tab == "vault")
     ctx.setdefault("terminal_tab", getattr(request.app.state, "terminal_tab", False))
@@ -235,7 +237,7 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
         # so it leaves waiting messages in the session for the page that is.
         # (kind, message, field), the field empty where the message is about none.
         flashes=[(*note, "")[:3] for note in request.session.pop("flash", [])]
-        if owner and not focused and not is_prefetch(request)
+        if owner and not focused and not is_prefetch(request) and not is_peek(request)
         else [],
         focused=focused,
         nav=request.url.path,
@@ -277,6 +279,11 @@ def cached_for_everyone[R: Response](response: R) -> R:
 def is_prefetch(request: Request) -> bool:
     """Whether the browser fetched this page ahead of a click it expects (Sec-Purpose)."""
     return "prefetch" in (request.headers.get("sec-purpose") or "")
+
+
+def is_peek(request: Request) -> bool:
+    """Whether ui.js fetched this page only to see what changed: nobody reads its messages."""
+    return request.query_params.get("peek") == "1"
 
 
 def render_plain(template: str, status_code: int = 200, **ctx: Any) -> HTMLResponse:
@@ -480,6 +487,12 @@ _EXTRA_NAMES = {
     "keys": "Keys",
     "vault": "Vault",
     "vault_save": "saving to Vault",
+    "tasks": "Shared tasks",
+    "tasks_create": "adding tasks",
+    "tasks_claim": "working on tasks without asking",
+    "alarms": "alarms and watches",
+    "handoffs": "handoffs",
+    "handoffs_send": "handing work over",
 }
 # Ticked, but of no use to an assistant that may only read.
 _EXTRAS_THAT_WRITE = frozenset(

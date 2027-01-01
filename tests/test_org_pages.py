@@ -7,6 +7,7 @@ import io
 import re
 import time
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -481,3 +482,59 @@ def test_the_feed_and_the_export_say_when_rows_were_dropped(make, monkeypatch) -
     path = f"/orgs/{site.org['Acme']}/activity/export"
     assert "Too many to keep" in site.get("root", path).text
     assert "Too many to keep" not in site.get("dir2", path).text
+
+
+def test_tasks_and_handoffs_show_as_actions_and_never_their_words(make, memstore) -> None:
+    site = make("root", "dir", "lead")
+    (held,) = site.orgs.connections_of(mail("lead"))
+    for part in ("tasks", "tasks_create", "tasks_claim", "handoffs", "handoffs_send"):
+        assert site.app.state.handoffs.switch(mail("lead"), held["ref"], part, True)
+    site.post("root", f"/orgs/{site.org['Acme']}/settings", name="Acme", names="1")
+    said = "zebra-private-words"
+    assert not site.act("lead", "add_task", title=said, detail=said)["isError"]
+    site.act("lead", "create_handoff", to=mail("gtop"), title=said, brief=said)
+    site.act("lead", "get_handoff", handoff_id=said)
+    rows = site.export("root", person=site.mid["lead"])
+    assert {"Add task", "Create handoff", "Get handoff"} <= {r["action"] for r in rows}
+    for text in (site.feed("root").text, site.get("root", site.people("lead")).text, str(rows)):
+        assert said not in text and mail("gtop") not in text
+    for key in memstore.scan_keys("org:"):
+        if key.startswith(("org:log:", "org:kept:", "org:denied:")):
+            assert said not in str(memstore.lrange(key, 0, -1))
+
+
+@pytest.mark.parametrize("kind", ["app", "computer"])
+def test_one_failed_clean_up_does_not_keep_a_connection_in_the_organization(
+    make, monkeypatch, kind
+) -> None:
+    site = make("root", "dir")
+    if kind == "computer":
+        connect_terminal(site.c["dir"], name="laptop")
+    held = next(
+        c
+        for c in site.orgs.connections_of(mail("dir"))
+        if (c["kind"] == TERMINAL) == (kind != "app")
+    )
+    org = site.org["Acme"]
+    site.orgs.assign(mail("dir"), org, held["id"])
+    asked = []
+
+    def broken(email: str, agent_id: str) -> None:
+        asked.append((email, agent_id))
+        raise RuntimeError("the store is away")
+
+    monkeypatch.setattr(site.app.state.handoffs, "forget_assistant", broken)
+    if kind == "app":
+        site.post("dir", "/oauth/grants/revoke", grant_id=held["ref"])
+    else:
+        assert site.app.state.terminal.terminals.revoke(mail("dir"), held["ref"])
+    assert asked == [(mail("dir"), held["ref"])]
+    assert site.orgs.read(org)["members"][site.mid["dir"]]["conns"][held["id"]]["ended"]
+
+
+def test_the_menu_makes_room_for_one_link_more(make) -> None:
+    """Without this, Sign out was cut off in windows from 1101 to 1280 pixels wide."""
+    site = make("root")
+    assert '<a href="/orgs"' in site.get("root", "/inbox").text
+    css = (Path(org_pages.__file__).parent / "templates" / "app.css").read_text()
+    assert '#site-nav:has(> a[href="/orgs"]) > a { padding: 0 5px; font-size: 14px; }' in css

@@ -145,5 +145,5 @@ def stub_upstream(server: str, *tool_names: str, session: StubSession | None = N
 
     from botrbac_cli.gateway import Upstream
 
-    tools = [types.Tool(name=n, inputSchema={"type": "object"}) for n in tool_names]
+    tools = [types.Tool(name=n, input_schema={"type": "object"}) for n in tool_names]
     return Upstream(server, session=session or StubSession(), tools=tools)  # type: ignore[arg-type]

@@ -4,7 +4,8 @@ The detail behind [terminal.md](terminal.md): how commands and edits are checked
 happens offline, and the limits.
 
 On this page: [Which version gets installed](#which-version-gets-installed) · [Hooks](#an-agents-own-tools-hooks) ·
-[Shell commands](#shell-commands-cmdprogram) · [Browser extensions](#browser-extensions-sitehost) · [Offline](#offline) ·
+[Shell commands](#shell-commands-cmdprogram) · [Events](#events-eventservername) ·
+[Browser extensions](#browser-extensions-sitehost) · [Offline](#offline) ·
 [What it can and cannot guarantee](#what-it-can-and-cannot-guarantee) · [Record commands](#record-commands) ·
 [Server side](#server-side)
 
@@ -87,7 +88,9 @@ Python starting up).
 Claude Code also gets `UserPromptSubmit`, `PostToolUse` and `PostToolUseFailure` hooks running the same command.
 `botrbac check` reads `hook_event_name` from the payload: `PreToolUse` (or no event) is the check above;
 the other three only record a row, always exit 0 and print nothing, so they never block or add text to
-the conversation.
+the conversation. `StopFailure` runs it too, when the turn ended at a limit ([Out of
+tokens](#out-of-tokens)). A hook installed before that was there gets it with `botrbac hooks install
+claude-code --user`.
 
 - **UserPromptSubmit** writes a `prompt` row: no tool, the prompt's id, and the prompt itself sealed
   (only with [Record commands](#record-commands) on).
@@ -374,6 +377,158 @@ a device in a file's place, the gateway's tools are refused and the refusal name
 
 A server the agent gets from somewhere those files do not show
 (a plugin, a command-line flag) is only held to the list of tools.
+
+## Events: `event/<server>/<name>`
+
+Some MCP servers send events by themselves, such as "a task is ready" (MCP's Events extension). `botrbac gateway`
+passes on the ones the role allows. An event appears to the agent as `<server>__<event>`.
+
+| Pattern | Meaning |
+| --- | --- |
+| `event/croncierge/tasks` | One event of one server |
+| `event/croncierge/*`, `event/croncierge/ta*` | All of them, or those whose name starts with `ta` |
+| `event/*/tasks` | That event from any server |
+| `*` | Every tool and every event |
+
+Tool patterns never allow an event: not `croncierge/*`, not `*/*`, not `*/read*`. So **Look only** has none. Event
+patterns never allow a tool. An event the role does not list is hidden, refused and logged like a tool, with the same
+"To allow it" link. `--role`, a revoked session and the days offline count for events as they do for tools. A botrbac
+from before events ignores `event/` patterns. A server cannot be called `event`; one in `config.json` with that name
+is used as `event-upstream`.
+
+- The role is read again for each event, and at least every 30 seconds on a quiet stream. Once the role no longer
+  allows the event, nothing more is passed on and the stream ends.
+- The agent needs a client with MCP protocol 2026-07-28 and this extension. Others work as before, without events.
+  Servers are asked in the protocol they speak. Polling and streaming work; webhooks do not pass the gateway.
+- A cursor works only for the server, event and arguments it came with. After `botrbac logout` or a new login, old
+  cursors are refused; leave the cursor out to start from now.
+- An event that was not asked for, is malformed or is larger than 256 KB is dropped.
+- Activity gets a row when a stream starts, for each event passed on, for each poll that brought any, and for each
+  refusal: the event's name, never what it says. What an event says comes from the server, not from you: agents should
+  read it as they read a tool's result.
+
+`botrbac listen` prints events in a terminal, under the same rules. `--server` and `--event` narrow it. An event that
+needs arguments takes them from `--arguments`, with one `--event`.
+
+### Sender names
+
+Some servers let an agent type its own name. In such a server's entry in `config.json`, `sender_fields` lists those
+arguments, and the gateway writes the agent's and computer's real name over them, on tools and events:
+
+```json
+{"servers": {"croncierge": {"url": "http://127.0.0.1:8765/mcp", "sender_fields": ["from", "agent", "unread_by"]}}}
+```
+
+`all: true` is refused where one of these arguments applies, and so is a name that only looks like one (`From`,
+`from_`). Only arguments at the top level are covered. The agent's part of the name is `--agent`, or what the client
+calls itself. A server with unusable `sender_fields` is not started. [Croncierge](croncierge.md) has a template.
+
+## Handing work over
+
+`botrbac handoff` gives unfinished code to another person or agent and takes it back
+(`src/botrbac_cli/handoffs/`). Both sides need `git`, a copy of the same project, and `botrbac login`.
+
+**`create`** collects what differs from the base commit: the newest commit of your branch that a remote also
+has (`--base` names another). Commits you did not push are part of the difference. New files that git does not know
+are listed and stay here unless you name them with `--file`. The brief is written without a model: branch, base,
+files with counts, your `--test` command and how it ended, your note. Without `--test` it says the last test program the
+hook saw here and its exit code, if your role limits commands (only then is the program's name kept), and otherwise "not known".
+What you typed to your agent goes along only with `--include-prompts` (Claude Code only). You see all of it, the size, and
+one of two lines, then you are asked:
+
+- **Sealed: only their computer can open it.** Between two computers that run botrbac: name the computer (`--to ADDRESS
+  --to-computer t_…`, or your own by its name). After that its owner's address is enough. If its key changed or is gone, it stops;
+  it is never sent unsealed instead. The website gives out another person's key only for a handoff between you two, so an
+  empty draft is made before you are asked, and stopped if the key is not right or you say no. [Compare the words](security-details.md#sealed-handoffs) once.
+- **Encrypted: our server can open it.** To anyone else, or with `--not-sealed`. `--sealed` stops instead.
+
+What goes to another person also waits for your OK on the website, and the command prints the link. New work goes at once only
+to a receiver with **Send without asking**; what is sent back, only while the two of you **run freely** and your side runs [where you allowed it](handoffs.md#run-freely). A secret you let through here is asked about again there when the
+website can read the work.
+
+**`accept`** gets the work and checks it before it asks. If the base commit is not in your copy, it says how to get it and
+stops. The work goes into a new folder beside your project, `<project>-handoff-<id>`, on the new branch `handoff/<id>`, as
+uncommitted changes. Your own folder is not touched. With `-- claude` (or `codex`, `gemini`, `cursor-agent`) it starts the
+agent there with the brief. The agent has this computer's role, and no more than its own tools: no MCP servers, and
+only reading with `--read-only`. That role needs [the hook](#an-agents-own-tools-hooks): without it, `accept` offers to put it
+in and goes on. When this computer's role only lets the agent look, it says so before anything is accepted.
+With Docker or Podman, the [sandbox's](sandbox-vm.md) image and the agent's API key in the environment, it runs in the
+sandbox: that folder, its model's host, and [the talk and the return](#talking-while-it-runs) of this handoff, nothing else. Git does not work in there. Otherwise it says what is not protected: whatever the agent
+runs, runs as you.
+
+**`return`** sends back everything that changed since, and new files git does not ignore (`--leave-out` keeps one).
+`--changed` says which files you say you changed. Without it you see the list and are asked whether it is right; an agent has to
+give `--changed`. That is what `apply` compares with. `--test`, `--exit` and `--output` say how you tested. Nothing is run.
+**`apply`** shows their note and the whole diff, and [checks](security-details.md#handoffs-of-code) it against what you sent.
+If your folder is no longer as it was, it names the files and stops. Changes you committed since, in other files, are fine. Then
+it asks and writes all of the files, or none. It runs nothing, commits nothing and leaves git's index alone. `--run-tests`
+also runs your own test command on a copy, after asking. Of a sealed handoff the website is told only the answer: matches,
+doesn't match or couldn't check. The details stay on your computer, and `show` prints them again.
+After **Accept result** on the website, `apply` still works for 7 days; the files are deleted once it is done.
+**`again`** sends it back with a note (`--note`, or you are asked for it). In a sealed handoff the note is sealed too.
+They see it with `show` or `accept`, and an agent that `accept` starts again gets it with the brief. The note is always
+checked for secrets. While your side [runs freely](handoffs.md#run-freely), it also counts as a message for the limit and for the pause when the two
+go round in circles, also when you type it yourself. If a newer result came while the
+note was on its way, nothing is sent back.
+
+**What is refused**, by both computers: names outside the project, in `.git`, or that mean something else on another
+system; links and submodules; more than 5 MB or 1,000 files. Files that run by themselves or steer agents and CI
+(`.github/`, `.claude/`, `.gitattributes`, `AGENTS.md`, …) need `--allow-file` with the exact name, on each computer. Any case and
+any folder counts. A list like this can't be complete, which is why `apply` shows the whole diff before it asks: read it.
+[Secret files](security-details.md#secrets-in-what-is-handed-over), and text that looks like a key, stop it with the file and the line; `--allow-secret`
+with the exact name lets one through. Files travel as they are on disk: Git LFS and line-end filters are not run.
+
+**What an agent may do.** The hook refuses it `apply`, `stop`, `decline`, `--yes`, `--allow-file`, `--allow-secret`,
+`--include-prompts`, `keys accept` and `keys allow`, and `accept` for anything but sealed handoffs from a computer you
+[allowed](security-details.md#sealed-handoffs) (`botrbac handoff keys allow ID`, after you compared the words): your own, and
+those that **Accept by itself** took. The rest asks for a person when there is one to ask, and stops when there is none; `return` goes without asking
+only between your own computers or while both of you **run freely** and your side runs [where you allowed it](handoffs.md#run-freely). `again` goes without asking only while both of you run freely and you chose **Any assistant** for
+your side; your own computers do not count. The hook lets it through only as `botrbac handoff again ID --note 'TEXT'`: the id
+written out, no other option, nothing else in the command. The hook reads the command's text. A `botrbac` command
+whose subcommand, handoff action or an option there is a variable (`$A`), `$(…)` or a pattern is refused:
+write it out. A message or a note may be a variable, in quotes. A command that an MCP tool takes as a list of words is
+read the same way. The hook does not see an alias, a function or a script written
+earlier, so an agent whose role lets it run any program can get past it.
+
+### Talking while it runs
+
+```
+botrbac handoff message ID TEXT [--kind status|question|answer|message]
+botrbac handoff messages ID [--follow]
+```
+
+`messages` shows the whole conversation; `--follow` stays and shows what comes next, looking every five seconds.
+What the other side says is marked as their words, with control characters written out; every other command does the same with
+titles, briefs, notes and names of files (`  > ` before each line). It gives no permission for anything.
+
+- **Neither asks at the keyboard,** so an agent may use them. With **Ask me**, the website decides as it does for an
+  assistant's messages: a `status` goes at once, a `question` or an `answer` waits for a person's OK there, and a `message` is refused.
+- **Sealed.** Each message is sealed on the computer that sends it and opened on the other. Nobody could look at one before it
+  goes, so they work between your own computers, or once both of you **run freely** and the side that writes runs
+  [where its person allowed](handoffs.md#run-freely), and are refused otherwise.
+- **Secrets.** Text that looks like a key or token is not sent.
+- **In the sandbox** there is no login and no way to our server. Both commands, and `return` with only `--note`, `--changed`,
+  `--test` and `--exit`, work there all the same, for this handoff only:
+  they ask the `accept` outside the sandbox through a shared folder that holds nothing else, and it makes the same checks.
+  So text and the work can leave the sandbox this way, to the other side of the handoff. `return` goes only while both of you
+  run freely, and this run is isolated or you chose [**Any assistant**](handoffs.md#run-freely); otherwise the person outside sends it.
+- **Look only, outside the sandbox:** the agent has no shell, so it cannot type them. You can.
+- **After Stop** both are refused on the next call. What was read before stays on the computer that read it.
+
+### Out of tokens
+
+| Agent | A documented hook for the usage limit | So |
+| --- | --- | --- |
+| Claude Code | [`StopFailure`](https://code.claude.com/docs/en/hooks), for `rate_limit` and `billing_error` | A notification in the terminal with the command |
+| Codex | None among the hook events in its source (`codex-rs/hooks`) | Type the command |
+| Gemini CLI | None in its [hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md) | Type the command |
+| Cursor | None that we know of: its `stop` hook does not say why | Type the command |
+
+Terminals differ in which notifications they show, and Claude Code's `rate_limit` can also be a short "too many
+requests". Nothing is sent by itself, unless you turned on **Send without asking** for one receiver on the website. Then the
+work goes to them when the error speaks of a usage limit, once for the same state, without new files, and not
+at all when there is a secret in it. Nobody looks at it first, so it only goes sealed, to the one computer of theirs that you compared the words with and allowed
+(`botrbac handoff keys allow ID`).
 
 ## Browser extensions: `site/<host>`
 
@@ -759,6 +914,9 @@ Turning it off stops new commands at once on the site (a computer stops sealing 
 check-in). Commands already recorded stay, and keep showing to you, until their rows age out of the log
 (see [retention](#record-integrity-and-retention)).
 
+What is typed after `botrbac handoff` is not recorded: a [sealed handoff](security-details.md#sealed-handoffs) is one our server
+can't read. The record says which handoff command it was, and which other programs ran in the same line.
+
 ### A call that keeps failing
 
 An agent can get stuck: it runs a command, the command fails, and it runs the very same command again,
@@ -889,11 +1047,13 @@ for you; anyone who reads the commit sees the site's address and the session id.
 | `POST /api/terminal/audit` | terminal access token, plus a signature once the terminal has a key | Up to 500 rows; tools seen; unguarded servers. Answers with the terminal's signed `checkpoint` |
 | `GET /api/terminal/checkpoint` | terminal access token | The terminal's latest signed checkpoint, or `null` |
 | `POST /api/terminal/vault/list`, `POST /api/terminal/vault/read` | terminal access token **and** a signature from the terminal's key | The [Vault](vault.md#from-a-computer-bot-rbac-terminal) for an agent behind the gateway: only items whose owner chose this computer |
+| `POST /api/terminal/handoffs/key` | the same two | Register this computer's public [sealing key](security-details.md#sealed-handoffs), once |
+| `POST /api/terminal/handoffs/keys` | the same two | The public keys of the person's own computers |
 | `GET /terminal/activity/checkpoints` | signed-in owner | Every terminal's checkpoint and chain state, as JSON |
 | `GET /terminal/activity/export?format=csv\|jsonl\|otlp` | signed-in owner | Activity as CSV, JSON lines or OTLP/JSON logs |
 | `POST /terminal/activity/webhook` | signed-in owner, CSRF | Set or remove the audit webhook (`url`, `include_commands`, `rotate`, `action=remove`) |
 
 Terminal tokens work only on `/api/terminal/*`, and `/mcp` refuses them. Every key this feature writes
-starts with `term:`; roles, terminals, tokens and revocations are signed like OAuth records. Each person's
+starts with `term:` (a computer's public sealing key: `handoff:key:`); roles, terminals, tokens and revocations are signed like OAuth records. Each person's
 terminal activity is kept for `TERMINAL_ACTIVITY_DAYS` (180), at most `TERMINAL_ACTIVITY_MAX_ROWS` (20,000)
 rows.

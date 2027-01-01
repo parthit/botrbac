@@ -11,9 +11,12 @@ var MESSAGES = {
   drop: "Someone you are paired with sent you a file",
   ask: "Someone you are paired with asked you something, or answered",
   askme: "An assistant wrote something for you to check",
-  org: "There is news from an organization"
+  org: "There is news from an organization",
+  handoff: "A handoff changed",
+  list: "A shared task list changed",
+  limit: "A limit you set was reached"
 };
-var ITEM = /^(request|peer|drop|ask|askme|org):[A-Za-z0-9_-]{1,64}$/;
+var ITEM = /^(request|peer|drop|ask|askme|org|limit|handoff|list):[A-Za-z0-9_-]{1,64}$/;
 
 // One more waits: add it to the number the last page left (ui.js), which the next page
 // opened sets right. The number is all the "badge" cache holds.

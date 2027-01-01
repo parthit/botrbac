@@ -176,7 +176,8 @@ class Settings(BaseSettings):
     # computer could be listening there, so they are off unless you run such a client.
     oauth_loopback_callback: bool = False
     # You set it in Vercel (Project → Settings → Environment Variables); its cron sends it as
-    # `Authorization: Bearer …`. The daily clean-up route exists only when this is set.
+    # `Authorization: Bearer …`. The daily clean-up route and /internal/tick exist only when
+    # this is set.
     cron_secret: SecretStr | None = None
     # A scraper sends it as `Authorization: Bearer …` to /internal/metrics (Prometheus text).
     # That route exists only when this is set to 32 or more characters (metrics.py).
@@ -187,6 +188,9 @@ class Settings(BaseSettings):
     # Wake-up pings to paired assistants are on whenever WEBHOOK_KEK is set.
     webhook_kek: SecretStr | None = None
     webhook_host_allowlist: str = "api2.cursor.sh,api.anthropic.com"
+    # MCP Events (events/): an assistant can wait for an approval, a message or its turn, by
+    # polling or at a web address. 0 turns it off.
+    events_enabled: bool = True
     # Agent identity (Workload Authorization Grants, wag.py): hosts whose issuers an owner
     # may trust on Connections. Empty turns it off.
     wag_issuer_hosts: str = "identity.anthropic.com"

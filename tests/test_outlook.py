@@ -231,6 +231,11 @@ class FakeOutlookApi:
         # Answers as if the folder were ignored: every message. Bot RBAC must filter.
         return {"value": list(self.world.messages.values())}
 
+    def newest_message(self, folder_id: str) -> dict | None:
+        self._check("newest", folder_id)
+        here = [m for m in self.world.messages.values() if m["parentFolderId"] == folder_id]
+        return max(here, key=lambda m: m["receivedDateTime"], default=None)
+
     def message(self, message_id: str) -> dict:
         self._check("message", message_id)
         if message_id not in self.world.messages:
@@ -534,6 +539,7 @@ def test_no_outlook_call_sends_changes_or_deletes() -> None:
         "close", "me", "folders", "folder_tree", "list_messages", "message", "conversation",
         "create_draft", "create_reply", "calendars", "calendar", "calendar_view", "event",
         "create_event",
+        "newest_message",  # reads when the newest one came, for a watch
     }  # fmt: skip
 
 

@@ -24,12 +24,14 @@
   <a class="card guide-card" href="/docs/limit-google-drive-access"><span class="eye">How to</span><span class="guide-card-title">Limit Drive access</span><span class="muted">Give ChatGPT or Claude one Drive folder, read only, and keep the rest closed.</span></a>
   <a class="card guide-card" href="/docs/roles"><span class="eye">Reference</span><span class="guide-card-title">Access levels and file lists</span><span class="muted">Read only, Read and edit, Full, and lists that give one assistant or subagent only some files.</span></a>
   <a class="card guide-card" href="/docs/security"><span class="eye">Trust</span><span class="guide-card-title">Security</span><span class="muted">The drive.file scope, encrypted tokens, what is logged, and the limits to know.</span></a>
+  <a class="card guide-card" href="/docs/what-we-can-read"><span class="eye">Trust</span><span class="guide-card-title">What we can read</span><span class="muted">A table for each service and for all you leave here: what the server can read, and what it can’t.</span></a>
   <a class="card guide-card" href="/faq"><span class="eye">Answers</span><span class="guide-card-title">FAQ</span><span class="muted">Short answers about cost, storage, revoking, MCP, Notion and OneDrive.</span></a>
 </div>
 <h3>More services and people</h3>
 <div class="guide-cards">
   <a class="card guide-card" href="/docs/notion-ai-assistant-access"><span class="eye">How to</span><span class="guide-card-title">Limit Notion access</span><span class="muted">Let an assistant read only the Notion pages and databases you choose.</span></a>
   <a class="card guide-card" href="/docs/onedrive-ai-assistant-access"><span class="eye">How to</span><span class="guide-card-title">Limit OneDrive access</span><span class="muted">Give ChatGPT or Claude one OneDrive folder, read only or with editing.</span></a>
+  <a class="card guide-card" href="/docs/hand-off-a-task"><span class="eye">Experimental</span><span class="guide-card-title">Hand off a task</span><span class="muted">Give another agent, yours or someone else’s, one task with only its files, limits and end.</span></a>
   <a class="card guide-card" href="/docs/sharing"><span class="eye">People</span><span class="guide-card-title">Sharing</span><span class="muted">Pair with someone so their assistant reads only what you share.</span></a>
 </div>
 <h3>Coding agents on your computer</h3>
@@ -70,6 +72,6 @@
 </table>
 
 <h2 id="principles">What Bot RBAC never does</h2>
-<p class="answer">There are no tools to move files, change sharing or permissions, or permanently delete anything. The only tool that removes a file moves it to Drive’s trash. That needs Full access, and the file can be restored for 30 days.</p>
+<p class="answer">There are no tools to move files, change who may open them, or delete them for good. The only tool that removes a file moves it to Drive’s trash. That needs Full access, and the file can be restored for 30 days.</p>
 <p>Files assistants read are not stored on the server, and the activity log does not record their contents. The code is in the <a href="{{ site.repo_url }}" rel="noopener">public repository</a> under the MIT License.</p>
 {% endblock %}

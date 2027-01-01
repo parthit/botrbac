@@ -107,6 +107,15 @@ def _probe(api: Any, row: dict[str, Any]) -> bool:
     return True
 
 
+def share_sealing_key(api: Any) -> bool:
+    """Registers the key others seal handoffs to: at login, and here for a computer that
+    logged in before there was one. Never raises."""
+    try:
+        return bool(api.share_sealing_key())
+    except Exception:  # noqa: BLE001 - the next sync tries again; a handoff says why not
+        return False
+
+
 def sync(api: Any, queue: AuditQueue) -> dict[str, Any]:
     """Send everything waiting, in batches. Stops quietly at the first temporary failure
     (offline, server error) and still fetches the policy. One sync at a time across
@@ -188,6 +197,7 @@ def _sync(api: Any, queue: AuditQueue) -> dict[str, Any]:
         if len(rows) < SEND_BATCH:
             break
     fresh = policy.refresh(api)
+    share_sealing_key(api)
     result: dict[str, Any] = {"sent": sent, "waiting": queue.waiting(), "policy": bool(fresh)}
     if rejected:
         result["rejected"] = rejected

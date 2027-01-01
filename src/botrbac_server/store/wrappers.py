@@ -175,6 +175,12 @@ _SIGNED_HASHES = frozenset(
         "items:index",
         # People whose sent files this person's assistants may open without being asked.
         "drops:trusted",
+        # Where events are posted, what wakes an assistant, and how much it may use
+        # (docs/design/handoffs-and-events.md). None of the four is ever read unsigned.
+        "events:subs",
+        "clocks",
+        "monitors",
+        "limits",
     }
 )
 # Single records signed like the hashes above. `drops:folder` is the one folder a saved
@@ -192,6 +198,14 @@ _SIGNED_CONTENT_PREFIXES = ("bridge:msg:", "drops:part:")
 # flight at the upgrade are not lost. Mail lives 14 days and a held file DROP_HOLD_HOURS,
 # so every such record has expired well before it. 2027-01-15T00:00:00Z.
 UNSIGNED_CONTENT_UNTIL = 1799971200
+_HANDOFF_PREFIXES = (
+    "handoff:rec:",
+    "handoff:part:",
+    "handoff:invite:",
+    "handoff:list:",
+    "handoff:tasks:",
+    "handoff:key:",
+)
 _SIGNED_PREFIXES = (
     *_SIGNED_CONTENT_PREFIXES,
     "oauth:",
@@ -237,6 +251,11 @@ _SIGNED_PREFIXES = (
     "org:term:",
     # Which Google account an address belongs to (tenancy.py): it decides who may sign in.
     "acct:sub:",
+    # Tasks: who holds one, and which files it names.
+    "tasks:",
+    # Handoffs: the record is the grant (handoffs/), so it is what a store writer must not
+    # be able to write. Also the pieces, invites, shared lists and computers' keys.
+    *_HANDOFF_PREFIXES,
 )
 _TENANT_PREFIX = re.compile(r"^u:[^:]+:")
 # A tenant email becomes part of `u:{email}:`, so it may not hold the ':' delimiter (the
@@ -280,6 +299,12 @@ _NEVER_UNSIGNED_PREFIXES = (
     "items:",
     "org:",
     "oauth:org:",
+    "events:subs",
+    "clocks",
+    "monitors",
+    "limits",
+    "tasks:",
+    *_HANDOFF_PREFIXES,
 )
 
 
@@ -755,8 +780,8 @@ class ActorStore:
     def ldrop_expired(self, key: str, now: int) -> int:
         return int(self.inner.ldrop_expired(self._key(key), now))
 
-    def incr(self, key: str, ex: int) -> int:
-        return int(self.inner.incr(self._key(key), ex))
+    def incr(self, key: str, ex: int, by: int = 1) -> int:
+        return int(self.inner.incr(self._key(key), ex, by))
 
     def set_if_absent(self, key: str, value: str, ex: int) -> bool:
         return bool(self.inner.set_if_absent(self._key(key), value, ex))

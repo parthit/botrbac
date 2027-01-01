@@ -27,6 +27,8 @@ ACCESS_TTL = 3600
 REFRESH_TTL = 90 * 24 * 3600
 # A terminal's signing key lasts as long as the terminal (the store needs some expiry).
 KEY_TTL = 10 * 365 * 24 * 3600
+# A terminal's public sealing key (terminal/sealing_keys.py). Deleted with the terminal.
+SEALING_KEY = "handoff:key:{terminal_id}"
 MAX_TERMINALS = 50
 # A reused refresh token is written to the owner's Activity at most this often per terminal.
 REUSE_NOTE_EVERY = 3600
@@ -90,8 +92,8 @@ class Terminals:
     # Whether this email may still use the app (ALLOWED_EMAILS, account not deleted).
     signed_in: Callable[[str], bool] = lambda _email: True
     clock: Callable[[], float] = field(default=time.time)
-    # Called with (email, terminal id) after a terminal was revoked.
-    on_revoke: Callable[[str, str], object] | None = None
+    # Told of each computer that was disconnected, once it is: (its person, its id).
+    on_revoked: Callable[[str, str], None] = lambda _email, _terminal: None
 
     # ---- device flow -----------------------------------------------------------
 
@@ -358,6 +360,10 @@ class Terminals:
     def _pk_key(terminal_id: str) -> str:
         return f"term:terminal:{terminal_id}:pubkey"
 
+    def signing_key_name(self, terminal_id: str) -> str:
+        """Where `public_key` is kept, to read it together with something else."""
+        return self._pk_key(terminal_id)
+
     def register_key(self, terminal_id: str, public_key: Any) -> bool:
         """The terminal's Ed25519 public key (botrbac_cli.identity), kept once: at login,
         or at the first refresh of a terminal that logged in before keys. It is never
@@ -422,6 +428,11 @@ class Terminals:
         except ValueError:
             return None
 
+    def connected(self, terminal_id: str) -> Terminal | None:
+        """The terminal, if it is still on its person's list (see _live)."""
+        terminal = self.get(terminal_id)
+        return terminal if terminal is not None and self._live(terminal) else None
+
     def owned(self, email: str, terminal_id: str) -> Terminal | None:
         terminal = self.get(terminal_id)
         return terminal if terminal is not None and terminal.email == email else None
@@ -464,11 +475,8 @@ class Terminals:
             self.store.delete(f"term:rt:{live}")
         self.store.delete(self._rt_key(terminal_id))
         self.store.delete(self._pk_key(terminal_id))
+        self.store.delete(SEALING_KEY.format(terminal_id=terminal_id))
         self.store.delete(f"term:terminal:{terminal_id}:seen")
         self.store.delete(f"term:terminal:{terminal_id}")
-        if self.on_revoke is not None:
-            try:
-                self.on_revoke(email, terminal_id)
-            except Exception:
-                logger.exception("clean-up after a revoked terminal failed")
+        self.on_revoked(email, terminal_id)
         return True

@@ -44,7 +44,6 @@ from .jsontext import json_object
 from .store import purpose_fernet
 from .store.protocol import log_rows
 from .store.wrappers import signing_key
-from .terminal.integrity import trim_by_age
 from .untrusted import MAX_NAME, safe_label
 
 logger = logging.getLogger(__name__)
@@ -112,6 +111,10 @@ _ITEMS = (
     ("question_id", "Question"),
     ("request_id", "Request"),
     ("upload_id", "Upload"),
+    ("task_id", "Task"),
+    ("handoff_id", "Handoff"),
+    ("alarm_id", "Alarm"),
+    ("watch_id", "Watch"),
 )
 # Tools whose result names the person's own file, page or email. A file another person
 # shares is not on the list: its owner agreed to nothing. Nor is anything from the Vault.
@@ -285,6 +288,9 @@ class OrgActivity:
 
     def trim(self, org_id: str, mid: str) -> None:
         """Daily: what is too old, or too much, goes."""
+        # Here: the terminal package loads policy.py, which loads this file.
+        from .terminal.integrity import trim_by_age
+
         cutoff = self.clock() - RETENTION_DAYS * 24 * 3600
         for kind, most in LISTS.items():
             key = f"org:{kind}:{org_id}:{mid}"

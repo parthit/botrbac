@@ -7,7 +7,7 @@ Every one of them only hands words to, or reads words from, a person: none sends
 
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..asks import AskError, Asks
@@ -22,7 +22,7 @@ P_THEIRS = Field(description="From read_question.")
 P_ANSWER = Field(description="The answer, as plain text, up to 4 KB.")
 
 
-def register(mcp: FastMCP, asks: Asks | None, base_url: str = "") -> None:
+def register(mcp: MCPServer, asks: Asks | None, base_url: str = "") -> None:
     def caller() -> tuple[Asks, Principal, str, str]:
         if asks is None:
             raise PayloadToolError(

@@ -29,6 +29,8 @@ from typing import TYPE_CHECKING, Any
 
 from .auth import current_actor
 from .bridge.attachments import give_back_held
+from .events.due import PEOPLE_KEY
+from .limits import Limits, Subject
 from .orgs import Orgs
 from .store import (
     EXTERNAL_ALLOWLIST_KEY,
@@ -55,6 +57,7 @@ SHARED_PREFIXES = (
     "oauth:",
     "bridge:",
     "term:",
+    "handoff:",
     "session:",
     "sessions:of:",
     "acct:sub:",
@@ -67,6 +70,7 @@ SHARED_PREFIXES = (
     "site:",
     "drops:blob:",
     "org:",
+    PEOPLE_KEY,
 )
 # Counters under `rl:` that are kept per person, not per server (item_vault.py).
 _PERSON_COUNTERS = ("rl:vault:", "rl:vaultapp:", "rl:vaultsave:")
@@ -83,6 +87,7 @@ _VALUE_SKIP = (
     "meta:",
     "site:",
     "drops:blob:",
+    "handoff:part:",
     "bridge:attpart:",
     "bridge:note:",
     "bridge:noteclaim:",
@@ -110,6 +115,8 @@ _OWNER_FIELDS = (
     "msg_id",
     "att_id",
     "terminal_id",
+    # An invite link's handoff.
+    "handoff",
 )
 # `prefix:{id}`: once one of these is the person's, so is every record named after its id.
 # In the order they are deleted: a link leads to its messages, a message to its files.
@@ -118,6 +125,7 @@ _ID_PREFIXES = (
     "bridge:msg:",
     "bridge:peer:",
     "bridge:link:",
+    "handoff:rec:",
     "term:device:",
     "term:terminal:",
     "upload:",
@@ -188,6 +196,7 @@ def _owners_in(key: str) -> set[str]:
         (
             "bridge:",
             "term:",
+            "handoff:",
             "oauth:",
             "acct:",
             "sessions:",
@@ -373,6 +382,10 @@ class _Records:
                 for row in self.raw.lrange(key, 0, -1):
                     if set(row.split("|")) & self.mine:
                         self.done.mentions += int(self.raw.lrem(key, row))
+            elif key.startswith("handoff:of:"):
+                for handoff_id in self.raw.lrange(key, 0, -1):
+                    if handoff_id in self.mine:
+                        self.done.mentions += int(self.raw.lrem(key, handoff_id))
 
     def _other_people(self, keys: list[str]) -> None:
         """What the other people's own records say about them. `owner` is whose store."""
@@ -416,6 +429,15 @@ class _Records:
         self.raw.hdel(prefix + "drops:off", self.email)
         # "Open files from them without asking" must not pass to the address's next holder.
         self.raw.hdel(prefix + "drops:trusted", self.email)
+        # Nor a limit set on them (limits.py).
+        limits = Limits(self.directory.store, self.directory.admin_email)
+        limits.forget(Subject(person, "peer", self.email))
+        # Nor one on a handoff with them.
+        for name in self.raw.hgetall(limits.key(person)):
+            kind, _, handoff_id = name.partition(":")
+            # A shared list's id begins with the id of its pairing.
+            if kind in ("handoff", "list") and handoff_id.partition(":")[0] in self.mine:
+                limits.forget(Subject(person, kind, handoff_id))
         for drop_id, raw in self.raw.hgetall(prefix + "drops:index").items():
             row = _record(_plain(raw))
             if isinstance(row, dict) and row.get("from") == self.email:
@@ -462,6 +484,7 @@ class _Records:
             for grant_id in list(self.raw.hgetall("oauth:grants")):
                 if grant_id in self.mine:
                     self.raw.hdel("oauth:grants", grant_id)
+            self.raw.hdel(PEOPLE_KEY, self.email)
 
         self._try("stored records", records)
         return self.done
@@ -578,6 +601,9 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         terminals = ctx.terminal.terminals
         return sum(1 for t in terminals.for_person(email) if terminals.revoke(email, t.id))
 
+    def end_handoffs() -> int:
+        return ctx.handoffs.forget_person(email) if ctx.handoffs is not None else 0
+
     def end_drive() -> str:
         token = ctx.disconnect_drive()
         oauth = ctx.oauth
@@ -667,6 +693,7 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
     try:
         if sessions:
             step("sessions", lambda: ctx.directory.end_sessions(email))
+        step("handoffs", end_handoffs)
         step("apps", end_apps)
         step("terminals", end_terminals)
         step("drive", end_drive)

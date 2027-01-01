@@ -88,6 +88,8 @@
       <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>{{ icon("connections") }}Connections</a>
       <a href="/activity" {{ current(nav == '/activity' and not in_mailbox) }}>{{ icon("activity") }}Activity</a>
       {%- for href, mark, label, on, offered in [
+        ("/handoffs", "handoffs", "Handoffs", nav.startswith('/handoffs'), handoffs_part),
+        ("/tasks", "tasks", "Tasks", nav.startswith('/tasks'), tasks_part),
         ("/sharing", "sharing", "Sharing", nav.startswith('/shar'), True),
         ("/activity?tab=mailbox", "mail", "Mailbox", in_mailbox, mailbox_part),
         ("/files?tab=vault", "lock", "Vault", in_vault or nav.startswith('/keys/'), vault_part),

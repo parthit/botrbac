@@ -46,7 +46,7 @@ import anyio.to_thread
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .audit import audit_auth_failure
-from .auth import ROLE_PATH_PARAM, current_principal
+from .auth import ROLE_PATH_PARAM, Principal, current_principal
 from .auth import ROLE_SLUG as SLUG
 from .config import Role
 from .jsontext import json_object
@@ -455,23 +455,25 @@ class AgentRoleMiddleware:
                 "This account has no file list with that name. File lists are made in Connections.",
             )
             return
-        reset_principal = current_principal.set(
-            replace(
-                principal,
-                role=narrowed(principal.role, role.level),
-                agent_role=role.slug,
-                role_mailbox=role.mailbox and principal.grant_id is not None,
-                role_attachments=(
-                    role.attachment_permissions() if principal.grant_id is not None else frozenset()
-                ),
-            )
-        )
+        reset_principal = current_principal.set(under_role(principal, role))
         reset_role = current_agent_role.set(role)
         try:
             await self.app(scope, receive, send)
         finally:
             current_agent_role.reset(reset_role)
             current_principal.reset(reset_principal)
+
+
+def under_role(principal: Principal, role: AgentRole) -> Principal:
+    """The caller as it is at that role's address: never more than either allows."""
+    app = principal.grant_id is not None
+    return replace(
+        principal,
+        role=narrowed(principal.role, role.level),
+        agent_role=role.slug,
+        role_mailbox=role.mailbox and app,
+        role_attachments=role.attachment_permissions() if app else frozenset(),
+    )
 
 
 async def _refused(send: Send, error: str, message: str) -> None:

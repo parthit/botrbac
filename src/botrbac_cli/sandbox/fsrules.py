@@ -34,10 +34,20 @@ import enum
 import fnmatch
 import functools
 import re
-import unicodedata
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
+
+from ..secretfiles import (
+    NOT_SECRETS,
+    RUNS_LATER_GLOBS,
+    SECRET_GLOBS,
+    _fold,
+    _match,
+    _norm,
+    split,
+    windows_alias,
+)
 
 PREFIX = "fs/"
 NET_PREFIX = "net/"  # network rules share the rules file
@@ -47,10 +57,6 @@ _FOLDED_KINDS = ("deny", "allow-secret", "mark")
 # Anything that looks like it was meant as a file rule (`FS/deny:`, `fs:read`, `fs\write`)
 # must parse: a mistyped `fs/deny` dropped without a word would leave the file readable.
 _LOOKS_LIKE_RULE = re.compile(r"(?i)^fs\s*[/:\\]")
-# A name a Windows disk can resolve to another file: a trailing dot or space (`.env.`), an
-# 8.3 short name (`ENV~1`), or a `:` stream (`.env:$DATA`). The folder may live on such a disk,
-# so these names are always hidden: otherwise they could open a file an fs/deny rule hides.
-_WINDOWS_ALIAS = re.compile(r"(?i)(?:[. ]\Z|:|^[^.~]{0,6}~\d{1,6}(?:\.[^.]{0,3})?\Z)")
 
 
 class RuleError(ValueError):
@@ -61,19 +67,6 @@ class Access(enum.IntEnum):
     NONE = 0
     READ = 1
     WRITE = 2
-
-
-def _norm(text: str) -> str:
-    return unicodedata.normalize("NFC", text)
-
-
-def _fold(text: str) -> str:
-    return _norm(text).casefold()
-
-
-def split(path: str) -> tuple[str, ...]:
-    """'a/b/c' -> ('a', 'b', 'c'); '' and '/' are the shared folder itself."""
-    return tuple(part for part in path.strip("/").split("/") if part and part != ".")
 
 
 def _parse_glob(glob: str) -> tuple[str, ...]:
@@ -91,17 +84,6 @@ def _parse_glob(glob: str) -> tuple[str, ...]:
         if "**" in part and part != "**":
             raise RuleError(f"{glob!r}: '**' must be a whole path part, as in src/**/test")
     return parts
-
-
-@functools.lru_cache(maxsize=65536)
-def _match(pattern: tuple[str, ...], path: tuple[str, ...]) -> bool:
-    """Does the whole of `path` match `pattern`?"""
-    if not pattern:
-        return not path
-    head, rest = pattern[0], pattern[1:]
-    if head == "**":
-        return any(_match(rest, path[i:]) for i in range(len(path) + 1))
-    return bool(path) and fnmatch.fnmatchcase(path[0], head) and _match(rest, path[1:])
 
 
 @functools.lru_cache(maxsize=65536)
@@ -141,91 +123,13 @@ def _builtin(kind: str, globs: Iterable[str], what: str) -> tuple[Rule, ...]:
 
 
 # Read-only whatever the rules say: files and folders that make code run later, outside the
-# sandbox, when the person runs git, opens the folder in an editor or agent, pushes, or `cd`s
-# into it. The match is on the path itself; `/**` covers a folder and everything in it.
-PROTECTED = _builtin(
-    "protect",
-    [
-        # Git: hooks, and config (core.hooksPath, core.fsmonitor, filter and diff drivers,
-        # aliases), also for submodules (.git/modules/...) and worktrees.
-        "**/.git/hooks/**",
-        "**/.git/config",
-        "**/.git/config.worktree",
-        "**/.git/modules/**/hooks/**",
-        "**/.git/modules/**/config",
-        "**/.git/modules/**/config.worktree",
-        "**/.git/worktrees/*/config.worktree",
-        # `commondir` names the folder git then takes config and hooks from.
-        "**/.git/commondir",
-        "**/.git/modules/**/commondir",
-        "**/.git/worktrees/*/commondir",
-        # The `.git` entry itself: a `.git` *file* (`gitdir: elsewhere`) would point git at a
-        # config the agent wrote. Inside a `.git` folder, ordinary git work stays allowed.
-        "**/.git",
-        "**/.gitmodules",  # submodule `update = !command`
-        "**/.gitattributes",  # names filter and diff drivers
-        "**/.git/info/attributes",  # the same, inside .git
-        # Agents and editors: settings that start MCP servers or run hooks. Codex, Gemini CLI
-        # and Cursor files as `protect.py` guards them in Terminal.
-        "**/.claude/**",
-        "**/.mcp.json",
-        "**/.gemini/settings.json",
-        "**/.cursor/mcp.json",
-        "**/.cursor/hooks.json",
-        "**/.codex/config.toml",
-        "**/.codex/hooks.json",
-        "**/.vscode/**",
-        "**/.idea/**",
-        "**/.devcontainer/**",
-        # CI, git hook managers and shell hooks.
-        "**/.github/workflows/**",
-        "**/.gitlab-ci.yml",
-        "**/.circleci/**",
-        "**/.envrc",
-        "**/mise.toml",
-        "**/.mise.toml",
-        "**/.husky/**",
-        "**/.githooks/**",  # the usual core.hooksPath
-        "**/.pre-commit-config.yaml",
-        "**/lefthook.yml",
-        "**/.lefthook.yml",
-        "**/lefthook-local.yml",
-        "**/.lefthook-local.yml",
-    ],
-    "for files that run code later",
-)
+# sandbox (`secretfiles.RUNS_LATER_GLOBS`). The match is on the path itself; `/**` covers a
+# folder and everything in it.
+PROTECTED = _builtin("protect", RUNS_LATER_GLOBS, "for files that run code later")
 
 # Hidden unless an `fs/allow-secret` rule names the path. Matched on the path and every folder
 # above it, like `fs/deny`, so everything inside `.ssh` is hidden too.
-SECRETS = _builtin(
-    "deny",
-    [
-        "**/.env",
-        "**/.env.*",
-        "**/id_rsa*",
-        "**/id_dsa*",
-        "**/id_ecdsa*",
-        "**/id_ed25519*",
-        "**/*.pem",
-        "**/*.key",
-        "**/*.p12",
-        "**/*.pfx",
-        "**/.netrc",
-        "**/.npmrc",
-        "**/.pypirc",
-        "**/.aws",
-        "**/.ssh",
-        "**/.gnupg",
-    ],
-    "for secrets",
-)
-# Templates that hold no secrets by convention.
-_NOT_SECRETS = frozenset({".env.example", ".env.sample", ".env.template"})
-
-
-def windows_alias(name: str) -> bool:
-    """Could a Windows disk open another file under this name?"""
-    return name not in (".", "..") and bool(_WINDOWS_ALIAS.search(name))
+SECRETS = _builtin("deny", SECRET_GLOBS, "for secrets")
 
 
 # Decisions remembered per FileRules object (about 400 bytes each); past this many the memory
@@ -335,7 +239,7 @@ class FileRules:
 
     def _secret(self, folded: tuple[str, ...]) -> Rule | None:
         """The built-in secrets rule hiding exactly this (folded) path, unless lifted."""
-        if folded[-1] in _NOT_SECRETS:
+        if folded[-1] in NOT_SECRETS:
             return None
         rule = next((r for r in SECRETS if _match(r.glob, folded)), None)
         if rule is None:

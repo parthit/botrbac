@@ -139,6 +139,9 @@ def _of_key(email: str) -> str:
 
 # In that hash beside the ids: it has every connection the account had when it was written.
 _LISTED_ALL = "*"
+# And this one that an app of the account asked for events at a web address (events/). Pages
+# read this list anyway, so an account without any costs them nothing more.
+_USES_EVENTS = "*events"
 
 
 def _bounce_key(digest: str) -> str:

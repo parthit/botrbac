@@ -893,6 +893,12 @@ class Orgs:
         self.activity.person(org, str(self._member(org, email)), "org_unassign", conn=conn)
         return str(out[0]["name"])
 
+    def app_ended(self, email: str, grant_id: str) -> None:
+        self.connection_ended(email, APP, grant_id)
+
+    def computer_ended(self, email: str, terminal_id: str) -> None:
+        self.connection_ended(email, TERMINAL, terminal_id)
+
     def connection_ended(self, email: str, kind: str, ref: str) -> None:
         """The person disconnected it, or it ended by itself. Its row stays, as ended."""
         cid = conn_id(kind, ref)

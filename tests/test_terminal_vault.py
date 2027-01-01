@@ -67,7 +67,7 @@ async def test_an_agent_on_a_computer_reads_what_the_computer_was_chosen_for(
     # Look only, the role a new computer has, carries neither tool.
     assert gateway.visible_tools() == []
     blocked = await gateway.call("botrbac__vault_read", {"item_id": item_id, "reason": "ci"})
-    assert blocked.isError and "Blocked by Bot RBAC" in blocked.content[0].text
+    assert blocked.is_error and "Blocked by Bot RBAC" in blocked.content[0].text
 
     terminal_id = await asyncio.to_thread(_full_access, app, monkeypatch)
     gateway = Gateway(policy.Enforcer(), queue, agent="claude-code", api=api)
@@ -77,9 +77,9 @@ async def test_an_agent_on_a_computer_reads_what_the_computer_was_chosen_for(
     ]
     # The role allows the tools; the item still does not name this computer.
     listed = await gateway.call("botrbac__vault_list", {})
-    assert listed.structuredContent["items"] == []
+    assert listed.structured_content["items"] == []
     waits = await gateway.call("botrbac__vault_read", {"item_id": item_id, "reason": "ci"})
-    assert waits.isError and waits.structuredContent["error"] == "vault_item_unavailable"
+    assert waits.is_error and waits.structured_content["error"] == "vault_item_unavailable"
 
     page = browser.get("/files?tab=vault").text
     assert "(computer)" in page
@@ -87,12 +87,12 @@ async def test_an_agent_on_a_computer_reads_what_the_computer_was_chosen_for(
     assert "(computer)" in browser.get("/files?tab=vault").text.split("Readable only by", 1)[1][:80]
 
     listed = await gateway.call("botrbac__vault_list", {})
-    assert [i["name"] for i in listed.structuredContent["items"]] == ["DEPLOY_KEY"]
-    assert SECRET not in json.dumps(listed.structuredContent)
+    assert [i["name"] for i in listed.structured_content["items"]] == ["DEPLOY_KEY"]
+    assert SECRET not in json.dumps(listed.structured_content)
     got = await gateway.call("botrbac__vault_read", {"item_id": item_id, "reason": "deploy"})
-    assert not got.isError and got.structuredContent["value"] == SECRET
+    assert not got.is_error and got.structured_content["value"] == SECRET
     no_reason = await gateway.call("botrbac__vault_read", {"item_id": item_id, "reason": ""})
-    assert no_reason.isError and no_reason.structuredContent["error"] == "invalid_input"
+    assert no_reason.is_error and no_reason.structured_content["error"] == "invalid_input"
 
     # What is written down: who and why, never the value.
     rows = queue.pending()

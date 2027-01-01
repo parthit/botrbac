@@ -131,13 +131,15 @@
     var shellOpen = editor.querySelector("#shell-open");
     var anything = editor.querySelector("#shell-anything");
     var anyNames = anything ? anything.getAttribute("data-names").split(" ") : [];
-    var toolBoxes = editor.querySelectorAll("input[data-tool]");
     var lines = function (text) {
       return (text || "").split(/\n/).map(function (l) { return l.trim(); }).filter(Boolean);
     };
     // The same rule as botrbac_cli/patterns.py `matches`.
     var matches = function (pattern, tool) {
       if (pattern === "*") return true;
+      var isEvent = pattern.indexOf("event/") === 0;
+      if (isEvent !== (tool.indexOf("event/") === 0)) return false;
+      if (isEvent) { pattern = pattern.slice(6); tool = tool.slice(6); }
       var cut = pattern.indexOf("/"), at = tool.indexOf("/");
       if (cut < 0 || at < 0) return false;
       var pServer = pattern.slice(0, cut), pTool = pattern.slice(cut + 1);
@@ -150,7 +152,7 @@
     var refresh = function () {
       var wide = lines(area && area.value).filter(function (p) { return p.slice(-1) === "*"; });
       each(editor.querySelectorAll("input[data-all]:checked"), function (b) { wide.push(b.value); });
-      var allowed = 0, shell = false;
+      var allowed = 0, tools = 0, shell = false;
       each(editor.querySelectorAll("[data-group]"), function (group) {
         var mine = group.querySelectorAll("input[data-tool]"), on = 0;
         each(mine, function (box) {
@@ -162,7 +164,7 @@
           if (note) note.textContent = covered ? "allowed by " + via : "";
           if (box.checked || via) { on++; if (box.hasAttribute("data-shell")) shell = true; }
         });
-        allowed += on;
+        if (!mine.length || mine[0].value.indexOf("event/") !== 0) { allowed += on; tools += mine.length; }
         var count = group.querySelector("[data-count]");
         if (count) count.textContent = on + " of " + mine.length + " allowed";
       });
@@ -182,7 +184,7 @@
       }
       if (sum) {
         var everything = lines(area && area.value).indexOf("*") !== -1;
-        var text = everything ? "Allows every tool." : "Allows " + allowed + " of the " + toolBoxes.length + " tools listed.";
+        var text = everything ? "Allows every tool." : "Allows " + allowed + " of the " + tools + " tools listed.";
         if (everything || shell) {
           text += names.length ? " The shell may run only: " + names.join(", ") + "." : " The shell may run any program.";
         } else {
@@ -597,7 +599,7 @@
   // another; "Answers other people" sits on a card but is set below). So after the change
   // the page is fetched again in the background and only those sections are swapped in.
   // Scroll position, other open panels and anything typed elsewhere on the page stay.
-  var REFRESH = ["assistants", "other-people"];
+  var REFRESH = ["assistants", "other-people", "work"];
 
   function postForm(form) {
     return fetch(form.getAttribute("action"), {
@@ -614,8 +616,13 @@
   window.__postForm = postForm;
 
 
+  // A section that acts as a tab answers by data attribute instead of id (see below).
+  function sectionNow(id) {
+    return document.getElementById(id) || document.querySelector('[data-hash-id="' + id + '"]');
+  }
+
   function refreshSections(keepClosed) {
-    return fetch(window.location.pathname, {
+    return fetch(window.location.pathname + window.location.search, {
       headers: { Accept: "text/html" },
       credentials: "same-origin",
       cache: "no-store"
@@ -627,7 +634,7 @@
       .then(function (html) {
         var fresh = new DOMParser().parseFromString(html, "text/html");
         REFRESH.forEach(function (id) {
-          var now = document.getElementById(id);
+          var now = sectionNow(id);
           var next = fresh.getElementById(id);
           if (!now || !next) return;
           // Panels the person had open stay open, except the one they just used.
@@ -692,7 +699,7 @@
             // Keep keyboard focus nearby when the button that had it was replaced.
             if (hadFocus && !document.contains(form)) {
               var target = cardId && document.getElementById(cardId);
-              var heading = target ? target.querySelector("h3") : document.getElementById("assistants");
+              var heading = target ? target.querySelector("h3") : sectionNow("assistants") || document.querySelector("main h1");
               if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
             }
           } else {
@@ -1734,10 +1741,10 @@
   // the home page must not see a skeleton of the Overview.
   if (!main || !window.URL || !document.getElementById("site-nav")) return;
   var WAIT = 120;
-  var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|keys\/[^/.]+$|activity$|settings$|admin$|device$|orgs(?:$|\/invite\/[^/.]+$|\/[^/.]+(?:$|\/activity$|\/you$|\/settings$|\/people\/[^/.]+$))|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
+  var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|keys\/[^/.]+$|activity$|tasks$|handoffs$|settings$|admin$|device$|orgs(?:$|\/invite\/[^/.]+$|\/[^/.]+(?:$|\/activity$|\/you$|\/settings$|\/people\/[^/.]+$))|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
   var TITLES = {
     "/": "Overview", "/overview": "Overview", "/inbox": "Inbox", "/files": "Files", "/connections": "Connections",
-    "/files?tab=vault": "Vault", "/activity?tab=mailbox": "Mailbox", "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity",
+    "/files?tab=vault": "Vault", "/activity?tab=mailbox": "Mailbox", "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity", "/tasks": "Tasks", "/handoffs": "Handoffs",
     "/settings": "Settings", "/admin": "People", "/orgs": "Organizations", "/terminal": "Terminal",
     "/terminal/roles": "Terminal roles", "/terminal/activity": "Terminal activity",
     "/device": "Connect a terminal"
@@ -1852,6 +1859,7 @@
     }
     if (p.indexOf("/shared/") === 0) return [["text", 1], ["rows", 7]];
     if (p.indexOf("/keys/") === 0) return [["text", 2], ["h2", 1], ["table", 2], ["h2", 1], ["card", 3], ["h2", 1], ["table", 5]];
+    if (p === "/tasks" || p === "/handoffs") return [["text", 1], ["table", 5]];
     if (p === "/activity") return [["text", 1], ["table", 9]];
     if (p === "/settings") return [["card", 3], ["card", 3], ["card", 2]];
     if (/^\/orgs\/.+\/activity$/.test(p)) return [["text", 2], ["table", 9]];
@@ -2296,4 +2304,159 @@
     if (document.visibilityState === "visible" && Date.now() - last > GAP) look();
   });
   window.addEventListener("pageshow", function (event) { if (event.persisted) look(); });
+})();
+
+// A list or a conversation that moves while it is open: the page's [data-live] parts are
+// fetched again every so many seconds, while the page is looked at, and each is drawn if it
+// changed. Nothing is held open and nothing is changed by looking. What the person opened,
+// where they are and what they typed stay as they were.
+(function () {
+  var parts = Array.prototype.map.call(document.querySelectorAll("[data-live][id]"), function (part) {
+    return { el: part, drawn: part.innerHTML };
+  });
+  if (!parts.length || !window.fetch || !window.DOMParser) return;
+  var misses = 0;
+  var asking = false;
+  var timer = 0;
+
+  function every(root, selector, fn) { return Array.prototype.map.call(root.querySelectorAll(selector), fn); }
+
+  function busy() {
+    return !!document.querySelector('dialog[open], main[aria-busy="true"], main [aria-busy="true"]');
+  }
+
+  // Someone is filling in this part, or left words in it that were not sent.
+  function typing(part) {
+    var at = document.activeElement;
+    if (at && part.contains(at) && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) && !at.readOnly) return true;
+    return every(part, "textarea", function (box) { return box.value !== box.defaultValue; }).indexOf(true) >= 0;
+  }
+
+  // A conversation in a box of its own opens at its end, and follows it from there.
+  function atEnd(box) { return box.scrollHeight - box.scrollTop - box.clientHeight < 48; }
+  every(document, "[data-keep-end]", function (box) { box.scrollTop = box.scrollHeight; });
+
+  function draw(one, next) {
+    var html = next.innerHTML;
+    if (html === one.drawn) return;
+    var part = one.el;
+    var links = "a[href], button, summary";
+    var open = every(part, "details[open][id]", function (d) { return d.id; });
+    var boxes = every(part, "[data-keep-end][id]", function (b) {
+      return { id: b.id, top: b.scrollTop, end: atEnd(b) };
+    });
+    var at = part.contains(document.activeElement) ? document.activeElement : null;
+    var row = at && at.closest("li[id]");
+    var place = at ? Array.prototype.indexOf.call(part.querySelectorAll(links), at) : -1;
+    var words = at ? at.textContent : "";
+    one.drawn = html;
+    part.innerHTML = html;
+    open.forEach(function (id) {
+      var d = document.getElementById(id);
+      if (d) d.open = true;
+    });
+    window.__localTimes();
+    boxes.forEach(function (was) {
+      var box = document.getElementById(was.id);
+      if (box) box.scrollTop = was.end ? box.scrollHeight : was.top;
+    });
+    if (!at) return;
+    var scope = (row && document.getElementById(row.id)) || part;
+    var same = (at.id && document.getElementById(at.id)) ||
+      Array.prototype.filter.call(scope.querySelectorAll(links), function (el) {
+        return el.textContent === words;
+      })[0] || part.querySelectorAll(links)[place];
+    if (same) same.focus({ preventScroll: true });
+  }
+
+  // The server says how often, and "0" when nothing more will come.
+  function seconds() {
+    return parts.reduce(function (least, one) {
+      var n = Number(one.el.getAttribute("data-live")) || 0;
+      return n && (!least || n < least) ? n : least;
+    }, 0);
+  }
+
+  function later() {
+    window.clearTimeout(timer);
+    var wait = Math.max(2, seconds()) * 1000;
+    if (!seconds()) return;
+    // A server that does not answer is asked less and less often, up to every two minutes.
+    timer = window.setTimeout(look, Math.min(wait * Math.pow(2, misses), Math.max(wait, 120000)));
+  }
+
+  // Two answers in a row that did not come: the page says that it may be out of date.
+  function lost(yes) {
+    every(document, "[data-live-lost]", function (note) { note.hidden = !yes; });
+  }
+
+  function look() {
+    if (document.visibilityState === "hidden" || asking || !seconds()) return;
+    if (busy()) { later(); return; }
+    asking = true;
+    var url = new URL(parts[0].el.getAttribute("data-live-url") || location.href, location.href);
+    url.searchParams.set("peek", "1");
+    fetch(url.pathname + url.search, { headers: { Accept: "text/html" }, credentials: "same-origin", cache: "no-store" })
+      .then(function (response) {
+        if (!response.ok) throw new Error("not now");
+        return response.text();
+      })
+      .then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var nexts = parts.map(function (one) {
+          var next = doc.getElementById(one.el.id);
+          if (!next) throw new Error("another page"); // signed out
+          return next;
+        });
+        misses = 0;
+        lost(false);
+        if (busy()) return;
+        // It moved on to another step, where the rest of the page is another one too.
+        var moved = parts.some(function (one, i) {
+          var was = one.el.getAttribute("data-live-step");
+          return was !== null && was !== nexts[i].getAttribute("data-live-step");
+        });
+        if (moved && !parts.some(function (one) { return typing(one.el); })) {
+          location.reload();
+          return;
+        }
+        parts.forEach(function (one, i) {
+          if (typing(one.el)) return;
+          draw(one, nexts[i]);
+          one.el.setAttribute("data-live", nexts[i].getAttribute("data-live") || "0");
+        });
+      })
+      .catch(function () {
+        misses += 1;
+        if (misses > 1) lost(true);
+      })
+      .then(function () {
+        asking = false;
+        later();
+      });
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") look();
+  });
+  later();
+})();
+
+// The bar with Stop is sticky (app.css). A phone's keyboard moves what is seen without moving
+// what is sticky, so the bar is moved along with it.
+(function () {
+  var bar = document.querySelector("[data-keep-in-view]");
+  var seen = window.visualViewport;
+  if (!bar || !seen) return;
+  var moved = 0;
+  function follow() {
+    var top = bar.getBoundingClientRect().top - moved;
+    var next = Math.max(0, Math.round(seen.offsetTop - top));
+    if (next === moved) return;
+    moved = next;
+    bar.style.transform = moved ? "translateY(" + moved + "px)" : "";
+  }
+  seen.addEventListener("resize", follow);
+  seen.addEventListener("scroll", follow);
+  window.addEventListener("scroll", follow, { passive: true });
 })();

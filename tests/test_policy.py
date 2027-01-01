@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 
 from botrbac_server.audit import audit
 from botrbac_server.auth import Principal, current_principal
@@ -155,6 +155,32 @@ KEYS_TOOLS = {
 # connected app whose owner turned Vault on (test_vault.py), never for these tokens.
 VAULT_TOOLS = {"vault_list", "vault_read"}
 VAULT_SAVE_TOOLS = {"vault_save"}
+TASK_TOOLS = {
+    "find_tasks",
+    "add_task",
+    "cancel_task",
+    "claim_task",
+    "update_task",
+    "finish_task",
+    "release_task",
+}
+ALARM_TOOLS = {
+    "set_alarm",
+    "list_alarms",
+    "delete_alarm",
+    "watch_item",
+    "list_watches",
+    "stop_watch",
+}
+HANDOFF_TOOLS = {
+    "create_handoff",
+    "list_handoffs",
+    "get_handoff",
+    "read_handoff_file",
+    "message_handoff",
+    "return_handoff",
+}
+HANDOFF_EDIT_TOOLS = {"edit_handoff_file"}
 OPTIONAL_TOOLS = (
     GMAIL_DRAFT_TOOLS
     | CALENDAR_READ_TOOLS
@@ -163,6 +189,10 @@ OPTIONAL_TOOLS = (
     | KEYS_TOOLS
     | VAULT_TOOLS
     | VAULT_SAVE_TOOLS
+    | TASK_TOOLS
+    | ALARM_TOOLS
+    | HANDOFF_TOOLS
+    | HANDOFF_EDIT_TOOLS
     | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | ONEDRIVE_WRITE_TOOLS
@@ -179,7 +209,10 @@ SHARED_WRITE_TOOLS = {
     "rename_shared_file",
 }
 VIEWER_EXPECTED = (
-    {
+    TASK_TOOLS
+    | ALARM_TOOLS
+    | HANDOFF_TOOLS
+    | {
         "list_allowed",
         "search_files",
         "list_folder",
@@ -224,8 +257,13 @@ EXPECTED = {
     | VAULT_SAVE_TOOLS
     | CALENDAR_WRITE_TOOLS
     | GMAIL_DRAFT_TOOLS
-    | OUTLOOK_WRITE_TOOLS,
+    | OUTLOOK_WRITE_TOOLS
+    | HANDOFF_EDIT_TOOLS,
     Role.ADMIN: set(VALID_ARGS)
+    | TASK_TOOLS
+    | ALARM_TOOLS
+    | HANDOFF_TOOLS
+    | HANDOFF_EDIT_TOOLS
     | {"list_checkouts"}
     | CHECKOUT_TOOLS
     | MAILBOX_TOOLS
@@ -319,7 +357,7 @@ async def test_list_tools_filtered_by_role(service) -> None:
     for role in Role:
         token = current_principal.set(Principal(token_name="t", role=role))
         try:
-            names = offered([t.model_dump() for t in await mcp.list_tools()])
+            names = offered([t.model_dump(by_alias=True) for t in await mcp.list_tools()])
         finally:
             current_principal.reset(token)
         assert names == EXPECTED[role] - OPTIONAL_TOOLS - ATTACHMENT_TOOLS - ASK_TOOLS
