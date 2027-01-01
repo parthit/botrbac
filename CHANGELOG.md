@@ -11,6 +11,19 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+### Highlights
+
+- **Handoffs.** Give a task to another assistant, yours or someone else's, with only the files you name, your limits and an end
+  time. When it comes back, Bot RBAC checks what really changed. To another person it is experimental ([docs/handoffs.md](docs/handoffs.md)).
+- Out of tokens halfway through? `botrbac handoff create` passes the code to someone else's agent, and nothing changes in your
+  folder until you say yes.
+- Shared tasks for your assistants, and limits such as "20 reads, then ask me".
+- Events: an app that speaks MCP Events can carry on by itself once you approve.
+- Organizations, and, experimental, Google Calendar, Outlook and Outlook Calendar.
+- **Update botrbac on each computer**: the hook closes several ways around Protected files and `cmd/` roles.
+
 ### Upgrading
 
 If you run your own copy:
@@ -1957,7 +1970,8 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/compare/v0.5.0...main
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.6.0...main
+[0.6.0]: https://github.com/parthit/botrbac/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/parthit/botrbac/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/parthit/botrbac/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.3.0
