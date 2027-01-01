@@ -14,6 +14,7 @@ lists everything you have to do yourself. How to move a copy to a release is in
 ### Changed
 
 - **Disconnect** is at the top of each assistant's card on Connections, next to its name, instead of under every switch.
+- On Allowed files, an item that is on no file list says "No file list" (it said "Not on one").
 
 ## [0.6.0] - 2027-01-01
 
