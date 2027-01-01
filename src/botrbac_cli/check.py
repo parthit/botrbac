@@ -288,7 +288,7 @@ def _request(
         return approvals.note(
             enforcer, decision, tool_id, payload, folder, shell=shell, text=text, agent=row["agent"]
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - said below, and the call stays blocked
         print(f"botrbac: could not keep this request: {type(exc).__name__}", file=sys.stderr)
         return None
 

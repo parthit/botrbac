@@ -194,7 +194,8 @@ class Asker:
         try:
             async with asyncio.timeout(ANSWER_WAIT):
                 result = await self.session.elicit_url(message, url, request_id, self.request_id)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - the agent shows the link instead
+            print(f"botrbac: could not offer the website: {_reason(exc)}", file=sys.stderr)
             return False
         return bool(result.action == "accept")
 
