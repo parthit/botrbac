@@ -96,6 +96,26 @@ def test_one_picked_file_returns_to_the_page(owner_c) -> None:
     assert back.headers["location"] == "/files?tab=allowed"
 
 
+def test_one_folder_picked_for_a_request_returns_to_the_request(owner_c) -> None:
+    denied = mcp_call(owner_c, "get_metadata", file_id="proj")
+    request_id = denied["structuredContent"]["request_id"]
+    for page in (f"/requests/{request_id}", "/files"):
+        state = start_pick(owner_c, next=page, request=request_id)
+        back = owner_c.get(
+            "/auth/callback",
+            params={"code": "owner-code", "state": state, "picked_file_ids": "proj"},
+        )
+        assert back.headers["location"] == f"/requests/{request_id}"
+
+
+def test_one_folder_picked_inside_another_opens_the_picked_one(owner_c) -> None:
+    state = start_pick(owner_c, next="/files?folder=priv")
+    back = owner_c.get(
+        "/auth/callback", params={"code": "owner-code", "state": state, "picked_file_ids": "proj"}
+    )
+    assert back.headers["location"] == "/files?folder=proj#folder"
+
+
 def test_a_pick_with_another_google_account_adds_nothing(owner_c, oauth) -> None:
     state = start_pick(owner_c)
     back = owner_c.get(
