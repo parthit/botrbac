@@ -16,6 +16,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - An access request's page names every assistant an approval reaches, with its access level, and says how long it lasts.
   Approve and Deny come before the technical details, so they are closer on a phone.
 
+### Fixed
+
+- **Send** and **Change** in the example on the home page work. They change only the example: nothing is sent.
+  The example now follows one task from start to end.
+
 ## [0.6.0] - 2027-01-01
 
 ### Highlights
