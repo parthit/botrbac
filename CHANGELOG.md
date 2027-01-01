@@ -106,7 +106,8 @@ Everyone:
   ([docs/sandbox-vm.md](docs/sandbox-vm.md)).
 - **Google Calendar** (experimental, once the server has its own OAuth client). Allow the calendars your assistants may
   read under Files, Google Calendar. If you let them, they can also add events to calendars you own; they never invite
-  anyone, or change or delete an event ([docs/google-calendar.md](docs/google-calendar.md)).
+  anyone, or change or delete an event ([docs/google-calendar.md](docs/google-calendar.md)). When Google refuses to add
+  an event, the assistant says which buttons give the permission again.
 - **Outlook** and **Outlook Calendar** (experimental), two optional connections. Assistants read mail only in the Outlook
   folders you allow and events only in the calendars you allow. If you let them, they save drafts you send yourself, and add
   events without guests. Nothing sends, changes or deletes. Both need a Microsoft app registration of their own,
