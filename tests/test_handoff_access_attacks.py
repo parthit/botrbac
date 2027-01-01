@@ -275,11 +275,12 @@ def test_only_the_computer_that_took_it_says_where_it_runs(pcs: Shared) -> None:
         assert _pc_says(w.eves, one) == "permission_denied"
     for isolated in (1, "true", None):
         assert w.eves.no("where", **{**said, "isolated": isolated}) == "invalid_input"
+    w.later(0)  # the clock stands still from here: a slow computer adds nothing to the 119 seconds
     assert w.eves.ask("where", **said)["where"] == "isolated"
     assert _pc_says(w.eves, one) == "sent"
-    w.later(110)
+    w.later(119)
     assert _pc_says(w.eves, one) == "sent"
-    w.later(10)
+    w.later(1)
     assert _pc_says(w.eves, one) == "permission_denied"
 
 

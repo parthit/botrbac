@@ -675,10 +675,11 @@ def test_a_run_that_is_not_isolated_ends_the_label_of_another(w) -> None:
 
 def test_a_run_outside_that_is_silent_counts_for_two_minutes(w) -> None:
     handoff_id = _isolated_there(w)
+    w.later(0)  # the clock stands still from here
     _run(w, handoff_id, ONE, isolated=False)
-    w.later(110)
+    w.later(119)
     assert _run(w, handoff_id, TWO) == "not isolated"
-    w.later(10)
+    w.later(1)
     assert _run(w, handoff_id, TWO) == "isolated"
     assert _run(w, handoff_id, ONE, isolated=False) == "invalid_state"
 
