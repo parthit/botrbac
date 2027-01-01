@@ -85,6 +85,7 @@ This is not the same as running one copy for a team: who may sign in is [teams.m
 - Beyond those numbers the oldest rows go first. The feed and the CSV then say whose, of which kind, and up to when; the notice can
   come a little after the first row goes, a day at most. Reads, changes, refusals and computers are
   kept apart, so many of one do not push out another.
+- "Who looked" keeps the newest 1,000 looks and 1,000 exports, and does not say when older ones are gone.
 - Whoever runs the server can read what it stores ([threat model](security.md#threat-model-in-one-page)).
 
 ## For whoever runs the server
