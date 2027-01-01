@@ -427,6 +427,25 @@ try {
     assert.equal(await page.locator(".field-error").count(), 0);
   });
 
+  await click("An error still shows when the choice its field needs is not on the page", async () => {
+    // The date of new hours needs "One day only". Take that choice out of the page that
+    // answers: the fetch here follows the redirect, which page.route alone never sees.
+    await page.goto(`${base}/connections#hours`);
+    const form = page.locator("#new-hours form");
+    await form.locator("[name=start]").fill("05:00");
+    await form.locator("[name=end]").fill("06:00");
+    await form.locator("[name=repeat]").selectOption("once");
+    await page.route("**/hours/add", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace('name="repeat"', "") });
+    });
+    await form.evaluate((f) => { f.noValidate = true; });
+    await form.getByRole("button", { name: "Add hours" }).click();
+    await page.locator("#hours-date-error").waitFor({ state: "attached" });
+    assert.equal(await page.locator("[name=repeat]").count(), 0);
+    await page.unroute("**/hours/add");
+  });
+
   await click("The app's icon shows the Inbox count, and approving a request lowers it", async () => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "setAppBadge", { value: async (n) => { window.iconCount = n; } });
