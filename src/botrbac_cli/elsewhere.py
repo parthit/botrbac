@@ -36,6 +36,8 @@ _WRAPPERS = {
     "nice": (("", ""), frozenset({"-n", "--adjustment"})),
     "exec": (("", ""), frozenset({"-a"})),
 }  # fmt: skip
+# A folder only known when the command runs, as protect.py marks such text.
+UNKNOWN = "\ue000"
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _REDIRECT = re.compile(r"[<>&|]*[<>][<>&|]*")
 # git commands that write files of the work tree that the command need not name.
@@ -140,6 +142,8 @@ def git_places(args: list[str], settings: tuple[str, ...]) -> GitPlaces:
             trees.append(value)
         elif name == "--git-dir":
             moved = True
+        elif name == "--config-env" and "core.worktree=" in word.lower() + value.lower():
+            trees.append(UNKNOWN)  # the variable it names holds the folder
         elif word == "-c":
             value = "".join(own[i + 1 : i + 2])
             if value.lower().startswith("core.worktree="):

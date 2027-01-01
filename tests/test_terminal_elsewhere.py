@@ -59,6 +59,8 @@ def _refused(command: str) -> str | None:
         "git -c core.worktree=~ checkout -f",
         "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.worktree GIT_CONFIG_VALUE_0=~ git checkout -f",
         'git --work-tree="$X" checkout -f',
+        "W=~ git --config-env=core.worktree=W checkout -f",
+        "W=~ git --config-env core.worktree=W checkout -f",
         "git -C ~ checkout HEAD -- .bashrc",
         "git -C src -C ../.. checkout HEAD -- .bashrc",
         "git -C ~ add .config",
