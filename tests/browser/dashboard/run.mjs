@@ -376,7 +376,8 @@ try {
         assert.ok(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "scrolls sideways");
       };
       const asked = [];
-      guest.on("request", (r) => asked.push(r.url()));
+      // The browser fetches the tab's icon by itself, when it likes.
+      guest.on("request", (r) => r.url().endsWith("/favicon.svg") || asked.push(r.url()));
       await press("Change");
       await fits();
       await box.getByLabel("Limit").selectOption("No limit");
