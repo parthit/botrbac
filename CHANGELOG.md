@@ -11,6 +11,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Changed
+
+- An access request's page names every assistant an approval reaches, with its access level, and says how long it lasts.
+  Approve and Deny come before the technical details, so they are closer on a phone.
+
 ## [0.6.0] - 2027-01-01
 
 ### Highlights

@@ -28,17 +28,6 @@
   {% if owner_meta and owner_meta.webViewLink %}
   <p><a class="lone-link" href="{{ owner_meta.webViewLink }}" target="_blank" rel="noopener noreferrer">Open in Drive</a></p>
   {% endif %}
-  <div class="tech-facts">
-    <h2>Technical details</h2>
-    <dl>
-      {% if req.is_onedrive %}<dt>Service</dt><dd>OneDrive</dd>{% endif %}
-      {% if req.file_id %}<dt>{{ "OneDrive item id" if req.is_onedrive else "File id" }}</dt><dd><code>{{ req.file_id }}</code></dd>{% endif %}
-      {% if req.reason and req.tool != "request_access" %}<dt>Reason recorded</dt><dd>{{ req.reason }}</dd>{% endif %}
-      {% if req.token_name %}<dt>Connection name</dt><dd>{{ req.token_name }}</dd>{% endif %}
-      <dt>Tool</dt><dd>{{ tool_label(req.tool) }} <span class="muted">({{ req.tool }})</span></dd>
-      {% if req.granted_id %}<dt>Allowed item id</dt><dd><code>{{ req.granted_id }}</code></dd>{% endif %}
-    </dl>
-  </div>
 </div>
 
 {% if req.status == "pending" %}
@@ -74,10 +63,12 @@
         {% endfor %}
       </fieldset>
       <dl class="outcome" id="approve-outcome">
-        <dt>If you approve</dt>
-        <dd>It goes on your Allowed list. <b>Every assistant you connected</b> can use it, each at its own access level. One limited to a file list sees it only once you add it to that list. Want only one assistant to have it? Deny this, and give that assistant a <a href="/connections#roles">file list</a>.</dd>
-        <dt>To undo</dt>
-        <dd>Remove it on <a href="/files?tab=allowed">Allowed files</a>. Assistants lose it within seconds.</dd>
+        <dt>Who gets it</dt>
+        <dd><b>Every assistant you connected</b>{% if reaches %}, not only the one that asked: {% for name, level in reaches[:5] %}{{ name }} ({{ level }}){% if not loop.last %}, {% endif %}{% endfor %}{% if reaches | length > 5 %} and {{ reaches | length - 5 }} more{% endif %}{% endif %}. One limited to a file list sees it only once you add it there.</dd>
+        <dt>For how long</dt>
+        <dd>Until you remove it on <a href="/files?tab=allowed">Allowed files</a>. Assistants then lose it within seconds.</dd>
+        <dt>Only one assistant?</dt>
+        <dd>Deny this, and give that assistant a <a href="/connections#roles">file list</a>.</dd>
       </dl>
     </form>
     {% elif owner_meta %}
@@ -117,5 +108,19 @@
   </div>
 </div>
 {% endif %}
+{#- After the decision: on a phone these pushed Approve and Deny two screens down. -#}
+<div class="card">
+  <div class="tech-facts">
+    <h2>Technical details</h2>
+    <dl>
+      {% if req.is_onedrive %}<dt>Service</dt><dd>OneDrive</dd>{% endif %}
+      {% if req.file_id %}<dt>{{ "OneDrive item id" if req.is_onedrive else "File id" }}</dt><dd><code>{{ req.file_id }}</code></dd>{% endif %}
+      {% if req.reason and req.tool != "request_access" %}<dt>Reason recorded</dt><dd>{{ req.reason }}</dd>{% endif %}
+      {% if req.token_name %}<dt>Connection name</dt><dd>{{ req.token_name }}</dd>{% endif %}
+      <dt>Tool</dt><dd>{{ tool_label(req.tool) }} <span class="muted">({{ req.tool }})</span></dd>
+      {% if req.granted_id %}<dt>Allowed item id</dt><dd><code>{{ req.granted_id }}</code></dd>{% endif %}
+    </dl>
+  </div>
+</div>
 <p><a class="lone-link" href="/requests">All requests</a></p>
 {% endblock %}
