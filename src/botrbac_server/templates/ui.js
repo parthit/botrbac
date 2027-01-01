@@ -2460,3 +2460,51 @@
   seen.addEventListener("scroll", follow);
   window.addEventListener("scroll", follow, { passive: true });
 })();
+
+// The example handoff on the home page: Send and Change work on what the page shows, and
+// nothing leaves the browser.
+(function () {
+  var box = document.getElementById("example-handoff");
+  if (!box) return;
+  var part = function (name) { return document.querySelector('[data-example="' + name + '"]'); };
+  var main = part("main"), other = part("other"), state = part("state"), note = part("note");
+  var values = Array.prototype.slice.call(box.querySelectorAll('[data-example="value"]'));
+  var later = document.querySelectorAll('[data-example="later"]'); // what happens once it is sent
+
+  // The select that changes a value is right after it.
+  function edit(on) {
+    values.forEach(function (value) {
+      value.hidden = on;
+      value.nextElementSibling.hidden = !on;
+    });
+    main.textContent = on ? "Continue" : "Send";
+    other.textContent = on ? "Cancel" : "Change";
+  }
+
+  function show(sent) {
+    state.textContent = sent ? "In progress" : "Not sent yet";
+    part("unsent").hidden = sent;
+    later.forEach(function (row) { row.hidden = !sent; });
+    note.hidden = !sent;
+    main.hidden = sent;
+    other.textContent = sent ? "Start again" : "Change";
+  }
+
+  main.addEventListener("click", function () {
+    if (!values[0].hidden) {
+      show(true);
+      other.focus(); // Send is gone
+      if (window.__announce) window.__announce("ok", note.textContent);
+      return;
+    }
+    values.forEach(function (value) { value.textContent = value.nextElementSibling.value; });
+    edit(false);
+  });
+  other.addEventListener("click", function () {
+    if (main.hidden) return show(false);
+    var open = !values[0].hidden;
+    if (open) values.forEach(function (value) { value.nextElementSibling.value = value.textContent; });
+    edit(open);
+    if (open) values[0].nextElementSibling.focus();
+  });
+})();
