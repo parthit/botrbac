@@ -117,6 +117,14 @@ def connected(p2_app, memstore):
     return c, tokens["access_token"]
 
 
+@pytest.fixture(autouse=True)
+def _one_minute():
+    """A test's calls fall in one minute: the next one has a new request counter, and writes
+    down again that the assistant was used."""
+    if (left := 60 - time.time() % 60) < 5:
+        time.sleep(left + 0.1)
+
+
 def _trips(memstore: TripCounter, run) -> list[str]:
     memstore.trips.clear()
     run()

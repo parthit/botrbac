@@ -140,7 +140,8 @@ try {
   const popup = await ctx.newPage();
   await popup.setViewportSize({ width: 360, height: 640 });
   await popup.goto(`chrome-extension://${new URL(guard.url()).hostname}/popup.html?tab=${tabId}`);
-  await sleep(500);
+  // It asks the extension first, which may have to wake up.
+  await popup.locator("#source", { hasText: "From the role" }).waitFor({ timeout: 10000 }).catch(() => {});
   await step("the popup names the role the rules come from", async () => {
     const text = await popup.locator("body").innerText();
     assert.match(text, /An assistant is using this tab/);
