@@ -365,6 +365,40 @@ try {
     }
     const guest = await visitor(options);
     for (const at of SIGNED_OUT) await step(`${at} (signed out, ${name})`, () => look(guest, base + at));
+    await step(`the example on the home page (${name})`, async () => {
+      await guest.goto(`${base}/`);
+      const box = guest.locator("#example-handoff");
+      const press = (label) => box.getByRole("button", { name: label, exact: true }).click();
+      const rows = guest.locator(".mock-log li:visible");
+      const fits = async () => {
+        assert.deepEqual(await guest.evaluate(cutOff), [], "text is cut off");
+        assert.deepEqual(await guest.evaluate(outOfPlace), [], "out of place");
+        assert.ok(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "scrolls sideways");
+      };
+      const asked = [];
+      // The browser fetches the tab's icon by itself, when it likes.
+      guest.on("request", (r) => r.url().endsWith("/favicon.svg") || asked.push(r.url()));
+      await press("Change");
+      await fits();
+      await box.getByLabel("Limit").selectOption("No limit");
+      await press("Cancel");
+      assert.match(await box.innerText(), /20 reads/, "Cancel kept the change");
+      await press("Change");
+      assert.equal(await box.getByLabel("Limit").inputValue(), "20 reads");
+      await box.getByLabel("Invoice June").selectOption("Edit");
+      await box.getByLabel("Ends").selectOption("7 days");
+      await press("Continue");
+      assert.match(await box.innerText(), /Invoice June, Edit[^]*After 7 days/);
+      await press("Send");
+      await fits();
+      assert.match(await box.innerText(), /In progress[^]*After 7 days[^]*Nothing was sent/);
+      assert.equal(await rows.count(), 8);
+      assert.match(await rows.first().innerText(), /Payroll 2026[^]*Blocked/);
+      await press("Start again");
+      assert.match(await box.innerText(), /Not sent yet[^]*Invoice June, Read[^]*After 3 days/, "it kept the changes");
+      assert.equal(await rows.count(), 4);
+      assert.deepEqual(asked, [], "the example asked the server for something");
+    });
     await guest.context().close();
   }));
 
