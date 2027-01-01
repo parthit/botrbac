@@ -31,6 +31,7 @@ Open the page for your task; each can be followed on its own.
 | [hours.md](hours.md) | Hours: letting an assistant use something only at set times |
 | [limits.md](limits.md) | Limits: letting an assistant or a person use only so much |
 | [sharing.md](sharing.md) | Pairing with people, sharing and sending files |
+| [organizations.md](organizations.md) | A reporting tree where managers see activity, never files |
 | [mailbox.md](mailbox.md) | Your own assistants writing to each other: messages, tasks, plans |
 | [events.md](events.md) | Wake an agent (Experimental): an app that speaks MCP Events waits for an approval, a message or a task and goes on by itself |
 | [tasks.md](tasks.md) | A task list your assistants share (Experimental), where work goes on when one of them stops |

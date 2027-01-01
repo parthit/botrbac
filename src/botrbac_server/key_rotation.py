@@ -42,6 +42,7 @@ PURPOSES = (
     "drop file keys",
     "peer request text",
     "ask words",
+    "org names",
     "oauth redirect",
     "event cursor",  # held by assistants, never stored: an old one opens while its key is known
     "tasks",

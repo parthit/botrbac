@@ -58,6 +58,7 @@ them. An assistant should get the items its person allowed, at the level they ch
 | --- | --- |
 | An assistant that misbehaves or was steered by a document | The two checks above. No tool moves or shares a file or deletes it for good. A refusal becomes a request the person decides ([prompt injection](security-details.md#prompt-injection)) |
 | Another user of the same server | Each person's records sit under their own key prefix, and records that decide access are signed, so one cannot be copied to another person ([signed records](security-details.md#signed-records), [architecture](architecture.md#data-model)). Paired people see only a separate Sharing list ([requests between people](security-details.md#requests-between-people)), and a question or answer goes only when a person sends it ([Ask](security-details.md#ask)) |
+| A manager or member of an [organization](organizations.md) | One check on every page, filter and export: you, and those below you. An id out of sight looks like one that never was. The tree is one signed record, changed only by an admin above, and each look is written down for the person seen ([organizations](security-details.md#organizations)) |
 | Someone you handed a task to | Their one assistant opens only the named files, looked up again on each call, until the work is back, the time is up or either of you stops it ([handoffs](handoffs.md#what-ends-it)). Code that comes back is read as if an enemy wrote it, and changes your folder only after your yes ([handoffs of code](security-details.md#handoffs-of-code)) |
 | An attacker on the network or another website | HTTPS with HSTS, a strict Content-Security-Policy, CSRF tokens on every form, exact OAuth redirect matching with PKCE ([security headers](security-details.md#security-headers), [OAuth for assistants](security-details.md#oauth-for-assistants)) |
 | Someone holding a leaked assistant token | The token carries one app's access level and that person's list and is stored only as a hash. An OAuth token expires and is ended by Disconnect ([tokens](security-details.md#tokens)). A leaked Drive token opens only picked files ([stored secrets](security-details.md#stored-secrets)) |
@@ -139,6 +140,9 @@ allowed list, so Bot RBAC's list is the only limit there.
   **encrypted**, kept up to 14 days, only if you use those features. The ids of files a message names are kept as long, not
   encrypted. Shared notes last at most 30 days, and plans
   30 days after they were started.
+- If you join an [organization](organizations.md): its tree (email addresses, titles), what the connections you
+  assigned did (action, kind of item, decision, time) and who looked at it, kept 90 days, or 30 after you leave.
+  File names and email subjects only while the organization shows them, **encrypted**.
 - If your assistants share tasks: the title, details, notes and result, **encrypted**, and who added, holds or finished
   each, not encrypted. Finished or not, a task goes once nobody changed it for 30 days, unless an unfinished task
   still needs it ([tasks.md](tasks.md)).

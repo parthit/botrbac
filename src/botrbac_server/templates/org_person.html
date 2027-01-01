@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_org.html" import org_tabs, status, person_list, title_field, admin_box, manager_field %}
+{% block title %}{{ person.email }} · {{ org.name }}{% endblock %}
+{% block content %}
+<h1>{{ person.email }}</h1>
+{{ org_tabs(org, 'people') }}
+<p class="muted lead">{{ person.title or "No title" }}{% if person.admin %}, admin{% endif %}. {{ status(*person.status) }}{% if person.last %} {{ person.last | when }}{% endif %}</p>
+<p><a class="btn soft" href="/orgs/{{ org.id }}/activity?person={{ person.id }}">Activity</a></p>
+<div class="card">
+  <h2>Assistants and computers</h2>
+  {% if person.agents %}
+  <ul class="plain-list">
+    {% for a in person.agents %}<li><a href="/orgs/{{ org.id }}/activity?person={{ person.id }}&amp;agent={{ a.id }}">{{ a.name }}</a> <span class="muted">{{ a.kind }}</span> {{ status(*a.status) }}{% if a.last %} <span class="muted small">{{ a.last | when }}</span>{% endif %}</li>{% endfor %}
+  </ul>
+  {% else %}<p class="muted">None assigned.</p>{% endif %}
+</div>
+{% if above %}
+<div class="card">
+  <h2>Who sees this person</h2>
+  {{ person_list(above) }}
+</div>
+{% endif %}
+{% if may_change %}
+<div class="card set-rows">
+  <div class="set-row">
+    <h2>Title and admin</h2>
+    <form class="stack" method="post" action="/orgs/{{ org.id }}/people/{{ person.id }}/edit">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {{ title_field("person-title", titles, limit, person.title) }}
+      {{ admin_box(person.admin) }}
+      <div class="actions"><button type="submit">Save</button></div>
+    </form>
+  </div>
+  <div class="set-row">
+    <h2>Move</h2>
+    <form class="stack" method="post" action="/orgs/{{ org.id }}/people/{{ person.id }}/move">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {{ manager_field("person-manager", managers, manager) }}
+      <p class="muted small">Everyone under them moves too. Who can see them changes at once, and they are told.</p>
+      <div class="actions"><button type="submit">Move</button></div>
+    </form>
+  </div>
+  <div class="set-row">
+    <h2>Remove</h2>
+    <p class="muted">Their reports move up to their manager.</p>
+    <form method="post" action="/orgs/{{ org.id }}/people/{{ person.id }}/remove" data-confirm="Remove {{ person.email }}?">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="danger" type="submit">Remove</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

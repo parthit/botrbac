@@ -39,6 +39,11 @@ Everyone:
 
 ### Added
 
+- **Organizations.** Invite people and arrange them in any reporting tree. Everyone sees the activity of the people below
+  them and of the assistants and computers those people assigned: what was done, on what kind of item, and whether it was
+  allowed, never contents. File names and email subjects are hidden unless the organization turns them on. People join by
+  accepting an invite that says who will see what, and see who looked. Under Settings
+  ([docs/organizations.md](docs/organizations.md)).
 - The home page starts from the problem and shows a handoff. New guide at `/docs/hand-off-a-task`, with steps to copy for Google
   Drive files and for code ([docs/handoffs.md](docs/handoffs.md)).
 - **Exactly what we can read:** a page with a table of what the server itself can and cannot read, for each service and for

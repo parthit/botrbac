@@ -69,6 +69,7 @@ from .oauth_keys import (
     _hours_key,
     _label_key,
     _of_key,
+    _org_key,
     _pinned_key,
     _retired_key,
     _revoked_key,
@@ -1392,7 +1393,7 @@ class McpOAuth:
         # Every call pays for this, so the grant and its side keys are one round trip.
         # Nothing read here is used unless the grant below is the one the token names.
         email = str(saved.get("email", ""))
-        grant_raw, role, chosen, seen, label, features, hours, limit, listed, used = read_many(
+        grant_raw, role, chosen, seen, label, features, hours, limit, listed, used, org = read_many(
             self.store,
             [
                 (GRANTS_KEY, grant_id),
@@ -1405,6 +1406,7 @@ class McpOAuth:
                 (self.limits.key(email), f"app:{grant_id}"),
                 (_of_key(email), grant_id),
                 (self.limits.key(email, HANDOFFS_USED_KEY), None),
+                (_org_key(grant_id), None),
             ],
         )
         grant = self._parse_grant(grant_id, grant_raw)
@@ -1432,7 +1434,7 @@ class McpOAuth:
         workload = str(saved["workload"])[:MAX_WAG_AGENT] if saved.get("workload") else None
         found = self._principal(grant, role, chosen, label, features, hours, limits, workload)
         # Only for listing its tools. What a handoff opens is read from its own record.
-        return replace(found, handoffs=used is not None)
+        return replace(found, handoffs=used is not None, org=org)
 
     def list_grants(self, email: str | None) -> list[GrantView]:
         """`email`'s connections, newest first, for showing them. Several dashboard pages
@@ -1944,6 +1946,17 @@ class McpOAuth:
             return grant.client_name
         self.store.set(_label_key(grant.id), cleaned)
         return cleaned
+
+    def set_org(self, email: str, grant_id: str, pointer: str | None) -> bool:
+        """Which organization this connection's activity is recorded for (orgs.py). It
+        changes nothing about what the connection may do."""
+        if self._own_grant(grant_id, email) is None:
+            return False
+        if pointer is None:
+            self.store.delete(_org_key(grant_id))
+        else:
+            self.store.set(_org_key(grant_id), pointer)
+        return True
 
     def _note_use(self, grant_id: str, current: str | None) -> None:
         """Write down the last use, at most once a minute. `current` is what is stored."""

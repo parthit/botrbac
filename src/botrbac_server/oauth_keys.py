@@ -74,6 +74,11 @@ def _features_from(raw: str | None, saved_before: bool = False) -> dict[str, boo
     }
 
 
+def _org_key(grant_id: str) -> str:
+    """The organization its owner assigned this connection to (orgs.py `pointer`)."""
+    return f"oauth:org:{grant_id}"
+
+
 def _hours_key(grant_id: str) -> str:
     """When the owner lets this app use what it has (hours.py). Missing means any time,
     unless the grant says hours were saved (`hours_saved`): then everything is closed."""
@@ -101,6 +106,7 @@ class _SideValues(NamedTuple):
     pinned: str | None
     features: str | None
     hours: str | None
+    org: str | None
 
 
 _SIDE_KEYS: dict[str, Callable[[str], str]] = {
@@ -111,6 +117,7 @@ _SIDE_KEYS: dict[str, Callable[[str], str]] = {
     "pinned": _pinned_key,
     "features": _features_key,
     "hours": _hours_key,
+    "org": _org_key,
 }
 if tuple(_SIDE_KEYS) != _SideValues._fields:  # checked once, at import
     raise RuntimeError("_SIDE_KEYS must name exactly the fields of _SideValues")

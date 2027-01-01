@@ -94,6 +94,7 @@
         ("/activity?tab=mailbox", "mail", "Mailbox", in_mailbox, mailbox_part),
         ("/files?tab=vault", "lock", "Vault", in_vault or nav.startswith('/keys/'), vault_part),
         ("/terminal", "terminal", "Terminal", nav.startswith('/terminal') or nav.startswith('/device'), terminal_tab),
+        ("/orgs", "org", "Organizations", nav.startswith('/orgs'), in_org),
       ] if offered %}
       <a href="{{ href }}" {{ current(on) }}>{{ icon(mark) }}{{ label }}</a>
       {%- endfor %}

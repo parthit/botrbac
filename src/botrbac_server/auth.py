@@ -72,6 +72,9 @@ class Principal:
     # WAG only (wag.py): which agent of a trusted issuer made this call, as the issuer
     # names it. For the activity log; never used to decide what the call may do.
     workload: str | None = None
+    # OAuth only: the organization the owner assigned this connection to (orgs.py), whose
+    # managers see that a call was made. Never used to decide what the call may do.
+    org: str | None = None
 
 
 current_principal: ContextVar[Principal | None] = ContextVar("current_principal", default=None)

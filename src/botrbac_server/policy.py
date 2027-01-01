@@ -43,6 +43,7 @@ from .limits import (
 from .notion.client import NotionApiError
 from .observability import reference_note
 from .onedrive.client import OneDriveApiError
+from .org_activity import note_call, note_result
 from .outlook.client import OutlookApiError
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError, TrashedError
 from .twitter.client import TwitterApiError
@@ -1409,6 +1410,8 @@ def require(
                 for k in _AUDITED_ID_ARGS
             }
             who = _caller(principal)
+            if principal is not None and principal.org:
+                note_call(kwargs)
             named_role = principal.agent_role if principal else None
             try:
                 check_permission(principal, tool)
@@ -1610,6 +1613,7 @@ def require(
                 # The new post, next to the post it replies to (reply_to).
                 new_post = result.get("id")
                 ids["post_id"] = new_post if isinstance(new_post, str) else None
+            note_result(tool, result)
             await _record(tool=tool, decision="allow", reason="ok", **who, **ids)
             return result
 

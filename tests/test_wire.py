@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from tests.wire_record import OLD_VERSIONS, frame, prepared, short
+from tests.wire_record import OLD_VERSIONS, frame, prepared, short, steady
 
 BEFORE = json.loads((Path(__file__).parent / "fixtures" / "mcp_wire.json").read_text())
 
@@ -88,3 +88,7 @@ def test_the_same_messages_are_sent(said) -> None:
 @pytest.mark.parametrize("name", list(BEFORE))
 def test_an_answer_is_what_it_was(said, name) -> None:
     assert said[name] == _expected()[name]
+
+
+def test_an_id_with_no_digit_in_it_is_left_out_too() -> None:
+    assert steady("VNRPzc-_rEDgQdmnfUWKpg") == "<secret>"  # one that failed this file

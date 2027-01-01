@@ -268,6 +268,58 @@ def ask_items(asks: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
     return out
 
 
+def org_items(
+    invites: Iterable[Mapping[str, Any]], notes: Iterable[Mapping[str, Any]]
+) -> list[InboxItem]:
+    """Organizations (orgs.py): invites to answer, and what changed for this person."""
+    out = [
+        InboxItem(
+            key=f"org:{i['id']}",
+            kind="org",
+            title=f"{i['by']} invited you to {i['org']}",
+            kind_label="Organization",
+            at=_moment(i["sent"]),
+            href=f"/orgs/invite/{i['id']}",
+            href_label="Read the invite",
+            waiting=True,
+            version="open",
+            status="Waiting for you",
+            status_class="pending",
+            summary="The invite says who would see what. Nothing is visible unless you join.",
+        )
+        for i in invites
+    ]
+    for n in notes:
+        who, org = ", ".join(n.get("who") or []), n["name"]
+        title = {
+            "viewers": f"{who} can now see your activity in {org}",
+            "joined": f"{who} joined {org}",
+            "removed": f"You were removed from {org}",
+            "on_top": f"You are now at the top of {org}",
+            "names_on": f"{org} now shows file names and email subjects",
+            "names_off": f"{org} now hides file names and email subjects",
+            "deleted": f"{org} was deleted",
+        }.get(n["what"])
+        if title is None:
+            continue
+        over = n["what"] == "deleted"
+        page = "" if n["what"] in ("joined", "on_top") else "/you"
+        out.append(
+            InboxItem(
+                key=f"org:{n['id']}",
+                kind="org",
+                title=title,
+                kind_label="Organization",
+                at=_moment(n["at"]),
+                href="/orgs" if over else f"/orgs/{n['org']}{page}",
+                href_label="Open",
+                fresh=True,
+                version="1",
+            )
+        )
+    return out
+
+
 def limit_items(limits: Mapping[str, Any], names: Mapping[str, str]) -> list[InboxItem]:
     """Limits this person set that ran out and wait for an answer. `limits` by subject
     name, `names` what to call each one: one with no name is gone."""
@@ -298,6 +350,10 @@ def limit_items(limits: Mapping[str, Any], names: Mapping[str, str]) -> list[Inb
             )
         )
     return out
+
+
+def _moment(at: float) -> str:
+    return datetime.fromtimestamp(at, UTC).isoformat()
 
 
 def handoff_items(rows: Iterable[Mapping[str, Any]]) -> list[InboxItem]:

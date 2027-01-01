@@ -764,6 +764,25 @@ def _x_actions_changed(on: Any, off: Any) -> str:
     return ": " + "; ".join(parts) if parts else ""
 
 
+# What a person did in an organization (org_pages.py), on their own Activity.
+_ORG_WORDS = {
+    "org_create": "you created it",
+    "org_invite": "you invited someone",
+    "org_cancel_invite": "you cancelled an invite",
+    "org_join": "you joined",
+    "org_leave": "you left",
+    "org_move": "you moved someone",
+    "org_edit_member": "you changed someone’s title or admin right",
+    "org_remove": "you removed someone",
+    "org_hand_over": "you handed over the top place",
+    "org_settings": "you changed its settings",
+    "org_assign": "you assigned a connection",
+    "org_unassign": "you removed a connection",
+    "org_export": "you exported activity",
+    "org_delete": "you deleted it",
+}
+
+
 _PAUSED = {
     "limit": "what was allowed is used up",
     "time": "its time is over",
@@ -1063,6 +1082,11 @@ def _owner_row(
         ),
         "ask_switch": (
             f"You turned {record.get('mode') or 'off'} Ask for {person}.",
+            _DONE,
+        ),
+        "org_change": (
+            f"Organization {record.get('name') or ''}".rstrip()
+            + f": {_ORG_WORDS.get(str(record.get('mode')), 'you changed something')}.",
             _DONE,
         ),
         "ask_sent": (f"You sent {person} a question.", _SENT),

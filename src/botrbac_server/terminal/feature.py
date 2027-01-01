@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -71,6 +72,8 @@ from .roles import (
 )
 from .sealing_keys import KeyRefused, SealingKeys
 from .webhook import AuditWebhook, WebhookError
+
+logger = logging.getLogger(__name__)
 
 Handler = Callable[[Request], Awaitable[Response]]
 FormHandler = Callable[[Request, Any], Awaitable[Response]]
@@ -360,6 +363,10 @@ class TerminalFeature:
     roles: TerminalRoles = field(init=False)
     terminals: Terminals = field(init=False)
     activity: TerminalActivity = field(init=False)
+    # (email, terminal id, new rows): for the organization it is assigned to (orgs.py).
+    on_rows: Callable[[str, str, list[dict[str, Any]]], None] | None = field(
+        init=False, default=None
+    )
     webhook: AuditWebhook = field(init=False)
 
     def __post_init__(self) -> None:
@@ -752,6 +759,12 @@ class TerminalFeature:
                     status_code=429,
                     headers={"retry-after": str(exc.retry_after)},
                 )
+            if stored and self.on_rows is not None:
+                try:
+                    await _run(self.on_rows, terminal.email, terminal.id, stored)
+                except Exception:
+                    # The upload stands: the computer would only send the same rows again.
+                    logger.exception("an organization's rows from a terminal were not saved")
             if stored:
                 # Best effort, short timeout; never fails the upload (terminal.webhook).
                 await _run(self.webhook.deliver, terminal.email, stored, command_key)

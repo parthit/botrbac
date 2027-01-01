@@ -111,6 +111,8 @@ class DashboardContext:
     drops: Any = None
     # One question and one answer between paired people (asks.Asks). None hides Ask.
     asks: Any = None
+    # Organizations (orgs.Orgs), when ENCRYPTION_KEY is set. None hides them.
+    orgs: Any = None
     # Work handed to another assistant (handoffs.service.Handoffs). None hides it.
     handoffs: Any = None
     # How much an assistant or a paired person may still do (limits.py).

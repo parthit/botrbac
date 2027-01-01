@@ -204,6 +204,8 @@ that handles one person's data cannot name another's.
 | Events | `events:log` (list, newest first, 1,000 kept, 7 days), `events:seen`, `events:subs`, `events:once:<id>`; `events:people` at the root | Ids and times only. **Signed** subscriptions; webhook secrets encrypted for their address |
 | Activity | `activity` (list, newest first, 500 kept) | Names and ids, never contents |
 | Vault | `items:index` (hash), `items:value:<id>`, `items:log`, `items:log:other` | **Signed** facts; values encrypted with a key derived for the Vault alone. Not the `vault:*` sign-ins above ([vault.md](vault.md#how-a-value-is-stored)) |
+| Organizations | `org:rec:<org>`, `org:of:<email>`, `org:term:<terminal>`, `oauth:org:<connection>` | **Signed.** One record holds a whole tree ([organizations.md](organizations.md)) |
+| Organizations: activity | `org:log:*`, `org:kept:*`, `org:denied:*`, `org:computer:*`, `org:views:*`, `org:exports:*`, `org:seen:<org>`, `org:dropped:<org>`, `org:notes:<email>` | At most 90 days. Item ids as a code, names **encrypted** and only while shown |
 | Terminal | `term:*` | **Signed.** Roles, terminals, tokens, revoked sessions |
 | Rate limits, idempotency marks, upload pieces | `rl:*`, `once:*`, `upload:*` | TTL only |
 
