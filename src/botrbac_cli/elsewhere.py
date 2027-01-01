@@ -39,10 +39,11 @@ _WRAPPERS = {
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _REDIRECT = re.compile(r"[<>&|]*[<>][<>&|]*")
 # git commands that write files of the work tree that the command need not name.
+# The everyday ones: an alias, or a program of its own (`git lfs`), is not seen here.
 _GIT_TREE = frozenset(
     {"am", "apply", "bisect", "checkout", "checkout-index", "cherry-pick", "clean", "merge", "mv",
      "pull", "read-tree", "rebase", "reset", "restore", "revert", "rm", "sparse-checkout",
-     "stash", "switch"}
+     "stash", "submodule", "switch"}
 )  # fmt: skip
 _GIT_SETS = re.compile(r"(GIT_WORK_TREE|GIT_DIR|GIT_COMMON_DIR)=(\S*)")
 _GIT_CONFIG = re.compile(r"GIT_CONFIG_(KEY|VALUE)_\d+=(.*)", re.DOTALL)

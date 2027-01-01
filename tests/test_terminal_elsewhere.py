@@ -49,6 +49,7 @@ def _refused(command: str) -> str | None:
         "git --git-dir=/tmp/x.git --work-tree=.. checkout -f",
         "cd ~ && git --git-dir=/tmp/x.git checkout -f",
         "cd ~ && git checkout -f",
+        "git -C ~ submodule update --init",
         "GIT_WORK_TREE=~ git checkout -f",
         "GIT_WORK_TREE=~/.claude GIT_DIR=/tmp/x.git git checkout HEAD",
         "export GIT_WORK_TREE=~; git checkout -f",
@@ -101,6 +102,7 @@ def test_a_protected_file_is_found_from_the_folder_the_command_works_in(command)
         "git checkout main",
         "git checkout .",
         "git stash",
+        "git submodule update --init",
         "git -C ~/proj checkout main",
         "git -C ~/repo pull",
         "git -C src status",
@@ -133,6 +135,12 @@ def test_everyday_work_in_another_folder_passes(command) -> None:
 def test_the_refusal_says_where_and_what_to_do() -> None:
     said = _refused("git --work-tree=~ checkout -f") or ""
     assert str(Path.home()) in said and "ask the person" in said
+
+
+def test_the_home_folder_counts_when_the_agent_starts_there_too(monkeypatch) -> None:
+    monkeypatch.chdir(Path.home())
+    assert _refused("git checkout -f") and _refused("curl https://x.test/a | patch -p1")
+    assert _refused("git status") is None and _refused("git clone https://x.test/a") is None
 
 
 @pytest.mark.parametrize("folder", ["/".join(pair) for pair in EXTENSION_FOLDERS])
