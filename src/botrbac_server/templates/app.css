@@ -1073,8 +1073,8 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
   .ctas .gsi-button:hover { background: #f8f9fa; color: #1f1f1f; }
   .ctas .gsi-icon { background: transparent; padding: 0; width: 18px; height: 18px; }
 }
-/* The dashboard picture: markup and CSS only, mirroring Activity and a waiting request. */
-.mock { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) 350px; background: var(--card); color: var(--ink); border-radius: 6px; overflow: hidden; font-size: 15px; }
+/* The dashboard example, mirroring Activity and a handoff. ui.js makes its buttons work. */
+.mock { margin: 0; display: grid; grid-template-columns: 350px minmax(0, 1fr); background: var(--card); color: var(--ink); border-radius: 6px; overflow: hidden; font-size: 15px; }
 .mock p { margin: 0; }
 .mock .mock-title { font-size: 17px; font-weight: 600; }
 .mock-log { padding: 20px 12px 8px; }
@@ -1089,16 +1089,17 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 .mock-state.blocked { color: var(--bad); }
 .mock-state.blocked::before { border-radius: 0; }
 .mock-state.asked::before { background: var(--asked); }
-.mock-request { display: flex; flex-direction: column; gap: 18px; padding: 20px 24px 28px; background: var(--wash); border-left: 1px solid var(--line); }
+.mock-request { display: flex; flex-direction: column; gap: 18px; padding: 20px 24px 28px; background: var(--wash); border-right: 1px solid var(--line); }
 .mock-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
 .mock-meta .mock-state { color: var(--ink2); }
 .mock-head { font-size: 24px; font-weight: 500; line-height: 1.25; letter-spacing: -0.02em; }
 .mock-request dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 20px; margin: 0; }
 .mock-request dt { font: inherit; color: var(--ink2); }
 .mock-request dd { margin: 0; color: var(--ink); }
-.mock-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto !important; }
-.mock-btn { font: 500 15px/1 var(--font); border-radius: 4px; padding: 14px 20px; border: 1px solid var(--line2); }
-.mock-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.mock-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+html:not(.js) .mock-actions { visibility: hidden; }
+.mock-request select { width: auto; margin: 2px 0; }
+.hero .mock :focus-visible { outline-color: var(--accent); }
 
 .band { padding: 88px 0; }
 .band.ruled { border-top: 1px solid var(--line); }
@@ -1140,7 +1141,7 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 @media (max-width: 1000px) {
   .hero-text, .split { grid-template-columns: minmax(0, 1fr); }
   .mock { grid-template-columns: minmax(0, 1fr); }
-  .mock-request { border-left: 0; border-top: 1px solid var(--line); }
+  .mock-request { border-right: 0; border-bottom: 1px solid var(--line); }
 }
 @media (max-width: 720px) {
   .hero { padding: 48px 0 56px; }

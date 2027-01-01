@@ -17,6 +17,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - Blocking `GET` on a saved API key's endpoint also refuses `HEAD`.
 - A manager no longer sees the name of a file that someone uploads in pieces into another person's shared folder.
 
+### Fixed
+
+- **Send** and **Change** in the example on the home page work. They change only the example: nothing is sent.
+  The example now follows one task from start to end.
+
 ## [0.6.0] - 2027-01-01
 
 ### Highlights

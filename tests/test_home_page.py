@@ -146,24 +146,28 @@ def _mock(page: str) -> str:
     return page.split(start, 1)[1].split("</figure>", 1)[0]
 
 
-def test_dashboard_preview_is_described_and_not_interactive(home) -> None:
+def test_dashboard_preview_is_described_and_its_buttons_send_nothing(home) -> None:
     preview = _mock(home)
     assert 'id="mock-caption"' in preview
-    # A picture of the dashboard: nothing in it can be clicked or focused.
-    assert "<button" not in preview and "<a " not in preview and "<input" not in preview
+    # Send and Change work in the page (tests/browser/dashboard): no form, no link, no address.
+    buttons = re.findall(r"<button ([^>]*)>(\w+)</button>", preview)
+    assert [label for _, label in buttons] == ["Send", "Change"]
+    assert all('type="button"' in attributes for attributes, _ in buttons)
+    assert "<form" not in preview and "<a " not in preview and "<input" not in preview
+    assert "Nothing was sent." in preview
 
 
 def test_dashboard_preview_matches_the_real_activity_and_inbox(home) -> None:
     preview = _mock(home)
-    states = re.findall(r'<li>.*?<span class="mock-state (\w+)">(\w+)</span></li>', preview)
-    assert len(states) == 6
+    states = re.findall(r'<li[^>]*>.*?<span class="mock-state (\w+)">(\w+)</span></li>', preview)
+    assert len(states) == 8
     # Every state is a word as well as a colour, so it reads without seeing the colour.
     assert all(css == word.lower() for css, word in states)
     assert {word for _, word in states} == {"Asked", "Blocked", "Allowed", "Approved"}
+    # What follows from Send is hidden until it is pressed.
+    assert preview.count('<li data-example="later" hidden>') == 4
     # The handoff as its page shows it before it is sent.
-    assert "Not sent yet" in preview and "20 reads, then ask me" in preview
-    for label in ("Send", "Change"):
-        assert f">{label}</span>" in preview, label
+    assert "Not sent yet" in preview and "20 reads" in preview
 
 
 def test_signed_out_visitors_get_guides_and_faq_links(home) -> None:
