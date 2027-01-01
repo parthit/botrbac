@@ -11,6 +11,10 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Changed
+
+- **Disconnect** is at the top of each assistant's card on Connections, next to its name, instead of under every switch.
+
 ## [0.6.0] - 2027-01-01
 
 ### Highlights
