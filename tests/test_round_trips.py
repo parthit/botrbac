@@ -110,6 +110,10 @@ def connected(p2_app, memstore):
     assert login(c).status_code == 303
     post(c, "/grant", file_id="proj")
     _, tokens = connect(c)
+    # The last use is noted, and the request counter has a new key, once a minute: everything
+    # a test compares has to fall in the same one, its first request included.
+    if (left := 60 - time.time() % 60) < 3:
+        time.sleep(left + 0.1)
     return c, tokens["access_token"]
 
 
@@ -206,9 +210,6 @@ def test_an_empty_poll_for_events_is_one_read_of_the_log(
     assert oauth.set_features(grant.id, OWNER_EMAIL, on)
     first = ok(ask(c, "events/poll", token, name=name))
     ping = {"jsonrpc": "2.0", "id": 2, "method": "ping"}
-    # The request counter has a new key every minute: both calls have to fall in the same one.
-    if (left := 60 - time.time() % 60) < 3:
-        time.sleep(left + 0.1)
     letting_in = _trips(memstore, lambda: c.post("/mcp", json=ping, headers=bearer(token)))
     trips = _trips(
         memstore, lambda: ok(ask(c, "events/poll", token, name=name, cursor=first["cursor"]))
