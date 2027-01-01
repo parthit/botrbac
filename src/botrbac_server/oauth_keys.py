@@ -156,6 +156,11 @@ def _revoked_key(grant_id: str) -> str:
     return f"oauth:revoked:{grant_id}"
 
 
+def _ended_all_key(email: str) -> str:
+    """Changes each time a person presses Disconnect all (McpOAuth.before_allow)."""
+    return f"oauth:endedall:{email}"
+
+
 def _wag_tenant_key(tenant: str) -> str:
     """Which trusted issuer (grant id) an `aud_tenant` belongs to."""
     return f"oauth:wagtenant:{hashlib.sha256(tenant.encode()).hexdigest()}"
