@@ -90,5 +90,6 @@ def test_an_answer_is_what_it_was(said, name) -> None:
     assert said[name] == _expected()[name]
 
 
-def test_an_id_with_no_digit_in_it_is_left_out_too() -> None:
-    assert steady("VNRPzc-_rEDgQdmnfUWKpg") == "<secret>"  # one that failed this file
+@pytest.mark.parametrize("made", ["VNRPzc-_rEDgQdmnfUWKpg", "NmBCZf_ZfxziZNdQGmiKxQjhQogSvYbz"])
+def test_an_id_with_no_digit_in_it_is_left_out_too(made) -> None:
+    assert steady(made) == "<secret>"  # both failed this file once
