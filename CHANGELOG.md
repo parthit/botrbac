@@ -123,6 +123,8 @@ Everyone:
 
 - Plans: a step an assistant is working on goes back to ready when the assistant stops for 30 minutes, so the plan no
   longer waits for it ([docs/mailbox.md](docs/mailbox.md#plans-work-in-several-steps)).
+- The Tab Guard extension is white and dark blue too: its popup, the page shown when a tab is taken away, and the bar on a
+  look-only page.
 - Every page is now white and dark blue, like the new home page: the dashboard, sign-in, the guides, the app icon and the
   picture shown when a link is shared. Buttons and cards have squarer corners, and a yellow dot marks what waits for you.
 - The home page has a new look, white and dark blue. It opens on the activity log and a waiting request, says which three
