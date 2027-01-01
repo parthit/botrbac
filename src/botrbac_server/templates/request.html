@@ -64,7 +64,7 @@
       </fieldset>
       <dl class="outcome" id="approve-outcome">
         <dt>Who gets it</dt>
-        <dd><b>Every assistant you connected</b>{% if reaches %}, not only the one that asked: {% for name, level in reaches[:5] %}{{ name }} ({{ level }}){% if not loop.last %}, {% endif %}{% endfor %}{% if reaches | length > 5 %} and {{ reaches | length - 5 }} more{% endif %}{% endif %}. One limited to a file list sees it only once you add it there.</dd>
+        <dd><b>Every assistant you connected</b>{% if reaches %}{% if reaches | length > 1 %}, not only the one that asked{% endif %}: {% for name, level in reaches[:5] %}{{ name }} ({{ level }}){% if not loop.last %}, {% endif %}{% endfor %}{% if reaches | length > 5 %} and {{ reaches | length - 5 }} more{% endif %}{% endif %}. One limited to a file list sees it only once you add it there.</dd>
         <dt>For how long</dt>
         <dd>Until you remove it on <a href="/files?tab=allowed">Allowed files</a>. Assistants then lose it within seconds.</dd>
         <dt>Only one assistant?</dt>
