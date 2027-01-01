@@ -226,6 +226,7 @@ OTHERS = {
     "redirect_uri_mismatch",  # Google's error page
     "require_code_owner_reviews", "required_approving_review_count",  # GitHub's settings
     "allowed_tools",  # xAI's
+    "CRONCIERGE_TOKEN",  # Croncierge's setting
     "account_unreadable",  # built from two parts: signin.py, f"account_{outcome}"
     "get_exec", "get_script", "list_commands", "read_and_send",  # made-up tool names
 }  # fmt: skip

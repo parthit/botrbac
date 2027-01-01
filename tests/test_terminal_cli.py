@@ -11,9 +11,8 @@ from pathlib import Path
 
 import httpx
 import pytest
-from mcp import ClientSession, types
+from mcp import Client, types
 from mcp.client.stdio import StdioServerParameters, stdio_client
-from mcp.shared.memory import create_connected_server_and_client_session
 
 from botrbac_cli import policy, state
 from botrbac_cli.api import Api, ApiError, NotLoggedIn
@@ -37,6 +36,8 @@ from tests.terminal_helpers import (
 
 FAKE = str(Path(__file__).parent / "fixtures" / "fake_upstream.py")
 UPSTREAM = {"github": {"command": sys.executable, "args": [FAKE]}}
+# How an agent opens: with `initialize`, or with the 2026-07-28 protocol.
+BOTH_ERAS = ("legacy", "auto")
 
 
 @pytest.fixture(autouse=True)
@@ -91,7 +92,8 @@ def logged_in(world, memstore, oauth, monkeypatch, capsys):
     return app, browser, online
 
 
-def test_terminal_journey_end_to_end(logged_in, capsys) -> None:
+@pytest.mark.parametrize("mode", BOTH_ERAS)
+def test_terminal_journey_end_to_end(logged_in, capsys, mode) -> None:
     """What a person does: `botrbac login`, approve the code on the website, then the
     agent's hook and the gateway allow what the role allows and block the rest, and
     `botrbac sync` puts every decision on the website."""
@@ -109,9 +111,7 @@ def test_terminal_journey_end_to_end(logged_in, capsys) -> None:
 
     async def agent_session():
         info = types.Implementation(name="Claude Code", version="1")
-        async with create_connected_server_and_client_session(
-            gw.server(), client_info=info
-        ) as session:
+        async with Client(gw.server(), mode=mode, client_info=info) as session:
             listed = await session.list_tools()
             ok = await session.call_tool("github__get_issue", {"number": 1})
             denied = await session.call_tool("github__delete_repo", {"name": "x"})
@@ -119,7 +119,7 @@ def test_terminal_journey_end_to_end(logged_in, capsys) -> None:
 
     names, ok, denied = asyncio.run(agent_session())
     assert names == ["github__get_issue"]
-    assert not ok.isError and denied.isError and "Blocked by Bot RBAC" in denied.content[0].text
+    assert not ok.is_error and denied.is_error and "Blocked by Bot RBAC" in denied.content[0].text
     assert upstream.session.calls == [("get_issue", {"number": 1})]
 
     assert main(["sync"]) == 0
@@ -273,11 +273,11 @@ async def test_gateway_filters_and_blocks() -> None:
         assert names == ["github__create_issue", "github__get_issue"]
 
         ok = await gateway.call("github__get_issue", {"number": 7})
-        assert not ok.isError and "issue 7" in ok.content[0].text
+        assert not ok.is_error and "issue 7" in ok.content[0].text
         blocked = await gateway.call("github__delete_repo", {"name": "x"})
-        assert blocked.isError and "Blocked by Bot RBAC" in blocked.content[0].text
+        assert blocked.is_error and "Blocked by Bot RBAC" in blocked.content[0].text
         unknown = await gateway.call("nope__x", {})
-        assert unknown.isError
+        assert unknown.is_error
 
     rows = queue.pending()
     assert [(r["tool"], r["decision"]) for r in rows] == [
@@ -328,8 +328,8 @@ async def test_gateway_rows_carry_the_hooks_agent_ids(botrbac_home) -> None:
     assert queue.pending() == []  # the gateway's row is the record of the decision
     assert (os.stat(botrbac_home / "handoff.db").st_mode & 0o777) == 0o600
 
-    assert not (await gateway.call("github__get_issue", {"number": 7})).isError
-    assert (await gateway.call("github__delete_repo", {"name": "x"})).isError
+    assert not (await gateway.call("github__get_issue", {"number": 7})).is_error
+    assert (await gateway.call("github__delete_repo", {"name": "x"})).is_error
     rows = queue.pending()
     assert [(r["tool"], r["decision"], r["via"]) for r in rows] == [
         ("github/get_issue", "allow", "gateway"),
@@ -345,20 +345,21 @@ async def test_gateway_rows_carry_the_hooks_agent_ids(botrbac_home) -> None:
         assert "transcript_path" not in row and "session_id" not in row
 
     # Taken once: a later call with nothing left by a hook is logged as before.
-    assert not (await gateway.call("github__get_issue", {"number": 7})).isError
+    assert not (await gateway.call("github__get_issue", {"number": 7})).is_error
     assert "agent_id" not in queue.pending()[-1]
 
     # Another agent's ids are never put on a call they don't match.
     hook = _gateway_hook("github__get_issue", {"number": 8}, agent_id="someone-else")
     assert check("claude-code", hook, None, False)[0]
-    assert not (await gateway.call("github__get_issue", {"number": 9})).isError
+    assert not (await gateway.call("github__get_issue", {"number": 9})).is_error
     assert "agent_id" not in queue.pending()[-1]
-    assert not (await gateway.call("github__get_issue", {"number": 8})).isError
+    assert not (await gateway.call("github__get_issue", {"number": 8})).is_error
     assert queue.pending()[-1]["agent_id"] == "someone-else"
 
 
 @pytest.mark.anyio
-async def test_gateway_pairs_hook_ids_by_call_id_then_arguments() -> None:
+@pytest.mark.parametrize("mode", BOTH_ERAS)
+async def test_gateway_pairs_hook_ids_by_call_id_then_arguments(mode) -> None:
     cache_policy(["github/get_*"])
     queue = AuditQueue()
     gateway = Gateway(policy.Enforcer(), queue, agent="claude-code")
@@ -375,13 +376,13 @@ async def test_gateway_pairs_hook_ids_by_call_id_then_arguments() -> None:
         assert check("claude-code", hook, None, False)[0]
 
     async def agent_session():
-        async with create_connected_server_and_client_session(gateway.server()) as session:
+        async with Client(gateway.server(), mode=mode) as session:
             # The client names its call: that wins over the arguments.
             return await session.call_tool(
                 "github__get_issue", {"number": 3}, meta={"claudecode/toolUseId": "agent-d"}
             )
 
-    assert not (await agent_session()).isError
+    assert not (await agent_session()).is_error
     assert queue.pending()[-1]["agent_id"] == "agent-d"
 
     # Same arguments, different call ids: a call never takes another call's entry.
@@ -407,7 +408,7 @@ async def test_gateway_ignores_stale_or_bad_hook_ids(monkeypatch) -> None:
     assert check("claude-code", hook, None, False)[0]
     now = time.time()
     monkeypatch.setattr(handoff.time, "time", lambda: now + handoff.TTL + 1)
-    assert not (await gateway.call("github__get_issue", {"number": 1})).isError
+    assert not (await gateway.call("github__get_issue", {"number": 1})).is_error
     row = queue.pending()[-1]
     assert row["decision"] == "allow" and "agent_session_id" not in row
 
@@ -439,7 +440,8 @@ async def test_gateway_syncs_in_the_background(monkeypatch) -> None:
 
 
 @pytest.mark.anyio
-async def test_gateway_over_stdio(botrbac_home) -> None:
+@pytest.mark.parametrize("mode", BOTH_ERAS)
+async def test_gateway_over_stdio(botrbac_home, mode) -> None:
     """The real `botrbac gateway` process, as an agent starts it."""
     log_in_offline()
     cache_policy(["github/get_*"])
@@ -449,14 +451,14 @@ async def test_gateway_over_stdio(botrbac_home) -> None:
         args=["-m", "botrbac_cli", "gateway", "--agent", "stdio-test"],
         env={**os.environ, "BOTRBAC_HOME": str(botrbac_home)},
     )
-    async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
-        await session.initialize()
+    async with Client(params, mode=mode) as session:
+        assert (session.protocol_version == "2026-07-28") is (mode == "auto")
         tools = await session.list_tools()
         assert [t.name for t in tools.tools] == ["github__get_issue"]
         result = await session.call_tool("github__get_issue", {"number": 3})
         assert "issue 3" in result.content[0].text
         denied = await session.call_tool("github__delete_repo", {"name": "x"})
-        assert denied.isError
+        assert denied.is_error
     assert AuditQueue().waiting() == 2
 
 
@@ -473,11 +475,7 @@ async def test_gateway_starts_and_says_why_when_its_list_is_damaged(botrbac_home
     )
     log = tmp_path / "agent.log"
     with log.open("w") as errlog:
-        async with (
-            stdio_client(params, errlog=errlog) as (read, write),
-            ClientSession(read, write) as session,
-        ):
-            await session.initialize()
+        async with Client(stdio_client(params, errlog=errlog), mode="legacy") as session:
             tools = await session.list_tools()
     assert [t.name for t in tools.tools] == ["botrbac__vault_list"]
     assert "config.json" in log.read_text() and "Traceback" not in log.read_text()
@@ -496,11 +494,7 @@ async def test_one_bad_entry_does_not_stop_the_other_servers(botrbac_home, tmp_p
     )
     log = tmp_path / "agent.log"
     with log.open("w") as errlog:
-        async with (
-            stdio_client(params, errlog=errlog) as (read, write),
-            ClientSession(read, write) as session,
-        ):
-            await session.initialize()
+        async with Client(stdio_client(params, errlog=errlog), mode="legacy") as session:
             tools = await session.list_tools()
     assert [t.name for t in tools.tools] == ["github__get_issue"]
     said = log.read_text()
@@ -525,7 +519,7 @@ async def test_a_failing_upstream_is_an_error_not_a_crash() -> None:
     gateway = Gateway(policy.Enforcer(), queue, agent="t")
     gateway.add(stub_upstream("github", "get_issue", session=StubSession(fail=TimeoutError())))
     result = await gateway.call("github__get_issue", {})
-    assert result.isError and "github failed: TimeoutError" in result.content[0].text
+    assert result.is_error and "github failed: TimeoutError" in result.content[0].text
     (row,) = queue.pending()
     assert row["decision"] == "error" and row["reason"] == "TimeoutError"
 
@@ -912,10 +906,10 @@ async def test_a_call_that_ran_is_answered_even_if_it_cannot_be_recorded(monkeyp
     def full(**_row):
         raise OSError(28, "No space left on device")
 
-    async with create_connected_server_and_client_session(gateway.server()) as client:
+    async with Client(gateway.server(), mode="legacy") as client:
         monkeypatch.setattr(queue, "add", full)
         answer = await client.call_tool("github__get_issue", {})
-    assert not answer.isError and answer.content[0].text == "ran get_issue"
+    assert not answer.is_error and answer.content[0].text == "ran get_issue"
     assert "could not record this call: [Errno 28] No space left" in capsys.readouterr().err
 
 

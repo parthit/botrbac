@@ -17,30 +17,37 @@
 <h2 id="stored">What Bot RBAC stores, and how</h2>
 <p class="answer">Bot RBAC keeps your sign-ins, lists, connections and pairings so it can check calls. File contents an assistant reads pass through and are not kept. A file sent to you or attached to a message is held for a limited time.</p>
 <ul class="pts">
-  <li><b>Encrypted:</b> the sign-in tokens for each connected service, Vault values and saved API keys, mailbox text between your assistants, requests between people, and files sent to people or attached to messages while they are held.</li>
+  <li><b>Encrypted:</b> the sign-in tokens for each connected service, Vault values and saved API keys, mailbox text between your assistants, the words of shared tasks, handoffs, alarms and watches, requests between people, and files sent to people or attached to messages while they are held.</li>
   <li><b>Hashed:</b> assistants’ access and refresh tokens and pre-shared API tokens. Only SHA-256 hashes are stored, compared in constant time.</li>
   <li><b>Signed:</b> records that decide access, such as allowlist entries, connected assistants and pairings, carry a signature, so someone who can write to the database but lacks the key cannot add or widen one.</li>
   <li><b>Kept readable:</b> the names of items on your lists and the addresses of people you are paired with, so the dashboard can show them.</li>
 </ul>
-<p>The <a href="/privacy">privacy policy</a> says how long each of these is kept.</p>
+<p>Encrypted protects a stolen database. The server itself has the key and can read all of it, except a handoff labelled <b>Sealed: only their computer can open it</b>: <a href="/docs/what-we-can-read">exactly what we can read</a>. The <a href="/privacy">privacy policy</a> says how long each of these is kept.</p>
 
 <h2 id="checked">What is checked on each call</h2>
 <p class="answer">Bot RBAC fetches the requested item fresh from the service and walks up its parent folders until it reaches an allowed item; otherwise the call is refused. Searches only look inside allowed folders, and each result is checked again. An access level or item that cannot be read refuses the call rather than allowing it.</p>
 <ul class="pts">
-  <li><b>No risky tools.</b> There is no tool to move, share, change permissions or permanently delete. Trash needs Full access and can be undone for 30 days.</li>
+  <li><b>No risky tools.</b> There is no tool to move or share a file, change who may open it, or delete it for good. Trash needs Full access and can be undone for 30 days.</li>
   <li><b>No widening by structure.</b> Shortcuts are never followed, parents can never be changed, and a file with several parents is in scope only through a parent chain that reaches an allowed item.</li>
   <li><b>No probing.</b> An unknown id gets the same approval link as an unpicked file, carrying no name or content.</li>
   <li><b>Strict web pages.</b> Pages are served with a strict Content-Security-Policy and cannot be framed; dashboard cookies do not work on the MCP address and assistant tokens do not work on the dashboard.</li>
 </ul>
 
 <h2 id="services">Notion, OneDrive, Gmail, Google Calendar, Outlook and X</h2>
-<p class="answer">Notion works like Drive: it opens only the pages you share on its own screen, and Bot RBAC’s list narrows that. The permissions for OneDrive, Gmail, Google Calendar, Outlook and X cover the whole account, so there Bot RBAC’s list is the only check. A site may not offer all of them.</p>
+<p class="answer">Notion works like Drive: it opens only the pages you share on its own screen, and Bot RBAC’s list narrows that. The permissions for OneDrive, Gmail, Google Calendar, Outlook and X cover the whole account (on X, no direct messages), so there Bot RBAC’s list is the only check. A site may not offer all of them.</p>
 <ul class="pts">
   <li><b>OneDrive.</b> The top of the drive can never be allowed, shortcuts to other people’s items are never followed, and writes are limited to creating, uploading, updating and renaming inside allowed folders. You can also connect it for reading only.</li>
   <li><b>Gmail.</b> Assistants read only mail under the labels you allow, never spam or trash. If you turn drafts on, an assistant can save a draft, and you send it yourself.</li>
   <li><b>Google Calendar.</b> Its permission also covers the whole account. Assistants read only the calendars you allow, and see private events only as busy times. If you let them, they can add events, never invite anyone.</li>
   <li><b>Outlook.</b> Assistants read only mail in the folders and events in the calendars you allow. If you turn them on, an assistant can save a draft you send yourself, or add an event without guests.</li>
   <li><b>X.</b> Assistants read only posts of the accounts and lists you allow, and do only what you turn on.</li>
+</ul>
+
+<h2 id="handoffs">Handoffs</h2>
+<p class="answer">An agent you <a href="/docs/hand-off-a-task">hand a task to</a> can open the files you named and nothing next to them, until the work is back, the time is up or one of you presses Stop. To another person nothing goes before you send it, unless you turned on sending without asking for that person. Experimental.</p>
+<ul class="pts">
+  <li><b>It cannot take back what was read.</b> The other person’s assistant may have other things connected, like email.</li>
+  <li><b>Isolated</b> is said only for a run that <code>botrbac</code> starts in its sandbox. It keeps out the person’s other connections, files, shell and logins. Text can still leave to the agent’s own model service and in messages to the other side. The other person’s computer says it, and we cannot check it.</li>
 </ul>
 
 <h2 id="injection">Prompt injection</h2>
@@ -52,7 +59,7 @@
 <ul class="pts">
   <li><b>Forget</b> (on Files) takes an item off every list, but Google still opens a picked file to the app. Only removing the app in your Google Account closes that.</li>
   <li><b>Anything placed inside an allowed folder</b>, by you or anyone with access, becomes visible to the assistant.</li>
-  <li><b>The operator</b> of a server holds the encrypted tokens and the key to them. For Drive and Notion those reach only what people picked; for OneDrive, Gmail, Google Calendar, Outlook and X they reach the whole account. On your own copy, the operator is you.</li>
+  <li><b>The operator</b> of a server holds the encrypted tokens and the key to them. For Drive and Notion those reach only what people picked; for OneDrive, Gmail, Google Calendar, Outlook and X they reach the whole account (on X, no direct messages). On your own copy, the operator is you.</li>
 </ul>
 
 <h2 id="policies">Standards and policies</h2>

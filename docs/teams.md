@@ -46,8 +46,8 @@ The admin decides who may sign in, and sees on `/admin` who has; the page shows 
   default.
 - **Access levels are for assistants, not people.** Each connected assistant gets **Read only**, **Read and
   edit** or **Full**, and a person can make [file lists](roles.md) to give one agent fewer
-  files. There are no admin, manager or member roles for people: everyone who signs in is equal, apart
-  from the admin page.
+  files. Everyone who signs in is equal, apart from the admin page. To let managers see the activity of
+  the people below them, those people can join an [organization](organizations.md).
 
 | Word in the docs | What it means here |
 | --- | --- |
@@ -153,7 +153,8 @@ in, hold the tokens yourself, or see the admin page, run your own copy.
 
 **How long is activity kept? Is there a record for an audit?** Each person's Activity page keeps their
 newest 500 reads and, on a list of its own, their newest 500 changes; Terminal activity is kept 180 days
-(at most 20,000 rows). The admin cannot read anyone's Activity. The lasting record is the server's log:
+(at most 20,000 rows). The admin page shows nobody's Activity. In an
+[organization](organizations.md), managers see the activity of people who joined below them, for 90 days. The lasting record is the server's log:
 one JSON line per decision, with accounts as a hash and never file contents or names
 ([security-details.md](security-details.md#security-notes)). To keep it, send the logs to a log store
 ([operations.md](operations.md#reading-the-log-on-vercel): a Vercel log drain, or the process's

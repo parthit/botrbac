@@ -2,6 +2,7 @@
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1>Settings</h1>
+<p class="muted lead">Your account, notifications and data. What assistants may do is under <a href="/connections#assistants">Connections</a>.</p>
 <section id="account" aria-labelledby="account-h">
 <h2 id="account-h">Account</h2>
 <div class="card set-rows">
@@ -57,6 +58,16 @@
 </div>
 </section>
 <script src="{{ asset_url('push.js') }}" defer></script>
+{% endif %}
+
+{% if org_part %}
+<section id="organizations" aria-labelledby="orgs-h">
+<h2 id="orgs-h">Organizations</h2>
+<div class="card">
+  <p class="muted">See the activity of people who report to you, and of their assistants.</p>
+  <p><a class="btn" href="/orgs">Organizations</a></p>
+</div>
+</section>
 {% endif %}
 
 <section id="your-data" aria-labelledby="your-data-h">

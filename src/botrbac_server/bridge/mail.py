@@ -13,6 +13,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from ..events import MAIL, Emit
 from ..jsontext import texts
 from ..store import KeyValueStore, parse_inbox_token
 from ..untrusted import MAX_NAME, safe_label
@@ -91,8 +92,11 @@ class MailMixin:
     _addr: Callable[[dict[str, Any], str], str | None]
     _other: Callable[[dict[str, Any], str], str | None]
     _public_self_link: Callable[[dict[str, Any], str], dict[str, Any]]
+    # Reports events (events/__init__.py), from `Mailbox`.
+    emit: Emit | None
+    choose: Callable[[str, str, tuple[str, ...]], str] | None
     # From `WebhookMixin`: the ping after a message is queued (`_publish`).
-    _maybe_wake: Callable[[dict[str, Any]], dict[str, Any]]
+    _maybe_wake: Callable[..., dict[str, Any]]
     # From `CollabMixin` (collab.py): finding a pairing by the other assistant's name,
     # requests and their states, the pairing's "work without asking" setting, the board.
     _sleep: Callable[[float], None]
@@ -729,6 +733,7 @@ class MailMixin:
         idempotency_key: str | None,
         meta: dict[str, Any] | None = None,
         files: list[Prepared] | None = None,
+        tell: bool = True,
     ) -> dict[str, Any]:
         meta = dict(meta or {})
         files = files or []
@@ -827,7 +832,8 @@ class MailMixin:
             self._release_pending(idem_key, pending, peer, message["msg_id"])
             raise
         wake = self._keep_wake(
-            message["msg_id"], _wake_view(self._publish(message, files, charged), link, peer)
+            message["msg_id"],
+            _wake_view(self._publish(message, files, charged, tell), link, peer),
         )
         if files:
             self._attachments_sent(message, files)
@@ -950,9 +956,11 @@ class MailMixin:
         message: dict[str, Any],
         files: list[Prepared] | None = None,
         charged: int | None = None,
+        tell: bool = True,
     ) -> dict[str, Any]:
         """Save the files and the body, then queue the id. A second call does not insert
-        another copy. `charged`: the day the files were counted under."""
+        another copy. `charged`: the day the files were counted under. Without `tell` the
+        caller reports it (`_tell`), once what the message is about is stored."""
         if files:
             self._store_attachments(message, files, charged)
         self._choose_passed(message)
@@ -976,8 +984,28 @@ class MailMixin:
         self._apply_task(message)
         if message.get("priority") == "low":
             # An FYI: it waits for the recipient's next check instead of starting it.
+            # No event either: it would start an assistant that listens.
             return {"status": "skipped"}
-        return self._maybe_wake(message)
+        return self._tell(message) if tell else {}
+
+    def _tell(
+        self, message: dict[str, Any], plan: tuple[str, str, str] | None = None
+    ) -> dict[str, Any]:
+        """Report a stored message to its reader, once: as one event, or by the wake-up. `plan`
+        is the plan's event (name, id, once) that says the same as this message. An assistant
+        gets one of the two, by what it listens for."""
+        email, grant = split_address(str(message["to"]))
+        msg_id = str(message["msg_id"])
+        name = MAIL
+        if self.emit is not None and grant is not None:
+            if plan is not None and (
+                self.choose is None or self.choose(email, grant, (plan[0], MAIL)) == plan[0]
+            ):
+                name, about, once = plan
+                self.emit(email, name, about, to=grant, once=once, mail=msg_id)
+            else:
+                self.emit(email, MAIL, msg_id, to=grant, once=msg_id)
+        return self._maybe_wake(message, name)
 
     def _push_once(self, key: str, msg_id: str, value: str) -> None:
         """Queue `value` unless this list already has `msg_id`. The mark follows the push."""

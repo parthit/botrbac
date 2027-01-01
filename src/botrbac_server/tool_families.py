@@ -196,11 +196,11 @@ def as_called(text: str, tool: str, called: str) -> str:
 def merged(tool: MCPTool, hints: dict[str, Any], dropped: frozenset[str]) -> MCPTool:
     """`tool` as it is listed for a connection that also has the places in `hints`
     (service -> the annotations of the tool behind it), without the `dropped` arguments."""
-    schema = copy.deepcopy(tool.inputSchema)
+    schema = copy.deepcopy(tool.input_schema)
     args = schema.setdefault("properties", {})
     for name in dropped:
         args.pop(name, None)
-    update: dict[str, Any] = {"inputSchema": schema}
+    update: dict[str, Any] = {"input_schema": schema}
     if hints:
         # No longer about Drive alone.
         update["title"] = (tool.title or "").replace("Drive: ", "Files: ")
@@ -238,8 +238,8 @@ def _union(own: Any, others: list[Any]) -> Any:
     every = [own, *(o for o in others if o is not None)]
     return own.model_copy(
         update={
-            "readOnlyHint": all(h.readOnlyHint for h in every),
-            "destructiveHint": any(h.destructiveHint for h in every),
-            "openWorldHint": any(h.openWorldHint for h in every),
+            "read_only_hint": all(h.read_only_hint for h in every),
+            "destructive_hint": any(h.destructive_hint for h in every),
+            "open_world_hint": any(h.open_world_hint for h in every),
         }
     )

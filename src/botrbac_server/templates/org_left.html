@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_org.html" import looks_list, person_list %}
+{% block title %}{{ org.name }}{% endblock %}
+{% block content %}
+<h1>{{ org.name }}</h1>
+<p class="muted lead">You are no longer in it. Nothing new is visible. Your past activity is deleted {{ until | when(date_only=True) }}.</p>
+<div class="card" id="viewers">
+  <h2>Who can see your past activity</h2>
+  {{ person_list(above) }}
+</div>
+<div class="card" id="views">
+  <h2>Who looked</h2>
+  {{ looks_list(views) }}
+</div>
+{% endblock %}

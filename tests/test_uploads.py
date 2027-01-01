@@ -6,7 +6,7 @@ import json
 import os
 
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 
 from botrbac_server.auth import Principal, current_principal
 from botrbac_server.config import Role
@@ -359,9 +359,9 @@ async def _call(mcp, tool: str, role: Role = Role.EDITOR, **args) -> dict:
         result = await mcp.call_tool(tool, args)
     finally:
         current_principal.reset(token)
-    if isinstance(result, tuple):
-        return result[1]
-    return result.structuredContent | {"isError": result.isError}
+    if not result.is_error:
+        return result.structured_content
+    return result.structured_content | {"isError": True}
 
 
 async def _upload(mcp, data: bytes, chunk_size: int, **start) -> dict:

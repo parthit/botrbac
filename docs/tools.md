@@ -52,6 +52,23 @@ listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 | `get_plan(plan_id)` | ✓ | ✓ | ✓ |
 | `update_step(plan_id, step, status, result?)` | ✓ | ✓ | ✓ |
 | `change_plan(plan_id, add_steps?, cancel?, reason?)` | ✓ | ✓ | ✓ |
+| `find_tasks(task_id?, state?, with_person?)` (the list your assistants share; only for an app connected by signing in with **Shared tasks** on, [tasks.md](tasks.md)) | ✓ | ✓ | ✓ |
+| `add_task(title, detail?, needs?, files?, with_person?)` (also needs **Add tasks**) | ✓ | ✓ | ✓ |
+| `cancel_task(task_id)` (one it added itself; also needs **Add tasks**) | ✓ | ✓ | ✓ |
+| `claim_task(task_id)` (this and the next three also need **Work on tasks without asking you at each step**) | ✓ | ✓ | ✓ |
+| `update_task(task_id, claim, note?, blocked?, renew?)` | ✓ | ✓ | ✓ |
+| `finish_task(task_id, claim, result, outcome?, changed?)` | ✓ | ✓ | ✓ |
+| `release_task(task_id, claim, note?)` | ✓ | ✓ | ✓ |
+| `set_alarm(note, zone, when? \| every_minutes? \| at?, days?)` (only for an app connected by signing in with **Alarms and watches** on, [alarms.md](alarms.md)) | ✓ | ✓ | ✓ |
+| `list_alarms()` | ✓ | ✓ | ✓ |
+| `delete_alarm(alarm_id)` | ✓ | ✓ | ✓ |
+| `watch_item(service, item, note?)` (an item the app may already read, [alarms.md](alarms.md#watches)) | ✓ | ✓ | ✓ |
+| `list_watches()` | ✓ | ✓ | ✓ |
+| `stop_watch(watch_id)` | ✓ | ✓ | ✓ |
+| `create_handoff(to, title, brief, files?, hours?)` (work for another assistant with the files it needs; only for an app connected by signing in with **Hand work over** on, [handoffs.md](handoffs.md)) | ✓ | ✓ | ✓ |
+| `list_handoffs()`, `get_handoff(handoff_id, after?)`, `read_handoff_file(handoff_id, file_id, offset?)` (listed once you have a handoff; a task you hold on a [shared list](handoffs.md#a-shared-task-list) goes in `handoff_id` too) | ✓ | ✓ | ✓ |
+| `message_handoff(handoff_id, kind, text, turn?)`, `return_handoff(handoff_id, summary, changed, tests?, files?)` | ✓ | ✓ | ✓ |
+| `edit_handoff_file(handoff_id, file_id, content)` (a file handed over for editing) | | ✓ | ✓ |
 | `list_checkouts()` (what your assistants hold, [mailbox.md](mailbox.md#checkouts-one-assistant-at-a-time-on-a-file)) | ✓ | ✓ | ✓ |
 | `checkout(file_id, ttl_seconds?, note?)` |  | ✓ | ✓ |
 | `checkin(file_id)` |  | ✓ | ✓ |
@@ -80,12 +97,12 @@ listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 | `onedrive_search(query, max_results?, page_token?)` | ✓ | ✓ | ✓ |
 | `onedrive_create_folder(name, parent_id?)` |  | ✓ | ✓ |
 | `onedrive_upload_file(name, content_text \| content_base64, parent_id?)` |  | ✓ | ✓ |
-| `onedrive_start_upload(name, size, sha256, parent_id?, chunk_size?)` (then `append_chunk` and `finish_upload`) |  | ✓ | ✓ |
+| `onedrive_start_upload(name, size, sha256, parent_id?, chunk_size?, direct?)` (then `append_chunk` and `finish_upload`) |  | ✓ | ✓ |
 | `onedrive_update_file(file_id, content_text \| content_base64)` |  | ✓ | ✓ |
 | `onedrive_rename_file(file_id, new_name)` |  | ✓ | ✓ |
 | `twitter_list_allowed()` (only when X is configured, [twitter.md](twitter.md)) | ✓ | ✓ | ✓ |
 | `twitter_read_timeline(source, max_results?)` | ✓ | ✓ | ✓ |
-| `twitter_read_post(post_id)` | ✓ | ✓ | ✓ |
+| `twitter_read_post(post_id, offset?)` | ✓ | ✓ | ✓ |
 | `twitter_search(query, max_results?)` | ✓ | ✓ | ✓ |
 | `twitter_create_post(text, reply_to?)` (only with `TWITTER_ALLOW_POST=1`; a public post on the person's X account, [twitter.md](twitter.md#posting)) |  | ✓ | ✓ |
 | `twitter_like(post_id)`, `twitter_repost(post_id)` (only with `TWITTER_ALLOW_ENGAGE=1`; a post by an allowed account, [twitter.md](twitter.md#liking-and-reposting)) |  | ✓ | ✓ |
@@ -119,7 +136,7 @@ listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 | `vault_save(name, description, value?, content_base64?, filename?, mime_type?)` (adds an item; never changes or deletes one) |  | ✓ | ✓ |
 | `notion_create_page(parent_page_id, title, content?, properties?)` (only with `NOTION_ALLOW_CREATE=1`; new page under an allowed Notion page, or new row in an allowed database, [notion.md](notion.md#creating-a-page)) |  | ✓ | ✓ |
 | `create_folder(name, parent_id?)` |  | ✓ | ✓ |
-| `create_doc(title, content, parent_id?)` |  | ✓ | ✓ |
+| `create_doc(title, content?, parent_id?)` |  | ✓ | ✓ |
 | `upload_file(name, mime_type, content_text \| content_base64, parent_id?)` |  | ✓ | ✓ |
 | `start_upload(name, mime_type, size, sha256, parent_id?, chunk_size?, owner?, direct?, for_message?)` |  | ✓ | ✓ |
 | `append_chunk(upload_id, index, content_base64)` |  | ✓ | ✓ |
@@ -163,6 +180,10 @@ Files on mailbox messages need two permissions of their own, `attachments:send` 
 `send_message` and `reply`) and `attachments:read` (`list_attachments`, `get_attachment`). Both are off for
 every app and every file list until the owner turns them on ([below](#files-on-messages-attachments)).
 
+**Events.** An app that speaks MCP Events (`events/list`, `events/poll`, `events/subscribe`) can wait instead of asking
+again and again. It is offered an event only if it may use the tool that reads what the event is about, and an event
+opens nothing: which there are and how to start is in [events.md](events.md).
+
 `read_file` returns text for files on the Allowed list, including files inside an allowed folder.
 Google Docs and Slides are exported as plain text. Google Sheets are exported as `.xlsx` (same Drive
 permission) so every tab is returned, each headed `# <tab name>`; a workbook over Drive's 10 MB export
@@ -195,6 +216,8 @@ person now:
   are listed, to start a pairing;
 - the plan, board, checkout and wake-up tools once your assistants have used one of them, or once you tick
   **Plans, board and checkouts** for the app ([below](#plans-board-and-checkouts));
+- the task tools and the alarm tools once you tick their switches for the app;
+- the handoff tools once the app may hand work over, or you have a handoff or a shared list;
 - the attachment tools once the app may open attachments;
 - the shared files and `send_file` once you are paired with another person, and the files you received then too,
   or while someone's file is waiting for you;
@@ -299,6 +322,8 @@ as `null` counts as left out.
 | `access_required` | the item is not on the Allowed list, or (Keys) the endpoint is outside what the saved key takes | show `approval_url`, wait, retry |
 | `permission_denied` | the connection's access level (or a switched-off tool) does not allow this tool; the message names the level it needs and where it is set | tell the human; do not retry |
 | `outside_hours` | your human allows this only at set times ([hours.md](hours.md)); `opens_at` says when it opens next, in UTC | call again then; without `opens_at`, tell the human |
+| `limit_reached` | what your human, or the person sharing with you, allowed is used up ([limits.md](limits.md)); `ran_out` says what, `asked` whether they were asked | tell the human; do not retry |
+| `limit_unavailable` | the limit could not be checked | try once more later; then tell the human |
 | `role_scope` | a file list does not include this item | tell the human; the owner edits the file list, there is no approval link |
 | `trashed` | the item is in the Google Drive trash | tell the human; they can restore it |
 | `access_denied` | the owner denied a request for this item (also from `request_access`) | do not ask again; tell the human |
@@ -315,7 +340,8 @@ as `null` counts as left out.
 | `attachment_blocked` | the connection may not open this kind or size of file (`reason` says which) | tell the human; the owner sets the kinds and size in **Connections** |
 | `attachment_type_mismatch` | an attachment's bytes or name do not match its `mime_type` | fix the type or the name and send again |
 
-The Keys tools' own codes (`keys_read_only`, `keys_endpoint_blocked`, `keys_daily_limit` and others) are
+The task, alarm and watch tools' own codes are in [tasks.md](tasks.md#when-a-call-is-refused) and
+[alarms.md](alarms.md#limits). The Keys tools' own codes (`keys_read_only`, `keys_endpoint_blocked`, `keys_daily_limit` and others) are
 listed in [keys.md](keys.md#errors).
 
 Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not_allowed`,

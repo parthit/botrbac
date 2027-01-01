@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The runs that prove handoffs, events, tasks and limits end to end: the real app over HTTP, real
+# MCP clients, the real `botrbac` and real git, on made-up data. One line a run, with what it saw.
+#   scripts/journeys              all of them
+#   scripts/journeys -k run_5     one
+set -euo pipefail
+cd "$(dirname "$0")/.."
+exec uv run pytest -q -p no:cacheprovider --no-header tests/journeys "$@"

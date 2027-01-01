@@ -847,6 +847,19 @@ class DropBox:
             )
         except InvalidInputError as exc:
             raise SharedAccessError("invalid_input", str(exc), to=them) from None
+        return self._send(you, them, name, mime_type, data, via)
+
+    def send_result(
+        self, caller: str, to: str, name: str, mime_type: str, data: bytes, *, via: str | None
+    ) -> dict[str, Any]:
+        """A file that comes back with a handoff. handoffs/service.py calls this once the
+        result was sent: the handoff between the two stands in for the pairing. The switch
+        for this sender, the size and the room there is count as for any other file."""
+        return self._send(normalize_email(caller), normalize_email(to), name, mime_type, data, via)
+
+    def _send(
+        self, you: str, them: str, name: str, mime_type: str, data: bytes, via: str | None
+    ) -> dict[str, Any]:
         with guest_of(them, you):
             row = {
                 **self._admit(you, them, len(data), via, charge=True),

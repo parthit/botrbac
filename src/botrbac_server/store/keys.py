@@ -43,6 +43,11 @@ ACTIVITY_MAX = 500
 # Which of plans, the board and checkouts this person's assistants have used, so their
 # tools stay listed (tool_listing.TeamworkUse): names with commas, or empty for none.
 TEAMWORK_USED_KEY = "teamwork:used"
+# "1" from this person's first handoff on, so their assistants list its tools.
+HANDOFFS_USED_KEY = "handoffs:used"
+# "1" once this person or somebody they are paired with set up a shared task list with them,
+# so that only their pages look whether something on it waits.
+SHARED_LISTS_KEY = "handoffs:lists"
 # A paired person's repeated call is written to the owner's Activity this often.
 GUEST_ROW_EVERY = 3600
 OWNER_TOKEN_KEY = "vault:owner_refresh_token"  # noqa: S105 - a key name

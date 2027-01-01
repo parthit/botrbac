@@ -3,15 +3,15 @@
 import functools
 import json
 import logging
-import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, ParamSpec, TypeVar
 
 import anyio
 import anyio.to_thread
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
+from .apikeys.shape import READ_METHODS
 from .audit import Decision, app_tag, audit
 from .auth import Principal, current_principal
 from .config import Role
@@ -25,11 +25,25 @@ from .drive_client import (
 )
 from .gmail.client import GmailApiError
 from .google_calendar.client import CalendarApiError
+from .half_characters import arguments_were_cut, has_half
 from .hours import ALL as ALL_HOURS
 from .hours import Closed
+from .limits import (
+    BYTES,
+    CHANGES,
+    MESSAGES,
+    READS,
+    TIME,
+    LimitError,
+    Meter,
+    may_have_happened,
+    metering,
+    size_of,
+)
 from .notion.client import NotionApiError
 from .observability import reference_note
 from .onedrive.client import OneDriveApiError
+from .org_activity import note_call, note_result
 from .outlook.client import OutlookApiError
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError, TrashedError
 from .twitter.client import TwitterApiError
@@ -135,11 +149,45 @@ VAULT_SAVE_TOOLS: frozenset[str] = frozenset({"vault_save"})
 # can tell an app that reads every item from one that reads only the items naming it.
 VAULT_ALL = "vault:all"
 
-# Tools that use or hand out a secret the person stored (Keys, the Vault), so they are
+# The task list a person's own assistants share (tasks.py). Three switches, all off for every
+# app until its owner ticks them: seeing the list, adding to it, and claiming work from it.
+# None of them opens a file: a task only names files, and the usual checks decide.
+TASK_ADD_TOOLS: frozenset[str] = frozenset({"add_task", "cancel_task"})
+TASK_CLAIM_TOOLS: frozenset[str] = frozenset(
+    {"claim_task", "update_task", "finish_task", "release_task"}
+)
+TASK_TOOLS: frozenset[str] = TASK_ADD_TOOLS | TASK_CLAIM_TOOLS | {"find_tasks"}
+# Alarms (clocks.py) and watches on items the app may already read (monitors.py). One switch,
+# off for every app.
+ALARM_TOOLS: frozenset[str] = frozenset(
+    {"set_alarm", "list_alarms", "delete_alarm", "watch_item", "list_watches", "stop_watch"}
+)
+
+# Handoffs (handoffs/): work given to another assistant with exactly the files it needs. What a
+# caller may do with one is decided by the handoff's own record on every call. Writing one is a
+# switch of its own, off for every app.
+HANDOFF_CREATE_TOOLS: frozenset[str] = frozenset({"create_handoff"})
+HANDOFF_EDIT_TOOLS: frozenset[str] = frozenset({"edit_handoff_file"})
+HANDOFF_TOOLS: frozenset[str] = frozenset(
+    {
+        "list_handoffs",
+        "get_handoff",
+        "read_handoff_file",
+        "message_handoff",
+        "return_handoff",
+    }
+)
+HANDOFF_ALL: frozenset[str] = HANDOFF_TOOLS | HANDOFF_CREATE_TOOLS | HANDOFF_EDIT_TOOLS
+
+# Tools that belong to one connected app, so an API token has none of them. First those that
+# use or hand out a secret the person stored (Keys, the Vault), so they are
 # only for a connected app whose owner turned the feature's switch on. A pre-shared API
 # token has no switch to turn on and never gets them; a named role does not carry them
-# (AGENT_ROLE_TOOLS).
-APP_ONLY_TOOLS: frozenset[str] = KEYS_TOOLS | VAULT_TOOLS | VAULT_SAVE_TOOLS
+# (AGENT_ROLE_TOOLS). Then those that go by which assistant is calling: tasks, alarms and
+# watches. A named role does not carry these either.
+APP_ONLY_TOOLS: frozenset[str] = (
+    KEYS_TOOLS | VAULT_TOOLS | VAULT_SAVE_TOOLS | TASK_TOOLS | ALARM_TOOLS | HANDOFF_ALL
+)
 
 # Ask (asks.py): one question to a paired person and one answer. Writing a question is
 # for a connection that may edit, like send_file; reading the answer to your own is not.
@@ -169,6 +217,10 @@ VIEWER_TOOLS: frozenset[str] = (
     | OUTLOOK_CALENDAR_TOOLS
     | KEYS_TOOLS
     | VAULT_TOOLS
+    | TASK_TOOLS
+    | ALARM_TOOLS
+    | HANDOFF_TOOLS
+    | HANDOFF_CREATE_TOOLS
     | frozenset(
         {
             # What this connection can reach, in one call (tools/discovery.py).
@@ -256,6 +308,7 @@ DROP_TOOLS: frozenset[str] = frozenset({"send_file", "save_drop"})
 
 EDITOR_TOOLS: frozenset[str] = (
     VIEWER_TOOLS
+    | HANDOFF_EDIT_TOOLS
     | GUEST_WRITE_TOOLS
     | DROP_TOOLS
     | UPLOAD_TOOLS
@@ -367,6 +420,17 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     # Not a switch of its own: whether the owner ticked "teamwork" for this app, rather
     # than never having been asked (chosen_features). It refuses nothing.
     TEAMWORK_TICKED: frozenset({TEAMWORK_ALL}),
+    # "tasks": the task list of the person's own assistants at all, for this app. The other
+    # two need it: adding tasks, and working on them without being asked each time.
+    "tasks": TASK_TOOLS,
+    "tasks_create": TASK_ADD_TOOLS,
+    "tasks_claim": TASK_CLAIM_TOOLS,
+    # "alarms": being told at a time, or when an item it may read changes.
+    "alarms": ALARM_TOOLS,
+    # "handoffs": work this very app was given, and following it. "handoffs_send": writing a
+    # handoff, for another assistant or for its person to send to somebody.
+    "handoffs": HANDOFF_ALL,
+    "handoffs_send": HANDOFF_CREATE_TOOLS,
 }
 FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
 # A part with no saved choice for an app is on, as for every app connected before the
@@ -393,6 +457,12 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     # Every app connected before the "teamwork" switch may still use those tools; what is
     # not known is whether its owner wants them listed.
     TEAMWORK_TICKED: False,
+    "tasks": False,
+    "tasks_create": False,
+    "tasks_claim": False,
+    "alarms": False,
+    "handoffs": False,
+    "handoffs_send": False,
 }
 
 
@@ -417,6 +487,9 @@ HOUR_PARTS: dict[str, frozenset[str]] = {
     "outlook_calendar": FEATURE_TOOLS["outlook_calendar"],
     "keys": KEYS_TOOLS,
     "vault": VAULT_TOOLS | VAULT_SAVE_TOOLS,
+    "tasks": TASK_TOOLS,
+    "alarms": ALARM_TOOLS,
+    "handoffs": HANDOFF_ALL,
 }
 
 
@@ -605,6 +678,13 @@ SENDING_TOOLS: frozenset[str] = frozenset(
         "vault_read",
         # An answer for another person, handed to this human to check.
         "draft_answer",
+        # Work on the shared list, and what will wake an assistant later.
+        *(TASK_TOOLS - {"find_tasks"}),
+        *(ALARM_TOOLS - {"list_alarms", "list_watches"}),
+        # What goes to another assistant or another person.
+        "create_handoff",
+        "message_handoff",
+        "return_handoff",
     }
 )
 
@@ -612,9 +692,178 @@ SENDING_TOOLS: frozenset[str] = frozenset(
 def changes_something(tool: str) -> bool:
     if tool == ATTACHMENT_SEND:
         return True
-    if tool == ATTACHMENT_READ:
+    if tool in (ATTACHMENT_READ, "events_deliver"):
+        # The second is an event sent to an assistant's web address (events/webhooks.py).
         return False
     return tool != "append_chunk" and (tool not in VIEWER_TOOLS or tool in SENDING_TOOLS)
+
+
+# What a call counts as where a person set a limit (limits.py). Every tool is in exactly one
+# of these four sets (tests/test_limits.py).
+#
+# A read hands over contents: a file, a message, a page, a stored value. Each part of a
+# long file is one read, because each is one call that returns contents.
+READ_CALLS: frozenset[str] = frozenset(
+    {
+        "read_file",
+        "download_file",
+        "export_file",
+        "read_shared_file",
+        "download_shared_file",
+        "read_drop",
+        "download_drop",
+        "notion_read_page",
+        "onedrive_read_file",
+        "onedrive_download_file",
+        # Whole posts, also when they are found by searching.
+        "twitter_read_timeline",
+        "twitter_read_post",
+        "twitter_search",
+        "gmail_read_message",
+        "gmail_read_thread",
+        "outlook_read_message",
+        "outlook_read_thread",
+        "google_calendar_read_event",
+        "outlook_calendar_read_event",
+        "vault_read",
+        # Messages between the person's own assistants, and what they share.
+        "check_messages",
+        "get_thread",
+        "get_attachment",
+        "get_plan",
+        "read_board",
+        "read_answer",
+        "read_question",
+        "get_handoff",
+        "read_handoff_file",
+    }
+)
+# A change writes to a service, or to what is kept here for others to read. An upload in
+# pieces is one change, counted when it is finished.
+CHANGE_CALLS: frozenset[str] = frozenset(
+    {
+        "create_folder",
+        "create_doc",
+        "upload_file",
+        "update_file_content",
+        "rename_file",
+        "trash_file",
+        "save_export",
+        "finish_upload",
+        "create_shared_doc",
+        "create_shared_folder",
+        "upload_shared_file",
+        "update_shared_file",
+        "rename_shared_file",
+        "onedrive_create_folder",
+        "onedrive_upload_file",
+        "onedrive_update_file",
+        "onedrive_rename_file",
+        "gmail_create_draft",
+        "gmail_draft_reply",
+        "outlook_create_draft",
+        "outlook_draft_reply",
+        "google_calendar_create_event",
+        "outlook_calendar_create_event",
+        "notion_create_page",
+        "twitter_create_post",
+        "twitter_like",
+        "twitter_repost",
+        "vault_save",
+        "save_drop",
+        # A file sent to another person.
+        "send_file",
+        "write_board",
+        "erase_board",
+        # A read when it only asks (`call_kind`): the method decides.
+        "keys_call",
+        "edit_handoff_file",
+    }
+)
+MESSAGE_CALLS: frozenset[str] = frozenset(
+    {
+        "send_message",
+        "reply",
+        "ask_person",
+        "draft_answer",
+        "create_handoff",
+        "message_handoff",
+        "return_handoff",
+    }
+)
+# Listing, searching, asking for access, and what an assistant notes about its own work.
+FREE_CALLS: frozenset[str] = frozenset(
+    {
+        "list_allowed",
+        "search_files",
+        "list_folder",
+        "get_metadata",
+        "request_access",
+        "check_access_request",
+        "list_shared_with_me",
+        "list_shared_folder",
+        "search_shared_files",
+        "list_drops",
+        "notion_list_pages",
+        "notion_search",
+        "onedrive_list_folder",
+        "onedrive_search",
+        "twitter_list_allowed",
+        "gmail_list_allowed",
+        "gmail_search",
+        "outlook_list_allowed",
+        "outlook_search",
+        "google_calendar_list_allowed",
+        "google_calendar_list_events",
+        "outlook_calendar_list_allowed",
+        "outlook_calendar_list_events",
+        "vault_list",
+        "keys_list",
+        "keys_list_endpoints",
+        # Notes on how to call an API: nothing leaves the server.
+        "keys_save_endpoint",
+        "keys_save_note",
+        # Nothing is written before finish_upload.
+        "start_upload",
+        "onedrive_start_upload",
+        "append_chunk",
+        "cancel_upload",
+        "list_links",
+        "request_link",
+        "list_assistants",
+        "list_inbox",
+        "list_attachments",
+        "list_tasks",
+        "search_messages",
+        "mark_read",
+        "set_status",
+        "list_plans",
+        "start_plan",
+        "update_step",
+        "change_plan",
+        "checkout",
+        "checkin",
+        "list_checkouts",
+        "get_webhook",
+        "set_webhook",
+        "clear_webhook",
+        # The task list, alarms and watches: notes about work, and no file's contents.
+        *TASK_TOOLS,
+        *ALARM_TOOLS,
+        "list_handoffs",
+    }
+)
+
+
+def call_kind(tool: str, arguments: Mapping[str, Any] | None = None) -> str:
+    """What one call of `tool` counts as (limits.py). TIME: it is free."""
+    if tool == "keys_call" and str((arguments or {}).get("method", "")).upper() in READ_METHODS:
+        return READS
+    if tool in READ_CALLS:
+        return READS
+    if tool in CHANGE_CALLS:
+        return CHANGES
+    return MESSAGES if tool in MESSAGE_CALLS else TIME
 
 
 # Refusals a tool returns as a payload (PayloadToolError) that are a permission saying no,
@@ -635,9 +884,24 @@ DENIED_PAYLOAD_CODES: frozenset[str] = frozenset(
         "vault_rate_limited",
         # Outside the hours the person set for the assistant or the item.
         "outside_hours",
+        # What the person allowed of it is used up, or could not be checked.
+        "limit_reached",
+        "limit_unavailable",
+        # Tasks, alarms and watches: a change that came too late, or a limit.
+        "lease_lost",
+        "not_your_task",
+        "tasks_full",
+        "too_many_alarms",
+        "too_many_watches",
+        # A handoff: a file for reading only, something its person decides, or a pause.
+        "read_only",
+        "permission_denied",
+        "handoff_paused",
     }
 )
 
+
+LIMIT_CODES: frozenset[str] = frozenset({"limit_reached", "limit_unavailable"})
 
 NEW_ITEM_TOOLS: frozenset[str] = frozenset(
     {"finish_upload", "save_export", "onedrive_create_folder", "onedrive_upload_file"}
@@ -672,6 +936,10 @@ _AUDITED_ID_ARGS = (
     "drop_id",
     # A question between two people (asks.py). Never its words.
     "question_id",
+    "task_id",
+    "alarm_id",
+    "watch_id",
+    "handoff_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
@@ -862,6 +1130,7 @@ _CODE_ACTIONS: dict[str, str] = {
             "gmail_unavailable",
             "google_calendar_unavailable",
             "keys_daily_limit",
+            "limit_unavailable",
             "onedrive_locked",
             "onedrive_unavailable",
             "outlook_calendar_unavailable",
@@ -918,6 +1187,10 @@ _CODE_ACTIONS: dict[str, str] = {
             "upload_not_received",
             "version_conflict",
             "keys_not_found",
+            # The message says which call gives a task that can be worked on.
+            "lease_lost",
+            "not_your_task",
+            "task_not_open",
         ),
         FIX_ARGUMENTS,
     ),
@@ -951,7 +1224,7 @@ class PayloadToolError(ToolError):
     """A tool error with a machine-readable payload (`{"error": code, "message": ...}`).
 
     `require` turns it into an error result that carries the payload as structuredContent,
-    and keeps the text FastMCP always used (`Error executing tool <name>: <json>`), so
+    and keeps the text the MCP SDK always used (`Error executing tool <name>: <json>`), so
     clients that parse the text keep working.
     """
 
@@ -986,8 +1259,8 @@ def coded_error_result(text: str, exc: CodedToolError) -> CallToolResult:
     machine-readable payload."""
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
-        structuredContent=exc.payload(),
-        isError=True,
+        structured_content=exc.payload(),
+        is_error=True,
     )
 
 
@@ -997,8 +1270,8 @@ def payload_error_result(tool: str, payload: dict[str, Any]) -> CallToolResult:
         content=[
             TextContent(type="text", text=f"Error executing tool {tool}: {json.dumps(payload)}")
         ],
-        structuredContent=payload,
-        isError=True,
+        structured_content=payload,
+        is_error=True,
     )
 
 
@@ -1006,19 +1279,16 @@ def access_required_result(payload: dict[str, Any]) -> CallToolResult:
     payload = complete_error(safe_labels(payload))
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(payload))],
-        structuredContent=payload,
-        isError=True,
+        structured_content=payload,
+        is_error=True,
     )
-
-
-_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def _unencodable(value: Any, depth: int = 0) -> bool:
     """Whether any string in a tool's arguments holds a lone surrogate. Arguments nested
     deeper than any tool takes are not searched further: they count as holding one."""
     if isinstance(value, str):
-        return _SURROGATE.search(value) is not None
+        return has_half(value)
     if depth > 8:
         return isinstance(value, dict | list | tuple)
     if isinstance(value, dict):
@@ -1069,6 +1339,48 @@ async def record_bad_arguments(tool: str) -> None:
     await _record(tool=tool, decision="error", reason="invalid_input", **who)
 
 
+async def _within_limits[R](
+    principal: Principal | None,
+    tool: str,
+    fn: Callable[..., Awaitable[R]],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+) -> R:
+    """Run the tool within what its owner allowed this app (limits.py). Counted before the
+    action, given back when it is refused or fails; bytes before they are handed over. The
+    counting is store round trips, so it runs off the event loop. An app with no limit
+    pays nothing: that there is none was read with its connection."""
+    held = principal.limits if principal is not None else None
+    if held is None:
+        return await fn(*args, **kwargs)
+    meter = Meter(held)
+    kind = call_kind(tool, kwargs)
+    # What a change or a message brings is written or sent: all of it counts, so that no
+    # argument can be forgotten here. A file by upload_id is counted when its bytes are read
+    # back (tools/uploads.py, service.py).
+    inline = size_of(kwargs) if meter.counts_bytes and kind in (CHANGES, MESSAGES) else 0
+    try:
+        await anyio.to_thread.run_sync(meter.start, kind, inline)
+        with metering(meter):
+            result = await fn(*args, **kwargs)
+        if meter.counts_bytes and (kind == READS or tool == "keys_call"):
+            if isinstance(result, dict) and "download_url" in result:
+                # A link to the whole file would hand over bytes nobody counted. Without it
+                # the file is read a part at a time.
+                result.pop("download_url")
+                result.pop("download_expires_in_seconds", None)
+            await anyio.to_thread.run_sync(meter.charge, BYTES, size_of(result))
+        if tool == "check_messages" and isinstance(result, dict) and not result.get("unread_count"):
+            # Nothing was there to read: looking is free, or waiting for mail used it all up.
+            await anyio.to_thread.run_sync(meter.give_back)
+        return result
+    except Exception as exc:
+        if not may_have_happened(exc):
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(meter.give_back)
+        raise
+
+
 def require(
     tool: str,
     *,
@@ -1080,7 +1392,7 @@ def require(
     Role denials are plain errors. Scope denials (OutOfScopeError) become an
     `access_required` tool error with an approval link when `on_scope_denied` is set, and
     so do OneDrive refusals (`onedrive_not_allowed`) when `on_onedrive_denied` is set.
-    The wrapper keeps the original signature (via functools.wraps) so FastMCP still
+    The wrapper keeps the original signature (via functools.wraps) so the MCP SDK still
     generates the right input schema.
     """
     if tool not in ALL_TOOLS and tool not in _OPT_IN_NAMES:
@@ -1098,6 +1410,8 @@ def require(
                 for k in _AUDITED_ID_ARGS
             }
             who = _caller(principal)
+            if principal is not None and principal.org:
+                note_call(kwargs)
             named_role = principal.agent_role if principal else None
             try:
                 check_permission(principal, tool)
@@ -1108,7 +1422,7 @@ def require(
                 await _record(tool=tool, decision="deny", reason=str(exc), **who, **ids)
                 raise CodedToolError("permission_denied", f"Permission denied: {exc}") from None
 
-            if _unencodable((args, kwargs)):
+            if arguments_were_cut.get() or _unencodable((args, kwargs)):
                 # Half of a surrogate pair cannot be written as UTF-8: stored, it broke
                 # every page and tool answer that later showed it, the other person's too.
                 await _record(tool=tool, decision="deny", reason="invalid_input", **who, **ids)
@@ -1122,7 +1436,13 @@ def require(
             try:
                 # Names and titles in the answer were written by other people and apps, and
                 # stand outside the untrusted markers (untrusted.py).
-                result = safe_labels(await fn(*args, **kwargs))
+                result = safe_labels(await _within_limits(principal, tool, fn, args, kwargs))
+            except LimitError as exc:
+                # The refusal that found the limit used up wrote its own Activity row: one,
+                # however many calls follow it (limits.py).
+                if exc.code != "limit_reached":
+                    await _record(tool=tool, decision="deny", reason=exc.code, **who)
+                return payload_error_result(tool, exc.payload())  # type: ignore[return-value]
             except OutOfScopeError as exc:
                 await _record(tool=tool, decision="deny", reason="out_of_scope", **who, **ids)
                 if named_role:
@@ -1155,6 +1475,10 @@ def require(
             except PayloadToolError as exc:
                 reason = str(exc.payload.get("error") or "error")
                 decision: Decision = "deny" if reason in DENIED_PAYLOAD_CODES else "error"
+                if reason in LIMIT_CODES:
+                    # Somebody else's limit on what they share. Without the file, so that
+                    # many refusals are one row (store.records.ActivityLog).
+                    ids = dict.fromkeys(ids)
                 await _record(tool=tool, decision=decision, reason=reason, **who, **ids)
                 if reason == "onedrive_not_allowed":
                     item_id = exc.payload.get("file_id")
@@ -1289,6 +1613,7 @@ def require(
                 # The new post, next to the post it replies to (reply_to).
                 new_post = result.get("id")
                 ids["post_id"] = new_post if isinstance(new_post, str) else None
+            note_result(tool, result)
             await _record(tool=tool, decision="allow", reason="ok", **who, **ids)
             return result
 

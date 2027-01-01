@@ -460,6 +460,16 @@ class OneDriveService:
 
         return self._run(run)
 
+    def revision(self, file_id: str) -> str:
+        """What changes when this file does, for a watch (monitors.py): checked as a read is,
+        and nothing of the file is fetched."""
+        item_id = self._id(file_id)
+        self._require_allowed_list(item_id)
+        item = self._run(lambda api: self._allowed_item(api, item_id))
+        if kind_of(item) == FOLDER:
+            raise invalid_input("Watch a file, not a folder.")
+        return str(item.get("eTag") or item.get("lastModifiedDateTime") or "")
+
     def read_file(
         self, file_id: str, offset: int = 0, max_chars: int | None = None
     ) -> dict[str, Any]:

@@ -1,0 +1,37 @@
+{#- Shared by the organization pages (org_pages.py). -#}
+{% macro org_tabs(org, active) -%}
+<nav class="tabs" aria-label="{{ org.name }}">
+  <a href="/orgs/{{ org.id }}" {% if active == 'people' %}aria-current="true"{% endif %}>People</a>
+  <a href="/orgs/{{ org.id }}/activity" {% if active == 'activity' %}aria-current="true"{% endif %}>Activity</a>
+  <a href="/orgs/{{ org.id }}/you" {% if active == 'you' %}aria-current="true"{% endif %}>You</a>
+  {% if org.is_root %}<a href="/orgs/{{ org.id }}/settings" {% if active == 'settings' %}aria-current="true"{% endif %}>Settings</a>{% endif %}
+</nav>
+{%- endmacro %}
+{% macro status(words, tone) %}<span class="pill{{ ' ' ~ tone if tone }}">{{ words }}</span>{% endmacro %}
+{% macro person_list(people) -%}
+<ul class="plain-list">
+  {% for p in people %}<li><b>{{ p.email }}</b>{% if p.title %} <span class="muted">{{ p.title }}</span>{% endif %}</li>{% endfor %}
+</ul>
+{%- endmacro %}
+{% macro title_field(id, titles, limit, value="") -%}
+<label>Title (optional)
+<input type="text" id="{{ id }}" name="title" maxlength="{{ limit }}" value="{{ value }}" list="{{ id }}-used" autocomplete="off"></label>
+<datalist id="{{ id }}-used">{% for t in titles %}<option value="{{ t }}">{% endfor %}</datalist>
+{%- endmacro %}
+{% macro admin_box(on=False) -%}
+<label class="check"><input type="checkbox" name="admin" value="1"{% if on %} checked{% endif %}> <span>Admin: can invite, move and remove people below them</span></label>
+{%- endmacro %}
+{% macro manager_field(id, managers, current="") -%}
+<label>Reports to
+<select id="{{ id }}" name="manager">
+  {% for mid, name in managers %}<option value="{{ mid }}"{% if mid == current %} selected{% endif %}>{{ name }}</option>{% endfor %}
+</select></label>
+{%- endmacro %}
+
+{% macro looks_list(views) %}
+{% if views %}
+<ul class="plain-list">
+  {% for v in views %}<li><b>{{ v.by }}</b> {{ v.what }}{% if v.count > 1 %} {{ v.count }} times{% endif %} <span class="muted">{{ v.at | when }}</span></li>{% endfor %}
+</ul>
+{% else %}<p class="muted">Nobody yet.</p>{% endif %}
+{% endmacro %}

@@ -97,7 +97,11 @@ def sharing_pages(
             expires_at = _end_of_day(form.get("expires_on") or "")
         except ValueError:
             return action_done(
-                request, "error", "Pick a valid end date, or leave it empty.", next_url
+                request,
+                "error",
+                "Pick a valid end date, or leave it empty.",
+                next_url,
+                field=f"ends-{file_id}",
             )
         peers = await blocking(ctx.mailbox.active_peers, email) if ctx.mailbox else []
         if form.get("who") == "people":

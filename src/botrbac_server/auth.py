@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
+from typing import TYPE_CHECKING
 
 import anyio
 import anyio.to_thread
@@ -28,6 +29,9 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from .audit import audit_auth_failure
 from .config import Role, TokenEntry
 from .hours import ANY_TIME, Hours
+
+if TYPE_CHECKING:
+    from .limits import Held  # limits.py imports this module
 
 # `/mcp/role/<slug>` (agent_roles.py): the route parameter and what a slug looks like.
 ROLE_PATH_PARAM = "agent_role"
@@ -61,9 +65,16 @@ class Principal:
     tools_off: frozenset[str] = frozenset()
     # OAuth only: when the owner lets this app use what it has (hours.py).
     hours: Hours = ANY_TIME
+    # OAuth only: how much its owner lets this app do, when they set that (limits.py).
+    limits: "Held | None" = None
+    # OAuth only: this person has had a handoff, so its tools are listed (tool_listing.py).
+    handoffs: bool = False
     # WAG only (wag.py): which agent of a trusted issuer made this call, as the issuer
     # names it. For the activity log; never used to decide what the call may do.
     workload: str | None = None
+    # OAuth only: the organization the owner assigned this connection to (orgs.py), whose
+    # managers see that a call was made. Never used to decide what the call may do.
+    org: str | None = None
 
 
 current_principal: ContextVar[Principal | None] = ContextVar("current_principal", default=None)

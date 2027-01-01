@@ -71,7 +71,7 @@ HOURLY_TRIES = 3 * HOURLY_LIMIT
 # assistant is asking for access": a third of each limit is kept for those.
 PAIRED_COUNT_KEY = "push:sent:paired"
 PAIRED_TRIED_KEY = "push:tried:paired"
-PAIRED_KINDS = frozenset({"peer", "drop", "ask"})
+PAIRED_KINDS = frozenset({"peer", "drop", "ask", "org", "handoff", "list"})
 # Browsers one person may have subscribed at once.
 MAX_SUBSCRIPTIONS = 10
 SEND_TIMEOUT = 4.0
@@ -88,7 +88,7 @@ MAX_ENDPOINT = 2048
 RECORD_SIZE = 4096
 
 # The kinds of item. What each says on the lock screen is fixed in templates/sw.js.
-_ITEM = re.compile(r"(request|peer|drop|ask|askme):[A-Za-z0-9_-]{1,64}")
+_ITEM = re.compile(r"(request|peer|drop|ask|askme|org|limit|handoff|list):[A-Za-z0-9_-]{1,64}")
 _B64URL = re.compile(r"[A-Za-z0-9_-]+")
 
 

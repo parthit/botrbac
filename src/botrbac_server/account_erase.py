@@ -29,6 +29,9 @@ from typing import TYPE_CHECKING, Any
 
 from .auth import current_actor
 from .bridge.attachments import give_back_held
+from .events.due import PEOPLE_KEY
+from .limits import Limits, Subject
+from .orgs import Orgs
 from .store import (
     EXTERNAL_ALLOWLIST_KEY,
     SIGNED_MARK,
@@ -54,6 +57,7 @@ SHARED_PREFIXES = (
     "oauth:",
     "bridge:",
     "term:",
+    "handoff:",
     "session:",
     "sessions:of:",
     "acct:sub:",
@@ -65,6 +69,8 @@ SHARED_PREFIXES = (
     "meta:",
     "site:",
     "drops:blob:",
+    "org:",
+    PEOPLE_KEY,
 )
 # Counters under `rl:` that are kept per person, not per server (item_vault.py).
 _PERSON_COUNTERS = ("rl:vault:", "rl:vaultapp:", "rl:vaultsave:")
@@ -81,6 +87,7 @@ _VALUE_SKIP = (
     "meta:",
     "site:",
     "drops:blob:",
+    "handoff:part:",
     "bridge:attpart:",
     "bridge:note:",
     "bridge:noteclaim:",
@@ -90,6 +97,8 @@ _VALUE_SKIP = (
     "bridge:hookerr:",
     "oauth:label:",
     "oauth:wagjwks",
+    # Whole organizations, and rows about other members: orgs.py `forget` takes this person out.
+    "org:",
 )
 # The fields of a shared record that say whose it is, or which record of theirs it belongs
 # to. Only these count: any other text in it (a message's subject, the name an app gave
@@ -106,6 +115,8 @@ _OWNER_FIELDS = (
     "msg_id",
     "att_id",
     "terminal_id",
+    # An invite link's handoff.
+    "handoff",
 )
 # `prefix:{id}`: once one of these is the person's, so is every record named after its id.
 # In the order they are deleted: a link leads to its messages, a message to its files.
@@ -114,6 +125,7 @@ _ID_PREFIXES = (
     "bridge:msg:",
     "bridge:peer:",
     "bridge:link:",
+    "handoff:rec:",
     "term:device:",
     "term:terminal:",
     "upload:",
@@ -181,7 +193,17 @@ def _owners_in(key: str) -> set[str]:
         # `bridge:rate:{digest}:{link}:{hour}`
         named = parts[2:4]
     elif key.startswith(
-        ("bridge:", "term:", "oauth:", "acct:", "sessions:", "upload:open:", "upload:starts:")
+        (
+            "bridge:",
+            "term:",
+            "handoff:",
+            "oauth:",
+            "acct:",
+            "sessions:",
+            "org:",
+            "upload:open:",
+            "upload:starts:",
+        )
     ):
         named = parts[2:3]
     else:
@@ -344,6 +366,10 @@ class _Records:
                     if isinstance(path, str) and path:
                         self.drop_blob(path)
 
+    def _from_orgs(self, keys: list[str]) -> None:
+        # The names of an organization's activity are not opened here, so any key will do.
+        self.done.mentions += Orgs(self.directory.store, "erase").forget(self.email, keys)
+
     def _from_shared_lists(self, keys: list[str]) -> None:
         """Rows about them in lists that other people's records share."""
         for key in keys:
@@ -356,6 +382,10 @@ class _Records:
                 for row in self.raw.lrange(key, 0, -1):
                     if set(row.split("|")) & self.mine:
                         self.done.mentions += int(self.raw.lrem(key, row))
+            elif key.startswith("handoff:of:"):
+                for handoff_id in self.raw.lrange(key, 0, -1):
+                    if handoff_id in self.mine:
+                        self.done.mentions += int(self.raw.lrem(key, handoff_id))
 
     def _other_people(self, keys: list[str]) -> None:
         """What the other people's own records say about them. `owner` is whose store."""
@@ -399,6 +429,15 @@ class _Records:
         self.raw.hdel(prefix + "drops:off", self.email)
         # "Open files from them without asking" must not pass to the address's next holder.
         self.raw.hdel(prefix + "drops:trusted", self.email)
+        # Nor a limit set on them (limits.py).
+        limits = Limits(self.directory.store, self.directory.admin_email)
+        limits.forget(Subject(person, "peer", self.email))
+        # Nor one on a handoff with them.
+        for name in self.raw.hgetall(limits.key(person)):
+            kind, _, handoff_id = name.partition(":")
+            # A shared list's id begins with the id of its pairing.
+            if kind in ("handoff", "list") and handoff_id.partition(":")[0] in self.mine:
+                limits.forget(Subject(person, kind, handoff_id))
         for drop_id, raw in self.raw.hgetall(prefix + "drops:index").items():
             row = _record(_plain(raw))
             if isinstance(row, dict) and row.get("from") == self.email:
@@ -422,6 +461,8 @@ class _Records:
     def run(self) -> ErasedRecords:
         keys = self.raw.scan_keys("")
         self._own_ids()
+        # Before the list of their organizations goes.
+        self._try("organizations", lambda: self._from_orgs(keys))
         shared = self._shared_keys(keys)
         self._try(HELD_FILES, lambda: self._files(keys))
         self._try("shared lists", lambda: self._from_shared_lists(keys))
@@ -434,11 +475,16 @@ class _Records:
                 # Which Google account the address is goes last of all (erase_records):
                 # while it is there, another account with this address cannot sign in.
                 # So does what the services did not confirm.
-                if key not in (account_id_key(self.email), self.prefix + UNCONFIRMED_KEY):
+                # And the list of their organizations, if they are still in one.
+                later = [account_id_key(self.email), self.prefix + UNCONFIRMED_KEY]
+                if "organizations" in self.done.failed:
+                    later.append(f"org:of:{self.email}")
+                if key not in later:
                     self._delete(key)
             for grant_id in list(self.raw.hgetall("oauth:grants")):
                 if grant_id in self.mine:
                     self.raw.hdel("oauth:grants", grant_id)
+            self.raw.hdel(PEOPLE_KEY, self.email)
 
         self._try("stored records", records)
         return self.done
@@ -555,6 +601,9 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         terminals = ctx.terminal.terminals
         return sum(1 for t in terminals.for_person(email) if terminals.revoke(email, t.id))
 
+    def end_handoffs() -> int:
+        return ctx.handoffs.forget_person(email) if ctx.handoffs is not None else 0
+
     def end_drive() -> str:
         token = ctx.disconnect_drive()
         oauth = ctx.oauth
@@ -644,6 +693,7 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
     try:
         if sessions:
             step("sessions", lambda: ctx.directory.end_sessions(email))
+        step("handoffs", end_handoffs)
         step("apps", end_apps)
         step("terminals", end_terminals)
         step("drive", end_drive)

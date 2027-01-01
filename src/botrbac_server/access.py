@@ -203,6 +203,8 @@ class AccessRequests:
         self.clock = clock
         # Told each new request id, so the server can note whose it is (see OWNER_INDEX).
         self.on_create = on_create
+        # Told each request the person has just approved or denied, once that is saved.
+        self.on_decide: Callable[[AccessRequest], None] | None = None
 
     def recent_denial(
         self,
@@ -406,6 +408,8 @@ class AccessRequests:
                 f"{req.id} {self.clock():.3f}",
                 ex=DENIAL_WINDOW,
             )
+        if status != PENDING and self.on_decide is not None:
+            self.on_decide(req)
         return req
 
     def pending_from(self, token_name: str | None, app: str | None = None) -> int:
@@ -419,15 +423,17 @@ class AccessRequests:
                 count += 1
         return count
 
-    def pending_count(self) -> int:
+    def pending_count(self, ready: bool | None = None) -> int:
         """How many requests are still waiting. One list read, then one batched read of
         the waiting ids (READ_BATCH per round trip).
 
         The whole history list (up to INDEX_MAX) is walked once per tenant, the first time
         this is asked, so a waiting request saved before that list existed is still counted.
-        Later calls do not walk it.
+        Later calls do not walk it. `ready`: whether that was done, when the caller read it.
         """
-        if self.store.get(PENDING_READY) is None:
+        if ready is None:
+            ready = self.store.get(PENDING_READY) is not None
+        if not ready:
             seen = set(self.store.lrange(PENDING_INDEX, 0, -1))
             for rid in self.store.lrange(INDEX_KEY, 0, INDEX_MAX - 1):
                 if rid in seen:

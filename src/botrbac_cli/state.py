@@ -166,6 +166,12 @@ def server_problem(server: str, spec: Any) -> str:
         return f"its server {server!r} is not an object"
     if spec.get("args") is not None and not isinstance(spec["args"], list):
         return f"the args of its server {server!r} are not a list"
+    if "sender_fields" in spec:
+        from .senders import problem as sender_problem
+
+        # Left out, agents could type any name again: the server is not used at all.
+        if why := sender_problem(spec["sender_fields"]):
+            return f"the sender_fields of its server {server!r} are {why}"
     return ""
 
 
@@ -224,7 +230,7 @@ def update_json(name: str, change: Callable[[dict[str, Any]], None]) -> None:
     if name in open_files:  # from inside another update's `change`: part of that one
         change(open_files[name])
         return
-    with file_lock(f".{name}.lock"):
+    with file_lock(f".{name.replace('/', '-')}.lock"):  # beside the others, for a file in a folder
         if problem(name):
             return
         data = read_json(name, {})

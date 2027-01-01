@@ -90,15 +90,24 @@ case "$network" in
     ;;
 esac
 
+# `--ready`: the last step before the agent says that all of the above is in place, and waits for
+# the program outside to check it (src/botrbac_cli/sandbox/ready.py). It runs as the agent, so it
+# gets root's two files open, and they are closed when the agent takes its place.
+ready=""
+if [ -f "${BOTRBAC_READY:-/none}/go" ] && [ -f "$BOTRBAC_READY/said" ]; then
+  ready="botrbac vm ready --"
+fi
+
 status=0
 # No namespaces or mounts (a seccomp filter: the container keeps CAP_SYS_ADMIN for the FUSE
 # mount, which would otherwise let the agent unshare), no capabilities, none it could gain
 # back, and no setuid escalation. Started in /work, but this shell stays out of it so the
 # unmount below is not "busy".
-(cd /work && exec env HOME=/home/agent USER=agent LOGNAME=agent BOTRBAC_DENIALS="$denials" \
+([ -z "$ready" ] || exec 8<"$BOTRBAC_READY/go" 9>>"$BOTRBAC_READY/said"
+  cd /work && exec env HOME=/home/agent USER=agent LOGNAME=agent BOTRBAC_DENIALS="$denials" \
   BOTRBAC_CALLS="$calls" \
   $isolate botrbac vm confine -- setpriv --reuid="$agent_uid" --regid="$agent_gid" --init-groups \
-  --inh-caps=-all --bounding-set=-all --no-new-privs -- "$@") || status=$?
+  --inh-caps=-all --bounding-set=-all --no-new-privs -- $ready "$@") || status=$?
 
 # --- clone mode: the agent's new commits, read as the agent through /work --------------------
 if [ "${BOTRBAC_CLONE:-}" = "1" ]; then

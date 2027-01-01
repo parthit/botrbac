@@ -4,7 +4,7 @@ use them; the service checks every call against the key's limits."""
 
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..apikeys.service import KeysService
@@ -20,7 +20,7 @@ PATH = Field(
 )
 
 
-def register(mcp: FastMCP, keys: KeysService | None) -> None:
+def register(mcp: MCPServer, keys: KeysService | None) -> None:
     if keys is None:
         return
     service = keys

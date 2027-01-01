@@ -83,7 +83,12 @@ _REFUSED_HEADER_PREFIXES = ("x-forwarded-", "proxy-", "sec-")
 
 class ShapeError(ValueError):
     """A base URL, method, path or value this module refuses. The message is for the
-    person or the assistant that sent it."""
+    person or the assistant that sent it; `field` is the id of the box on the Vault or key
+    page it is about, if it is about one."""
+
+    def __init__(self, message: str, field: str = "") -> None:
+        super().__init__(message)
+        self.field = field
 
 
 @dataclass(frozen=True)
@@ -101,27 +106,32 @@ def parse_base_url(raw: str) -> BaseUrl:
     a host by name, and a plain path: no sign-in, query, fragment, wildcard or `..`."""
     text = (raw or "").strip()
     if not text or len(text) > MAX_PATH or any(ch.isspace() or ord(ch) < 0x20 for ch in text):
-        raise ShapeError("Type the API’s base URL, such as https://api.example.com/v1.")
+        raise ShapeError(
+            "Type the API’s base URL, such as https://api.example.com/v1.", "vault-base"
+        )
     try:
         parts = urlsplit(text)
         port = parts.port
     except ValueError:
-        raise ShapeError("That isn’t a web address.") from None
+        raise ShapeError("That isn’t a web address.", "vault-base") from None
     if parts.scheme != "https":
-        raise ShapeError("The base URL must start with https://.")
+        raise ShapeError("The base URL must start with https://.", "vault-base")
     if parts.username or parts.password or parts.query or parts.fragment or "?" in text:
-        raise ShapeError("The base URL can’t hold a sign-in, a query or a # part.")
+        raise ShapeError("The base URL can’t hold a sign-in, a query or a # part.", "vault-base")
     if port not in (None, 443):
-        raise ShapeError("Only the standard HTTPS port (443) is supported.")
+        raise ShapeError("Only the standard HTTPS port (443) is supported.", "vault-base")
     host = (parts.hostname or "").lower().rstrip(".")
     if not _HOST.fullmatch(host) or _is_ip(host):
-        raise ShapeError("The base URL needs a host by name, such as api.example.com.")
+        raise ShapeError(
+            "The base URL needs a host by name, such as api.example.com.", "vault-base"
+        )
     path = parts.path.rstrip("/")
     if path:
         segments = path.split("/")[1:]
         if len(segments) > MAX_SEGMENTS or any(not _plain(seg) for seg in segments):
             raise ShapeError(
-                "The path in the base URL can only hold plain names, such as /v1 or /api/v2."
+                "The path in the base URL can only hold plain names, such as /v1 or /api/v2.",
+                "vault-base",
             )
     return BaseUrl(host, path)
 

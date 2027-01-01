@@ -49,7 +49,8 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<meta name="theme-color" content="#f6f2ea">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0e1f">
 <meta name="apple-mobile-web-app-title" content="Bot RBAC">
 <link rel="preload" href="/fonts/geist-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/geist-500.woff2" as="font" type="font/woff2" crossorigin>
@@ -57,7 +58,7 @@
 <link rel="stylesheet" href="{{ asset_url('app.css') }}">
 {% if csrf %}<meta name="csrf" content="{{ csrf }}">{% endif %}
 </head>
-<body>
+<body{% block body_attrs %}{% endblock %}>
 {% from "_icons.html" import icon %}
 {% macro current(on) %}{% if on %}class="on" aria-current="page"{% endif %}{% endmacro %}
 <a class="skip" href="#main">Skip to content</a>
@@ -87,10 +88,13 @@
       <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>{{ icon("connections") }}Connections</a>
       <a href="/activity" {{ current(nav == '/activity' and not in_mailbox) }}>{{ icon("activity") }}Activity</a>
       {%- for href, mark, label, on, offered in [
+        ("/handoffs", "handoffs", "Handoffs", nav.startswith('/handoffs'), handoffs_part),
+        ("/tasks", "tasks", "Tasks", nav.startswith('/tasks'), tasks_part),
         ("/sharing", "sharing", "Sharing", nav.startswith('/shar'), True),
         ("/activity?tab=mailbox", "mail", "Mailbox", in_mailbox, mailbox_part),
         ("/files?tab=vault", "lock", "Vault", in_vault or nav.startswith('/keys/'), vault_part),
         ("/terminal", "terminal", "Terminal", nav.startswith('/terminal') or nav.startswith('/device'), terminal_tab),
+        ("/orgs", "org", "Organizations", nav.startswith('/orgs'), in_org),
       ] if offered %}
       <a href="{{ href }}" {{ current(on) }}>{{ icon(mark) }}{{ label }}</a>
       {%- endfor %}
@@ -107,6 +111,7 @@
     {% else %}
     <nav class="pub-nav" aria-label="Site">
       <a href="/docs" {{ current((nav or '').startswith('/docs')) }} data-track="Guides: header">Guides</a>
+      {%- block nav_more %}{% endblock %}
       <a href="/faq" {{ current(nav == '/faq') }} data-track="FAQ: header">FAQ</a>
     </nav>
     <a class="nav-github" href="{{ site.repo_url }}" rel="noopener" aria-label="{{ site.repo_title }}" title="{{ site.repo_title }}" data-track="GitHub: header">{% include "_github_icon.html" %}</a>
@@ -118,8 +123,8 @@
   <div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
   <div id="live-alert" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
   {% if reconsent and not focused %}{% include "_reconsent.html" %}{% endif %}
-  {% for kind, message in flashes %}
-  <div class="flash {{ kind }}">{{ message }}</div>
+  {% for kind, message, field in flashes %}
+  <div class="flash {{ kind }}"{% if field %} data-field="{{ field }}"{% endif %}>{{ message }}</div>
   {% endfor %}
   {% block content %}{% endblock %}
 </main>

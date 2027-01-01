@@ -58,14 +58,28 @@ def _names(parent: dict[str, Any] | None) -> list[str]:
     return [str(parent.get("role_name"))] * len(chain)  # started by an older botrbac
 
 
+def _ids(parent: dict[str, Any] | None) -> list[Any]:
+    """The id of each role in the parent's chain, None where an older botrbac kept none."""
+    chain = (parent or {}).get("chain") or []
+    ids = (parent or {}).get("role_ids")
+    if isinstance(ids, list) and len(ids) == len(chain):
+        return ids
+    return [None] * (len(chain) - 1) + [(parent or {}).get("role_id")] if chain else []
+
+
 def start(
     role_name: str,
     program: str,
     agent: str | None = None,
     command: list[str] | None = None,
     task: str | None = None,
+    role: dict[str, Any] | None = None,
+    recorded: list[str] | None = None,
 ) -> dict[str, Any]:
-    """`task` (from --task) is what the person says the session is for. Like the
+    """`role`: narrow to this one instead of a role of the person's (a handoff's own).
+    `recorded`: what to record as the command line, when part of it must not be.
+
+    `task` (from --task) is what the person says the session is for. Like the
     command line, it is recorded only sealed, with "Record commands" on."""
     cached = policy.load_cached()
     if cached is None:
@@ -77,7 +91,7 @@ def start(
     if why:
         # Roles to narrow to come only from a policy this computer trusts.
         raise SessionError(why)
-    role = find_role(pol, role_name)
+    role = role or find_role(pol, role_name)
     if role is None:
         names = ", ".join(str(r.get("name")) for r in pol.get("roles") or [])
         raise SessionError(f"No role called {role_name!r}. Your roles: {names}")
@@ -96,6 +110,7 @@ def start(
         else [list(role.get("patterns") or [])],
         # Each role's name, alongside `chain`, so a refusal can name the role that refused.
         "role_names": [*_names(parent), str(role.get("name"))],
+        "role_ids": [*_ids(parent), role.get("id")],
         "role_id": role.get("id"),
         "role_name": role.get("name"),
         "program": Path(program).name,
@@ -114,7 +129,7 @@ def start(
         row["parent_session_id"] = parent["id"]
     # The whole command line is recorded only sealed, with "Record commands" on.
     AuditQueue().add(
-        command=shlex.join(command) if command else None,
+        command=shlex.join(recorded or command) if command else None,
         sealed={"task": task.strip() if task and task.strip() else None},
         **row,
     )
@@ -122,13 +137,20 @@ def start(
 
 
 def run(
-    role_name: str, command: list[str], agent: str | None, api: Any, task: str | None = None
+    role_name: str,
+    command: list[str],
+    agent: str | None,
+    api: Any,
+    task: str | None = None,
+    role: dict[str, Any] | None = None,
+    cwd: Path | None = None,
+    recorded: list[str] | None = None,
 ) -> int:
     if not command:
         raise SessionError("Give the command to run after --, e.g. botrbac run --role X -- claude")
     if api is not None:
         policy.refresh(api)  # best effort: a fresh role list, or the cached one offline
-    session = start(role_name, command[0], agent, command, task)
+    session = start(role_name, command[0], agent, command, task, role, recorded)
     terminal_role = (policy.load_cached() or {}).get("policy", {}).get("role", {}).get("name")
     note = f" within this terminal's role {terminal_role!r}" if terminal_role else ""
     outer = session["role_names"][:-1]
@@ -146,7 +168,7 @@ def run(
         "BOTRBAC_ROLE": str(session["role_name"]),
     }
     try:
-        code = child.call(command, env)
+        code = child.call(command, env, cwd)
     except FileNotFoundError:
         print(f"botrbac: {command[0]} not found", file=sys.stderr)
         code = 127

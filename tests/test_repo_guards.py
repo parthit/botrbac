@@ -452,6 +452,7 @@ _PUBLIC_TEXT = (
     "src/botrbac_server/site_pages.py",
     "src/botrbac_server/templates/**/*.html",
     "src/botrbac_server/templates/**/*.txt",
+    "src/botrbac_server/chat_app/*.html",
 )
 
 _NOT_AGAIN: tuple[tuple[str, str], ...] = (

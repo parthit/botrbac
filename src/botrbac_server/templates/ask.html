@@ -30,7 +30,7 @@
     "approved": ("Waiting for your assistant", "pending"),
     "drafted": ("Answer to check", "pending"),
     "answered": ("Answered", "ok"),
-    "declined": ("Declined", "bad"),
+    "declined": ("Denied", "bad"),
   }[ask.status]) }}</p>
   <blockquote class="inbox-quote ask-words" id="ask-question">
     <p class="small muted">{{ "In " ~ ask.person ~ "’s words" if ask.asked_you else "You asked" }}</p>
@@ -88,7 +88,7 @@
   {% endif %}
 </div>
 {% endif %}
-{{ form("decline", "Decline", "danger", "Decline this question? " ~ ask.person ~ " sees only that you declined.") }}
+{{ form("decline", "Deny", "danger", "Deny this question? " ~ ask.person ~ " sees only that you denied.") }}
 {% endif %}
 <p><a href="/inbox">Inbox</a></p>
 {% endblock %}

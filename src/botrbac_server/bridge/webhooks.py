@@ -16,6 +16,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from ..events import MAIL
 from ..jsontext import json_object
 from ..store import KeyValueStore
 from ..untrusted import MAX_NAME, safe_label
@@ -79,7 +80,10 @@ class WebhookMixin:
     _revoked: Callable[..., bool]
     _status: Callable[[dict[str, Any]], str]
     _user_link_ids: Callable[[str], list[str]]
-    # Nothing from `MailMixin`.
+    # From `MailMixin`, used only by `wake_late`.
+    _message: Callable[[str], dict[str, Any] | None]
+    # Set by events/feature.py: how an assistant hears of a message as an event, if it does.
+    told: Callable[[str, str, str, str], str | None] | None
 
     def get_webhook(self, email: str, app: str | None = None) -> dict[str, Any]:
         """The wake-up hook this caller uses. `app` (dashboard only) picks a slot: "" for
@@ -347,7 +351,7 @@ class WebhookMixin:
             except Exception:
                 raise MailboxError(
                     "invalid_webhook_url",
-                    "This server can no longer use that wake-up address. Decline it, or ask "
+                    "This server can no longer use that wake-up address. Deny it, or ask "
                     "the assistant to set it again.",
                 ) from None
             self._put_hook(you, owner, self._hook(owner) or {}, record)
@@ -488,10 +492,20 @@ class WebhookMixin:
             return record
         return bound
 
-    def _maybe_wake(self, message: dict[str, Any]) -> dict[str, Any]:
+    def _maybe_wake(self, message: dict[str, Any], event: str = MAIL) -> dict[str, Any]:
         """Ping the recipient's wake-up hook(s) and say what happened, so the sender
         learns whether the other assistant is starting or will only see the mail when it
-        next checks. The result names no URL, key or address."""
+        next checks. `event` is the event that tells of it. The result names no URL, key or
+        address."""
+        email, grant = split_address(str(message["to"]))
+        if self.told is not None and grant is not None:
+            # An assistant that hears of it as an event is not woken a second time.
+            how = self.told(email, grant, str(message["msg_id"]), event)
+            if how is not None:
+                return {"status": how}
+        return self._ping(message)
+
+    def _ping(self, message: dict[str, Any]) -> dict[str, Any]:
         if not self.wake.ready:
             return {"status": "off"}
         targets = self._wake_targets(str(message["to"]))
@@ -549,6 +563,31 @@ class WebhookMixin:
             if held is not None:
                 return held
         return "pending"
+
+    # One mark per message for its wake-up and its mail event (events/due.py, webhooks.py).
+
+    def wake_mark(self, msg_id: str) -> str | None:
+        """ "1": this message has woken its reader. "pending": that is being tried."""
+        return self.store.get(f"bridge:woke:{msg_id}")
+
+    def claim_wake(self, msg_id: str) -> str | None:
+        return self._claim_wake(f"bridge:woke:{msg_id}")
+
+    def end_wake(self, msg_id: str, sent: bool) -> None:
+        if sent:
+            self.store.set(f"bridge:woke:{msg_id}", "1", ex=MESSAGE_TTL)
+        else:
+            self.store.delete(f"bridge:woke:{msg_id}")
+
+    def wake_late(self, msg_id: str) -> None:
+        """Send the wake-up that was held back, unless the message was read or its reader was
+        woken meanwhile. A try that began minutes ago and never said how it went is over."""
+        message = self._message(msg_id)
+        if message is None or message.get("read_at"):
+            return
+        if self.wake_mark(msg_id) == "pending":
+            self.end_wake(msg_id, sent=False)
+        self._ping(message)
 
     def test_webhook(self, email: str, app: str | None = None) -> dict[str, Any]:
         """Dashboard only: send one ping to a saved hook now, so a person can see it work.

@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..auth import current_principal
@@ -30,7 +30,7 @@ P_MAX_RESULTS = up_to(100)
 P_DROP_ID = Field(description="The sent file's id, from list_drops.")
 
 
-def register(mcp: FastMCP, drops: DropBox | None) -> None:
+def register(mcp: MCPServer, drops: DropBox | None) -> None:
     # ---- sending a file to a paired person, and files sent to this human --------
 
     def run_drops(method: str, *args: Any) -> dict[str, Any]:

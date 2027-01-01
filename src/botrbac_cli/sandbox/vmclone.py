@@ -69,6 +69,9 @@ def git_env() -> dict[str, str]:
         GIT_CONFIG_GLOBAL=os.devnull,
         GIT_TERMINAL_PROMPT="0",
         GIT_ATTR_NOSYSTEM="1",
+        # A partial clone would fetch a missing object, over whatever its config says.
+        GIT_NO_LAZY_FETCH="1",
+        GIT_ALLOW_PROTOCOL="file",
         LC_ALL="C",
     )
     return env
@@ -172,9 +175,9 @@ def _copy_file(source: str, target: Path, st: os.stat_result) -> None:
 # -- snapshots -------------------------------------------------------------------------------
 
 
-def init_snapshots(state_dir: Path) -> Path:
+def init_snapshots(state_dir: Path, object_format: str = "sha1") -> Path:
     git_dir = state_dir / GIT_DIR
-    git("init", "-q", "--bare", str(git_dir))
+    git("init", "-q", "--bare", f"--object-format={object_format}", str(git_dir))
     # Snapshots live only as long as the sandbox: store, do not compress (several times faster
     # on a large folder).
     git("config", "core.looseCompression", "0", git_dir=git_dir)

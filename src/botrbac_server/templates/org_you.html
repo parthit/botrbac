@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_org.html" import looks_list, org_tabs, person_list %}
+{% block title %}You · {{ org.name }}{% endblock %}
+{% block content %}
+<h1>{{ org.name }}</h1>
+{{ org_tabs(org, 'you') }}
+<p class="muted lead">Who can see your activity, and what you share.</p>
+<div class="card" id="viewers">
+  <h2>Who can see you</h2>
+  {% if above %}{{ person_list(above) }}{% else %}<p>Nobody. You are at the top.</p>{% endif %}
+  <p class="muted">File names and email subjects are {{ "shown" if names else "hidden" }}. <a href="/orgs/{{ org.id }}/activity?person={{ me }}">See what they see</a></p>
+</div>
+<div class="card" id="connections">
+  <h2>Assigned to {{ org.name }}</h2>
+  {% if connections %}
+  <ul class="plain-list">
+    {% for c in connections %}
+    <li class="org-node">
+      <span class="org-who"><b>{{ c.name }}</b> <span class="muted">{{ "Computer" if c.kind == "terminal" else "Assistant" }}</span></span>
+      <form class="inline" method="post" action="/orgs/{{ org.id }}/you/{{ 'unassign' if c.on else 'assign' }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="back" value="you">
+        <input type="hidden" name="connection" value="{{ c.id }}">
+        {% if c.on %}<span class="pill ok">Assigned</span> <button class="danger" type="submit">Remove<span class="sr-only"> {{ c.name }}</span></button>
+        {% else %}<span class="pill">Private</span> <button class="soft" type="submit">Assign<span class="sr-only"> {{ c.name }}</span></button>{% endif %}
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p>Nothing to assign yet. <a href="/connections#assistants">Connect an assistant</a></p>{% endif %}
+  <p class="muted">Only what they do after you assign them is visible, for {{ keep_days }} days.</p>
+</div>
+<div class="card" id="views">
+  <h2>Who looked</h2>
+  {{ looks_list(views) }}
+</div>
+{% if not org.is_root %}
+<div class="card">
+  <h2>Leave</h2>
+  <p class="muted">Nothing new is visible from then on. Past activity is deleted after {{ after_days }} days. People below you move to your manager.</p>
+  <form method="post" action="/orgs/{{ org.id }}/you/leave" data-confirm="Leave {{ org.name }}?">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="danger" type="submit">Leave</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

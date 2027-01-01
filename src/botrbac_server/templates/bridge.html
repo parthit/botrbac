@@ -103,6 +103,10 @@
       <button type="submit">Turn {{ "off" if side.you else "on" }} Ask</button></p>
   </form>
   {% endif %}
+  {% if handoffs_part %}
+  <p><a href="/handoffs/new?to={{ peer | urlencode }}">Hand something over</a> · <a href="/handoffs/with/{{ link.link_id }}">Run freely</a> · <a href="/handoffs/list/{{ link.link_id }}">Shared task list</a></p>
+  {% endif %}
+  <p><a href="/connections#limits">Set a limit</a> on what {{ peer }} can use.</p>
   <form method="post" action="/bridge/{{ link.link_id }}/revoke" data-confirm="Disconnect from {{ peer }}? You will each stop being able to read what the other shares.">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="actions"><button class="danger" type="submit">Disconnect</button></div>
@@ -118,7 +122,7 @@
     <dt>Your side</dt><dd id="started-{{ link.link_id }}">{{ started_text(link.started_by) }}</dd>
   </dl>
   {% if own_way %}
-  <p class="warn"><b>You did not {{ "join" if link.started_by.did == "joined" else "start" }} this on the dashboard.</b> An assistant can be led to pair you with a stranger by something it read. If you did not ask for a pairing with {{ peer }}, decline.</p>
+  <p class="warn"><b>You did not {{ "join" if link.started_by.did == "joined" else "start" }} this on the dashboard.</b> An assistant can be led to pair you with a stranger by something it read. If you did not ask for a pairing with {{ peer }}, deny.</p>
   {% endif %}
   {% if sharing_on %}
   {%- set who = peer or "the other person" %}
@@ -142,9 +146,9 @@
       <input type="hidden" name="peer" value="{{ peer }}">
       <button class="primary" type="submit">Approve pairing</button>
     </form>
-    <form class="inline" method="post" action="/bridge/{{ link.link_id }}/deny" data-confirm="Decline pairing with {{ peer }}? This cannot be undone; pairing later needs a new invite.">
+    <form class="inline" method="post" action="/bridge/{{ link.link_id }}/deny" data-confirm="Deny pairing with {{ peer }}? This cannot be undone; pairing later needs a new invite.">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="danger" type="submit">Decline</button>
+      <button class="danger" type="submit">Deny</button>
     </form>
   </div>
 
@@ -172,8 +176,8 @@
 
   {% else %}
   {% if link.status == "declined" %}
-  {{ head("bad", "!", "Declined", peer or "Pairing") }}
-  <p>Declined{% if ender %} by {{ ender }}{% endif %}{% if link.ended_at %} on {{ link.ended_at | when(date_only=True) }}{% endif %}.</p>
+  {{ head("bad", "!", "Denied", peer or "Pairing") }}
+  <p>Denied{% if ender %} by {{ ender }}{% endif %}{% if link.ended_at %} on {{ link.ended_at | when(date_only=True) }}{% endif %}.</p>
   <p class="muted">It never turned on. Nothing was shared.</p>
   {% elif link.status == "expired" %}
   {{ head("bad", "!", "Expired", "Invite") }}

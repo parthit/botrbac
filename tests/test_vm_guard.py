@@ -76,6 +76,11 @@ def rules(text: str = "fs/write:**") -> FileRules:
         ".circleci/config.yml",
         "mise.toml",
         ".mise.toml",
+        ".mise/config.toml",
+        "mise.local.toml",
+        "lefthook.toml",
+        ".devcontainer.json",
+        ".zed/tasks.json",
     ],
 )
 def test_paths_that_run_code_later_are_read_only(path):

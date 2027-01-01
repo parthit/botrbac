@@ -285,7 +285,10 @@ def test_overview_says_what_to_do_next(owner_c) -> None:
     after = owner_c.get("/overview").text
     # Step 2 is done; the checklist moves on to connecting an assistant.
     assert 'href="/files">Pick files and folders</a>' not in after
-    assert 'href="#mcp-address">Connect an assistant</a>' in after
+    # Its link is in the step itself, and it is the page's one main button.
+    step = after.split('id="next-step"', 1)[1].split("</section>", 1)[0]
+    assert 'id="mcp-address"' in step and "Copy link</button>" in step
+    assert after.count('class="primary"') + after.count("btn primary") == 1
 
 
 # ---- G. Timestamps ---------------------------------------------------------------------

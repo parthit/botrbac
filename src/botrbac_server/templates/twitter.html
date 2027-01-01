@@ -37,7 +37,7 @@
 <h2>Allow an account or list</h2>
 <form method="post" action="/twitter/allow" class="actions" id="twitter-allow">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <label class="sr-only" for="xs">X account or list</label>
+  <label class="field-label" for="xs">X account or list</label>
   <input id="xs" type="text" name="source" required maxlength="300" placeholder="@handle, x.com/handle or x.com/i/lists/…">
   <button class="soft" type="submit">Allow</button>
 </form>
@@ -66,7 +66,7 @@
 {% if allowed | length > 8 or query %}
 <form class="allowed-filter" method="get" action="/files" role="search" aria-label="Find allowed accounts and lists" id="twitter-search" data-live-search>
   <input type="hidden" name="tab" value="twitter">
-  <label class="sr-only" for="xq">Name or handle</label>
+  <label class="field-label" for="xq">Search by name or handle</label>
   <input id="xq" type="search" name="q" value="{{ query }}" maxlength="200" placeholder="Search allowed accounts and lists" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
   <button type="submit">Search</button>
   <span class="live-slot" id="twitter-search-clear" data-live-region>{% if query %}<a class="btn ghost" href="/files?tab=twitter">Clear</a>

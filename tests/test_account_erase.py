@@ -53,6 +53,10 @@ OWN = {
     "drops:sent:*",
     "drops:trusted",
     "drops:upload:*",
+    "events:log",
+    "events:once:*",
+    "events:seen",
+    "events:subs",
     "files_hidden",
     "first_read_seen:*",
     "first_reads",
@@ -70,6 +74,11 @@ OWN = {
     "notify:requests",
     "notify:requests:sent",
     "once:vault:*",
+    "handoffs:used",
+    "handoffs:lists",
+    "limits",
+    "limits:any",
+    "limits:n:*",
     "peer_requests:lock:*",
     "peer_requests:open:*",
     "peer_requests:rate:*",
@@ -90,6 +99,11 @@ OWN = {
     "rl:vaultapp:*",
     "rl:vaultsave:*",
     "setup:*",
+    "clocks",
+    "monitors",
+    "tasks:index",
+    "tasks:item:*",
+    "tasks:settings",
     "vault:gmail_token",
     "vault:google_calendar_token",
     "vault:notion_token",
@@ -128,6 +142,7 @@ SERVER = {
     "drops:blob:swept": "when the last sweep ran",
     "drops:blob:by:*": "a digest and a count that expire (see _KEPT_COUNTERS)",
     "meta:key_rotation": "how far a key change got",
+    "meta:events:daily": "that the once-a-day clean-up ran, for a day",
     "site:notice": "the admin's notice to everyone",
     "metrics:*": "counts per hour",
     "metrics:job:*": "when each daily job ran",
@@ -142,6 +157,7 @@ SERVER = {
 
 # Written by something the source reader cannot name the key of, and the kinds it writes.
 HELPERS = {
+    "handoffs/shared.py:_change_work": "handoff:tasks:*",
     "agent_roles.py:_save_shared": "agent_roles:shared",
     "agent_roles.py:save": "agent_roles",
     "agent_roles.py:set_audience": "agent_roles",
@@ -155,11 +171,23 @@ HELPERS = {
     "bridge/mail.py:_finish_idem": "bridge:idem:*",
     "bridge/mail.py:_push_once": "bridge:linkmsgs:*",
     "bridge/webhooks.py:_claim_wake": "bridge:woke:*",
+    # monitors.py uses these two for "monitors".
+    "clocks.py:_add": "clocks",
+    "clocks.py:_change": "clocks",
     "drops.py:begin": "drops:upload:*",
     "drops.py:put_piece": "drops:upload:*",
     "item_vault.py:_log": "items:log:other",
     "item_vault.py:add": "items:index",
     "item_vault.py:replace_value": "items:index",
+    "org_activity.py:_push": "org:log:*",
+    "org_activity.py:note_view": "org:views:*",
+    "limits.py:_change": "limits",
+    "limits.py:begin": "limits",
+    "limits.py:_charge_one": "limits:n:*",
+    "limits.py:_close": "limits:n:*",
+    "limits.py:_hit": "limits",
+    "limits.py:refund": "limits:n:*",
+    "limits.py:set": "limits:any",
     "peer_requests.py:create": "peerreq:*",
     "store/protocol.py:log_row_in_steps": "activity",
     "store/protocol.py:log_rows_in_steps": "term:activity:*",
@@ -173,6 +201,11 @@ HELPERS = {
     "store/records.py:change": "allowlist",
     "store/wrappers.py:log_row": "activity",
     "store/wrappers.py:log_rows": "term:activity:*",
+    "tasks.py:_change": "tasks:item:*",
+    "tasks.py:_index": "tasks:index",
+    "tasks.py:_put_row": "tasks:index",
+    "tasks.py:add": "tasks:item:*",
+    "tasks.py:set_lease_minutes": "tasks:settings",
     "terminal/device.py:poll": "term:device:*",
     "terminal/integrity.py:commit": "term:chainlink:*",
     "twitter/service.py:set": "twitter_actions",
@@ -207,10 +240,20 @@ def shared(email: str, n: str) -> Rows:
     )
     file = json.dumps({"att_id": att, "msg_id": msg, "link_id": link, "name": "their file.pdf"})
     box = json.dumps({"id": term, "email": email, "name": "their laptop"})
+    org, mem = f"org_own-of-{n}", f"mem_own-of-{n}"
+    member = {"email": email, "manager": None, "title": "", "admin": True, "joined": 1}
+    computer = {"kind": "terminal", "ref": term, "name": "laptop", "since": 1, "ended": 0}
+    own_org = json.dumps(
+        {
+            **{"id": org, "name": "Theirs", "created": 1, "names": 0, "former": {}, "invites": {}},
+            "members": {mem: {**member, "conns": {"c1": computer}}},
+        }
+    )
     s = "string"
     return {
         "acct:sub:*": [(f"acct:sub:{email}", s, _digest(email))],
         "users:index": [("users:index", "hash", f"{email}=1")],
+        "events:people": [("events:people", "hash", f"{email}=0")],
         "session:*": [(f"session:{_digest('s' + n)}", s, email)],
         "sessions:of:*": [(f"sessions:of:{email}", "hash", f"session:{_digest('s' + n)}=9999")],
         "reqowner:*": [(f"reqowner:req{n}", s, email)],
@@ -237,6 +280,7 @@ def shared(email: str, n: str) -> Rows:
                 "rolepinned",
                 "features",
                 "hours",
+                "org",
                 "label",
                 "seen",
                 "revoked",
@@ -288,18 +332,46 @@ def shared(email: str, n: str) -> Rows:
         "bridge:card:*": [(f"bridge:card:{me}", s, json.dumps({"about": "theirs"}))],
         "bridge:seen:*": [(f"bridge:seen:{me}", s, "2026")],
         "bridge:holds:*": [(f"bridge:holds:{email}", "hash", "file1={}")],
+        "bridge:leases:*": [(f"bridge:leases:{email}", "hash", "pln1={}")],
         "bridge:holdturn:*": [(f"bridge:holdturn:{email}", s, "1")],
         "bridge:hook:*": [(f"bridge:hook:{me}", s, json.dumps({"url": "https://x.example"}))],
         "bridge:hookapps:*": [(f"bridge:hookapps:{email}", "hash", f"{grant}=1")],
         "bridge:hookerr:*": [(f"bridge:hookerr:{me}", s, "timeout")],
         "bridge:hookwas:*": [(f"bridge:hookwas:{email}", "hash", f"{grant}=https://x.example")],
         "bridge:hooklast:*": [(f"bridge:hooklast:{me}", s, "{}")],
+        # An organization of their own. Places in other people's: tests/test_orgs.py.
+        "org:rec:*": [(f"org:rec:{org}", s, own_org)],
+        "org:of:*": [(f"org:of:{email}", "hash", f"{org}=in")],
+        "org:notes:*": [(f"org:notes:{email}", "list", "{}")],
+        "org:term:*": [(f"org:term:{term}", s, f"{org}:{mem}")],
+        **{
+            f"org:{kind}:*": [(f"org:{kind}:{org}:{mem}", "list", "{}")]
+            for kind in ("log", "kept", "denied", "computer", "views", "exports")
+        },
+        "org:seen:*": [(f"org:seen:{org}", "hash", f"{mem}:-=1")],
+        "org:dropped:*": [(f"org:dropped:{org}", "hash", f"{mem}:log=1")],
         "term:terminals:*": [(f"term:terminals:{email}", "hash", f"{term}=1")],
         "term:terminal:*": [
             (f"term:terminal:{term}", s, box),
             (f"term:terminal:{term}:rt", s, _digest("trt" + n)),
             (f"term:terminal:{term}:pubkey", s, "key"),
         ],
+        "handoff:rec:*": [
+            (f"handoff:rec:ho_{n}", s, json.dumps({"from": email, "to": "z@x.example"})),
+        ],
+        "handoff:of:*": [(f"handoff:of:{email}", "list", f"ho_{n}")],
+        "handoff:talk:*": [(f"handoff:talk:ho_{n}", "list", "sealed words")],
+        "handoff:part:*": [(f"handoff:part:ho_{n}:1.out.1", s, "sealed bytes")],
+        "handoff:invite:*": [
+            (f"handoff:invite:{_digest('hi' + n)}", s, json.dumps({"handoff": f"ho_{n}"}))
+        ],
+        "handoff:list:*": [(f"handoff:list:{link}", s, json.dumps({"link_id": link}))],
+        "handoff:tasks:*": [
+            (f"handoff:tasks:{link}:r{n}:index", "hash", f"tsk_{n}=1"),
+            (f"handoff:tasks:{link}:r{n}:item:tsk_{n}", s, "sealed words"),
+            (f"handoff:tasks:{link}:r{n}:work:tsk_{n}", s, "sealed words"),
+        ],
+        "handoff:key:*": [(f"handoff:key:{term}", s, json.dumps({"terminal_id": term}))],
         "term:device:*": [
             (f"term:device:{device}", s, json.dumps({"user_code": f"CODE-{n}"})),
             (f"term:device:{device}:decision", s, json.dumps({"terminal_id": term})),
@@ -330,6 +402,10 @@ def shared(email: str, n: str) -> Rows:
 SERVER["bridge:attbytes-all:*"] = "everyone's file bytes in a day"
 SERVER["bridge:attempts:*"] = "a digest and a count that expire (bridge/common.py counted_as)"
 SERVER["bridge:boardrate:*"] = "as above"
+SERVER["rl:orginvite:*"] = "as above, for invites to organizations"
+SERVER["rl:orginvite:no:*"] = "that an invite was declined, under a digest, for 30 days"
+SERVER["rl:handoffs:*"] = "as above"
+SERVER["rl:handoffs:tasks:*"] = "a shared list's random id, a day and a count that expire"
 
 
 def put(store: MemoryStore, rows: Rows) -> None:

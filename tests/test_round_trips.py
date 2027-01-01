@@ -9,6 +9,7 @@ the real stores, so they count as one here.
 import json
 import logging
 import threading
+import time
 
 import pytest
 
@@ -28,6 +29,8 @@ from tests.conftest import OWNER_EMAIL, make_settings
 from tests.dash import client, login, post
 from tests.mail import cross_pair
 from tests.test_mcp_oauth import INIT, LIST, bearer, call_tool, connect
+from tests.test_protocol_eras import modern
+from tests.wire_record import Wire, opening
 
 _SINGLE = (
     "get",
@@ -107,7 +110,19 @@ def connected(p2_app, memstore):
     assert login(c).status_code == 303
     post(c, "/grant", file_id="proj")
     _, tokens = connect(c)
+    # The last use is noted, and the request counter has a new key, once a minute: everything
+    # a test compares has to fall in the same one, its first request included.
+    if (left := 60 - time.time() % 60) < 3:
+        time.sleep(left + 0.1)
     return c, tokens["access_token"]
+
+
+@pytest.fixture(autouse=True)
+def _one_minute():
+    """A test's calls fall in one minute: the next one has a new request counter, and writes
+    down again that the assistant was used."""
+    if (left := 60 - time.time() % 60) < 5:
+        time.sleep(left + 0.1)
 
 
 def _trips(memstore: TripCounter, run) -> list[str]:
@@ -129,6 +144,23 @@ def test_checking_a_bearer_is_three_round_trips(connected, memstore) -> None:
     ping = {"jsonrpc": "2.0", "id": 2, "method": "ping"}
     trips = _trips(memstore, lambda: c.post("/mcp", json=ping, headers=bearer(token)))
     assert [t.split()[0] for t in trips] == ["get", "read_many", "get", "incr", "incr"], trips
+
+
+def test_the_2026_protocol_costs_no_more_round_trips(connected, memstore, p2_app) -> None:
+    c, token = connected
+    assert c.post("/mcp", json=INIT, headers=bearer(token)).status_code == 200
+    wire = Wire(p2_app)
+    read = {"name": "read_file", "arguments": {"file_id": "proj-notes"}}
+    for old, new, params in (
+        ("initialize", "server/discover", None),
+        ("tools/list", "tools/list", None),
+        ("tools/call", "tools/call", read),
+    ):
+        asked = opening("2025-11-25") if old == "initialize" else params
+        for _ in range(2):  # the first time, to fill what is kept between calls
+            before = _trips(memstore, lambda o=old, p=asked: wire.rpc(o, p, token))
+            after = _trips(memstore, lambda n=new, p=params: modern(wire, n, p, token))
+        assert [t.split()[0] for t in after] == [t.split()[0] for t in before], new
 
 
 def test_the_list_costs_the_same_however_many_pairings(connected, memstore, p2_app) -> None:
@@ -159,6 +191,39 @@ def test_a_tool_call_is_a_handful_of_round_trips(connected, memstore) -> None:
     again = _trips(memstore, lambda: call_tool(c, token, "read_file", file_id="proj-notes"))
     assert len(again) <= 9, again
     assert again.count("log_row") == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "reads"),
+    [
+        ("access.approved", ["lrange"]),
+        ("mail.received", ["lrange"]),
+        ("plan.finished", ["lrange"]),
+        # What can fall due first looks at one list of what waits.
+        ("plan.your_turn", ["hgetall", "lrange"]),
+        ("task.available", ["hgetall", "lrange"]),
+        ("clock.due", ["hgetall", "lrange"]),
+        ("file.changed", ["hgetall", "lrange"]),
+    ],
+)
+def test_an_empty_poll_for_events_is_one_read_of_the_log(
+    connected, memstore, p2_app, name, reads
+) -> None:
+    from tests.test_events import ask, ok
+
+    c, token = connected
+    oauth = p2_app.state.dashboard.mcp_oauth
+    [grant] = oauth.list_grants(OWNER_EMAIL)
+    on = {"tasks": True, "tasks_claim": True, "alarms": True}
+    assert oauth.set_features(grant.id, OWNER_EMAIL, on)
+    first = ok(ask(c, "events/poll", token, name=name))
+    ping = {"jsonrpc": "2.0", "id": 2, "method": "ping"}
+    letting_in = _trips(memstore, lambda: c.post("/mcp", json=ping, headers=bearer(token)))
+    trips = _trips(
+        memstore, lambda: ok(ask(c, "events/poll", token, name=name, cursor=first["cursor"]))
+    )
+    assert trips[: len(letting_in)] == letting_in
+    assert [t.split()[0] for t in trips[len(letting_in) :]] == reads, trips
 
 
 def test_a_refused_bearer_is_one_read(connected, memstore) -> None:
