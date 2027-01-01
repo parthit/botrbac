@@ -131,16 +131,12 @@ class FakeCalendarApi:
             raise CalendarNotFoundError(404, "")
         return found
 
-    def events(self, calendar_id: str, start: str, end: str, query: str, max_results: int,
+    def events(self, calendar_id: str, start: str, end: str, words: bool, max_results: int,
                page_token: str = "") -> dict[str, Any]:  # fmt: skip
-        self._check("events", calendar_id, start, end, query)
+        self._check("events", calendar_id, start, end, words)
         if calendar_id not in self.world.events:
             raise CalendarNotFoundError(404, "")
-        rows = [
-            e
-            for e in self.world.events[calendar_id]
-            if query.lower() in f"{e['summary']} {e.get('description', '')}".lower()
-        ]
+        rows = self.world.events[calendar_id]
         at = int(page_token or 0)
         size = min(max_results, self.world.page_size)
         page: dict[str, Any] = {"timeZone": ZONE, "items": rows[at : at + size]}
@@ -486,6 +482,33 @@ def test_a_private_event_is_only_a_busy_time(allowed) -> None:
     assert "surprise" not in str([out, one]).lower()
 
 
+def test_a_search_answers_the_same_whatever_a_private_event_says(allowed, cal) -> None:
+    """Not by finding it, and not by saying there is more: Google is never given the words."""
+    cal.page_size = 2
+    for n in range(40):
+        cal.add(MAIN, f"p{n}", "Secret surprise", visibility="private", day=10 + n)
+    there, not_there = (
+        sc(allowed, "list_events", query=word, calendar_id=MAIN, max_results=1)
+        for word in ("surprise", "nothing-like-it")
+    )
+    for out in (there, not_there):
+        for changes in ("from", "to", "content"):  # the time of the call, a marker's id
+            out.pop(changes)
+    assert there == not_there and there["events"] == []
+    assert "surprise" not in str(cal.calls).lower()
+
+
+def test_a_search_finds_every_word_wherever_the_event_has_it(allowed, cal) -> None:
+    cal.add(MAIN, "w1", "Budget", location="Room 9", description="<p>Bring the <b>Forecast</b></p>",
+            organizer={"email": "lee@example.org"},
+            attendees=[{"email": "kim@example.org", "displayName": "Kim Park"}], day=9)  # fmt: skip
+    for query in ("budget", "ROOM budget", "forecast", "kim park", "lee@example.org"):
+        found = sc(allowed, "list_events", query=query, calendar_id=MAIN)
+        assert [e["id"] for e in found["events"]] == ["w1"], query
+        assert "Forecast" not in found["content"] and "Kim" not in found["content"]
+    assert sc(allowed, "list_events", query="budget dentist")["events"] == []
+
+
 def test_an_event_is_read_whole_as_untrusted_text(allowed, cal) -> None:
     out = sc(allowed, "read_event", calendar_id=MAIN, event_id="e1")
     text = out["content"]
@@ -692,7 +715,7 @@ def test_the_requests_google_gets(monkeypatch) -> None:
     seen: list[httpx.Request] = []
     api = http_api(monkeypatch, seen=seen)
     holiday = "en.usa#holiday@group.v.calendar.google.com"
-    api.events(holiday, "a", "b", "tea", 5, "next")
+    api.events(holiday, "a", "b", False, 5, "next")
     api.event(MAIN, "e1")
     api.create_event(MAIN, {"summary": "x"})
     api.calendars("p")
@@ -701,8 +724,7 @@ def test_the_requests_google_gets(monkeypatch) -> None:
         b"/calendars/en.usa%23holiday%40group.v.calendar.google.com/events?" in seen[0].url.raw_path
     )
     query = parse_qs(seen[0].url.query.decode())
-    assert query["singleEvents"] == ["true"] and query["q"] == ["tea"]
-    assert "description" not in query["fields"][0]
+    assert query["singleEvents"] == ["true"] and "description" not in query["fields"][0]
     assert seen[2].method == "POST" and seen[2].url.params["sendUpdates"] == "none"
     assert all(r.headers["authorization"] == "Bearer tok" for r in seen)
     assert {r.url.host for r in seen} == {"www.googleapis.com"}

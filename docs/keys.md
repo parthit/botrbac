@@ -71,7 +71,7 @@ either: `vault_list` leaves it out and `vault_read` refuses it, and each such tr
 What the Vault does for every item, it does for a key:
 
 - **New value** replaces the key (after you rotated it at the API, say). Its limits, endpoints and notes
-  stay.
+  stay. The new one must look like a key as well: one line, no spaces.
 - **Who can use** narrows it to the assistants you tick. It starts as every assistant with Keys on.
 - **Hours** let one assistant use it only at set times ([hours.md](hours.md)).
 - **Pause** stops every call with it until you resume it. **Keep it for** erases the value after a time.
@@ -95,7 +95,8 @@ Two more checks are not settings:
 - An assistant set to **Read only** under Connections never makes a call that changes data, whatever the
   key takes.
 - **Block** on an endpoint refuses it from then on, whichever way an assistant writes the path
-  (`/customers/{id}`, `/customers/cus_1` and `/Customers/{x}` are the same endpoint to a block).
+  (`/customers/{id}`, `/customers/cus_1` and `/Customers/{x}` are the same endpoint to a block). A block
+  on `GET` covers `HEAD` too.
 
 Changing a key from **Every method** back to **Read calls** puts the write endpoints found meanwhile
 under **Waiting for you**: each then needs your approval like any other.

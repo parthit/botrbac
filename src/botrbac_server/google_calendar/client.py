@@ -46,6 +46,12 @@ _LIST_FIELDS = (
     "timeZone,nextPageToken,items(id,status,summary,location,start,end,visibility,"
     "transparency,recurringEventId,htmlLink,attendees(self,responseStatus))"
 )
+# The same with the words a search looks through, and the guests it reads of one event.
+_SEARCH_FIELDS = _LIST_FIELDS.replace(
+    "attendees(self,responseStatus)",
+    "description,organizer(displayName,email),attendees(self,responseStatus,displayName,email)",
+)
+_SEARCH_GUESTS = 100
 
 
 class CalendarApiError(Exception):
@@ -110,7 +116,7 @@ class CalendarApi(Protocol):
         calendar_id: str,
         start: str,
         end: str,
-        query: str,
+        words: bool,
         max_results: int,
         page_token: str = "",
     ) -> dict[str, Any]: ...
@@ -190,11 +196,13 @@ class HttpCalendarApi:
         calendar_id: str,
         start: str,
         end: str,
-        query: str,
+        words: bool,
         max_results: int,
         page_token: str = "",
     ) -> dict[str, Any]:
-        """Events between two times, soonest first, a repeating one once for each time."""
+        """Events between two times, soonest first, a repeating one once for each time.
+        `words`: with what a search looks through. Google is never given the search itself:
+        it would match private events too, and how much it then answers would tell."""
         params = {
             "timeMin": start,
             "timeMax": end,
@@ -202,11 +210,9 @@ class HttpCalendarApi:
             "orderBy": "startTime",
             "maxResults": max_results,
             # More guests than this and Google gives the person's own entry alone.
-            "maxAttendees": 1,
-            "fields": _LIST_FIELDS,
+            "maxAttendees": _SEARCH_GUESTS if words else 1,
+            "fields": _SEARCH_FIELDS if words else _LIST_FIELDS,
         }
-        if query:
-            params["q"] = query
         if page_token:
             params["pageToken"] = page_token
         return self._get(f"/calendar/v3/calendars/{quote(calendar_id, safe='')}/events", params)

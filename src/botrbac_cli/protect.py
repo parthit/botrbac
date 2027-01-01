@@ -32,10 +32,11 @@ import tarfile
 import tempfile
 import zipfile
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import envvars, state
+from . import elsewhere, envvars, state
 from .gitcmd import git_command, git_config_writes, is_git_folder
 from .shellcmd import OPERATOR, given_commands, names_shell, runs_command
 
@@ -60,8 +61,9 @@ MCP_FILE = ".mcp.json"
 # Changing them is refused; reading them is not.
 EXTENSION_FOLDERS = (
     (".claude", "skills"), (".claude", "agents"), (".claude", "commands"),
-    (".claude", "hooks"), (".claude", "plugins"), (".codex", "skills"),
-    (".gemini", "commands"),
+    (".claude", "hooks"), (".claude", "plugins"), (".codex", "skills"), (".codex", "agents"),
+    (".gemini", "commands"), (".gemini", "extensions"), (".gemini", "agents"),
+    (".gemini", "skills"), (".cursor", "commands"), (".cursor", "agents"), (".cursor", "skills"),
 )  # fmt: skip
 
 # Tools that only read. They may look at protected files, but not at the login.
@@ -413,6 +415,10 @@ _MAX_WORDS = 400
 _MAX_SHELL_WORDS = 20_000
 _MAX_SHELL_TEXT = 200_000
 _MAX_COPIES = 100
+_MAX_PATCH = 20_000_000  # bytes of a patch file read for the names in it
+# Names of a patch checked one by one. Of a larger one, only those with a part that starts
+# with a dot, as every agent's settings and startup file has.
+_MAX_PATCH_NAMES = 2000
 _MAX_GLOBS = 300
 _HEREDOC_START = 8000
 # `$(…)`, `bash -c` and `eval` inside each other: deeper than this is refused too.
@@ -974,17 +980,142 @@ def _handed_on(command: list[str]) -> bool:
     )
 
 
+def _runs(
+    segments: list[list[str]], base: Path, settings: tuple[str, ...]
+) -> Iterator[tuple[int, list[str], Path, bool]]:
+    """Each command of a line with the folder its words resolve against: (its index, its
+    words, the folder, whether this is the same command once more). `cd DIR` moves the ones
+    after it. A command told to work in another folder (`git -C DIR`, `tar -C DIR`) comes
+    again for each such folder, without its redirects, which the shell opens in its own; one
+    started by `env -C DIR` comes again there as a command of its own."""
+    for index, given in enumerate(segments):
+        seg = elsewhere.env_split(given)
+        args = _command_args(seg)
+        if not args:
+            continue
+        name = os.path.basename(args[0])
+        if name in ("cd", "pushd"):
+            target = next((a for a in args[1:] if not a.startswith("-")), None)
+            if target is None:
+                base = Path.home()
+            else:
+                found = _resolved(target, base)
+                base = found if found is not None else base
+        yield index, args, base, False
+        runs = [(args, base)]
+        moves, inner = elsewhere.unwrapped(seg, _PREFIX_COMMANDS | _KEYWORDS)
+        if inner and (moves or inner != args):
+            places = _moved(moves, base)
+            runs.append(
+                (elsewhere.without_redirects(inner) if places else inner, (places or [base])[-1])
+            )
+            yield index, *runs[-1], False
+        for words, folder in runs:
+            name = os.path.basename(words[0]) if words else ""
+            if name == "git":
+                git = elsewhere.git_places(words[1:], settings)
+                places = _moved(git.folders, folder)
+                here = (places or [folder])[-1]
+                places += [t for tree in git.trees if (t := _placed(tree, here)) is not None]
+                words = ["git", *git.words]
+            else:
+                places = _moved(elsewhere.folder_options(name, words), folder)
+            for place in dict.fromkeys(places):
+                if place != folder:
+                    yield index, elsewhere.without_redirects(words), place, True
+
+
+def _placed(text: str, base: Path) -> Path | None:
+    """The folder a command is told to work in, None when only the shell knows it."""
+    return None if _ANY in text or _UNPLACED in text else _resolved(text, base)
+
+
+def _moved(folders: list[str], base: Path) -> list[Path]:
+    """Folders each counted from the one before (`git -C a -C b`)."""
+    out: list[Path] = []
+    for text in folders:
+        base = _placed(text, base) or base
+        out.append(base)
+    return out
+
+
+def _tree_words(
+    name: str, args: list[str], base: Path, settings: tuple[str, ...], alone: bool
+) -> list[Word]:
+    """What git or `patch` writes without naming it: the files a patch names when botrbac can
+    read it, and otherwise the whole folder ("home", or "tree" when the command was pointed
+    at it). `alone`: nothing else in the line could change the patch first."""
+    if name == "patch":
+        named = elsewhere.folder_options(name, args)
+        places, moved, patches = _moved(named, base)[-1:] or [base], bool(named), True
+        reads = places[0]
+    elif name == "git":
+        git = elsewhere.git_places(args[1:], settings)
+        if git.command in ("add", "stage"):
+            return _git_added(git, base)
+        if not git.writes:
+            return []
+        reads = (_moved(git.folders, base) or [base])[-1]
+        if any(_placed(tree, reads) is None for tree in git.trees):
+            text = re.sub(rf"[{_UNPLACED}]", "", git.trees[-1]).replace(_ANY, "$…")
+            return [(text, base, "unplaced")]
+        places = [t for tree in git.trees if (t := _placed(tree, reads)) is not None] or [reads]
+        moved, patches = git.moved, git.command in ("apply", "am")
+        if patches and (under := elsewhere.git_apply_folders(git.words)):
+            places, moved = [_placed(under[0], p) or p for p in places], True
+    else:
+        return []
+    files = _patch_targets(args, [base, reads]) if patches else None
+    names = list(dict.fromkeys(t for file in files or [] for t in elsewhere.tails(file)))
+    if len(names) > _MAX_PATCH_NAMES:
+        names = [name for name in names if re.search(r"(^|/)\.[^./]", name)]
+    out = [(name, place, "change") for name in names for place in places]
+    if not files or not alone:
+        out += [(str(place), base, "tree" if moved else "home") for place in places]
+    return out
+
+
+def _git_added(git: elsewhere.GitPlaces, base: Path) -> list[Word]:
+    """`git add` copies what it is given into the repository, a folder whole."""
+    here = (_moved(git.folders, base) or [base])[-1]
+    places = [p for tree in git.trees if (p := _placed(tree, here)) is not None]
+    names = [w for w in git.words if not w.startswith("-")]
+    return [(name, place, "sweep") for place in [here, *places] for name in names or ["."]]
+
+
+def _patch_targets(args: list[str], folders: list[Path]) -> list[str] | None:
+    """The names in the patch files a command is given, None when one cannot be read."""
+    found: list[str] = []
+    for word in args[1:]:
+        attached = re.match(r"(?:--input=|-i)(.+)", word)
+        for folder in dict.fromkeys(folders):
+            path = _resolved(attached[1] if attached else word, folder)
+            if path is None or not path.is_file():
+                continue
+            try:
+                if path.stat().st_size > _MAX_PATCH:
+                    return None
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return None
+            for name in elsewhere.patch_names(text):
+                found.append(_ansi_text(name.strip('"')) if name.startswith('"') else name)
+    return list(dict.fromkeys(found))
+
+
 def _shell_words(
     command: str,
     base: Path,
     depth: int = 0,
     copies: list["Copy"] | None = None,
     alone: bool = True,
+    settings: tuple[str, ...] = (),
 ) -> list[Word]:
     """The words of a command line, each with the folder it resolves against (following
     `cd DIR` through the line) and what its command does. Copies that spill a folder's
     or an archive's contents somewhere go in `copies` (_copy). `alone`: no other command
-    in the line could change what they copy before they run."""
+    in the line could change what they copy before they run. `settings`: what the command
+    line around this one tells git by variable (elsewhere.git_settings)."""
     segments: list[list[str]] = [[]]
     piped: list[bool] = []  # whether each command's output goes to the next one
     # Twice: once to see which variables the command sets, then with those filled in.
@@ -1007,21 +1138,15 @@ def _shell_words(
         piped[at] = piped[at] and (piped[at + 1] or _handed_on(segments[at + 1]))
     # Commands after a copy run after it, unless a pipe or `&` runs them alongside it.
     together = any(t in ("|", "&", "|&") for t in tokens)
-    for index, seg in enumerate(segments):
-        args = _command_args(seg)
-        if not args:
-            continue
+    settings += elsewhere.git_settings(tokens)
+    runs = _runs(segments, base, settings)
+    for index, args, base, again in runs:
         others = changes[:index] + (changes[index + 1 :] if together else [])
         segment_alone = alone and not any(others)
         name = os.path.basename(args[0])
         rest = args[1:]
-        if name in ("cd", "pushd"):
-            target = next((a for a in rest if not a.startswith("-")), None)
-            if target is None:
-                base = Path.home()
-            else:
-                found = _resolved(target, base)
-                base = found if found is not None else base
+        if not again:
+            out += _tree_words(name, args, base, settings, segment_alone and not together)
         script = None
         if name in _SHELLS and "-c" in rest[:-1]:
             script = rest[rest.index("-c") + 1]
@@ -1030,8 +1155,8 @@ def _shell_words(
         if script is not None and depth >= _MAX_DEPTH:
             out.append(("", base, "names"))
         elif script is not None:
-            out += _shell_words(script, base, depth + 1, copies, segment_alone)
-        if copies is not None:
+            out += _shell_words(script, base, depth + 1, copies, segment_alone, settings)
+        if copies is not None and not again:
             copies += _copy(name, args, base, segment_alone)
         out += [(w, base, "change") for w in _decompressed(name, args)]
         if name == "git":
@@ -2234,6 +2359,17 @@ def _changes_program(
     return _import_hook(path, imports)
 
 
+def _holds_protected(folder: Path, pointed: bool, guarded: list[Path], cwd: Path) -> bool:
+    """Whether git or `patch` may not write there without botrbac knowing which files. A
+    project's own folder is everyday work, though it holds the project's agent settings; the
+    home folder is not. `pointed`: the command names the folder as its work tree, so what it
+    writes can come from any repository or patch."""
+    home = Path(os.path.realpath(Path.home()))
+    if folder == home or (folder != cwd and _within(home, folder)):
+        return True
+    return pointed and folder != cwd and any(_within(g, folder) for g in guarded)
+
+
 def _startup_hit(path: Path, startup: list[Path], broad: set[Path]) -> bool:
     """A shell startup file or git config file (STARTUP_FILES), inside one (`conf.d`), or
     a folder above one other than home and above (`~/.config/git`)."""
@@ -2483,6 +2619,15 @@ def refusal(
             if lines and globs > _MAX_GLOBS:
                 return _TOO_LONG
         paths, pattern = named[word, base]
+        if kind in ("home", "tree"):
+            if paths and _holds_protected(paths[0], kind == "tree", guarded, real_cwd):
+                return (
+                    f"it writes files it does not name into {paths[0]}, which holds files Bot "
+                    "RBAC protects (an agent's settings, shell startup files, git config, "
+                    "botrbac's own files), and botrbac cannot check that none of them is "
+                    "overwritten. Work in the project's own folder, or ask the person to run it"
+                )
+            continue
         for secret in secrets:
             if secret in paths or (pattern and _glob_matches(pattern, secret)):
                 return "it names botrbac's login file or key, which hold its tokens"

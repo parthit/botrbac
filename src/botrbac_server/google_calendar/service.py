@@ -6,10 +6,12 @@ Calendar. It holds whole calendars, by id, and is checked on every call before G
 asked anything about a calendar or an event in it.
 
 An event marked private is given as a busy time only, and is left out of a search with
-words, which would otherwise tell what its title holds. Something not allowed and something
-that does not exist get the same answer. Everything written in an event (title, place,
-description, guests) is untrusted data, wrapped in markers: anyone can send an invitation,
-and Google may put it in the calendar unasked.
+words, which would otherwise tell what its title holds. Bot RBAC does that search itself:
+Google's would count private events in how many pages it answers.
+
+Something not allowed and something that does not exist get the same answer. Everything
+written in an event (title, place, description, guests) is untrusted data, wrapped in
+markers: anyone can send an invitation, and Google may put it in the calendar unasked.
 
 Adding events: only once the person granted `calendar.events.owned` ("Let assistants add
 events"), only to an allowed calendar they own, and never with guests, so nobody is emailed
@@ -60,6 +62,8 @@ MAX_RESULTS = 50
 MAX_LIST_CALENDARS = 10
 # Pages of one calendar read for one list: Google may answer with short or empty pages.
 MAX_PAGES = 5
+# Events of one page when looking for words: all in the span are read, not only matches.
+SEARCH_PAGE = 250
 # Pages of the person's own list of calendars, 250 each.
 MAX_CALENDAR_PAGES = 4
 QUERY_CHARS = 200
@@ -166,6 +170,23 @@ def _my_response(event: dict[str, Any]) -> str | None:
 def _hidden(event: dict[str, Any]) -> bool:
     """Marked private by whoever keeps the calendar."""
     return event.get("visibility") in _PRIVATE
+
+
+def _matches(event: dict[str, Any], words: list[str]) -> bool:
+    """Whether an event holds every word. A private one never does: that it matched would
+    tell what it says."""
+    if _hidden(event):
+        return False
+    guests = event.get("attendees")
+    said = [
+        _line(event.get("summary")),
+        _line(event.get("location")),
+        _description(event.get("description")),
+        _person(event.get("organizer")),
+        *(_person(g) for g in (guests if isinstance(guests, list) else [])),
+    ]
+    text = "\n".join(said).casefold()
+    return all(word in text for word in words)
 
 
 def _person(raw: object) -> str:
@@ -550,18 +571,20 @@ class CalendarService:
     ) -> tuple[list[tuple[float, dict[str, Any], dict[str, Any]]], bool]:
         """One calendar's events, up to one past `limit`, and whether Google has more."""
         out: list[tuple[float, dict[str, Any], dict[str, Any]]] = []
+        words = query.casefold().split()
+        size = SEARCH_PAGE if words else limit + 1
         token = ""
         for _ in range(MAX_PAGES):
             page = api.events(
-                calendar_id, begins.isoformat(), ends.isoformat(), query, limit + 1, token
+                calendar_id, begins.isoformat(), ends.isoformat(), bool(words), size, token
             )
             zone = _zone(page.get("timeZone")) or UTC
             items = page.get("items")
             for event in items if isinstance(items, list) else []:
                 if not isinstance(event, dict) or event.get("status") == "cancelled":
                     continue
-                if query and _hidden(event):
-                    continue  # that it matched would tell what it says
+                if words and not _matches(event, words):
+                    continue
                 times = _times(event, zone)
                 if times is not None:
                     out.append((times[1], times[0], event))
