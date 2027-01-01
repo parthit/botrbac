@@ -11,6 +11,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Changed
+
+- The home page shows what the headline promises first: one allowed folder, a blocked file and an access request. Handoffs
+  come after the three checks.
+
 ## [0.6.0] - 2027-01-01
 
 ### Highlights
