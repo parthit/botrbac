@@ -395,7 +395,7 @@ try {
       assert.equal(await rows.count(), 8);
       assert.match(await rows.first().innerText(), /Payroll 2026[^]*Blocked/);
       await press("Start again");
-      assert.match(await box.innerText(), /Not sent yet/);
+      assert.match(await box.innerText(), /Not sent yet[^]*Invoice June, Read[^]*After 3 days/, "it kept the changes");
       assert.equal(await rows.count(), 4);
       assert.deepEqual(asked, [], "the example asked the server for something");
     });

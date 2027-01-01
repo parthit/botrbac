@@ -2470,12 +2470,17 @@
   var main = part("main"), other = part("other"), state = part("state"), note = part("note");
   var values = Array.prototype.slice.call(box.querySelectorAll('[data-example="value"]'));
   var later = document.querySelectorAll('[data-example="later"]'); // what happens once it is sent
+  var first = values.map(function (value) { return value.textContent; });
+  var editing = false;
 
-  // The select that changes a value is right after it.
+  // Each value shares its line with the one select that changes it.
+  function choice(value) { return value.parentNode.querySelector("select"); }
+
   function edit(on) {
+    editing = on;
     values.forEach(function (value) {
       value.hidden = on;
-      value.nextElementSibling.hidden = !on;
+      choice(value).hidden = !on;
     });
     main.textContent = on ? "Continue" : "Send";
     other.textContent = on ? "Cancel" : "Change";
@@ -2490,21 +2495,27 @@
     other.textContent = sent ? "Start again" : "Change";
   }
 
+  // Back to what the page came with.
+  function reset() {
+    values.forEach(function (value, i) { value.textContent = first[i]; });
+    show(false);
+  }
+
   main.addEventListener("click", function () {
-    if (!values[0].hidden) {
+    if (!editing) {
       show(true);
       other.focus(); // Send is gone
       if (window.__announce) window.__announce("ok", note.textContent);
       return;
     }
-    values.forEach(function (value) { value.textContent = value.nextElementSibling.value; });
+    values.forEach(function (value) { value.textContent = choice(value).value; });
     edit(false);
   });
   other.addEventListener("click", function () {
-    if (main.hidden) return show(false);
-    var open = !values[0].hidden;
-    if (open) values.forEach(function (value) { value.nextElementSibling.value = value.textContent; });
-    edit(open);
-    if (open) values[0].nextElementSibling.focus();
+    if (main.hidden) return reset();
+    if (editing) return edit(false);
+    values.forEach(function (value) { choice(value).value = value.textContent; });
+    edit(true);
+    choice(values[0]).focus();
   });
 })();
