@@ -160,9 +160,9 @@ def test_dashboard_preview_matches_the_real_activity_and_inbox(home) -> None:
     # Every state is a word as well as a colour, so it reads without seeing the colour.
     assert all(css == word.lower() for css, word in states)
     assert {word for _, word in states} == {"Asked", "Blocked", "Allowed", "Approved"}
-    # The handoff as its page shows it before it is sent.
-    assert "Not sent yet" in preview and "20 reads, then ask me" in preview
-    for label in ("Send", "Change"):
+    # The access request as its page shows it while it waits.
+    assert "Waiting for you" in preview and "is asking to use" in preview
+    for label in ("Approve", "Deny"):
         assert f">{label}</span>" in preview, label
 
 
