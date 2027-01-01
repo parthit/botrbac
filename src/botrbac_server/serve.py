@@ -13,6 +13,8 @@ import io
 import ipaddress
 import os
 import sys
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -29,11 +31,14 @@ from .envfile import (
     read_own_file,
     write_env,
 )
+from .errors import report_exception
 from .setup_check import setup_steps
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 DEFAULT_ENV_FILE = ".env"
+# Seconds between two looks at what has fallen due.
+TICK_EVERY = 60.0
 DOCS = "https://github.com/parthit/botrbac/blob/main/docs/self-hosting.md"
 SETTINGS_DOCS = "https://github.com/parthit/botrbac/blob/main/docs/settings.md"
 
@@ -382,8 +387,28 @@ def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, env_path: Path | Non
     # No uvicorn access log: it writes each request's full path and query string (sign-in
     # codes, attachment download links) and the caller's address. The app logs its own
     # request line with the route template instead (observability.py).
-    uvicorn.run(build_app(), host=host, port=port, log_level="info", access_log=False)
+    app = build_app()
+    if app.state.events is not None:
+        start_ticking(app.state.events.runner.tick)
+    uvicorn.run(app, host=host, port=port, log_level="info", access_log=False)
     return 0
+
+
+def start_ticking(tick: Callable[[], int], every: float = TICK_EVERY) -> threading.Event:
+    """Do what has fallen due once a minute while this server runs, so nobody has to set up a
+    scheduler for it. Setting the event it returns stops it."""
+    stop = threading.Event()
+
+    def loop() -> None:
+        while not stop.wait(every):
+            try:
+                tick()
+            except Exception as exc:  # noqa: BLE001 - reported; the next minute tries again
+                report_exception(exc, where="tick")
+
+    # A daemon: it never keeps a server that was told to stop.
+    threading.Thread(target=loop, name="tick", daemon=True).start()
+    return stop
 
 
 def main(

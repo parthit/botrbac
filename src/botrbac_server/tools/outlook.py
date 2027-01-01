@@ -7,7 +7,7 @@ moves or deletes mail, or changes or deletes an event or invites anyone."""
 
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..outlook import calendar as cal
@@ -22,7 +22,7 @@ CALENDAR_ID = Field(description="An id from outlook_calendar_list_allowed.")
 
 
 def register(
-    mcp: FastMCP, outlook: OutlookService | None, calendar: OutlookCalendarService | None
+    mcp: MCPServer, outlook: OutlookService | None, calendar: OutlookCalendarService | None
 ) -> None:
     if outlook is not None:
         _register_mail(mcp, outlook)
@@ -30,7 +30,7 @@ def register(
         _register_calendar(mcp, calendar)
 
 
-def _register_mail(mcp: FastMCP, service: OutlookService) -> None:
+def _register_mail(mcp: MCPServer, service: OutlookService) -> None:
     @mcp.tool(title="Outlook: list allowed folders", annotations=READ_ONLY)
     @require("outlook_list_allowed")
     async def outlook_list_allowed() -> dict[str, Any]:
@@ -113,7 +113,7 @@ def _register_mail(mcp: FastMCP, service: OutlookService) -> None:
         return await _run(service.draft_reply, message_id, body, reply_all)
 
 
-def _register_calendar(mcp: FastMCP, service: OutlookCalendarService) -> None:
+def _register_calendar(mcp: MCPServer, service: OutlookCalendarService) -> None:
     @mcp.tool(title="Outlook Calendar: list allowed calendars", annotations=READ_ONLY)
     @require("outlook_calendar_list_allowed")
     async def outlook_calendar_list_allowed() -> dict[str, Any]:

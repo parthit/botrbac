@@ -73,10 +73,10 @@ def test_titles_go_and_an_argument_called_title_stays() -> None:
 def test_an_output_schema_that_says_something_is_kept() -> None:
     empty = {"type": "object", "additionalProperties": True, "title": "xDictOutput"}
     real = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
-    base = {"name": "x", "inputSchema": {"type": "object", "properties": {}}}
-    assert lean_tool(MCPTool(**base, outputSchema=empty)).outputSchema is None
-    assert lean_tool(MCPTool(**base, outputSchema=real)).outputSchema == real
-    assert lean_tool(MCPTool(**base)).outputSchema is None
+    base = {"name": "x", "input_schema": {"type": "object", "properties": {}}}
+    assert lean_tool(MCPTool(**base, output_schema=empty)).output_schema is None
+    assert lean_tool(MCPTool(**base, output_schema=real)).output_schema == real
+    assert lean_tool(MCPTool(**base)).output_schema is None
 
 
 def test_the_listed_tools_keep_their_arguments_and_lose_the_padding(

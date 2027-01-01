@@ -24,6 +24,7 @@ from ..audit import app_tag, audit_owner
 from ..auth import current_actor
 from ..bridge import MailboxError
 from ..bridge.attachments import GROUP_LABELS
+from ..handoffs.records import OFFERED, OPEN
 from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE
 from ..policy import TEAMWORK_TICKED, chosen_features, switches_off
 from ..wag import WagError
@@ -31,6 +32,8 @@ from .account import browser_rows
 from .common import ROLE_LABELS, SESSION_MAX_AGE, WAKE_HOME, beside, describe_mime
 from .hours import hours_view
 from .kit import FormHandler, Handler, Kit
+from .limits import limits_view
+from .signin import INVITED
 
 # Invites made from the dashboard that nobody has joined yet. Each press of "Invite someone"
 # makes a new code, so this keeps a person from collecting a page of dead ones. The hourly
@@ -104,6 +107,7 @@ class SettingsPages:
     settings_page: Handler
     moved: Callable[..., Handler]
     bridge_webhook: FormHandler
+    events_action: FormHandler
     bridge_decide: FormHandler
     bridge_invite: FormHandler
     checkout_release: FormHandler
@@ -202,6 +206,7 @@ def settings_pages(
             ticked = bool(g.features.get(TEAMWORK_TICKED))
             return ticked or ctx.teamwork is not None and ctx.teamwork.used_by(email, g.id)
 
+        subscriptions = ctx.events.subscriptions(email) if ctx.events is not None else []
         for g in grants:
             rows.append(
                 {
@@ -214,10 +219,12 @@ def settings_pages(
                     "created_at": g.created_at,
                     "last_used": g.last_used,
                     "hours": g.hours,
+                    "limits_saved": g.limits_saved,
                     "ends_at": g.ends_at,
                     "paired_with": ", ".join(m["name"] for m in mates.get(g.id, [])) or None,
                     "mates": mates.get(g.id, []),
                     "hook": box.get_webhook(email, g.id) if wake_on else None,
+                    "events": [s for s in subscriptions if s["grant"] == g.id],
                     "role": g.role,
                     "legacy_full": g.legacy_full,
                     "features": {**g.features, "teamwork": teamwork(g)},
@@ -239,6 +246,16 @@ def settings_pages(
             "account_hook": box.get_webhook(email, "") if wake_on else None,
             "missing_wakeups": missing_rows,
         }
+
+    def limits_for(email: str, assistants: list[dict[str, Any]]) -> dict[str, Any]:
+        """The limits this person set, for Connections."""
+        box = ctx.mailbox
+        people = box.active_peers(email) if box is not None else []
+        limited = box.people_limited(email) if people and box is not None else set()
+        mine = ctx.limits_of(email)
+        marked = [f"app:{a['id']}" for a in assistants if a["limits_saved"]]
+        marked += [f"peer:{p}" for p in people if p in limited]
+        return limits_view(ctx.limits, email, mine, assistants, people, marked)
 
     async def bridge_page(request: Request) -> Response:
         if ctx.mailbox is None:
@@ -300,6 +317,7 @@ def settings_pages(
                 "rows": ctx.connection_rows(),
                 "unoffered": ctx.unoffered_connections(),
                 **assistants,
+                **limits_for(email, assistants["assistants"]),
                 **hours_view(
                     assistants["assistants"],
                     vault_items,
@@ -315,10 +333,15 @@ def settings_pages(
                             ("outlook_calendar", ctx.outlook_calendar is not None),
                             ("keys", ctx.keys is not None),
                             ("vault", ctx.item_vault is not None),
+                            ("tasks", ctx.tasks is not None),
+                            ("alarms", ctx.clocks is not None),
                         )
                         if shown
                     ),
                 ),
+                "tasks_feature": ctx.tasks is not None,
+                "alarms_feature": ctx.clocks is not None,
+                "handoffs_feature": ctx.handoffs is not None,
                 "roles_on": ctx.agent_roles is not None,
                 "wag_on": ctx.mcp_oauth is not None and ctx.mcp_oauth.wag_on,
                 "wag_hosts": ctx.mcp_oauth.wag_keys.hosts
@@ -359,6 +382,12 @@ def settings_pages(
                         ("attachments_send", ctx.mailbox is not None),
                         ("attachments_read", ctx.mailbox is not None),
                         ("teamwork", ctx.mailbox is not None),
+                        ("tasks", ctx.tasks is not None),
+                        ("tasks_create", ctx.tasks is not None),
+                        ("tasks_claim", ctx.tasks is not None),
+                        ("alarms", ctx.clocks is not None),
+                        ("handoffs", ctx.handoffs is not None),
+                        ("handoffs_send", ctx.handoffs is not None),
                     )
                     if shown
                 ),
@@ -388,6 +417,18 @@ def settings_pages(
                 "notify_requests": ctx.notifier is not None and ctx.notifier.enabled(),
             }
 
+        def task_back() -> str:
+            """The way back for somebody a link brought here, while what it opened is still
+            to be accepted or worked on. No store call without such a link."""
+            one = request.session.get(INVITED)
+            if on_settings or not one or ctx.handoffs is None:
+                return ""
+            try:
+                state = ctx.handoffs.view(email, one)["state"]
+            except MailboxError:
+                return ""
+            return f"/handoffs/{one}" if state == OFFERED or state in OPEN else ""
+
         data = await blocking(gather)
         page = "settings.html" if on_settings else "connections.html"
         return render(
@@ -398,6 +439,7 @@ def settings_pages(
             describe_mime=describe_mime,
             drive_connected=drive_row_connected(data["rows"]),
             next=request.url.path,
+            task_back=await blocking(task_back),
             missing=settings.missing_settings(),
             store_kind=getattr(ctx.store, "kind", "custom"),
             root_folder_id=ctx.visible_root_folder_id(),
@@ -499,6 +541,7 @@ def settings_pages(
             details=details,
             holds=holds,
             wake_asks=wake_asks,
+            event_asks=await blocking(ctx.events.host_asks, email) if ctx.events else [],
         )
 
     def moved(path: str, **extra: str) -> Handler:
@@ -868,6 +911,27 @@ def settings_pages(
                 )
         return action_done(request, kind, message, back, changed=changed)
 
+    async def events_action(request: Request, form: dict[str, str]) -> Response:
+        """The person allows or denies a host for an assistant's events, or ends them."""
+        if ctx.events is None:
+            return refused(request, 404, "Events are turned off on this server.")
+        email = str(request.session.get("owner") or "")
+        back = safe_next(form.get("next") or "/connections#assistants")
+        action = form.get("action")
+        if action in ("approve", "deny"):
+            yes = action == "approve"
+            grant, ask = form.get("grant") or "", form.get("ask") or ""
+            done = await blocking(ctx.events.decide_host, email, grant, ask, yes)
+            said = "Approved. The assistant can ask again now." if yes else "Denied."
+        elif action == "end":
+            done = await blocking(ctx.events.end, email, form.get("id") or "")
+            said = "Ended. Nothing more is sent there."
+        else:
+            return action_done(request, "error", "That action is not available.", back)
+        if not done:
+            return action_done(request, "error", "That is no longer there.", back, changed=True)
+        return action_done(request, "ok", said, back)
+
     async def oauth_grant_role(request: Request, form: dict[str, str]) -> Response:
         """The owner changes what one of their connected apps may do."""
         email = str(request.session.get("owner") or "")
@@ -1225,6 +1289,7 @@ def settings_pages(
         settings_page=settings_page,
         moved=moved,
         bridge_webhook=bridge_webhook,
+        events_action=events_action,
         bridge_decide=bridge_decide,
         bridge_invite=bridge_invite,
         checkout_release=checkout_release,

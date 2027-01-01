@@ -22,6 +22,7 @@ from it becomes a link.
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from .humanize import parse_ts, requester_label, when
@@ -69,6 +70,10 @@ class InboxItem:
     asked: Any = None
     # Who asked, as Approve and Deny name them.
     who: str = ""
+    # A limit that ran out (limits.py): what its two buttons send.
+    limit: Mapping[str, Any] | None = None
+    # A handoff whose limit ran out: its id, and what the button that goes on says.
+    handoff: Mapping[str, str] | None = None
     # What the one-click Approve asks before it allows `request`'s item.
     approve_confirm: str = ""
     unread: bool = False
@@ -263,6 +268,74 @@ def ask_items(asks: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
     return out
 
 
+def limit_items(limits: Mapping[str, Any], names: Mapping[str, str]) -> list[InboxItem]:
+    """Limits this person set that ran out and wait for an answer. `limits` by subject
+    name, `names` what to call each one: one with no name is gone."""
+    from .limits import more_text, ran_out, text
+
+    out: list[InboxItem] = []
+    for subject, limit in limits.items():
+        who = names.get(subject)
+        if limit is None or not limit.waiting or not who:
+            continue
+        at = datetime.fromtimestamp(limit.out_at, UTC).isoformat()
+        out.append(
+            InboxItem(
+                # The key the notification names (limits.py `on_asked`).
+                key=f"limit:{limit.period}",
+                kind="limit",
+                title=f"{who} used up {ran_out(limit)}",
+                kind_label="Limit",
+                at=at,
+                href="/connections#limits",
+                href_label="Change the limit",
+                waiting=True,
+                version=limit.period,
+                status="Waiting for you",
+                status_class="pending",
+                facts=[("Limit", text(limit)), ("Reached", when(at))],
+                limit={"subject": subject, "period": limit.period, "more": more_text(limit)},
+            )
+        )
+    return out
+
+
+def handoff_items(rows: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
+    """Handoffs, as the Handoffs page lists them (pages/handoffs.py `row`). What the other
+    side wrote is read on the handoff's own page."""
+    out: list[InboxItem] = []
+    for row in rows:
+        waits = bool(row["waits"])
+        if row["over"] and len(out) >= HISTORY:
+            continue
+        name = f"“{_clip(row['title'], 100)}”"
+        who = row["other"]
+        if row["state"] == "draft":
+            title = f"{name} for {who} is not sent yet"
+        elif row["yours"] == "sent":
+            title = f"{name} for {who}"
+        else:
+            title = f"{name} from {who}"
+        out.append(
+            InboxItem(
+                # The key the notifications name (handoffs/service.py `_tell_person`).
+                key=f"handoff:{row['id']}",
+                kind="handoff",
+                title=title,
+                kind_label="Handoff",
+                at=row["history"][-1]["at"],
+                href=f"/handoffs/{row['id']}",
+                href_label="Review" if waits else "Open",
+                waiting=waits,
+                version=row["words"],
+                status=row["words"],
+                status_class=row["css"],
+                handoff={"id": row["id"], "more": row["more"]} if row.get("more") else None,
+            )
+        )
+    return out
+
+
 # What an assistant did to its own wake-up (bridge/webhooks.py), as title and status.
 _WAKE_DID = {
     "set": ("set a wake-up", "Set"),
@@ -326,6 +399,59 @@ def wake_items(
                 ],
             )
         )
+    return out
+
+
+def event_items(
+    asks: Iterable[Mapping[str, Any]], notes: Iterable[Mapping[str, Any]]
+) -> list[InboxItem]:
+    """The hosts assistants want events sent to: those that wait for this person, and each
+    assistant's first one, which this server knows and allowed by itself."""
+    out = [
+        InboxItem(
+            key=f"event-ask:{a['id']}",
+            kind="wake",
+            title=f"{a['label']} wants events sent to {a['host']}",
+            kind_label="Events · waiting for your approval",
+            at=str(a.get("at") or ""),
+            href="/activity?tab=mailbox#wake-asks",
+            href_label="Approve or deny",
+            waiting=True,
+            version="pending",
+            status="Waiting for you",
+            status_class="pending",
+            summary="An event says that something happened, such as an approval. It carries an "
+            "id and a time, never names or text. Nothing is sent until you approve.",
+            facts=[
+                ("Assistant", str(a["label"])),
+                ("Host", str(a["host"])),
+                ("Asked", when(a.get("at"))),
+            ],
+        )
+        for a in asks
+    ]
+    out += [
+        InboxItem(
+            key=f"event-host:{n['grant']}",
+            kind="wake",
+            title=f"{n['label']} gets events at {n['host']}",
+            kind_label="Events · set by an assistant",
+            at=str(n.get("at") or ""),
+            href="/connections#assistants",
+            href_label="Open in Connections",
+            fresh=True,
+            version=str(n.get("at")),
+            status="On",
+            summary="The assistant did this itself, at an address this server knows. If you did "
+            "not expect it, end it in Connections.",
+            facts=[
+                ("Assistant", str(n["label"])),
+                ("Host", str(n["host"])),
+                ("When", when(n.get("at"))),
+            ],
+        )
+        for n in notes
+    ]
     return out
 
 

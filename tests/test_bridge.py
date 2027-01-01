@@ -184,7 +184,7 @@ def test_list_links_says_which_pairings_carry_mail() -> None:
     links = {link["link_id"]: link for link in box.list_links(OWNER_EMAIL)["links"]}
     assert links[cross]["mailbox"] is False
     assert links[own]["mailbox"] is True
-    assert "message" in links[cross]["next_step"]  # "never message each other"
+    assert "message" in links[cross]["next_step"]  # "message each other only inside ..."
     assert "mailbox is on" not in links[cross]["next_step"].lower()
     assert box.list_links(EVE)["links"][0]["mailbox"] is False
 
@@ -811,7 +811,7 @@ def test_turning_off_a_pairing_with_a_person_stops_sharing(p2_app) -> None:
 
     page = owner.get(PEOPLE).text
     assert "what the other shares" in page and "Disconnect from" in page
-    assert "never message each other" in page
+    assert "message each other only inside a handoff or a shared list" in page
     assert "mailbox is on" not in page.lower()
     # No message options on a pairing with another person.
     assert "Also delete stored messages" not in page

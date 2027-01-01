@@ -50,6 +50,11 @@ class SigninPages:
 PickedHandler = Callable[[Request, str, str, str], Awaitable[Response]]
 _REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{22,64}")
 # Session flag: Google's full-page picker failed in this browser (see fullpage_failed).
+# The token of an invite link to a handoff, from the click on it until it is opened
+# (pages/handoffs.py). It is of use only to the address it was made for.
+INVITE = "handoff_invite"
+INVITE_PAGE = "/handoff/i"
+INVITED = "handoff_invited"  # the handoff that a link opened in this browser
 FULLPAGE_FAILED = "pick_fullpage_failed"
 
 
@@ -472,7 +477,10 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
                 current_actor.reset(reset)
         next_url = safe_next(request.session.get("oauth_next"))
         old_sid = request.session.get("sid")
+        invite = request.session.get(INVITE)
         request.session.clear()
+        if invite:
+            request.session[INVITE] = invite
         request.session["owner"] = email
         if ctx.directory is not None:
             # End the session this browser had before, so a copy of the old cookie
@@ -490,7 +498,8 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
             connected = await blocking(ctx.drive_connected)
         finally:
             current_actor.reset(reset)
-        if not connected:
+        # A handoff is read in the sender's Drive, so taking one needs none of their own.
+        if not connected and not (invite and next_url == INVITE_PAGE):
             # Step 2 is its own page and its own click, never chained silently.
             return RedirectResponse(f"/connect?{urlencode({'next': next_url})}", status_code=303)
         return RedirectResponse(next_url, status_code=303)

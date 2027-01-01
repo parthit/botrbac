@@ -243,10 +243,12 @@ def _every_tool() -> set[str]:
 def test_no_tool_shares_moves_or_deletes() -> None:
     names = _every_tool()
     assert "read_file" in names and "trash_file" in names, "found no tools; read policy.py"
+    # An assistant's own alarm is no file: the sentences below are about files.
+    names -= {"delete_alarm"}
     risky = sorted(t for t in names if re.search(r"(^|_)(share|permissions?|delete|move)(_|$)", t))
     assert not risky, (
         f"{risky}: the public guides ({', '.join(_PROMISES)}) say no role can share, change "
-        "permissions, move or permanently delete. Change those sentences in the same change."
+        "permissions, move a file or delete it for good. Change those sentences in the same change."
     )
 
 

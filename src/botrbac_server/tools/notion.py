@@ -3,7 +3,7 @@ opt-in."""
 
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..notion.service import MAX_SEARCH_OFFSET, NotionService
@@ -14,7 +14,7 @@ from .common import MAX_CHARS, OFFSET, PAGE_TOKEN, READ_ONLY, WRITE, _run, up_to
 PAGE_ID = Field(description="A Notion page or database id, or its Notion URL.")
 
 
-def register(mcp: FastMCP, notion: NotionService | None, notion_create: bool) -> None:
+def register(mcp: MCPServer, notion: NotionService | None, notion_create: bool) -> None:
     if notion is not None:
         notion_service = notion
 

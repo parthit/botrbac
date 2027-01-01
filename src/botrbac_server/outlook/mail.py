@@ -250,6 +250,23 @@ class OutlookService(OutlookConnection):
             ),
         }
 
+    def newest(self, folder: str) -> str:
+        """When the newest message in one allowed folder came, and its id, for a watch
+        (monitors.py), or "" when there is none. Nothing else of it is fetched."""
+        wanted = self._item_id(folder)
+        if wanted is None or wanted not in self._start(folder):
+            raise self._not_allowed(folder)
+
+        def look(api: OutlookApi) -> str:
+            if wanted not in self._open(api, {wanted}):
+                raise self._not_allowed(folder)
+            row = api.newest_message(wanted)
+            if row is None or folder_of(row) != wanted:
+                return ""
+            return f"{row.get('receivedDateTime') or ''} {row.get('id') or ''}"
+
+        return self._run(look)
+
     def search(
         self, query: str = "", max_results: int = 10, folder: str | None = None
     ) -> dict[str, Any]:

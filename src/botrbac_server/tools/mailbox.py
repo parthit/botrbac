@@ -5,7 +5,7 @@ import contextlib
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..agent_roles import AgentRole, AgentRoles, current_agent_role, narrowed
@@ -291,6 +291,12 @@ _COMPARED_PARTS = frozenset(FEATURE_TOOLS) - {
     "attachments_read",
     "teamwork",
     TEAMWORK_TICKED,
+    # The task list has switches and rules of its own: being on it lets nobody have more
+    # done for them than those say, so it does not count here. An alarm reaches only its owner.
+    "tasks",
+    "tasks_create",
+    "tasks_claim",
+    "alarms",
 }
 
 
@@ -376,7 +382,7 @@ def audit_passed(file_id: str, reader: str) -> None:
 
 
 def register(
-    mcp: FastMCP, guarded: Guarded, box: Mailbox, uploads: UploadSessions | None = None
+    mcp: MCPServer, guarded: Guarded, box: Mailbox, uploads: UploadSessions | None = None
 ) -> None:
     box.on_attachment_event = audit_attachment
     box.on_passed = audit_passed

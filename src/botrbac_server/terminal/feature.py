@@ -26,7 +26,14 @@ from starlette.routing import Route
 
 from botrbac_cli import __version__, chain, sealing, signing, versions
 from botrbac_cli.api import DEFAULT_SERVER
-from botrbac_cli.identity import VAULT_LIST_PATH, VAULT_READ_PATH
+from botrbac_cli.identity import (
+    HANDOFFS_PATH,
+    SEALING_KEY_PATH,
+    SEALING_KEYS_PATH,
+    TIMESTAMP,
+    VAULT_LIST_PATH,
+    VAULT_READ_PATH,
+)
 from botrbac_cli.patterns import allows
 from botrbac_cli.patterns import validate as validate_pattern
 from botrbac_cli.patterns import validate_all as validate_patterns
@@ -37,7 +44,7 @@ from ..config import DEFAULT_SOURCE_REPO, clean_install_ref, clean_source_repo
 from ..item_vault import Caller, VaultError, terminal_reader
 from ..ratelimit import allow, ip_identity
 from ..untrusted import safe_labels
-from . import backtest, identity, present
+from . import backtest, handoffs, identity, present
 from . import export as otlp_export
 from .coverage import clean_coverage, unhooked
 from .device import DeviceError, Terminal, Terminals, normalize_user_code
@@ -53,7 +60,16 @@ from .ingest import (
 )
 from .provenance import DROPPED_FIELDS, SEALED_FIELDS
 from .provenance import FIELDS as PROVENANCE_FIELDS
-from .roles import BUILTIN, DEFAULT_OFFLINE_DAYS, FORMER_NAMES, READ_ONLY, RoleError, TerminalRoles
+from .roles import (
+    BUILTIN,
+    DEFAULT_OFFLINE_DAYS,
+    FORMER_NAMES,
+    READ_ONLY,
+    TEMPLATES,
+    RoleError,
+    TerminalRoles,
+)
+from .sealing_keys import KeyRefused, SealingKeys
 from .webhook import AuditWebhook, WebhookError
 
 Handler = Callable[[Request], Awaitable[Response]]
@@ -123,6 +139,7 @@ REFRESH_LIMIT = 30
 MAX_BODY = 2 * 1024 * 1024
 # A Vault request is an id, a reason and an agent's name.
 VAULT_BODY = 4096
+SEALING_KEY_BODY = 1024
 _AGENT_NAME = re.compile(r"[^A-Za-z0-9 _.-]")
 MAX_UNGUARDED = 50
 # Activity links that narrow the page to one thing by its id: one prompt, one agent
@@ -338,6 +355,8 @@ class TerminalFeature:
     # The Vault (item_vault.ItemVault), where the deployment has one. A computer reads
     # only the items its owner chose it for (docs/vault.md).
     item_vault: Any = None
+    # Handoffs of code between computers (handoffs/code.py), where the deployment has them.
+    handoffs: Any = None
     roles: TerminalRoles = field(init=False)
     terminals: Terminals = field(init=False)
     activity: TerminalActivity = field(init=False)
@@ -352,6 +371,7 @@ class TerminalFeature:
         )
         self.roles = TerminalRoles(self.store)
         self.terminals = Terminals(self.store, self.roles, self.signed_in)
+        self.sealing_keys = SealingKeys(self.store, self.terminals)
         self.activity = TerminalActivity(
             self.store,
             retention_days=self.activity_days,
@@ -573,6 +593,95 @@ class TerminalFeature:
                 return JSONResponse({"error": "rate_limited"}, status_code=429)
             return terminal
 
+        async def signed_body(
+            request: Request, terminal: Terminal, limit: int
+        ) -> dict[str, Any] | Response:
+            """The JSON object in a request this terminal signed with its own key, once. An
+            unsigned one is refused too: a copied access token alone does nothing here."""
+            raw = await _read_capped(request, limit)
+            if raw is None:
+                return JSONResponse({"error": "too_large"}, status_code=413)
+            public_key = await _run(self.terminals.public_key, terminal.id)
+            try:
+                signed = await _run(
+                    identity.verify_request,
+                    self.store,
+                    public_key,
+                    terminal.id,
+                    request.url.path,
+                    request.headers,
+                    raw,
+                    time.time(),
+                )
+            except identity.SignatureRejected as exc:
+                return JSONResponse({"error": exc.code}, status_code=401)
+            if not signed:
+                # Logged in before computers had keys: `botrbac login` again gives it one.
+                return JSONResponse({"error": "signature_required"}, status_code=401)
+            try:
+                data = json.loads(raw or b"{}")
+            except ValueError:
+                data = None
+            if not isinstance(data, dict):
+                return JSONResponse({"error": "invalid_request"}, status_code=400)
+            return data
+
+        async def sealing_key(request: Request) -> Response:
+            """Registers this computer's public sealing key (`botrbac_cli.handoffs`)."""
+            terminal = await caller(request)
+            if isinstance(terminal, Response):
+                return terminal
+            data = await signed_body(request, terminal, SEALING_KEY_BODY)
+            if isinstance(data, Response):
+                return data
+            try:
+                added = await _run(self.sealing_keys.register, terminal, data.get("key"))
+            except KeyRefused as exc:
+                return JSONResponse({"error": exc.code}, status_code=exc.status)
+            if added:
+                actor = current_actor.set(terminal.email)
+                try:
+                    audit_owner("sealing_key_registered", terminal=terminal.id)
+                finally:
+                    current_actor.reset(actor)
+            return JSONResponse({"registered": True}, headers={"cache-control": "no-store"})
+
+        async def sealing_keys(request: Request) -> Response:
+            """The person's own computers' public keys, or those of the one computer named
+            when `sealing_keys.may_read` lets this one have them."""
+            terminal = await caller(request)
+            if isinstance(terminal, Response):
+                return terminal
+            data = await signed_body(request, terminal, SEALING_KEY_BODY)
+            if isinstance(data, Response):
+                return data
+            wanted = data.get("terminal_id")
+            if wanted:
+                one = await _run(self.sealing_keys.read_for, terminal, str(wanted))
+                if one is None:
+                    return JSONResponse({"error": "not_found"}, status_code=404)
+                found = [one]
+            else:
+                found = await _run(self.sealing_keys.of_person, terminal.email)
+            return JSONResponse({"computers": found}, headers={"cache-control": "no-store"})
+
+        async def handoff(request: Request) -> Response:
+            """One request about a handoff (terminal/handoffs.py). Signed, like the rest."""
+            terminal = await caller(request)
+            if isinstance(terminal, Response):
+                return terminal
+            data = await signed_body(request, terminal, handoffs.MAX_BODY)
+            if isinstance(data, Response):
+                return data
+            if self.handoffs is None:
+                return JSONResponse({"error": "handoffs_unavailable"}, status_code=404)
+            action = request.path_params["action"]
+            signed_at = int(request.headers[TIMESTAMP])  # signed_body checked it
+            status, said = await _run(
+                handoffs.answer, self.handoffs, terminal, action, data, signed_at
+            )
+            return JSONResponse(said, status_code=status, headers={"cache-control": "no-store"})
+
         async def policy(request: Request) -> Response:
             terminal = await caller(request)
             if isinstance(terminal, Response):
@@ -692,32 +801,9 @@ class TerminalFeature:
                 return terminal
             if self.item_vault is None:
                 return JSONResponse({"error": "vault_unavailable"}, status_code=404)
-            raw = await _read_capped(request, VAULT_BODY)
-            if raw is None:
-                return JSONResponse({"error": "too_large"}, status_code=413)
-            public_key = await _run(self.terminals.public_key, terminal.id)
-            try:
-                signed = await _run(
-                    identity.verify_request,
-                    self.store,
-                    public_key,
-                    terminal.id,
-                    request.url.path,
-                    request.headers,
-                    raw,
-                    time.time(),
-                )
-            except identity.SignatureRejected as exc:
-                return JSONResponse({"error": exc.code}, status_code=401)
-            if not signed:
-                # Logged in before computers had keys: `botrbac login` again gives it one.
-                return JSONResponse({"error": "signature_required"}, status_code=401)
-            try:
-                data = json.loads(raw or b"{}")
-            except ValueError:
-                data = None
-            if not isinstance(data, dict):
-                return JSONResponse({"error": "invalid_request"}, status_code=400)
+            data = await signed_body(request, terminal, VAULT_BODY)
+            if isinstance(data, Response):
+                return data
             reading = request.url.path == VAULT_READ_PATH
 
             def caller_now() -> Caller | None:
@@ -811,6 +897,9 @@ class TerminalFeature:
             Route("/api/terminal/checkpoint", checkpoint, methods=["GET"]),
             Route(VAULT_LIST_PATH, vault, methods=["POST"]),
             Route(VAULT_READ_PATH, vault, methods=["POST"]),
+            Route(SEALING_KEY_PATH, sealing_key, methods=["POST"]),
+            Route(SEALING_KEYS_PATH, sealing_keys, methods=["POST"]),
+            Route(HANDOFFS_PATH + "{action}", handoff, methods=["POST"]),
         ]
 
     def page_routes(self, kit: Kit) -> list[Route]:
@@ -1010,6 +1099,7 @@ class TerminalFeature:
                 error=error,
                 typed=typed,
                 adding=adding or [],
+                starters=TEMPLATES,
                 tested=tested,
                 test_days=test_days,
                 test_windows=backtest.WINDOWS,

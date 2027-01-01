@@ -4,7 +4,7 @@ items they marked editable."""
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from ..auth import current_principal
 from ..external import MAX_SHARED_SEARCH_OFFSET, ExternalShares, SharedAccessError
@@ -71,7 +71,7 @@ def _owner_key(owner: str | None) -> str:
     return owner.strip().lower() if isinstance(owner, str) else ""
 
 
-def register(mcp: FastMCP, run_shared: RunShared) -> None:
+def register(mcp: MCPServer, run_shared: RunShared) -> None:
     @mcp.tool(title="Shared with me: who shares what", annotations=READ_ONLY)
     @require("list_shared_with_me")
     async def list_shared_with_me() -> dict[str, Any]:

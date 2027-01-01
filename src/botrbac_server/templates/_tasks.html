@@ -1,0 +1,36 @@
+{% from "_request.html" import status_pill with context %}
+{#- A button of its own, sent in the background; the list is then drawn again. -#}
+{% macro act(path, label, about, fields, css="", ask="", plain=False) -%}
+<form class="inline" method="post" action="{{ path }}"{% if not plain %} data-async data-refresh{% endif %}{% if ask %} data-confirm="{{ ask }}" data-confirm-action="{{ label }}"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for name, value in fields.items() %}
+  <input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endfor %}
+  <button{% if css %} class="{{ css }}"{% endif %} type="submit">{{ label }}<span class="sr-only"> {{ about | truncate(80) }}</span></button>
+</form>
+{%- endmacro %}
+{#- One task. `path` and `fields`: where its Cancel goes. What a page adds stands under it.
+    `plain`: the whole page is drawn again after it, not only the list.  -#}
+{% macro task_row(t, path="/tasks/cancel", fields={}, plain=False) -%}
+<li class="work-row" id="task-{{ t.task_id }}">
+  <div class="work-main">
+    <h3 dir="auto">{{ t.title }}</h3>
+    <p class="work-meta">{{ status_pill(t.words, t.css) if t.css else ('<span class="pill">' | safe ~ t.words ~ '</span>' | safe) }}
+      <span>{% if t.holder and not t.over %}{{ t.holder }}{% if t.lease_until %}, until {{ t.lease_until | when }}{% endif %}{% elif t.holder %}{{ t.holder }}, {{ t.updated_at | when }}{% else %}Added by {{ t.created_by }}, {{ t.created_at | when }}{% endif %}</span></p>
+    {% if t.last %}<p class="work-note" dir="auto">{{ t.last.text }}</p>{% endif %}
+    {% if t.cannot_start %}<p class="work-note bad-text">A task it needs failed or was cancelled.</p>{% endif %}
+    {% if caller %}{{ caller() }}{% endif %}
+    {% if t.detail or t.result or t.file_names or t.notes | length > 1 %}
+    <details class="disclosure-form" id="more-{{ t.task_id }}"><summary class="btn">Read<span class="sr-only"> {{ t.title | truncate(80) }}</span></summary>
+      <dl class="outcome">
+        {% if t.detail %}<dt>What to do</dt><dd class="work-text" dir="auto">{{ t.detail }}</dd>{% endif %}
+        {% if t.file_names %}<dt>Files</dt><dd>{{ t.file_names | join(", ") }}</dd>{% endif %}
+        {% if t.result %}<dt>Result</dt><dd class="work-text" dir="auto">{{ t.result }}</dd>{% endif %}
+        {% for n in t.notes %}<dt>{{ n.author }}<br><span class="small">{{ n.at | when }}</span></dt><dd class="work-text" dir="auto">{{ n.text }}</dd>{% endfor %}
+      </dl>
+    </details>
+    {% endif %}
+  </div>
+  {% if not t.over %}<div class="work-do">{{ act(path, "Cancel", t.title, dict(fields, task=t.task_id), "danger", plain=plain) }}</div>{% endif %}
+</li>
+{%- endmacro %}

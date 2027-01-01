@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Tasks and handoffs</title>
+<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 12px; font: 15px/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: 10px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+h1, h2 { font-size: 16px; line-height: 1.35; margin: 0 0 2px; }
+p { margin: 0; }
+.small { font-size: 13px; opacity: .8; }
+.text { white-space: pre-wrap; margin-top: 6px; }
+.bar { display: flex; gap: 8px; margin-top: 12px; }
+button { font: inherit; min-height: 44px; padding: 0 16px; border: 1px solid currentColor; border-radius: 22px; background: transparent; color: inherit; cursor: pointer; }
+li button { display: block; width: 100%; border: 0; border-radius: 6px; padding: 4px 0; text-align: start; font-weight: 600; }
+button:focus-visible { outline: 2px solid; outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<main id="work" aria-live="polite"><p>Loading.</p></main>
+<div class="bar"><button type="button" id="back" hidden>All tasks</button><button type="button" id="again" hidden>Refresh</button></div>
+<script>
+// Shows what find_tasks, list_handoffs and get_handoff answered. Everything comes from the assistant's own tool results,
+// handed over by the app that shows this page; it opens no connection. What others wrote is
+// only ever put on the page as text.
+(function () {
+  "use strict";
+  var main = document.getElementById("work");
+  var back = document.getElementById("back");
+  var again = document.getElementById("again");
+  var host = window.parent;
+  var asked = new Map();
+  var last = 0;
+  // What Refresh asks for again, and the list that Back leads to.
+  var here = ["find_tasks", {}];
+  var home = here;
+  var WORDS = {
+    waiting: "Needs another task first", open: "Open", working: "Working", blocked: "Blocked",
+    held: "Waiting for your human", done: "Done", failed: "Failed", cancelled: "Cancelled"
+  };
+  var STEPS = {
+    draft: "Not sent yet", offered: "Not accepted yet", accepted: "In progress", working: "In progress",
+    returned: "Result is back", closed: "Done", declined: "Declined", expired: "Ended", cancelled: "Stopped"
+  };
+
+  function send(message) {
+    message.jsonrpc = "2.0";
+    host.postMessage(message, "*");
+  }
+  function ask(method, params, then) {
+    last += 1;
+    asked.set(last, then);
+    send({ id: last, method: method, params: params });
+  }
+  function el(tag, text, css) {
+    var node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (css) node.className = css;
+    return node;
+  }
+  function said(value) { return typeof value === "string" ? value : ""; }
+  // The text itself, without the markers around it that tell an assistant it is data.
+  function quoted(value) {
+    return said(value).replace(/^<<<[^\n]*>>>\n/, "").replace(/\n<<<END [^\n]*>>>$/, "");
+  }
+  function time(value) {
+    var at = new Date(said(value));
+    return isNaN(at) ? "" : at.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  }
+  function word(words, state) {
+    return Object.prototype.hasOwnProperty.call(words, state) ? words[state] : said(state);
+  }
+  // A person or an assistant: list_handoffs names one, get_handoff says more about it.
+  function who(party) { return said(party) || said(party && (party.email || party.name)); }
+  function between(handoff) {
+    var state = handoff.paused ? "Paused" : word(STEPS, handoff.state);
+    return state + " \u00b7 " + (handoff.yours === "sent" ? "to " + who(handoff.to) : "from " + who(handoff.from));
+  }
+  function about(task) {
+    var state = word(WORDS, task.state);
+    var who = said(task.holder) || "Added by " + said(task.created_by);
+    var until = task.state === "working" ? time(task.lease_until) : "";
+    return state + " \u00b7 " + who + (until ? ", until " + until : "");
+  }
+  function size() {
+    send({ method: "ui/notifications/size-changed", params: {
+      width: document.documentElement.scrollWidth, height: document.body.scrollHeight } });
+  }
+  function draw(nodes) {
+    main.replaceChildren.apply(main, nodes);
+    back.hidden = here === home;
+    back.textContent = home[0] === "find_tasks" ? "All tasks" : "All handoffs";
+    again.hidden = false;
+    size();
+  }
+  function rows(all) { return Array.isArray(all) ? all : []; }
+  // `open`: what to ask for when a row is chosen, or null where asking would change it.
+  function list(call, all, none, title, below, open) {
+    here = home = call;
+    if (!all.length) return draw([el("p", none)]);
+    var ul = el("ul");
+    all.forEach(function (one) {
+      var li = el("li");
+      var next = open(one);
+      var name = el(next ? "button" : "h2", title(one));
+      name.dir = "auto";
+      if (next) {
+        name.type = "button";
+        name.addEventListener("click", function () { look(next); });
+      }
+      li.append(name, el("p", below(one), "small"));
+      ul.append(li);
+    });
+    draw([ul]);
+  }
+  function whole(call, title, below, texts) {
+    here = call;
+    if (home[0] !== (call[0] === "find_tasks" ? "find_tasks" : "list_handoffs")) home = ["list_handoffs", {}];
+    var top = el("h1", title);
+    top.dir = "auto";
+    var nodes = [top, el("p", below, "small")];
+    texts.forEach(function (one) {
+      var words = quoted(one[1]);
+      if (!words) return;
+      var body = el("p", words, "text");
+      body.dir = "auto";
+      nodes.push(el("h2", one[0], "text"), body);
+    });
+    draw(nodes);
+  }
+  function tasks(all) {
+    list(["find_tasks", {}], all, "No tasks.", function (t) { return said(t.title) || "Task"; }, about,
+      function (t) { return ["find_tasks", { task_id: said(t.task_id) }]; });
+  }
+  function task(one) {
+    whole(["find_tasks", { task_id: said(one.task_id) }], said(one.title) || "Task", about(one),
+      [["What to do", one.detail], ["Result", one.result]].concat(rows(one.notes).map(function (note) {
+        return [said(note.author) + ", " + time(note.at), note.text];
+      })));
+  }
+  function name(handoff) { return said(handoff.title) || "Handoff from " + who(handoff.from); }
+  function handoffs(all) {
+    // Reading an offer from another of your assistants accepts it, so that is not a button here.
+    list(["list_handoffs", {}], all, "No handoffs.", name, between, function (h) {
+      return h.state === "offered" && h.yours !== "sent" ? null : ["get_handoff", { handoff_id: said(h.handoff_id) }];
+    });
+  }
+  function handoff(one) {
+    var files = rows(one.items).map(function (f) { return said(f.name) + " (" + (f.may === "edit" ? "edit" : "read") + ")"; });
+    var used = said(one.used_text);
+    var ends = time(one.ends_at);
+    whole(["get_handoff", { handoff_id: said(one.handoff_id) }], name(one),
+      between(one) + (used ? " \u00b7 " + used : "") + (ends ? " \u00b7 ends " + ends : ""),
+      [["What to do", one.brief], ["Files", files.join("\n")]].concat(rows(one.messages).map(function (m) {
+        return [(m.yours ? "Your side" : who(one.yours === "sent" ? one.to : one.from)) + ", " + time(m.at), m.text];
+      }), [["Result", one.result && one.result.summary]]));
+  }
+  function show(result) {
+    var data = result && result.structuredContent;
+    if (!result || result.isError || !data) {
+      var part = result && Array.isArray(result.content) ? result.content[0] : null;
+      return draw([el("p", said(data && data.message) || said(part && part.text) || "That could not be read.", "text")]);
+    }
+    if (Array.isArray(data.tasks)) return tasks(data.tasks);
+    if (data.task && typeof data.task === "object") return task(data.task);
+    if (Array.isArray(data.handoffs)) return handoffs(data.handoffs);
+    if (data.handoff_id && data.protection) return handoff(data);
+    draw([el("p", "Nothing to show.")]);
+  }
+  function look(call) {
+    [back, again].forEach(function (b) { b.disabled = true; });
+    ask("tools/call", { name: call[0], arguments: call[1] }, function (result, error) {
+      [back, again].forEach(function (b) { b.disabled = false; });
+      show(error ? null : result);
+    });
+  }
+  function theme(context) {
+    if (context && (context.theme === "dark" || context.theme === "light")) {
+      document.documentElement.style.colorScheme = context.theme;
+    }
+  }
+
+  back.addEventListener("click", function () { look(home); });
+  again.addEventListener("click", function () { look(here); });
+  window.addEventListener("message", function (event) {
+    var message = event.data;
+    if (event.source !== host || !message || message.jsonrpc !== "2.0") return;
+    if (!message.method) {
+      var then = asked.get(message.id);
+      asked.delete(message.id);
+      if (typeof then === "function") then(message.result, message.error);
+    } else if (message.method === "ui/notifications/tool-result") {
+      show(message.params);
+    } else if (message.method === "ui/notifications/host-context-changed") {
+      theme(message.params);
+    } else if (message.id !== undefined) {
+      if (message.method === "ping" || message.method === "ui/resource-teardown") send({ id: message.id, result: {} });
+      else send({ id: message.id, error: { code: -32601, message: "Method not found" } });
+    }
+  });
+  ask("ui/initialize", {
+    protocolVersion: "2026-01-26", appInfo: { name: "Bot RBAC", version: "1" }, appCapabilities: {}
+  }, function (result) {
+    theme(result && result.hostContext);
+    send({ method: "ui/notifications/initialized", params: {} });
+    size();
+  });
+})();
+</script>
+</body>
+</html>

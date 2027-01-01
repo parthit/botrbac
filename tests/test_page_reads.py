@@ -351,6 +351,11 @@ PAGE_TRIPS = {
     "/activity": 14,
     "/sharing": 9,
     "/inbox": 13,
+    "/tasks": 10,
+    "/tasks?tab=alarms": 11,
+    "/tasks?tab=events": 10,
+    "/handoffs": 8,
+    "/handoffs/new": 13,
 }
 
 

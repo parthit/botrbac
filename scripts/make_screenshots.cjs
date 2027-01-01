@@ -68,7 +68,7 @@ const callTool = async (name, args) => {
     await page.screenshot({
       path: path.join(out, name + '.png'),
       fullPage: true,
-      ...(height ? { clip: { x: 0, y: 0, width: 1280, height } } : {}),
+      ...(height ? { clip: { x: 0, y: 0, width: page.viewportSize().width, height } } : {}),
     });
   };
 
@@ -76,7 +76,7 @@ const callTool = async (name, args) => {
   await open('/files');
   await still('files', 'ul.files');
   await open('/inbox');
-  await page.locator('a.inbox-row').first().click();
+  await page.locator('a.inbox-row', { hasText: 'Claude asks for' }).first().click();
   await settle();
   await still('request', '.inbox');
   await open('/activity');
@@ -98,6 +98,23 @@ const callTool = async (name, args) => {
   // For docs/sharing.md: the first steps and the invite/join forms.
   await open('/sharing');
   await still('sharing', '#pair-start');
+  // For docs/handoffs.md: a handoff before it is sent, on a phone, then a free run with Stop, a
+  // shared list, and the Tasks page.
+  const openFrom = async (list, link, title = '') => {
+    await open(list);
+    await open(await page.locator(`main a[href^="${link}"]`, { hasText: title }).first().getAttribute('href'));
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openFrom('/handoffs', '/handoffs/ho_', 'Prepare the press note');
+  await still('handoff-send', 'button[form="send"]');
+  await page.setViewportSize({ width: 1000, height: 860 });
+  await openFrom('/handoffs', '/handoffs/ho_', 'Finish the launch checklist');
+  await still('handoff-free-run', '#hand-talk');
+  await openFrom('/sharing?tab=people', '/handoffs/list/');
+  await still('shared-list', '#list-work', 0);
+  await open('/tasks');
+  await still('tasks', 'ul.work');
+  await page.setViewportSize({ width: 1280, height: 860 });
   // For "Run it on your computer": what the site shows before its Google settings are set.
   const r = await page.goto(cfg.setup_url);
   if (!r || r.status() !== 503) throw new Error(`setup page answered ${r && r.status()}`);

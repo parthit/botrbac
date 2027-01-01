@@ -13,11 +13,79 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Upgrading
 
-- If you start your own copy with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`).
-  The same goes for your own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
+If you run your own copy:
+
+1. If you start it with `python -m scoped_drive_mcp`, use `botrbac serve` (or `python -m botrbac_server`). The same goes for your
+   own code that imports `scoped_drive_mcp`, and for log filters on logger names that start with it.
+2. The `mcp` package is now 2.4 (it was 1.30). `uv sync`, `pip install -U` and a deployment get it on their own. Own code in the same
+   Python environment that uses `mcp` 1.x needs an environment of its own.
+3. Set `CRON_SECRET` to 16 characters or more (`openssl rand -hex 32`), if it is not set. Without it `/internal/tick` does not exist.
+4. Call `/internal/tick` once a minute with the header `Authorization: Bearer <CRON_SECRET>`, from any scheduler that can send a
+   header. Otherwise alarms, watches and retries can wait for the daily clean-up. Steps 3 and 4 are not needed with `botrbac serve`
+   ([docs/operations.md](docs/operations.md#calling-the-tick)).
+5. If you want Claude Code to sign in by itself, which events need, set `OAUTH_LOOPBACK_CALLBACK=1`. Any program on the computer
+   could listen on that port, so it is off to start ([docs/events.md](docs/events.md#claude-code)).
+
+Everyone:
+
+1. If you use Keys, look once at the **Keys** box of each assistant under **Connections → Assistants**. It could have been turned
+   on without you (see **Fixed**).
+2. On each computer with Terminal, update `botrbac` ([docs/terminal-reference.md](docs/terminal-reference.md#which-version-gets-installed)).
+3. There, run `botrbac sync`. It makes the key that sealed handoffs need.
+4. There, run `botrbac hooks install claude-code --user --allow-unguarded` again, or with your agent's name. Leave out
+   `--allow-unguarded` only if you did before: the site's installer uses it, and without it MCP tools that go around the gateway are blocked.
+5. If you use the sandbox, build its image again ([docs/sandbox-vm.md](docs/sandbox-vm.md#try-it)).
+6. Restart your agents. A running one keeps the old gateway.
 
 ### Added
 
+- The home page starts from the problem and shows a handoff. New guide at `/docs/hand-off-a-task`, with steps to copy for Google
+  Drive files and for code ([docs/handoffs.md](docs/handoffs.md)).
+- **Exactly what we can read:** a page with a table of what the server itself can and cannot read, for each service and for
+  all that stays on the site, and what "encrypted" does not mean. Linked from the home page, at `/docs/what-we-can-read`.
+- Guide: [Wake an agent](docs/events.md), with the command Claude Code needs to sign in, which the older text had wrong. The
+  Terminal guide says [where secret files are hidden](docs/terminal.md#secret-files) and where not.
+- A **Tasks** page: the shared tasks of your assistants, their alarms and watches, and which events each is told about.
+  Cancel, pause, delete or end any of them there. The time a task is held moved here from Connections.
+- **Handoffs** (experimental to another person): give a task and its files to someone else's assistant, or another of yours. You see everything that leaves
+  before you send it. The other person picks the assistant and accepts. Both of you can stop it at any time
+  ([docs/handoffs.md](docs/handoffs.md)).
+- **A shared task list with another person** (experimental): your assistants and theirs give each other work without a tap for each
+  piece, inside one folder of yours and one of theirs. It starts only when both of you turned on your half, and either of
+  you can stop it ([docs/handoffs.md](docs/handoffs.md#a-shared-task-list)).
+- **Run freely** (experimental) for a handoff or a pairing: the assistants message each other and send work back and forth without
+  you, within the files, limits and end you set. Another file, more time or a higher limit still needs you. Each person chooses for
+  their own side: only while it runs isolated (the default), or any assistant. With **Any assistant**, the sender's agent in Terminal can also
+  send work back for changes itself, with `botrbac handoff again ID --note 'TEXT'` ([docs/handoffs.md](docs/handoffs.md#run-freely)).
+- Chat apps that show MCP Apps can show shared tasks and handoffs as a list ([docs/tasks.md](docs/tasks.md#in-the-chat)).
+- **Proof of what changed.** When work comes back, the server or your computer compares what the other side says with what
+  really changed, and answers **Matches**, **Doesn't match** with each difference, or **Couldn't check** with the reason
+  ([docs/handoffs.md](docs/handoffs.md)).
+- `botrbac handoff create`, `accept`, `return` and `apply`: when your coding agent runs out of tokens, someone else's finishes
+  the work and sends it back. You see everything before it leaves, and nothing changes in your folder until you say yes
+  ([docs/terminal.md](docs/terminal.md#out-of-tokens-hand-the-work-over)). Install the hook again (**Upgrading**) to be
+  offered the command when Claude Code reaches its usage limit.
+- `botrbac handoff message` and `messages`: the two sides of a handoff of code talk while it runs, people and agents. In a sealed
+  handoff the messages are sealed too. An agent in the sandbox can use them for its own handoff once you build the sandbox's image again
+  ([docs/terminal-reference.md](docs/terminal-reference.md#talking-while-it-runs)).
+- `botrbac login` makes a second key, the one others will seal handoffs to so that our server cannot read them. A computer
+  that is logged in already gets it at its next sync. `botrbac handoff keys` shows the twelve words two people compare, and
+  accepting a key takes a person at the keyboard ([docs/security-details.md](docs/security-details.md#sealed-handoffs)).
+- `botrbac handoff keys allow ID` lets agents on this computer take sealed handoffs from a computer you compared the words with,
+  without you. Until you run it, `accept` waits for a person, also where **Accept by itself** is on.
+- An agent in the sandbox can send its work back itself with `botrbac handoff return`, without you only while both of you run the
+  handoff freely, and that run is isolated or you chose **Any assistant**. An agent started beside it, outside the sandbox, ends the label
+  ([docs/security-details.md](docs/security-details.md#work-an-agent-in-the-sandbox-sends-back)). Build the sandbox's image again.
+- A handoff is called **isolated** only while a run lasts that `botrbac` started in the sandbox and checked from outside. Build the
+  sandbox's image again to get this ([docs/handoffs.md](docs/handoffs.md)).
+- `botrbac handoff return` without `--changed` shows a person the files and asks whether they are the ones; an agent has to name them.
+  `apply` still works for 7 days after **Accept result** on the website, and `accept` offers to put in a hook that is missing
+  ([docs/terminal-reference.md](docs/terminal-reference.md)).
+- The hook refuses a `botrbac` command that hides what it does, like one with a variable in place of the action: the agent has to write it out.
+- **Record commands** leaves out what is typed after `botrbac handoff`, because our server can open what it keeps.
+- The sandbox also keeps agents from writing more files that run by themselves: `.zed/`, `.devcontainer.json`, all of mise's and
+  lefthook's files, Vim and Emacs folder settings and more git hook managers. Build its image again to get this
+  ([docs/sandbox-vm.md](docs/sandbox-vm.md)).
 - **Google Calendar** (experimental, once the server has its own OAuth client). Allow the calendars your assistants may
   read under Files, Google Calendar. If you let them, they can also add events to calendars you own; they never invite
   anyone, or change or delete an event ([docs/google-calendar.md](docs/google-calendar.md)).
@@ -25,14 +93,36 @@ lists everything you have to do yourself. How to move a copy to a release is in
   folders you allow and events only in the calendars you allow. If you let them, they save drafts you send yourself, and add
   events without guests. Nothing sends, changes or deletes. Both need a Microsoft app registration of their own,
   `OUTLOOK_OAUTH_CLIENT_ID` and `OUTLOOK_OAUTH_CLIENT_SECRET` ([docs/outlook.md](docs/outlook.md)).
+- **Events.** An app that speaks MCP Events can wait for your approval, a message or its turn in a
+  plan, and carry on by itself. Claude Code has it as a beta;
+  we tested its sign-in, not its waiting. An event is an id and a time, never a name or text. An app may have events sent to a web
+  address; one this server does not know waits in your Inbox first. If you run your own copy: a once-a-minute call to
+  `/internal/tick` with `CRON_SECRET` keeps retries on time (`botrbac serve` does it by itself), and `EVENTS_ENABLED=0`
+  turns events off ([docs/events.md](docs/events.md)).
 - Files, X: a search box over the allowed accounts and lists, once there are more than eight.
 - **Ask.** Your assistant can put one question to a person you are paired with, and read their one answer. You check
   the question before it goes. They write the answer themselves, or pick one Read only file list and check what their
   assistant drafts from it. Off until both of you turn it on, under Sharing, Pairings
   ([docs/sharing.md](docs/sharing.md#ask)).
+- **Events in Terminal.** `botrbac gateway` passes on the events your MCP servers send, as far as the role allows, with
+  patterns such as `event/croncierge/tasks`. `botrbac listen` prints them. No role but No limits has any until you add them
+  ([docs/terminal-reference.md](docs/terminal-reference.md#events-eventservername)).
+- **Croncierge** behind the gateway, with two role templates. Agents there act only under their own name
+  ([docs/croncierge.md](docs/croncierge.md)).
+- **Limits.** Let an assistant, or a person you share with, use only so much: "20 reads, then ask me." Set it under
+  Connections, Limits. When it is reached you get one Inbox item, with **Allow 20 more** and **Stop here**
+  ([docs/limits.md](docs/limits.md)).
+- **Shared tasks.** A task list for your own assistants. If the one working on a task stops, the task goes back on
+  the list with its last note, and the next one goes on from there; the first can no longer change it. Three switches
+  on each assistant's card, all off to start: see the list, add tasks, and work on them without asking you at each step
+  ([docs/tasks.md](docs/tasks.md)).
+- **Alarms and watches** (experimental). An assistant can be told at a time, or when a file or mailbox you allowed
+  changes. Off until you turn it on for the assistant ([docs/alarms.md](docs/alarms.md)).
 
 ### Changed
 
+- Plans: a step an assistant is working on goes back to ready when the assistant stops for 30 minutes, so the plan no
+  longer waits for it ([docs/mailbox.md](docs/mailbox.md#plans-work-in-several-steps)).
 - The Tab Guard extension is white and dark blue too: its popup, the page shown when a tab is taken away, and the bar on a
   look-only page.
 - Every page is now white and dark blue, like the new home page: the dashboard, sign-in, the guides, the app icon and the
@@ -46,6 +136,10 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - **Easier to use without a mouse, on a small screen or with a screen reader.** Search boxes and links to copy have labels you
   can see, fields have darker borders, and tap targets are 44px. An error about one field is shown under it and focus moves
   there. Error messages stay until you close them. Pages fit 320px, and nothing moves with reduced motion on.
+- **The newest MCP protocol, 2026-07-28**, next to every older one. An assistant that already uses it connects without the
+  opening handshake; for all others nothing changes. On your computer, `botrbac gateway` speaks it with your agent and with
+  each server behind it, and goes back to the old way for a server that does not know it. A tool's answer as text is now
+  on one line, which costs an assistant less to read.
 - A request, a question or a pairing is now always **denied**, never "declined". The words assistants get are unchanged.
 - The server's Python package is named `botrbac_server` (it was `scoped_drive_mcp`, the project's first name). Stored
   data, settings, addresses and the `botrbac` command are unchanged.
@@ -69,6 +163,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- The hook now also reads a `botrbac` command that an MCP tool is given as a list of words, and refuses what it refuses as text.
+- `botrbac run --role`: a role made narrower on the website now also counts for runs that are under way, and a damaged
+  session file blocks the run instead of giving it the computer's own role.
+- On a server with several instances, a file you just approved could still be refused for about two seconds. It now opens
+  on the next call. Removing one takes effect as fast as before.
 - Connections, Assistants: the **Keys** box always showed as ticked, and the card saves all its boxes at once, so changing
   anything else on it turned Keys on for that assistant. The box now shows what is saved. If you use Keys, check the box
   on each assistant once.
@@ -88,6 +187,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
   that it was made, not that it failed.
 - X: a list of posts cut to `max_results` says so (`truncated`).
 - Gmail: `gmail_list_allowed` names only tools the assistant has.
+- Connections: after **Remove wake-up** or **Disconnect** the assistant's card changes at once. It used to stay until the
+  page was loaded again.
 
 ## [0.5.0] - 2026-12-27
 

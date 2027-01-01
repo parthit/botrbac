@@ -49,6 +49,7 @@ COMMANDS = {
     "hooks": [["hooks", action, agent, "--user"] for action in ("install", "remove")
               for agent in ("claude-code", "codex", "gemini", "cursor")],
     "shell-init": [["shell-init"]],
+    "handoff": [["handoff", "keys"], ["handoff", "keys", "show", "ben@example.com"]],
     "chrome-policy": [["chrome-policy", "--browser", "chrome", "--format", "json"]],
     "add-gateway": [["add-gateway", "--agent", agent]
                     for agent in ("claude-code", "cursor", "codex", "gemini")],
@@ -57,6 +58,7 @@ ELSEWHERE = {
     "check": "test_the_hook_still_blocks, below",
     "login": "talks to the website first: test_terminal_cli.py",
     "gateway": "serves until stopped: test_terminal_cli.py",
+    "listen": "prints until stopped: test_listen.py",
     "run": "starts an agent: test_terminal_sessions.py",
     "serve": "the website, not the terminal: test_serve.py",
     "tab-guard": "a browser's own program: test_terminal_tab_guard.py",

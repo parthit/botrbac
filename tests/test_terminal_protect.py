@@ -304,7 +304,7 @@ def test_gateway_refuses_protected_paths() -> None:
     upstream = stub_upstream("fs", "write_file")
     gateway.add(upstream)
     result = anyio.run(gateway.call, "fs__write_file", {"path": "~/.claude/settings.json"})
-    assert result.isError and "Blocked by Bot RBAC" in result.content[0].text
+    assert result.is_error and "Blocked by Bot RBAC" in result.content[0].text
     assert upstream.session.calls == []
     anyio.run(gateway.call, "fs__write_file", {"path": "notes.txt"})
     assert upstream.session.calls == [("write_file", {"path": "notes.txt"})]

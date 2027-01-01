@@ -8,7 +8,7 @@ You set hours in **Connections → Hours**. Each rule says three things:
 | | Choices |
 | --- | --- |
 | **Who** | One connected assistant |
-| **What** | One Vault item (a stored value, or an API key it uses and never sees), one part (Files, Mailbox, Shared with me, X, Gmail, Google Calendar, Outlook, Outlook Calendar, API keys, Vault), or Everything |
+| **What** | One Vault item (a stored value, or an API key it uses and never sees), one part (Files, Mailbox, Shared with me, X, Gmail, Google Calendar, Outlook, Outlook Calendar, API keys, Vault, Shared tasks, Alarms and watches, Handoffs), or Everything |
 | **When** | From and until, on the clock of a time zone. Every day, weekdays, weekends, one weekday, or one day only |
 
 ## Example: an account for five minutes a day

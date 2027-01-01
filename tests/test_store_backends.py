@@ -14,6 +14,7 @@ scripts and commands RedisStore sends are unchanged.
 
 import os
 import socket
+import threading
 import time
 import uuid
 from urllib.parse import urlparse
@@ -78,6 +79,10 @@ class Resp:
 
     def eval(self, script, keys, args):
         return self._call("EVAL", script, len(keys), *keys, *args)
+
+    def scan(self, cursor, match, count, type=None):
+        kind = ["TYPE", type] if type else []
+        return self._call("SCAN", cursor, "MATCH", match, "COUNT", count, *kind)
 
     def close(self) -> None:
         self._file.close()
@@ -253,6 +258,47 @@ def test_incr_counts(b: Backend) -> None:
     assert [s.incr(key, 60) for _ in range(3)] == [1, 2, 3]
     assert s.get(key) == "3"
     assert s.incr(b.k("other"), 60) == 1
+
+
+def test_incr_by_an_amount_and_back(b: Backend) -> None:
+    s, key = b.store, b.k("bytes")
+    assert s.incr(key, 60, 500) == 500
+    assert s.incr(key, 60, -200) == 300
+    assert s.incr(key, 60) == 301
+    assert s.incr(key, 60, -1000) == 0  # giving back too much never leaves credit
+    assert s.incr(key, 60, 2) == 2
+    assert s.incr(b.k("never-taken"), 60, -5) == 0
+
+
+def test_a_counter_given_back_to_zero_keeps_its_window(b: Backend) -> None:
+    s, key = b.store, b.k("back")
+    assert s.incr(key, 1) == 1
+    assert s.incr(key, 1, -1) == 0
+    assert s.incr(key, 60) == 1
+    b.wait(1)
+    assert s.incr(key, 60, 3) == 3
+
+
+def test_a_limit_holds_when_many_take_at_once(b: Backend) -> None:
+    """25 at once, 20 allowed; a refused one gives its place back."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    key = b.k("race")
+
+    def take(_: int) -> bool:
+        # The small Redis client here is one socket, so each caller gets its own.
+        s = b.store
+        if isinstance(s, RedisStore):
+            s = RedisStore.__new__(RedisStore)
+            s._redis = Resp(REDIS_URL)
+        if s.incr(key, 60) <= 20:
+            return True
+        s.incr(key, 60, -1)
+        return False
+
+    with ThreadPoolExecutor(25) as pool:
+        assert sum(pool.map(take, range(25))) == 20
+    assert b.store.get(key) == "20"
 
 
 def test_expiry(b: Backend) -> None:
@@ -530,12 +576,44 @@ def test_postgres_sweeps_expired_rows_nobody_reads_again(pg_store) -> None:
     time.sleep(1.3)
     # Reading does not delete (one statement per read); the sweep does, in batches.
     assert pg_store.get(f"{ns}gone0") is None and rows() == 7
-    removed = 0
-    while (batch := pg_store.sweep_expired(batch=2)) > 0:
-        removed += batch
-    assert removed >= 5 and rows() == 2
-    assert pg_store.sweep_all() == 0
+    # Another test process may sweep the same table: what counts is that they go.
+    until = time.monotonic() + 10
+    assert pg_store.sweep_expired(batch=2) <= 2
+    while rows() > 2 and time.monotonic() < until:
+        pg_store.sweep_all()
+    assert rows() == 2
     assert pg_store.get(f"{ns}kept") == "x" and pg_store.get(f"{ns}forever") == "x"
+
+
+def test_a_sweep_takes_no_more_than_its_batch_however_postgres_plans_it(pg_store) -> None:
+    """The rows to take are picked once. Picked again for each row, every pick finds others."""
+    ns = f"t{uuid.uuid4().hex[:12]}:"
+    for n in range(8):
+        pg_store.set(f"{ns}gone{n}", "x", ex=1)
+    time.sleep(1.3)
+    ways = ("hashjoin", "mergejoin", "hashagg", "sort", "material", "indexscan", "bitmapscan")
+    # The next call uses this same idle connection.
+    for way in ways:
+        pg_store._run(lambda conn, way=way: conn.execute(f"SET enable_{way} = off"))
+    assert pg_store.sweep_expired(batch=2) <= 2
+
+
+def test_a_sweep_leaves_a_row_someone_is_changing_instead_of_waiting(pg_store) -> None:
+    """Two that wait for each other's rows end in a deadlock, and one of them may be a
+    person's request."""
+    ns = f"t{uuid.uuid4().hex[:12]}:"
+    pg_store.set(f"{ns}busy", "x", ex=1)
+    time.sleep(1.3)
+    psycopg = pytest.importorskip("psycopg")
+    with psycopg.connect(DATABASE_URL) as other:
+        assert other.execute("DELETE FROM sdm_kv WHERE key = %s", (f"{ns}busy",)).rowcount == 1
+        done = threading.Event()
+        sweep = threading.Thread(target=lambda: (pg_store.sweep_all(), done.set()))
+        sweep.start()
+        came_back = done.wait(5)
+        other.rollback()
+        sweep.join(10)
+    assert came_back
 
 
 @pytest.fixture

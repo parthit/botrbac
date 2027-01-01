@@ -11,7 +11,7 @@ an app whose owner turned a Vault switch on (policy.FEATURE_TOOLS "vault", "vaul
 from dataclasses import replace
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..audit import app_tag
@@ -35,7 +35,7 @@ P_FILENAME = Field(description="The file's name, with content_base64.")
 P_MIME = Field(description="The file's media type, with content_base64.")
 
 
-def register(mcp: FastMCP, vault: ItemVault | None) -> None:
+def register(mcp: MCPServer, vault: ItemVault | None) -> None:
     if vault is None:
         return
 

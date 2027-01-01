@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
+from ..audit import app_tag
 from ..auth import current_actor
 from ..humanize import app_names, human_size
 from ..inbox import (
@@ -14,15 +15,20 @@ from ..inbox import (
     ReadMarks,
     ask_items,
     drop_items,
+    event_items,
     gather,
+    handoff_items,
+    limit_items,
     mail_items,
     pairing_items,
     peer_items,
     request_items,
     wake_items,
 )
+from .handoffs import handoff_row
 from .kit import FormHandler, Handler, Kit
 from .settings import group_conversations
+from .shared_list import list_items
 
 # Files paired people sent, as many as the Inbox lists.
 DROPS_LISTED = 50
@@ -48,19 +54,31 @@ def inbox_pages(kit: Kit) -> InboxPages:
 
     def collect(email: str) -> list[InboxItem]:
         apps: dict[str, str] = {}
+        grants = ctx.mcp_oauth.list_grants(current_actor.get()) if ctx.mcp_oauth else []
         if ctx.mcp_oauth is not None:
-            apps = app_names(ctx.mcp_oauth.list_grants(current_actor.get()))
+            apps = app_names(grants)
         groups: list[list[InboxItem]] = [request_items(ctx.requests.recent(100), apps)]
         if peer_requests is not None:
             groups.append(peer_items(*peer_requests.inbox(email)))
         if ctx.asks is not None:
             groups.append(ask_items(ctx.asks.views(email)))
+        mine = ctx.limits_of(email)
+        if ctx.handoffs is not None:
+            rows = [handoff_row(view, mine) for view in ctx.handoffs_of(email)]
+            groups.append(handoff_items(rows))
+            groups.append(list_items(ctx.shared_lists_of(email)))
+        if ctx.limits is not None:
+            names = {f"app:{g.id}": apps.get(f"app:{app_tag(g.id)}", g.client_name) for g in grants}
+            names |= {n: n.partition(":")[2] for n in mine if n.startswith("peer:")}
+            groups.append(limit_items(mine, names))
         if ctx.mailbox is not None:
             groups.append(pairing_items(ctx.mailbox.list_links(email)["links"]))
             groups.append(
                 wake_items(ctx.mailbox.webhook_asks(email), ctx.mailbox.webhook_notes(email))
             )
             groups.append(mail_items(group_conversations(ctx.mailbox.owner_messages(email))))
+        if ctx.events is not None:
+            groups.append(event_items(ctx.events.host_asks(email), ctx.events.host_notes(email)))
         if ctx.drops is not None:
             groups.append(drop_items(ctx.drops.received(DROPS_LISTED), human_size))
         return gather(*groups)

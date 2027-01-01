@@ -67,17 +67,21 @@ from .pages.drops import drop_pages
 from .pages.files import file_pages
 from .pages.gmail import gmail_pages
 from .pages.google_calendar import calendar_pages
+from .pages.handoffs import handoff_pages
 from .pages.hours import hours_pages
 from .pages.inbox import inbox_pages
 from .pages.keys import keys_pages
 from .pages.kit import Handler, Kit
+from .pages.limits import limits_pages
 from .pages.metrics import metrics_pages
 from .pages.outlook import outlook_pages
 from .pages.push import push_pages
 from .pages.requests import request_pages
 from .pages.settings import settings_pages
+from .pages.shared_list import shared_list_pages
 from .pages.sharing import sharing_pages
 from .pages.signin import signin_pages
+from .pages.tasks import task_pages
 from .pages.twitter import twitter_pages
 from .pages.vault import vault_pages
 from .peer_request_pages import Kit as PeerRequestKit
@@ -227,7 +231,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
 
         async def pending() -> None:
             async with anyio.create_task_group() as counts:
-                counts.start_soon(add, ctx.requests.pending_count)
+                counts.start_soon(add, ctx.waiting_here, actor)
                 if peer_requests is not None and actor:
                     counts.start_soon(add, peer_requests.pending_count, actor)
                 if ctx.asks is not None and actor:
@@ -585,6 +589,10 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     consent = consent_pages(kit)
     account = account_pages(kit)
     times = hours_pages(kit)
+    amounts = limits_pages(kit)
+    work = task_pages(kit)
+    hand = handoff_pages(kit) if ctx.handoffs is not None else None
+    lists = shared_list_pages(kit) if ctx.handoffs is not None and ctx.handoffs.shared else None
     prefs = settings_pages(
         kit,
         drive_row_connected=conn.drive_row_connected,
@@ -747,10 +755,81 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         ),
         Route("/hours/add", csrf_protected(times.hours_add), methods=["POST"]),
         Route("/hours/remove", csrf_protected(times.hours_remove), methods=["POST"]),
+        Route("/limits/set", csrf_protected(amounts.limits_set), methods=["POST"]),
+        Route("/limits/clear", csrf_protected(amounts.limits_clear), methods=["POST"]),
+        Route("/limits/more", csrf_protected(amounts.limits_more), methods=["POST"]),
+        Route("/limits/stop", csrf_protected(amounts.limits_stop), methods=["POST"]),
         Route(
             "/settings/notifications",
             csrf_protected(prefs.notifications_save),
             methods=["POST"],
+        ),
+        *(
+            [
+                # Before sign-in it says only that somebody has a task for you.
+                Route("/handoff/i", safely(hand.invite_page), methods=["GET"]),
+                Route("/handoff/i", csrf_protected(hand.invite_open), methods=["POST"]),
+                Route("/handoff/i/{token}", safely(hand.invite_link), methods=["GET"]),
+                Route("/handoffs", owner_only(hand.index), methods=["GET"]),
+                Route("/handoffs/new", owner_only(hand.new_page), methods=["GET"]),
+                Route("/handoffs/new", csrf_protected(hand.new_save), methods=["POST"]),
+                Route("/handoffs/with/{link_id}", owner_only(hand.pairing_page), methods=["GET"]),
+                Route(
+                    "/handoffs/with/{link_id}",
+                    csrf_protected(hand.pairing_save),
+                    methods=["POST"],
+                ),
+                *(
+                    (
+                        Route("/handoffs/list/{link_id}", owner_only(lists.page), methods=["GET"]),
+                        Route(
+                            "/handoffs/list/{link_id}",
+                            csrf_protected(lists.save),
+                            methods=["POST"],
+                        ),
+                        Route(
+                            "/handoffs/list/{link_id}/act",
+                            csrf_protected(lists.act),
+                            methods=["POST"],
+                        ),
+                    )
+                    if lists is not None
+                    else ()
+                ),
+                Route("/handoffs/{handoff_id}", owner_only(hand.show), methods=["GET"]),
+                Route("/handoffs/{handoff_id}/send", csrf_protected(hand.send), methods=["POST"]),
+                Route("/handoffs/{handoff_id}/act", csrf_protected(hand.act), methods=["POST"]),
+                Route(
+                    "/handoffs/{handoff_id}/change", owner_only(hand.change_page), methods=["GET"]
+                ),
+                Route(
+                    "/handoffs/{handoff_id}/change",
+                    csrf_protected(hand.change_save),
+                    methods=["POST"],
+                ),
+                Route("/handoffs/{handoff_id}/files", owner_only(hand.files_page), methods=["GET"]),
+                Route(
+                    "/handoffs/{handoff_id}/files",
+                    csrf_protected(hand.files_save),
+                    methods=["POST"],
+                ),
+            ]
+            if hand is not None
+            else []
+        ),
+        *(
+            [
+                Route(
+                    "/tasks",
+                    owner_only(work.tasks_page, alongside=warming(my_grants)),
+                    methods=["GET"],
+                ),
+                Route("/tasks/cancel", csrf_protected(work.task_cancel), methods=["POST"]),
+                Route("/tasks/alarms", csrf_protected(work.alarm_act), methods=["POST"]),
+                Route("/tasks/lease", csrf_protected(work.lease_save), methods=["POST"]),
+            ]
+            if ctx.tasks is not None
+            else []
         ),
         Route("/roles/save", csrf_protected(prefs.role_save), methods=["POST"]),
         Route("/roles/delete", csrf_protected(prefs.role_delete), methods=["POST"]),
@@ -815,6 +894,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         ),
         Route("/bridge", prefs.moved("/sharing", tab="people"), methods=["GET"]),
         Route("/bridge/webhook", csrf_protected(prefs.bridge_webhook), methods=["POST"]),
+        Route("/events/action", csrf_protected(prefs.events_action), methods=["POST"]),
         Route("/bridge/invite", csrf_protected(prefs.bridge_invite), methods=["POST"]),
         Route("/checkouts/release", csrf_protected(prefs.checkout_release), methods=["POST"]),
         Route("/bridge/join", csrf_protected(prefs.bridge_join), methods=["POST"]),
@@ -879,6 +959,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     app.state.owner_email = settings.owner_email
     app.state.terminal_tab = ctx.terminal is not None
     app.state.mailbox_part = ctx.mailbox is not None
+    app.state.handoffs_part = ctx.handoffs is not None
+    app.state.tasks_part = ctx.tasks is not None
     app.state.vault_part = ctx.item_vault is not None
     app.state.notion_create = ctx.notion_create
     # How long things are kept, as this server is set up: /privacy states them.

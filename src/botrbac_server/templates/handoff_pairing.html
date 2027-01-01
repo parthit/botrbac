@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_handoff.html" import pill, place with context %}
+{% block title %}Run freely · Handoffs{% endblock %}
+{% macro half(who, on) -%}
+<li>{{ pill("On", "ok") if on else pill("Off", "") }} <span>{{ who }}</span></li>
+{%- endmacro %}
+{% macro amount(name, label, rule, usual) -%}
+<label>{{ label }}
+  <input type="number" id="free-{{ name }}" name="{{ name }}" value="{{ rule.get(name, usual) }}" min="1" inputmode="numeric" required></label>
+{%- endmacro %}
+{% block content %}
+<h1>Run freely</h1>
+<p class="muted lead">Your assistants and {{ free.person }}’s work a handoff through without asking either of you. <a href="{{ site.repo_url }}/blob/main/docs/handoffs.md#run-freely">How it works</a></p>
+<ul class="hand-halves" aria-label="Who turned it on">
+  {{ half("You", free.you) }}
+  {{ half(free.person, free.them) }}
+</ul>
+<p>{% if free.on %}On for new handoffs.{% elif free.you %}Waiting for {{ free.person }} to turn it on.{% elif free.them %}Waiting for you to turn it on.{% else %}Both of you have to turn it on.{% endif %}</p>
+<form class="stack card hand-form" method="post" action="/handoffs/with/{{ link_id }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2>Your side</h2>
+  <label class="check"><input type="checkbox" name="free" value="on"{% if free.you %} checked{% endif %}> <span>Run freely with {{ free.person }}</span></label>
+  {{ place(free.where, free.warning) }}
+  <label class="check"><input type="checkbox" name="send" value="on"{% if free.send_without_asking %} checked{% endif %}> <span>Send without asking me</span></label>
+  <label class="check"><input type="checkbox" name="out" value="on"{% if free.send_when_out %} checked{% endif %}> <span>Also send when an agent runs out of tokens</span></label>
+  <p class="muted small">{{ free.sealed_note }}</p>
+  {% set rule = free.accept or {} %}
+  <label>Accept by itself with
+    <select name="accept">
+      <option value="">Nobody, ask me</option>
+      {% for one in mine %}<option value="{{ one.id }}"{% if rule.to == one.id %} selected{% endif %}>{{ one.name }}{% if one.says %} ({{ one.says }}){% endif %}</option>{% endfor %}
+    </select></label>
+  <p class="muted small">On a computer with <code>botrbac</code>, an agent still waits for you unless you allowed the sender there: <code>botrbac handoff keys allow ID</code>.</p>
+  <fieldset class="hand-limits">
+    <legend>At most, for each it accepts</legend>
+    {{ amount("reads", "Reads", rule, 100) }}
+    {{ amount("changes", "Changes", rule, 20) }}
+    {{ amount("hours", "Hours", rule, 24) }}
+    {{ amount("open", "Open at once", rule, 2) }}
+  </fieldset>
+  <div class="actions"><button class="primary" type="submit">Save</button> <a class="btn" href="/sharing#link-{{ link_id }}">Back</a></div>
+</form>
+{% endblock %}

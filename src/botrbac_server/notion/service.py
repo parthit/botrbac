@@ -479,6 +479,28 @@ class NotionService:
             ),
         }
 
+    def revision(self, page_id: str) -> str:
+        """What changes when this page or database does, for a watch (monitors.py): checked
+        as a read is, and none of its text is fetched."""
+        object_id = normalize_notion_id(page_id)
+        if object_id is None:
+            raise invalid_input("page_id must be a Notion page id or URL.")
+        allowed = set(self.allowlist.entries())
+        if not allowed:
+            raise self._nothing_allowed(object_id)
+
+        def look(api: NotionApi) -> str:
+            access = NotionAccess(api, allowed)
+            for kind in (PAGE, DATABASE):
+                obj = access.fetch(kind, object_id)
+                if obj is not None:
+                    if access.covering(kind, object_id, obj) is None:
+                        break
+                    return str(obj.get("last_edited_time") or "")
+            raise self._not_allowed(object_id)
+
+        return self._run(look)
+
     def read_page(
         self, page_id: str, offset: int = 0, max_chars: int | None = None
     ) -> dict[str, Any]:

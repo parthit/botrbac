@@ -465,8 +465,8 @@ class tool_call:
 def classify_tool(exc: BaseException | None, result: Any) -> str:
     """The outcome class of a finished tool call, from what it raised or returned."""
     if exc is not None:
-        # FastMCP wraps what a tool raised and keeps the original as the cause.
-        from mcp.server.fastmcp.exceptions import ToolError
+        # The MCP SDK wraps what a tool raised and keeps the original as the cause.
+        from mcp.server.mcpserver.exceptions import ToolError
 
         from .policy import CodedToolError  # policy imports audit, which imports this
 
@@ -474,8 +474,8 @@ def classify_tool(exc: BaseException | None, result: Any) -> str:
             if isinstance(seen, CodedToolError):
                 return outcome_for_code(seen.code)
         return "tool_error" if isinstance(exc, ToolError) else "error"
-    if getattr(result, "isError", False):
-        payload = getattr(result, "structuredContent", None)
+    if getattr(result, "is_error", False):
+        payload = getattr(result, "structured_content", None)
         return outcome_for_code(payload.get("error") if isinstance(payload, dict) else None)
     return "ok"
 

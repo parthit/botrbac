@@ -12,6 +12,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from ..events import Emit
 from ..store import KeyValueStore, purpose_fernet
 from ..wake import WakeSettings
 from .attachments import AttachmentMixin, AttachmentRights
@@ -79,12 +80,23 @@ class Mailbox(
         self.can_open: Callable[[str], bool] | None = None
         self.on_passed: Callable[[str, str], None] | None = None
         self.wake = wake or WakeSettings()
+        # Reports new mail and plan turns as events, and says who hears of them that way.
+        # server.py sets them, unless events are off. `choose` picks the one event that tells
+        # of a message when a plan's event says the same.
+        self.emit: Emit | None = None
+        self.told: Callable[[str, str, str, str], str | None] | None = None
+        self.choose: Callable[[str, str, tuple[str, ...]], str] | None = None
         # Called with (a, b) when two people stop being paired, so each person's Sharing
         # list stops naming the other: re-pairing later must not bring that access back.
         self.on_unpaired: Callable[[str, str], None] | None = None
         # Called with (link_id, the two people) whenever a pairing of two people ends: its
         # questions (asks.py) go with it.
         self.on_link_ended: Callable[[str, tuple[str, str]], None] | None = None
+        # How long the leases of a person's assistants last, in minutes (tasks.py). None:
+        # leases.LEASE_MINUTES.
+        self.lease_minutes: Callable[[str], int] | None = None
+        # Told that something of this person's will come due (a step's lease).
+        self.on_waiting: Callable[[str], None] | None = None
 
     def _now(self) -> float:
         return float(self.clock())

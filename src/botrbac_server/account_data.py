@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from .limits import text as limit_text
 from .store import utc_now
 
 if TYPE_CHECKING:
@@ -91,6 +92,7 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
     def assistants() -> list[dict[str, Any]]:
         grants = ctx.mcp_oauth.list_grants(email) if ctx.mcp_oauth is not None else []
         rows = []
+        subscriptions = ctx.events.subscriptions(email) if ctx.events is not None else []
         for g in grants:
             hook = ctx.mailbox.get_webhook(email, g.id) if ctx.mailbox is not None else {}
             url = hook.get("url")
@@ -105,9 +107,28 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
                     "connected_at": g.created_at,
                     "last_used": g.last_used,
                     "wake_up_host": urlsplit(url).hostname if url else None,
+                    "event_subscriptions": [
+                        {"event": s["event"], "host": s["host"], "until": s["until"]}
+                        for s in subscriptions
+                        if s["grant"] == g.id
+                    ],
                 }
             )
         return rows
+
+    def limits() -> list[dict[str, Any]]:
+        assert ctx.limits is not None
+        every = ctx.limits.read_all(email)
+        used = ctx.limits.used(email, every)
+        return [
+            {
+                "on": name,
+                "limit": limit_text(limit) if limit is not None else None,
+                "used": used.get(name, {}),
+                "started_at": _day(limit.started_at) if limit is not None else None,
+            }
+            for name, limit in every.items()
+        ]
 
     def pairings() -> list[dict[str, Any]]:
         assert ctx.mailbox is not None
@@ -137,12 +158,14 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
 
     def terminals() -> list[dict[str, Any]]:
         assert ctx.terminal is not None
+        keys = ctx.terminal.sealing_keys
         return [
             {
                 **_pick(t, "id", "name", "hostname", "os", "version"),
                 "tool_role": t.role_id,
                 "connected_at": _day(t.created_at),
                 "last_seen": _day(t.last_seen),
+                "sealing_key": (keys.read(t.id) or {}).get("seal_key"),
             }
             for t in ctx.terminal.terminals.for_person(email)
         ]
@@ -154,6 +177,8 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
         shared = ctx.ext_allowlist
         part("shared_with_people", lambda: _picked(shared.entries().values(), *_ITEM))
     part("assistants", assistants)
+    if ctx.limits is not None:
+        part("limits", limits)
     if ctx.agent_roles is not None:
         part(
             "file_lists",
@@ -205,6 +230,15 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
                 "last_read_by",
             ),
         )
+    if ctx.tasks is not None:
+        part("tasks", lambda: ctx.tasks.overview(email))
+        part("minutes_a_task_is_held", lambda: ctx.tasks.lease_minutes(email))
+    if ctx.handoffs is not None:
+        part("handoffs", lambda: ctx.handoffs.export(email))
+    if ctx.clocks is not None:
+        part("alarms", lambda: ctx.clocks.overview(email))
+    if ctx.monitors is not None:
+        part("watches", lambda: ctx.monitors.overview(email))
     if ctx.keys is not None:
         part("api_keys", keys)
     if ctx.drops is not None:

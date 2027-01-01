@@ -795,7 +795,7 @@ def test_assistants_read_the_dashboards_words_not_the_stored_ones(full_app, c, t
 
 def test_hints_tell_a_client_what_a_tool_can_do(tools) -> None:
     hints = {name: tool["hints"] for name, tool in tools.items()}
-    assert all(h is not None and h.readOnlyHint is not None for h in hints.values())
+    assert all(h is not None and h.read_only_hint is not None for h in hints.values())
     reaches_out = {
         "twitter_create_post",
         "twitter_like",
@@ -809,13 +809,13 @@ def test_hints_tell_a_client_what_a_tool_can_do(tools) -> None:
         "keys_call",
     }
     for name in reaches_out:
-        assert hints[name].openWorldHint is True and hints[name].readOnlyHint is False, name
+        assert hints[name].open_world_hint is True and hints[name].read_only_hint is False, name
     for name in ("trash_file", "erase_board", "clear_webhook", "update_file_content"):
-        assert hints[name].destructiveHint is True, name
+        assert hints[name].destructive_hint is True, name
     # Hands a secret's value to the assistant: never a call to approve without looking.
-    assert hints["vault_read"].readOnlyHint is False
+    assert hints["vault_read"].read_only_hint is False
     # A local write is not marked as reaching out, so the hint still tells them apart.
-    assert hints["create_doc"].openWorldHint is False
+    assert hints["create_doc"].open_world_hint is False
 
 
 def test_tools_that_look_alike_say_which_is_which(tools) -> None:

@@ -90,10 +90,11 @@ sequenceDiagram
 5. **`AgentRoleMiddleware`** (agent_roles.py): on `/mcp/role/<slug>` it loads that file list from the
    caller's own account and narrows the call to it, and it refuses a connection used at an address it
    was not approved for. On plain `/mcp` it passes the call on.
-6. **`StatelessMCPEndpoint`** runs FastMCP for this one request.
-7. **`policy.require("read_file")`** checks the role and the assistant's [hours](hours.md), writes the audit row whatever happens, and maps
+6. **`StatelessMCPEndpoint`** runs the MCP server for this one request. It answers clients on the 2026-07-28
+   protocol and on every older one the same way.
+7. **`policy.require("read_file")`** checks the role and the assistant's [hours](hours.md), counts the call on its [limit](limits.md), writes the audit row whatever happens, and maps
    errors. Registration refuses any tool that is not wrapped this way for its own name
-   (`ScopedFastMCP.add_tool`), so there is no tool this step does not cover.
+   (`ScopedMCP.add_tool`), so there is no tool this step does not cover.
 8. **`DriveService`** asks **`ScopeGuard`** whether the file is in scope. The guard fetches the file's
    metadata fresh, walks its parents breadth-first (capped in depth and lookups, cycle-safe) and
    allows it only if it or an ancestor is on the allowlist. Out of scope becomes an
@@ -150,6 +151,8 @@ Optional features, each offered only when it is configured
   terminal/     Beta           the server side of the botrbac CLI    docs/terminal.md
   external.py, drops.py, drop_storage.py, peer_requests.py, shared_sources.py
                 Beta           sharing and sending files to people   docs/sharing.md
+  events/       Experimental   MCP Events: the log, polls, webhooks    docs/events.md
+                               and the tick for what falls due
   bridge/       Beta / Experimental
                                pairing (Beta); the mailbox and plans between your own
                                assistants (Experimental)             docs/sharing.md
@@ -198,6 +201,7 @@ that handles one person's data cannot name another's.
 | Access requests | `req:<id>`, pending index | TTL; deduplicated per app and file |
 | Questions between people | `bridge:ask:*` and `bridge:asks:<email>` lists | **Signed**, words **encrypted**; at most 16 days ([Ask](sharing.md#ask)) |
 | Pairings and mail | `bridge:link:*`, `bridge:msg:*`, inbox lists | **Signed** links; mail expires after 14 days |
+| Events | `events:log` (list, newest first, 1,000 kept, 7 days), `events:seen`, `events:subs`, `events:once:<id>`; `events:people` at the root | Ids and times only. **Signed** subscriptions; webhook secrets encrypted for their address |
 | Activity | `activity` (list, newest first, 500 kept) | Names and ids, never contents |
 | Vault | `items:index` (hash), `items:value:<id>`, `items:log`, `items:log:other` | **Signed** facts; values encrypted with a key derived for the Vault alone. Not the `vault:*` sign-ins above ([vault.md](vault.md#how-a-value-is-stored)) |
 | Terminal | `term:*` | **Signed.** Roles, terminals, tokens, revoked sessions |

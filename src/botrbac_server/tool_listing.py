@@ -4,7 +4,7 @@ An assistant reads the whole tool list into its context every time it connects, 
 that can only answer "Notion is not connected" costs every session and helps none. This
 module says which features have nothing behind them for this person right now: a service
 that is not connected, a mailbox with no second assistant, sharing with nobody paired.
-`ScopedFastMCP.list_tools` leaves their tools out, the instructions leave out their text,
+`ScopedMCP.list_tools` leaves their tools out, the instructions leave out their text,
 and `list_allowed` names them with what the human does to turn each one on.
 
 Plans, the board, checkouts and wake-ups (TEAMWORK) are left out too until this person's
@@ -50,6 +50,7 @@ from .policy import (
     GOOGLE_CALENDAR_WRITE_TOOLS,
     GUEST_TOOLS,
     GUEST_WRITE_TOOLS,
+    HANDOFF_ALL,
     KEYS_TOOLS,
     LIST_ONLY_TOOLS,
     NOTION_TOOLS,
@@ -211,6 +212,8 @@ FEATURES: tuple[Feature, ...] = (
     ),
     # Listed only while Ask is on for both people of a pairing (asks.py).
     Feature("ask", "Ask", ASK_TOOLS | LIST_ONLY_TOOLS, "", ""),
+    # Listed once this person has a handoff, or let this app write one.
+    Feature("handoffs", "Handoffs", HANDOFF_ALL, "", ""),
     # Files already sent to them stay reachable after a pairing ends.
     Feature("received", "Files sent to them", RECEIVED_TOOLS, "", ""),
 )
@@ -356,6 +359,8 @@ class ToolListing:
     def _present(self, principal: Principal, asked: set[str]) -> set[str]:
         found: set[str] = {"vault"}  # listed only for an app whose own switch is on
         services = [key for key in _SIGN_INS if key in asked]
+        if principal.handoffs or may_call(principal, "create_handoff"):
+            found.add("handoffs")
         if services:
             vault = copy.copy(self.vault)
             vault.store = _Fetched(

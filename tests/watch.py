@@ -38,7 +38,7 @@ from starlette.testclient import TestClient
 from botrbac_server import audit, observability, request_memo
 from botrbac_server.auth import current_principal
 from botrbac_server.policy import ALL_TOOLS, may_call
-from botrbac_server.server import ScopedFastMCP
+from botrbac_server.server import ScopedMCP
 from botrbac_server.store import MemoryStore
 
 # "file:function" that reads a record and then writes over it, and why nothing is lost.
@@ -313,10 +313,12 @@ def unknown_tools(principal: Any, called: str, answer: str) -> list[str]:
     return [name for name in named if name != called and not may_call(principal, name)]
 
 
-_call_tool = ScopedFastMCP.call_tool
+_call_tool = ScopedMCP.call_tool
 
 
-async def _watched_call(self: ScopedFastMCP, name: str, arguments: dict[str, Any]) -> Any:
+async def _watched_call(
+    self: ScopedMCP, name: str, arguments: dict[str, Any], context: Any = None
+) -> Any:
     principal = current_principal.get()
 
     def look(said: str) -> None:
@@ -330,7 +332,7 @@ async def _watched_call(self: ScopedFastMCP, name: str, arguments: dict[str, Any
                 note("tool answer", f"{name} names {tool}, which this caller lacks: …{near}…")
 
     try:
-        result = await _call_tool(self, name, arguments)
+        result = await _call_tool(self, name, arguments, context)
     except Exception as exc:
         look(str(exc))
         raise
@@ -368,7 +370,7 @@ def install() -> None:
         if not name.startswith("_"):
             setattr(MemoryStore, name, _watched_store(name, call))
     TestClient.request = _request  # type: ignore[method-assign]
-    ScopedFastMCP.call_tool = _watched_call  # type: ignore[method-assign]
+    ScopedMCP.call_tool = _watched_call  # type: ignore[method-assign]
     for module in (audit, observability):
         module.sys = SimpleNamespace(stdout=_Stdout())
     logging.getLogger("botrbac_server").addHandler(_LogWatch())

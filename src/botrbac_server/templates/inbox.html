@@ -23,7 +23,7 @@
 {#- The menu's Inbox number counts only what waits for a decision; Unread above counts
     everything not yet read (messages and files too). Say both, so they don't look at odds. -#}
 {% set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
-<p class="muted inbox-lead" data-skeleton-keep data-fresh="lead">What came in for you: requests, pairings, messages and files.{% if waiting and waiting != unread_count %} <span class="inbox-waiting"><b>{{ waiting }}</b> {{ "waits" if waiting == 1 else "wait" }} for your decision: that is the number beside Inbox in the menu. Unread also counts messages and files.</span>{% endif %}</p>
+<p class="muted inbox-lead" data-skeleton-keep data-fresh="lead">What came in for you: requests, limits, pairings, messages and files.{% if waiting and waiting != unread_count %} <span class="inbox-waiting"><b>{{ waiting }}</b> {{ "waits" if waiting == 1 else "wait" }} for your decision: that is the number beside Inbox in the menu. Unread also counts messages and files.</span>{% endif %}</p>
 {% if push_hint %}
 <p class="small muted inbox-push" data-skeleton-keep>Want to hear when something new arrives? <a href="/settings#push">Turn on notifications in Settings</a>.</p>
 {% endif %}
@@ -82,6 +82,27 @@
       {% if r %}
       <p class="small inbox-scope">Approve opens this one item to every assistant you connected, not only {{ chosen.who }}. One limited to a file list needs it added there.</p>
       {{ quick_decide(r, chosen.who, "/inbox", chosen.approve_confirm) }}
+      {% elif chosen.limit %}
+      {% for path, label, look in [("more", chosen.limit.more, "primary"), ("stop", "Stop here", "")] %}
+      <form class="inline" method="post" action="/limits/{{ path }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="subject" value="{{ chosen.limit.subject }}">
+        <input type="hidden" name="period" value="{{ chosen.limit.period }}">
+        <input type="hidden" name="next" value="/inbox">
+        <button{% if look %} class="{{ look }}"{% endif %} type="submit">{{ label }}</button>
+      </form>
+      {% endfor %}
+      <a class="btn" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
+      {% elif chosen.handoff %}
+      {% for action, label, look in [("more", chosen.handoff.more, "primary"), ("stop", "Stop here", "")] %}
+      <form class="inline" method="post" action="/handoffs/{{ chosen.handoff.id }}/act">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="action" value="{{ action }}">
+        <input type="hidden" name="next" value="/inbox">
+        <button{% if look %} class="{{ look }}"{% endif %} type="submit">{{ label }}</button>
+      </form>
+      {% endfor %}
+      <a class="btn" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
       {% else %}
       <a class="btn{% if chosen.waiting %} primary{% endif %}" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
       {% endif %}

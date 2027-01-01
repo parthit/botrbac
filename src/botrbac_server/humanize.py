@@ -13,7 +13,9 @@ from typing import Any
 from markupsafe import Markup
 
 from .audit import app_tag, caller_agent, caller_country
+from .events.log import EVENTS
 from .mcp_oauth import principal_name
+from .untrusted import quoted
 
 # ---- time ------------------------------------------------------------------------
 
@@ -177,9 +179,33 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "get_plan": ("read a plan", "read a plan"),
     "update_step": ("updated a step of a plan", "update a plan step"),
     "change_plan": ("changed a plan", "change a plan"),
+    "find_tasks": ("looked at the shared tasks", "look at the shared tasks"),
+    "add_task": ("added a shared task", "add a shared task"),
+    "claim_task": ("took a shared task", "take a shared task"),
+    "update_task": ("updated a shared task", "update a shared task"),
+    "finish_task": ("finished a shared task", "finish a shared task"),
+    "release_task": ("put a shared task back", "put a shared task back"),
+    "cancel_task": ("cancelled a shared task", "cancel a shared task"),
+    "set_alarm": ("set an alarm", "set an alarm"),
+    "list_alarms": ("looked at its alarms", "look at its alarms"),
+    "delete_alarm": ("deleted an alarm", "delete an alarm"),
+    "watch_item": ("started watching an item", "watch an item"),
+    "list_watches": ("looked at its watches", "look at its watches"),
+    "stop_watch": ("stopped watching an item", "stop watching an item"),
+    "create_handoff": ("wrote a handoff", "write a handoff"),
+    "list_handoffs": ("looked at its handoffs", "look at its handoffs"),
+    "get_handoff": ("read a handoff", "read a handoff"),
+    "read_handoff_file": ("read a file of a handoff", "read a file of a handoff"),
+    "edit_handoff_file": ("changed a file of a handoff", "change a file of a handoff"),
+    "message_handoff": ("wrote in a handoff", "write in a handoff"),
+    "return_handoff": ("returned a handoff", "return a handoff"),
     "get_webhook": ("checked its wake-up setting", "check its wake-up setting"),
     "set_webhook": ("changed its wake-up setting", "change its wake-up setting"),
     "clear_webhook": ("removed its wake-up setting", "remove its wake-up setting"),
+    "events_poll": ("checked for {item}", "check for {item}"),
+    "events_subscribe": ("asked to be told of {item}", "be told of {item}"),
+    "events_unsubscribe": ("asked not to be told of {item} any more", "stop being told of {item}"),
+    "events_deliver": ("was told of {item}", "be told of {item}"),
     "list_shared_with_me": (
         "looked at what people share with you",
         "look at what people share with you",
@@ -287,7 +313,14 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
 
 # The assistant asking "anything new?" on a timer. Hidden unless asked for.
 POLLING_TOOLS = frozenset(
-    {"check_access_request", "check_messages", "list_inbox", "list_links", "get_webhook"}
+    {
+        "check_access_request",
+        "check_messages",
+        "list_inbox",
+        "list_links",
+        "get_webhook",
+        "events_poll",
+    }
 )
 _FOLDER_TOOLS = frozenset(
     {
@@ -349,9 +382,26 @@ _MAIL_BADGES: dict[str, Badge] = {
     "get_plan": _DONE,
     "update_step": _DONE,
     "change_plan": _DONE,
+    "find_tasks": _DONE,
+    "add_task": _DONE,
+    "claim_task": _DONE,
+    "update_task": _DONE,
+    "finish_task": _DONE,
+    "release_task": _DONE,
+    "cancel_task": _DONE,
+    "set_alarm": _DONE,
+    "list_alarms": _DONE,
+    "delete_alarm": _DONE,
+    "watch_item": _DONE,
+    "list_watches": _DONE,
+    "stop_watch": _DONE,
     "get_webhook": _DONE,
     "set_webhook": _DONE,
     "clear_webhook": _DONE,
+    "events_poll": _DONE,
+    "events_subscribe": _DONE,
+    "events_unsubscribe": _DONE,
+    "events_deliver": _SENT,
 }
 
 
@@ -400,6 +450,11 @@ def _item_text(
         if isinstance(method, str) and isinstance(path, str) and method and path:
             return f"{method} {path}"
         return "an API"
+    if tool.startswith("events_"):
+        event = EVENTS.get(str(record.get("about") or ""))
+        host = record.get("host")
+        what = f"an event ({event.title})" if event else "an event"
+        return f"{what} at {host}" if isinstance(host, str) and host else what
     if tool in ("attachments:send", "attachments:read") and isinstance(filename, str):
         # The file's own (cleaned) name, written on the person's Activity only.
         return _quoted(" ".join(filename.split())[:120]) if filename.strip() else "a file"
@@ -448,6 +503,8 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
         return "/connections#assistants", "Turn it on for this assistant"
     if reason == "outside_hours":
         return "/connections#hours", "Change its hours"
+    if reason == "events_host_waiting":
+        return "/activity?tab=mailbox#wake-asks", "Allow or deny it"
     if (
         reason.startswith("role ")
         or "may not call" in reason
@@ -455,6 +512,14 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
     ):
         return "/connections#assistants", "Change what this assistant can do"
     return "", ""
+
+
+_EVENT_DENIALS = {
+    "events_not_allowed": "it can’t use the tool that reads it",
+    "events_needs_app": "only an app you connected by signing in can",
+    "events_host_waiting": "you have not allowed that web address",
+    "events_access_ended": "its access ended, so nothing more is sent",
+}
 
 
 def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
@@ -466,6 +531,12 @@ def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
         return "that part is switched off for this assistant"
     if reason == "outside_hours":
         return "it was outside the hours you set"
+    if reason in _EVENT_DENIALS:
+        return _EVENT_DENIALS[reason]
+    if reason == "limit_reached":
+        return "the limit they set was reached"
+    if reason == "limit_unavailable":
+        return "the limit on it could not be checked"
     if reason in ("out_of_scope",):
         return "it isn’t on your Allowed list"
     if reason == "access_required" or reason.startswith("keys_"):
@@ -508,6 +579,7 @@ _REFUSALS = {
     "not_shared": "it isn’t shared with you",
     "not_found": "it wasn’t found",
     "webhooks_disabled": "wake-ups are turned off on this server",
+    "events_not_delivered": "its web address did not take it, so it is tried again later",
     "not_allowed": "that Notion page isn’t allowed",
     "notion_not_connected": "Notion isn’t connected",
     "notion_reconnect": "Notion needs to be connected again",
@@ -692,15 +764,217 @@ def _x_actions_changed(on: Any, off: Any) -> str:
     return ": " + "; ".join(parts) if parts else ""
 
 
+_PAUSED = {
+    "limit": "what was allowed is used up",
+    "time": "its time is over",
+    "loop": "the two assistants went round in circles",
+}
+_ENDED = {
+    "unpaired": "you are no longer paired",
+    "disconnected": "an assistant or an account it needs was disconnected",
+    "time": "nobody sent it",
+}
+
+
+def _files(count: object) -> str:
+    return "1 file" if str(count) == "1" else f"{count or 'some'} files"
+
+
+def _whose(record: Mapping[str, Any], person: str) -> str:
+    """The assistant a row is about. Another person chose the name of theirs, so it is quoted
+    and never begins the sentence."""
+    name = str(record.get("assistant") or "")
+    if not person:
+        return name or "An assistant"
+    return f"{person}’s assistant" + (f" {quoted(name)}" if name else "")
+
+
+def _shared_list_row(record: Mapping[str, Any], item: str) -> ActivityRow:
+    """What happened on a task list shared with another person (handoffs/shared.py `row`)."""
+    action, reason = str(record.get("action") or ""), str(record.get("reason") or "")
+    person = str(record.get("person") or "someone")
+    who = _whose(record, person if record.get("whose") == "them" else "")
+    it = f"the task list you share with {person}"
+    off, asks = Badge("", "Ended", "–"), Badge("", "Waiting", "–")
+    paused = {
+        "limit": "what was allowed is used up",
+        "loop": "the two sides went round in circles",
+        "tasks": "all the tasks for one day were added",
+    }.get(reason, "it needs you")
+    ended = "The time was over for" if reason == "time" else "Stopped:"
+    texts: dict[str, tuple[str, Badge]] = {
+        "handoff_list_on": (f"You set up your half of {it}.", _ALLOWED),
+        "handoff_list_began": (f"Both halves are on: {it} started.", _ALLOWED),
+        "handoff_list_ended": (f"{ended} {it}.", off),
+        "handoff_list_task": (f"{who} added a task to {it}.", _DONE),
+        "handoff_list_claimed": (f"{who} took a task from {it}.", _DONE),
+        "handoff_list_done": (f"{who} finished a task on {it}.", _DONE),
+        "handoff_list_read": (f"{who} read {item} for a task on {it}.", _DONE),
+        "handoff_list_edit": (f"{who} changed {item} for a task on {it}.", _DONE),
+        "handoff_list_refused": (
+            f"{who} asked for a file that its task on {it} does not open. It was refused.",
+            _BLOCKED,
+        ),
+        "handoff_list_held": (
+            f"Something your assistant wrote for {it} waits for you. It was not sent.",
+            asks,
+        ),
+        "handoff_list_sent": (f"You sent what was waiting for {it}.", _DONE),
+        "handoff_list_asked": (
+            f"A task on {it} names a file that nobody handed over. It waits for you.",
+            asks,
+        ),
+        "handoff_list_files": (
+            f"You added {_files(record.get('count'))} to a task on {it}.",
+            _ALLOWED,
+        ),
+        "handoff_list_no": (f"You said no to a task on {it} that asked for a file.", _DONE),
+        "handoff_list_stuck": (
+            f"A task on {it} was taken several times and nothing was done. It waits for you.",
+            asks,
+        ),
+        "handoff_list_kept": (f"You let a task on {it} go on.", _ALLOWED),
+        "handoff_list_dropped": (f"You ended a task on {it} that got nowhere.", _DONE),
+        "handoff_list_full": (f"No room for more open tasks on {it}.", asks),
+        "handoff_list_paused": (f"Paused: {it}, because {paused}.", asks),
+        "handoff_list_more": (f"You let {it} go on.", _ALLOWED),
+    }
+    text, badge = texts.get(action, (f"Something changed on {it}.", _DONE))
+    refused = record.get("decision") in ("deny", "error")
+    return ActivityRow(
+        ts=str(record.get("ts") or ""),
+        who="Handoffs",
+        text=text,
+        badge=badge,
+        group="security" if refused else "people",
+        attention=refused,
+        polling=False,
+        detail=" · ".join(p for p in (action, reason) if p),
+    )
+
+
+def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
+    """What happened to a handoff (handoffs/service.py `_row`), for the person on one side of
+    it. Names, addresses and ids are all the record has: never a title or anything written."""
+    action, reason = str(record.get("action") or ""), str(record.get("reason") or "")
+    person, sent = str(record.get("person") or ""), record.get("side") != "to"
+    assistant = _whose(record, person if sent else "")
+    on, isolated = record.get("state") == "on", record.get("state") == "isolated"
+    if not person:
+        this, it = "A handoff between your assistants", "a handoff between your assistants"
+    elif sent:
+        this, it = f"Your handoff to {person}", f"your handoff to {person}"
+    else:
+        this, it = f"The handoff from {person}", f"the handoff from {person}"
+    off, asks = Badge("", "Ended", "–"), Badge("", "Waiting", "–")
+    texts: dict[str, tuple[str, Badge]] = {
+        "handoff_drafted": (f"{this} was drafted. Nothing was sent yet.", asks),
+        "handoff_sent": (
+            f"Your computer sent {person} a handoff without asking, as you allowed."
+            if person and record.get("state") == "rule"
+            else f"You sent {person} a handoff"
+            + (
+                (
+                    ", with 1 file that looks like it holds a key or a password."
+                    if str(record["count"]) == "1"
+                    else f", with {record['count']} files that look like they hold a key "
+                    "or a password."
+                )
+                if record.get("count")
+                else "."
+            )
+            if person
+            else "One of your assistants handed work to another.",
+            _DONE,
+        ),
+        "handoff_received": (f"{person or 'Someone'} sent you a handoff.", asks),
+        "handoff_link_used": (f"{person or 'Someone'} opened the link to your handoff.", _DONE),
+        "handoff_accepted": (
+            f"{this} was accepted" + (f" for {assistant}." if "assistant" in record else ".")
+            if person
+            else f"{assistant} took a handoff from another of your assistants.",
+            _ALLOWED,
+        ),
+        "handoff_where": (
+            f"The agent for {it} runs {'in the sandbox' if isolated else 'outside the sandbox'}, "
+            "as that computer says.",
+            _DONE,
+        ),
+        "handoff_next": (f"Your handoff went to the next person, {person}.", _DONE),
+        "handoff_declined": (f"{this} was declined.", off),
+        "handoff_cancelled": (
+            f"{this} ended: {_ENDED[reason]}." if reason in _ENDED else f"{this} was stopped.",
+            off,
+        ),
+        "handoff_expired": (f"{this} ended: its time was over.", off),
+        "handoff_returned": (f"{this} came back with a result.", _DONE),
+        "handoff_closed": (f"{this} is finished: the result was accepted.", _DONE),
+        "handoff_again": (f"{this} went back for changes.", _DONE),
+        "handoff_read": (f"{assistant} read {item} through {it}.", _DONE),
+        "handoff_edit": (f"{assistant} changed {item} through {it}.", _DONE),
+        "handoff_question": (f"You sent a question about {it}.", _DONE),
+        "handoff_answered": (f"You answered a question about {it}.", _DONE),
+        "handoff_held": (
+            f"Something your assistant wrote for {it} waits for you. It was not sent.",
+            asks,
+        ),
+        "handoff_held_sent": (f"You sent what was waiting for {it}.", _DONE),
+        "handoff_paused": (f"{this} is paused: {_PAUSED.get(reason, 'it needs you')}.", asks),
+        "handoff_more_asked": (
+            f"{person or 'Someone'} asks for more than you let your assistant accept by itself.",
+            asks,
+        ),
+        "handoff_more": (f"You allowed more time or use for {it}.", _ALLOWED),
+        "handoff_files": (
+            f"You added {_files(record.get('count'))} to {it}.",
+            _ALLOWED,
+        ),
+        "handoff_free": (
+            f"You turned Run freely {'on' if on else 'off'} for {it}.",
+            _DONE,
+        ),
+        "handoff_free_pairing": (
+            f"You turned Run freely {'on' if on else 'off'} with {person or 'someone'}.",
+            _DONE,
+        ),
+        "handoff_refused": (
+            f"An assistant asked for a file that {it} does not open. It was refused.",
+            _BLOCKED,
+        ),
+        "handoff_file_no": (f"You did not add {item} to {it}.", _DONE),
+        "handoff_file_lost": (f"A file that came with {it} could not be delivered.", _FAILED),
+    }
+    text, badge = texts.get(action, (f"{this} changed.", _DONE))
+    refused = record.get("decision") in ("deny", "error")
+    handoff_id = str(record.get("handoff_id") or "")
+    return ActivityRow(
+        ts=str(record.get("ts") or ""),
+        who="Handoffs",
+        text=text,
+        badge=badge,
+        group="security" if refused else "people" if person else "assistant",
+        attention=refused,
+        polling=False,
+        detail=" · ".join(
+            p for p in (action, f"id {handoff_id}" if handoff_id else "", reason) if p
+        ),
+    )
+
+
 def _owner_row(
     record: Mapping[str, Any],
     names: Mapping[str, str],
     request_names: Mapping[str, str],
+    apps: Mapping[str, str] | None = None,
 ) -> ActivityRow:
     action = str(record.get("action") or "")
     decision = str(record.get("decision") or "allow")
     reason = str(record.get("reason") or "")
     item = _item_text(record, names, request_names)
+    if action.startswith("handoff_list_"):
+        return _shared_list_row(record, item)
+    if action.startswith("handoff_"):
+        return _handoff_row(record, item)
     client = str(record.get("client") or "an assistant")
     role_words = _ROLE_WORDS.get(str(record.get("role")), "its access")
     notion_name = _quoted(str(record.get("name") or "Untitled"))
@@ -708,11 +982,17 @@ def _owner_row(
     # Records from before syncs existed have no `removed`: those only allowed accounts.
     x_synced = record.get("which") == "following" and "removed" in record
     person = str(record.get("person") or "Someone you are paired with")
+    # A limit (limits.py): on an assistant, or on what a paired person may use.
+    limited = (
+        person if record.get("person") else (apps or {}).get(f"app:{record.get('app')}", client)
+    )
+    limit = str(record.get("limit") or "")
     terminals = str(record.get("terminals") or "0")
     terminals_part = f", {terminals} terminals" if terminals != "0" else ""
     key_endpoint = (
         f"{record.get('method') or ''} {record.get('path') or ''}".strip() or "an endpoint"
     )
+    host = str(record.get("host") or "an address")
     texts: dict[str, tuple[str, Badge]] = {
         "login": ("You signed in.", _DONE),
         "sign_out_everywhere": ("You signed out of every browser.", _DONE),
@@ -839,6 +1119,12 @@ def _owner_row(
             "You denied an assistant’s new wake-up address.",
             Badge("", "Denied", "–"),
         ),
+        "events_host_approve": (f"You let an assistant get events at {host}.", _DONE),
+        "events_host_deny": (
+            f"You denied an assistant events at {host}.",
+            Badge("", "Denied", "–"),
+        ),
+        "events_end": ("You ended an assistant’s events.", Badge("", "Ended", "–")),
         "webhook_move": ("You gave a wake-up to another assistant.", _DONE),
         "drop_opened": ("You let your assistants open a file someone sent you.", _ALLOWED),
         "drops_trusted": (
@@ -851,6 +1137,10 @@ def _owner_row(
         ),
         "drop_deleted": ("You deleted a file someone sent you.", Badge("", "Deleted", "–")),
         "oauth_role": (f"You changed what {client} can do: {role_words}.", _DONE),
+        "limit_set": (f"You set a limit for {limited}: {limit}", _DONE),
+        "limit_cleared": (f"You removed the limit of {limited}.", Badge("", "Removed", "–")),
+        "limit_more": (f"You allowed more to {limited}: {limit}", _ALLOWED),
+        "limit_stopped": (f"You stopped {limited} at its limit.", Badge("", "Stopped", "–")),
         "hours_add": (
             f"You set hours for {client}: {record.get('name')}, {record.get('hours')}.",
             _DONE,
@@ -873,6 +1163,17 @@ def _owner_row(
             f"{'off' if record.get('state') == 'off' else 'on'}.",
             _DONE,
         ),
+        "task_lease": (
+            f"You set how long an assistant holds a task to {record.get('minutes')} minutes.",
+            _DONE,
+        ),
+        "task_cancel": ("You cancelled a shared task.", Badge("", "Cancelled", "–")),
+        "alarm_paused": ("You paused an assistant’s alarm.", Badge("", "Paused", "–")),
+        "alarm_resumed": ("You resumed an assistant’s alarm.", _DONE),
+        "alarm_deleted": ("You deleted an assistant’s alarm.", Badge("", "Deleted", "–")),
+        "watch_paused": ("You paused an assistant’s watch.", Badge("", "Paused", "–")),
+        "watch_resumed": ("You resumed an assistant’s watch.", _DONE),
+        "watch_deleted": ("You deleted an assistant’s watch.", Badge("", "Deleted", "–")),
         "role_save": (f"You saved the file list {record.get('name') or 'without a name'}.", _DONE),
         "role_delete": (
             f"You deleted the file list {record.get('name') or 'without a name'}.",
@@ -1062,6 +1363,8 @@ def _owner_row(
                 f"{client} was disconnected: a sign-in token was used twice, which means a "
                 "copy of it may have been taken. Connect it again if it was yours."
             ),
+            "limit_reached": f"{'An assistant' if limited == 'an assistant' else limited} used up "
+            f"{record.get('ran_out')}. Your limit: {limit}",
             "terminal_refresh_reuse": (
                 "A terminal’s sign-in token was used twice. If that terminal is yours and "
                 "still works, it was a retry; otherwise disconnect it on the Terminal page."
@@ -1167,7 +1470,7 @@ def describe(
     if event == "tool_call":
         return _tool_row(record, names, request_names, apps or {})
     if event == "owner":
-        return _owner_row(record, names, request_names)
+        return _owner_row(record, names, request_names, apps)
     if event == "auth":
         role_text = {
             "unknown_role": "An assistant asked for a file list that does not exist. "

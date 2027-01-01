@@ -28,6 +28,9 @@ PART_WORDS = {
     "outlook_calendar": "Outlook Calendar",
     "keys": "API keys",
     "vault": "Vault",
+    "tasks": "Shared tasks",
+    "alarms": "Alarms and watches",
+    "handoffs": "Handoffs",
 }
 # What a connection made with a file list's address can have at all.
 FILE_LIST_PARTS = (ALL, "files", "mailbox")

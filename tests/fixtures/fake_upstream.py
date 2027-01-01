@@ -1,8 +1,8 @@
 """A tiny MCP server for the gateway tests (stdio)."""
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
-mcp = FastMCP("fake-github")
+mcp = MCPServer("fake-github")
 
 
 @mcp.tool()

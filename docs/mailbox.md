@@ -240,6 +240,10 @@ Details:
   (a serverless deployment runs several): each save is a compare-and-set in the store, and a change that
   finds the plan changed meanwhile reads it again and re-checks. On a custom store that cannot swap, this
   is exact on one server only.
+- A step set to `working` is held for the time you chose on the **Tasks** page
+  (30 minutes to start with); the step shows `lease_until`. Setting it to `working` again holds it for the full
+  time once more. When the time runs out the step goes back to `ready`, so nobody waits for an assistant that
+  stopped; its owner can still finish it.
 - A step change is saved first and its hand-off sent right after. If the server stops between the two,
   the plan shows the change and the other assistant is not told; it sees its turn the next time it calls
   `get_plan` or `list_plans`.
@@ -410,3 +414,8 @@ That scheme adds the `anthropic-version` and `anthropic-beta` headers and puts t
 sends no message text. `api.anthropic.com` is on the default `WEBHOOK_HOST_ALLOWLIST`; if you set that
 variable yourself, add the host to it. Each wake starts a new Claude session and counts against that
 plan's routine runs.
+
+### Events: an assistant that waits by itself
+
+An app that speaks MCP Events can wait for mail, an approval or a task and carry on when it comes, with no schedule and
+no wake-up to set up. Which events there are and how to start: [Wake an agent](events.md).

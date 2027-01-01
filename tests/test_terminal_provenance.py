@@ -392,7 +392,7 @@ def test_git_failure_never_fails_the_check(monkeypatch) -> None:
 # ---- hooks install / remove ---------------------------------------------------------
 
 
-def test_hooks_install_and_remove_all_four_events(home) -> None:
+def test_hooks_install_and_remove_all_five_events(home) -> None:
     settings = home / "proj" / ".claude" / "settings.json"
     settings.parent.mkdir(parents=True)
     mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]}
@@ -403,6 +403,7 @@ def test_hooks_install_and_remove_all_four_events(home) -> None:
     hooks = json.loads(settings.read_text())["hooks"]
     assert set(hooks) == set(EVENTS) == {
         "PreToolUse", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure",
+        "StopFailure",
     }  # fmt: skip
     for event in EVENTS:
         ours = [e for e in hooks[event] if "check --agent claude-code" in json.dumps(e)]

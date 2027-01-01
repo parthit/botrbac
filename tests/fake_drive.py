@@ -6,6 +6,7 @@ Drive: files it owns, files under a folder it owns, and files shared with it dir
 through an ancestor folder (sharing is inherited).
 """
 
+import hashlib
 import itertools
 import re
 from dataclasses import dataclass, field
@@ -36,6 +37,10 @@ class FakeFile:
     app_properties: dict[str, str] = field(default_factory=dict)
     # Bytes Drive returns for files.export in a given format; others get `content`.
     exports: dict[str, bytes | Exception] = field(default_factory=dict)
+    modified: str = "2026-01-01T00:00:00Z"
+    # How often the content was written. Drive names a version of an uploaded file; one of
+    # its own (a Doc) has only the time it was changed.
+    version: int = 1
 
     def as_api(self, fields: str) -> dict[str, Any]:
         full = {
@@ -46,11 +51,14 @@ class FakeFile:
             "trashed": self.trashed,
             "size": str(len(self.content)),
             "createdTime": "2026-01-01T00:00:00Z",
-            "modifiedTime": "2026-01-01T00:00:00Z",
+            "modifiedTime": self.modified,
             "webViewLink": f"https://drive.google.com/file/d/{self.id}/view",
         }
         if self.mime_type == FOLDER_MIME:
             full.pop("size")
+        if not self.mime_type.startswith("application/vnd.google-apps."):
+            full["headRevisionId"] = f"{self.id}-r{self.version}"
+            full["md5Checksum"] = hashlib.md5(self.content, usedforsecurity=False).hexdigest()
         if self.shortcut_target is not None:
             full["shortcutDetails"] = {"targetId": self.shortcut_target}
         if self.description is not None:
@@ -354,6 +362,9 @@ class FakeDrive:
                     stored[key] = value
         if content is not None:
             f.content = content
+            f.version += 1
+            if f.mime_type.startswith("application/vnd.google-apps."):
+                f.modified = f"2026-01-01T00:{f.version // 60:02}:{f.version % 60:02}Z"
         return f.as_api(fields)
 
     # test helper

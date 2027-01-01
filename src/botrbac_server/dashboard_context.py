@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .access import AccessRequests
+from .access import PENDING_READY, AccessRequests
 from .auth import current_actor
 from .config import Settings
 from .connections import CONNECTIONS, NOTION_WITH_CREATE, Connection, twitter_connection
@@ -23,12 +23,21 @@ from .gmail.client import can_draft
 from .gmail.client import normalize_scopes as normalize_gmail_scopes
 from .google_calendar.client import can_add_events
 from .grants import GrantError, GrantService
+from .limits import ANY_KEY, Limit, Limits
 from .mcp_oauth import McpOAuth
 from .oauth import OAuthClient
 from .onedrive.service import can_write as onedrive_can_write
 from .pages.common import FolderMemo, OwnerNotConnectedError
 from .request_memo import DRIVE_SIGN_IN, recall
-from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, KeyValueStore, TokenVault
+from .store import (
+    AUDIENCE_LINKED,
+    ActivityLog,
+    Allowlist,
+    KeyValueStore,
+    TokenVault,
+    read_many,
+)
+from .store.keys import HANDOFFS_USED_KEY, SHARED_LISTS_KEY
 
 
 @dataclass
@@ -50,6 +59,11 @@ class DashboardContext:
     # Whether this person's assistants use plans, the board, checkouts or a wake-up
     # (tool_listing.TeamworkUse).
     teamwork: Any = None
+    # The task list of a person's assistants, their alarms and their watches (tasks.py,
+    # clocks.py, monitors.py).
+    tasks: Any = None
+    clocks: Any = None
+    monitors: Any = None
     # This person's named roles (agent_roles.py). None hides the Roles section.
     agent_roles: Any = None
     # The list other people's assistants may read (external.py). None disables Sharing.
@@ -63,6 +77,8 @@ class DashboardContext:
     sharer_of: Callable[[str, str], str | None] | None = None
     # The first read by each paired person's assistant, shown on Overview.
     first_reads: Any = None
+    # What assistants listen for (events/feature.py). None with EVENTS_ENABLED=0.
+    events: Any = None
     # Items removed from Bot RBAC on Files (store.HiddenFiles). None keeps every item listed.
     hidden: Any = None
     # Notion (notion.NotionService), when its OAuth client is configured. None hides it.
@@ -95,6 +111,10 @@ class DashboardContext:
     drops: Any = None
     # One question and one answer between paired people (asks.Asks). None hides Ask.
     asks: Any = None
+    # Work handed to another assistant (handoffs.service.Handoffs). None hides it.
+    handoffs: Any = None
+    # How much an assistant or a paired person may still do (limits.py).
+    limits: Limits | None = None
     # Bot RBAC Terminal (terminal.TerminalFeature): roles for agents on people's own
     # computers. None leaves its pages out (tests that build a bare context).
     terminal: Any = None
@@ -470,6 +490,57 @@ class DashboardContext:
         if current and current.get("t") == record["t"]:
             self.vault.clear_owner()
         return True
+
+    def first_look(self) -> tuple[bool, bool, bool, bool]:
+        """Whether this person's waiting requests are listed (AccessRequests.pending_count),
+        whether they ever set a limit, ever had a handoff, and ever had a shared task list:
+        one round trip, asked by every page."""
+        keys = (PENDING_READY, ANY_KEY, HANDOFFS_USED_KEY, SHARED_LISTS_KEY)
+        ready, limited, handed, listed = read_many(
+            self.requests.store, [(key, None) for key in keys]
+        )
+        return ready is not None, limited is not None, handed is not None, listed is not None
+
+    def limits_of(self, email: str) -> dict[str, Limit | None]:
+        """The limits this person set, by who they are on. No store call without any."""
+        return self._limits(email, self.first_look()[1]) if self.limits is not None else {}
+
+    def _limits(self, email: str, limited: bool) -> dict[str, Limit | None]:
+        return self.limits.read_all(email) if self.limits is not None and limited else {}
+
+    def handoffs_of(self, email: str) -> list[dict[str, Any]]:
+        """This person's handoffs. No store call of their own without any."""
+        return self._handoffs(email, self.first_look()[2]) if self.handoffs is not None else []
+
+    def _handoffs(self, email: str, handed: bool) -> list[dict[str, Any]]:
+        return self.handoffs.list_for(email) if self.handoffs is not None and handed else []
+
+    def shared_lists_of(self, email: str) -> list[dict[str, Any]]:
+        """What of this person's shared task lists waits. No store call without any."""
+        return self._shared_lists(email, self.first_look()[3]) if self.handoffs else []
+
+    def _shared_lists(self, email: str, listed: bool) -> list[dict[str, Any]]:
+        shared = self.handoffs.shared if self.handoffs is not None and listed else None
+        return shared.glance(email) if shared is not None else []
+
+    def waiting_here(self, email: str | None) -> int:
+        """Requests, limits and handoffs that wait for this person."""
+        from .pages.handoffs import waits  # the pages import this module
+        from .pages.shared_list import list_waits
+
+        ready, limited, handed, listed = self.first_look()
+        waiting = self.requests.pending_count(ready)
+        if not email:
+            return waiting
+        limits = self._limits(email, limited)
+        # A limit on a handoff or a shared list waits as that one does.
+        waiting += sum(
+            1
+            for name, limit in limits.items()
+            if limit is not None and limit.waiting and not name.startswith(("handoff:", "list:"))
+        )
+        waiting += sum(1 for one in self._shared_lists(email, listed) if list_waits(one))
+        return waiting + sum(1 for view in self._handoffs(email, handed) if waits(view))
 
     def reconsent_needed(self) -> bool:
         """True when an old sign-in is stored that this server no longer uses.

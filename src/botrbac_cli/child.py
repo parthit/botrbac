@@ -5,13 +5,16 @@ import signal
 import subprocess
 import threading
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 # How long the program gets to end by itself after a stop that did not come from the
 # keyboard, before each firmer request.
 GRACE = 3.0
 
 
-def call(command: Sequence[str], env: Mapping[str, str] | None = None) -> int:
+def call(
+    command: Sequence[str], env: Mapping[str, str] | None = None, cwd: Path | None = None
+) -> int:
     """subprocess.call, except that Ctrl-C is left to the program.
 
     The terminal sends Ctrl-C to both. Many agents take it as "stop this answer" and go
@@ -33,7 +36,7 @@ def call(command: Sequence[str], env: Mapping[str, str] | None = None) -> int:
         # A handler that does nothing, not SIG_IGN: the program would start with that one.
         signal.signal(signal.SIGINT, interrupted)
     try:
-        program = subprocess.Popen(command, env=env)  # noqa: S603 - no shell; the caller's list
+        program = subprocess.Popen(command, env=env, cwd=cwd)  # noqa: S603 - no shell; the caller's list
         return program.wait()
     finally:
         ended.set()

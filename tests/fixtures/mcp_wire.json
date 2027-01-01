@@ -1,0 +1,1294 @@
+{
+ "initialize 2024-11-05": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "protocolVersion": "2024-11-05",
+    "capabilities": {
+     "experimental": {},
+     "prompts": {
+      "listChanged": false
+     },
+     "resources": {
+      "subscribe": false,
+      "listChanged": false
+     },
+     "tools": {
+      "listChanged": false
+     }
+    },
+    "serverInfo": {
+     "name": "bot-rbac",
+     "version": "<version>"
+    },
+    "instructions": "<instructions>"
+   }
+  }
+ },
+ "initialize 2025-03-26": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "protocolVersion": "2025-03-26",
+    "capabilities": {
+     "experimental": {},
+     "prompts": {
+      "listChanged": false
+     },
+     "resources": {
+      "subscribe": false,
+      "listChanged": false
+     },
+     "tools": {
+      "listChanged": false
+     }
+    },
+    "serverInfo": {
+     "name": "bot-rbac",
+     "version": "<version>"
+    },
+    "instructions": "<instructions>"
+   }
+  }
+ },
+ "initialize 2025-06-18": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "protocolVersion": "2025-06-18",
+    "capabilities": {
+     "experimental": {},
+     "prompts": {
+      "listChanged": false
+     },
+     "resources": {
+      "subscribe": false,
+      "listChanged": false
+     },
+     "tools": {
+      "listChanged": false
+     }
+    },
+    "serverInfo": {
+     "name": "bot-rbac",
+     "version": "<version>"
+    },
+    "instructions": "<instructions>"
+   }
+  }
+ },
+ "initialize 2025-11-25": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "protocolVersion": "2025-11-25",
+    "capabilities": {
+     "experimental": {},
+     "prompts": {
+      "listChanged": false
+     },
+     "resources": {
+      "subscribe": false,
+      "listChanged": false
+     },
+     "tools": {
+      "listChanged": false
+     }
+    },
+    "serverInfo": {
+     "name": "bot-rbac",
+     "version": "<version>"
+    },
+    "instructions": "<instructions>"
+   }
+  }
+ },
+ "initialize 1999-01-01": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "protocolVersion": "2025-11-25",
+    "capabilities": {
+     "experimental": {},
+     "prompts": {
+      "listChanged": false
+     },
+     "resources": {
+      "subscribe": false,
+      "listChanged": false
+     },
+     "tools": {
+      "listChanged": false
+     }
+    },
+    "serverInfo": {
+     "name": "bot-rbac",
+     "version": "<version>"
+    },
+    "instructions": "<instructions>"
+   }
+  }
+ },
+ "rpc ping": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {}
+  }
+ },
+ "rpc prompts/list": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "prompts": [
+     {
+      "name": "watch_mailbox",
+      "title": "Watch the mailbox",
+      "description": "Create a scheduled routine that checks this mailbox. Do not ask your human for a webhook URL or key.",
+      "arguments": []
+     }
+    ]
+   }
+  }
+ },
+ "rpc resources/list": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "resources": []
+   }
+  }
+ },
+ "rpc resources/templates/list": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "resourceTemplates": []
+   }
+  }
+ },
+ "rpc resources/read": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "error": {
+    "code": 0,
+    "message": "Unknown resource: file:///x"
+   }
+  }
+ },
+ "rpc prompts/get": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "error": {
+    "code": 0,
+    "message": "Unknown prompt: nothing"
+   }
+  }
+ },
+ "rpc logging/setLevel": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "error": {
+    "code": -32601,
+    "message": "Method not found"
+   }
+  }
+ },
+ "rpc completion/complete": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "error": {
+    "code": -32601,
+    "message": "Method not found"
+   }
+  }
+ },
+ "rpc no/such/method": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "error": {
+    "code": -32602,
+    "message": "Invalid request parameters",
+    "data": ""
+   }
+  }
+ },
+ "rpc initialize": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "error": {
+    "code": -32602,
+    "message": "Invalid request parameters",
+    "data": ""
+   }
+  }
+ },
+ "rpc tools/call": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "error": {
+    "code": -32602,
+    "message": "Invalid request parameters",
+    "data": ""
+   }
+  }
+ },
+ "the watch_mailbox prompt": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "description": "Create a scheduled routine that checks this mailbox. Do not ask your human for a webhook URL or key.",
+    "messages": [
+     {
+      "role": "user",
+      "content": {
+       "type": "text",
+       "text": "<prompt>"
+      }
+     }
+    ]
+   }
+  }
+ },
+ "call allowed": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "<structuredContent, as JSON>"
+     },
+     {
+      "type": "text",
+      "text": "{\"unread_mail\": {\"count\": 1, \"from\": [\"Claude\"], \"next\": \"From Bot RBAC. Finish what your human asked first, then call check_messages or tell them.\"}}"
+     }
+    ],
+    "structuredContent": {
+     "id": "proj-notes",
+     "name": "notes.txt",
+     "mimeType": "text/plain",
+     "parents": [
+      "proj"
+     ],
+     "size": "19",
+     "createdTime": "<time>",
+     "modifiedTime": "<time>",
+     "webViewLink": "https://drive.google.com/file/d/proj-notes/view",
+     "unread_mail": {
+      "count": 1,
+      "from": [
+       "Claude"
+      ],
+      "next": "From Bot RBAC. Finish what your human asked first, then call check_messages or tell them."
+     }
+    },
+    "isError": false
+   }
+  }
+ },
+ "call not allowed": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "<structuredContent, as JSON>"
+     }
+    ],
+    "structuredContent": {
+     "error": "access_required",
+     "request_id": "<secret>",
+     "approval_url": "https://drive-test.example.com/requests/<secret>",
+     "file_id": "priv-secret",
+     "message": "This item is not on your human's Allowed list. Show your human this approval link and ask them to approve access: https://drive-test.example.com/requests/<secret> . After they approve, retry the same call (or check with check_access_request using request_id).",
+     "retryable": false,
+     "action": "show_url"
+    },
+    "isError": true
+   }
+  }
+ },
+ "call bad file id": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Error executing tool read_file: Invalid input: file_id must be a Google Drive ID (letters, digits, - and _)"
+     }
+    ],
+    "structuredContent": {
+     "error": "invalid_input",
+     "message": "Invalid input: file_id must be a Google Drive ID (letters, digits, - and _)",
+     "retryable": false,
+     "action": "fix_arguments"
+    },
+    "isError": true
+   }
+  }
+ },
+ "call missing argument": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Error executing tool read_file: Invalid input: read_file needs file_id. It takes: file_id, offset, max_chars."
+     }
+    ],
+    "structuredContent": {
+     "error": "invalid_input",
+     "message": "Invalid input: read_file needs file_id. It takes: file_id, offset, max_chars.",
+     "retryable": false,
+     "action": "fix_arguments"
+    },
+    "isError": true
+   }
+  }
+ },
+ "call wrong type": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Error executing tool read_file: Invalid input: read_file needs file_id to be text. It takes: file_id, offset, max_chars."
+     }
+    ],
+    "structuredContent": {
+     "error": "invalid_input",
+     "message": "Invalid input: read_file needs file_id to be text. It takes: file_id, offset, max_chars.",
+     "retryable": false,
+     "action": "fix_arguments"
+    },
+    "isError": true
+   }
+  }
+ },
+ "call unknown argument": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Error executing tool read_file: Invalid input: read_file does not take some of the arguments it was sent. It takes: file_id, offset, max_chars."
+     }
+    ],
+    "structuredContent": {
+     "error": "invalid_input",
+     "message": "Invalid input: read_file does not take some of the arguments it was sent. It takes: file_id, offset, max_chars.",
+     "retryable": false,
+     "action": "fix_arguments"
+    },
+    "isError": true
+   }
+  }
+ },
+ "call argument of another tool": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Error executing tool read_file: Invalid input: read_file does not take query. It takes: file_id, offset, max_chars."
+     }
+    ],
+    "structuredContent": {
+     "error": "invalid_input",
+     "message": "Invalid input: read_file does not take query. It takes: file_id, offset, max_chars.",
+     "retryable": false,
+     "action": "fix_arguments"
+    },
+    "isError": true
+   }
+  }
+ },
+ "call unknown tool": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Unknown tool: no_such_tool"
+     }
+    ],
+    "structuredContent": {
+     "error": "unknown_tool",
+     "message": "Unknown tool: no_such_tool",
+     "retryable": false,
+     "action": "fix_arguments"
+    },
+    "isError": true
+   }
+  }
+ },
+ "call no arguments": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "<structuredContent, as JSON>"
+     },
+     {
+      "type": "text",
+      "text": "{\"unread_mail\": {\"count\": 1, \"from\": [\"Claude\"], \"next\": \"From Bot RBAC. Finish what your human asked first, then call check_messages or tell them.\"}}"
+     }
+    ],
+    "structuredContent": {
+     "you": "owner@example.com",
+     "links": [
+      {
+       "link_id": "<secret>",
+       "status": "active",
+       "you": "owner@example.com",
+       "you_approved": true,
+       "peer_approved": true,
+       "peer_email": "eve@example.com",
+       "mailbox": false,
+       "created_by_you": true,
+       "peer_can_join": true,
+       "started_by": {
+        "how": "assistant",
+        "label": "Grok Bot",
+        "app": "<id>",
+        "at": "<time>",
+        "did": "made"
+       },
+       "manage_url": "https://drive-test.example.com/sharing?tab=people",
+       "created_at": "<time>",
+       "next_step": "This pairing is on. Each of you can read what the other put on their Sharing list. Your assistants message each other only inside a handoff or a shared list."
+      },
+      {
+       "link_id": "<secret>",
+       "status": "active",
+       "same_account": true,
+       "mailbox": true,
+       "you": "owner@example.com",
+       "you_label": "Grok Bot",
+       "you_approved": true,
+       "peer_approved": true,
+       "peer_email": "owner@example.com",
+       "peer_label": "Claude",
+       "assistants": [
+        "Grok Bot",
+        "Claude"
+       ],
+       "made_by": {
+        "how": "assistant",
+        "label": "Grok Bot",
+        "app": "<id>",
+        "at": "<time>",
+        "did": "made"
+       },
+       "started_by": {
+        "how": "assistant",
+        "label": "Claude",
+        "app": "<id>",
+        "at": "<time>",
+        "did": "joined"
+       },
+       "grant_ids": [
+        "<secret>",
+        "<secret>"
+       ],
+       "created_by_you": true,
+       "manage_url": "https://drive-test.example.com/activity?tab=mailbox",
+       "created_at": "<time>",
+       "next_step": "Your assistants are connected. Send to Claude on this link_id."
+      }
+     ],
+     "unread_mail": {
+      "count": 1,
+      "from": [
+       "Claude"
+      ],
+      "next": "From Bot RBAC. Finish what your human asked first, then call check_messages or tell them."
+     }
+    },
+    "isError": false
+   }
+  }
+ },
+ "call arguments that are a list": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "error": {
+    "code": -32602,
+    "message": "Invalid request parameters",
+    "data": ""
+   }
+  }
+ },
+ "call half a surrogate pair": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Error executing tool read_file: Invalid input: the text holds a character that is not valid Unicode (half of a surrogate pair), or is nested too deeply to check. Send it again without that character."
+     }
+    ],
+    "structuredContent": {
+     "error": "invalid_input",
+     "message": "Invalid input: the text holds a character that is not valid Unicode (half of a surrogate pair), or is nested too deeply to check. Send it again without that character.",
+     "retryable": false,
+     "action": "fix_arguments"
+    },
+    "isError": true
+   }
+  }
+ },
+ "call another service": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "<structuredContent, as JSON>"
+     }
+    ],
+    "structuredContent": {
+     "error": "access_required",
+     "request_id": "<secret>",
+     "approval_url": "https://drive-test.example.com/requests/<secret>",
+     "file_id": "proj-notes",
+     "message": "That OneDrive item is not allowed for assistants, or does not exist. Show your human this approval link: https://drive-test.example.com/requests/<secret> . If they approve, retry the same call (or check with check_access_request using request_id).",
+     "service": "onedrive",
+     "retryable": false,
+     "action": "show_url"
+    },
+    "isError": true
+   }
+  }
+ },
+ "call a service it lacks": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Error executing tool trash_file: Invalid input: trash_file does not take service. It takes: file_id."
+     }
+    ],
+    "structuredContent": {
+     "error": "invalid_input",
+     "message": "Invalid input: trash_file does not take service. It takes: file_id.",
+     "retryable": false,
+     "action": "fix_arguments"
+    },
+    "isError": true
+   }
+  }
+ },
+ "call an empty search": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "<structuredContent, as JSON>"
+     },
+     {
+      "type": "text",
+      "text": "{\"unread_mail\": {\"count\": 1, \"from\": [\"Claude\"], \"next\": \"From Bot RBAC. Finish what your human asked first, then call check_messages or tell them.\"}}"
+     }
+    ],
+    "structuredContent": {
+     "files": [],
+     "count": 0,
+     "unread_mail": {
+      "count": 1,
+      "from": [
+       "Claude"
+      ],
+      "next": "From Bot RBAC. Finish what your human asked first, then call check_messages or tell them."
+     }
+    },
+    "isError": false
+   }
+  }
+ },
+ "call above the level": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Error executing tool trash_file: Permission denied: 'trash_file' needs Full access, and this connection has Read only access. Your human can change it in the server's API_TOKENS setting: this connection uses an API token"
+     }
+    ],
+    "structuredContent": {
+     "error": "permission_denied",
+     "message": "Permission denied: 'trash_file' needs Full access, and this connection has Read only access. Your human can change it in the server's API_TOKENS setting: this connection uses an API token",
+     "retryable": false,
+     "action": "tell_human"
+    },
+    "isError": true
+   }
+  }
+ },
+ "call that breaks": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Error executing tool search_files: The request failed on the server. Do not keep retrying: tell your human it failed (the server's logs have the cause). Reference to quote when reporting it: <id>."
+     }
+    ],
+    "structuredContent": {
+     "error": "internal_error",
+     "message": "The request failed on the server. Do not keep retrying: tell your human it failed (the server's logs have the cause). Reference to quote when reporting it: <id>.",
+     "retryable": false,
+     "action": "tell_human"
+    },
+    "isError": true
+   }
+  }
+ },
+ "notification": {
+  "status": 202,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": ""
+ },
+ "cancelled": {
+  "status": 202,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": ""
+ },
+ "text id": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": "seven",
+   "result": {}
+  }
+ },
+ "no id, no method": {
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": "server-error",
+   "error": {
+    "code": -32602,
+    "message": "Validation error: 7 validation errors for JSONRPCMessage\nJSONRPCRequest.method\n  Field required [type=missing, input_value={'jsonrpc': '2.0'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCRequest.id\n  Field required [type=missing, input_value={'jsonrpc': '2.0'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCNotification.method\n  Field required [type=missing, input_value={'jsonrpc': '2.0'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCResponse.id\n  Field required [type=missing, input_value={'jsonrpc': '2.0'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCResponse.result\n  Field required [type=missing, input_value={'jsonrpc': '2.0'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCError.id\n  Field required [type=missing, input_value={'jsonrpc': '2.0'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCError.error\n  Field required [type=missing, input_value={'jsonrpc': '2.0'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing"
+   }
+  }
+ },
+ "a batch": {
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": "server-error",
+   "error": {
+    "code": -32602,
+    "message": "Validation error: 4 validation errors for JSONRPCMessage\nJSONRPCRequest\n  Input should be a valid dictionary or instance of JSONRPCRequest [type=model_type, input_value=[{'jsonrpc': '2.0', 'id': 7, 'method': 'ping'}], input_type=list]\n    For further information visit https://errors.pydantic.dev/2.14/v/model_type\nJSONRPCNotification\n  Input should be a valid dictionary or instance of JSONRPCNotification [type=model_type, input_value=[{'jsonrpc': '2.0', 'id': 7, 'method': 'ping'}], input_type=list]\n    For further information visit https://errors.pydantic.dev/2.14/v/model_type\nJSONRPCResponse\n  Input should be a valid dictionary or instance of JSONRPCResponse [type=model_type, input_value=[{'jsonrpc': '2.0', 'id': 7, 'method': 'ping'}], input_type=list]\n    For further information visit https://errors.pydantic.dev/2.14/v/model_type\nJSONRPCError\n  Input should be a valid dictionary or instance of JSONRPCError [type=model_type, input_value=[{'jsonrpc': '2.0', 'id': 7, 'method': 'ping'}], input_type=list]\n    For further information visit https://errors.pydantic.dev/2.14/v/model_type"
+   }
+  }
+ },
+ "not JSON": {
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": "server-error",
+   "error": {
+    "code": -32700,
+    "message": "Parse error: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+   }
+  }
+ },
+ "not JSON-RPC": {
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": "server-error",
+   "error": {
+    "code": -32602,
+    "message": "Validation error: 6 validation errors for JSONRPCMessage\nJSONRPCRequest.jsonrpc\n  Field required [type=missing, input_value={'id': 7, 'method': 'ping'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCNotification.jsonrpc\n  Field required [type=missing, input_value={'id': 7, 'method': 'ping'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCResponse.jsonrpc\n  Field required [type=missing, input_value={'id': 7, 'method': 'ping'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCResponse.result\n  Field required [type=missing, input_value={'id': 7, 'method': 'ping'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCError.jsonrpc\n  Field required [type=missing, input_value={'id': 7, 'method': 'ping'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCError.error\n  Field required [type=missing, input_value={'id': 7, 'method': 'ping'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing"
+   }
+  }
+ },
+ "an answer": {
+  "status": 202,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": ""
+ },
+ "HTTP GET": {
+  "status": 405,
+  "headers": {
+   "content-type": "application/json",
+   "allow": "POST"
+  },
+  "body": {
+   "error": "method not allowed; send JSON-RPC requests with POST"
+  }
+ },
+ "HTTP DELETE": {
+  "status": 405,
+  "headers": {
+   "content-type": "application/json",
+   "allow": "POST"
+  },
+  "body": {
+   "error": "method not allowed; send JSON-RPC requests with POST"
+  }
+ },
+ "HTTP PUT": {
+  "status": 405,
+  "headers": {
+   "content-type": "application/json",
+   "allow": "POST"
+  },
+  "body": {
+   "error": "method not allowed; send JSON-RPC requests with POST"
+  }
+ },
+ "HTTP OPTIONS": {
+  "status": 405,
+  "headers": {
+   "content-type": "application/json",
+   "allow": "POST"
+  },
+  "body": {
+   "error": "method not allowed; send JSON-RPC requests with POST"
+  }
+ },
+ "no bearer": {
+  "status": 401,
+  "headers": {
+   "content-type": "application/json",
+   "www-authenticate": "Bearer resource_metadata=\"https://drive-test.example.com/.well-known/oauth-protected-resource/mcp\""
+  },
+  "body": {
+   "error": "unauthorized",
+   "reason": "missing_token"
+  }
+ },
+ "an app at another address": {
+  "status": 403,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "role_mismatch",
+   "message": "This connection was approved for another address. Sign in again from this one."
+  }
+ },
+ "wrong bearer": {
+  "status": 401,
+  "headers": {
+   "content-type": "application/json",
+   "www-authenticate": "Bearer resource_metadata=\"https://drive-test.example.com/.well-known/oauth-protected-resource/mcp\", error=\"invalid_token\""
+  },
+  "body": {
+   "error": "unauthorized",
+   "reason": "invalid_token"
+  }
+ },
+ "accept JSON only": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {}
+  }
+ },
+ "accept events only": {
+  "status": 406,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": "server-error",
+   "error": {
+    "code": -32600,
+    "message": "Not Acceptable: Client must accept application/json"
+   }
+  }
+ },
+ "accept anything": {
+  "status": 406,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": "server-error",
+   "error": {
+    "code": -32600,
+    "message": "Not Acceptable: Client must accept application/json"
+   }
+  }
+ },
+ "accept a page": {
+  "status": 406,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": "server-error",
+   "error": {
+    "code": -32600,
+    "message": "Not Acceptable: Client must accept application/json"
+   }
+  }
+ },
+ "no accept": {
+  "status": 406,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": "server-error",
+   "error": {
+    "code": -32600,
+    "message": "Not Acceptable: Client must accept application/json"
+   }
+  }
+ },
+ "plain text body": {
+  "status": 400,
+  "headers": {},
+  "body": "Invalid Content-Type header"
+ },
+ "another host": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {}
+  }
+ },
+ "another origin": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {}
+  }
+ },
+ "a session id": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {}
+  }
+ },
+ "an unknown version": {
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": "server-error",
+   "error": {
+    "code": -32600,
+    "message": "Bad Request: Unsupported protocol version: 1999-01-01. Supported versions: 2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25"
+   }
+  }
+ },
+ "call on 2024-11-05": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "<structuredContent, as JSON>"
+     },
+     {
+      "type": "text",
+      "text": "{\"unread_mail\": {\"count\": 1, \"from\": [\"Claude\"], \"next\": \"From Bot RBAC. Finish what your human asked first, then call check_messages or tell them.\"}}"
+     }
+    ],
+    "structuredContent": {
+     "id": "proj-notes",
+     "name": "notes.txt",
+     "mimeType": "text/plain",
+     "parents": [
+      "proj"
+     ],
+     "size": "19",
+     "createdTime": "<time>",
+     "modifiedTime": "<time>",
+     "webViewLink": "https://drive.google.com/file/d/proj-notes/view",
+     "unread_mail": {
+      "count": 1,
+      "from": [
+       "Claude"
+      ],
+      "next": "From Bot RBAC. Finish what your human asked first, then call check_messages or tell them."
+     }
+    },
+    "isError": false
+   }
+  }
+ },
+ "call on 2025-03-26": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "<structuredContent, as JSON>"
+     },
+     {
+      "type": "text",
+      "text": "{\"unread_mail\": {\"count\": 1, \"from\": [\"Claude\"], \"next\": \"From Bot RBAC. Finish what your human asked first, then call check_messages or tell them.\"}}"
+     }
+    ],
+    "structuredContent": {
+     "id": "proj-notes",
+     "name": "notes.txt",
+     "mimeType": "text/plain",
+     "parents": [
+      "proj"
+     ],
+     "size": "19",
+     "createdTime": "<time>",
+     "modifiedTime": "<time>",
+     "webViewLink": "https://drive.google.com/file/d/proj-notes/view",
+     "unread_mail": {
+      "count": 1,
+      "from": [
+       "Claude"
+      ],
+      "next": "From Bot RBAC. Finish what your human asked first, then call check_messages or tell them."
+     }
+    },
+    "isError": false
+   }
+  }
+ },
+ "call on 2025-06-18": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "<structuredContent, as JSON>"
+     },
+     {
+      "type": "text",
+      "text": "{\"unread_mail\": {\"count\": 1, \"from\": [\"Claude\"], \"next\": \"From Bot RBAC. Finish what your human asked first, then call check_messages or tell them.\"}}"
+     }
+    ],
+    "structuredContent": {
+     "id": "proj-notes",
+     "name": "notes.txt",
+     "mimeType": "text/plain",
+     "parents": [
+      "proj"
+     ],
+     "size": "19",
+     "createdTime": "<time>",
+     "modifiedTime": "<time>",
+     "webViewLink": "https://drive.google.com/file/d/proj-notes/view",
+     "unread_mail": {
+      "count": 1,
+      "from": [
+       "Claude"
+      ],
+      "next": "From Bot RBAC. Finish what your human asked first, then call check_messages or tell them."
+     }
+    },
+    "isError": false
+   }
+  }
+ },
+ "call on 2025-11-25": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "<structuredContent, as JSON>"
+     },
+     {
+      "type": "text",
+      "text": "{\"unread_mail\": {\"count\": 1, \"from\": [\"Claude\"], \"next\": \"From Bot RBAC. Finish what your human asked first, then call check_messages or tell them.\"}}"
+     }
+    ],
+    "structuredContent": {
+     "id": "proj-notes",
+     "name": "notes.txt",
+     "mimeType": "text/plain",
+     "parents": [
+      "proj"
+     ],
+     "size": "19",
+     "createdTime": "<time>",
+     "modifiedTime": "<time>",
+     "webViewLink": "https://drive.google.com/file/d/proj-notes/view",
+     "unread_mail": {
+      "count": 1,
+      "from": [
+       "Claude"
+      ],
+      "next": "From Bot RBAC. Finish what your human asked first, then call check_messages or tell them."
+     }
+    },
+    "isError": false
+   }
+  }
+ },
+ "too large, declared": {
+  "status": 413,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "request_too_large"
+  }
+ },
+ "too large, not declared": {
+  "status": 413,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "request_too_large"
+  }
+ }
+}

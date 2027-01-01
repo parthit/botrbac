@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from ..onedrive.service import MAX_SEARCH_OFFSET, OneDriveService
 from ..paging import MAX_OFFSET, add_next, start_offset
@@ -27,7 +27,7 @@ from .common import (
 )
 
 
-def register(mcp: FastMCP, require: Callable[..., Any], onedrive: OneDriveService | None) -> None:
+def register(mcp: MCPServer, require: Callable[..., Any], onedrive: OneDriveService | None) -> None:
     """`require` is policy.require with the server's denial handlers: a refused item
     answers with an approval link (access_required) when access requests are set up."""
     if onedrive is not None:

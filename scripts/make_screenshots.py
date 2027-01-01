@@ -35,6 +35,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -44,6 +45,7 @@ from cryptography.fernet import Fernet
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
+from botrbac_cli.handoffs import bundle  # noqa: E402
 from botrbac_server import audit  # noqa: E402
 from botrbac_server.config import Settings  # noqa: E402
 from botrbac_server.drive_client import FOLDER_MIME  # noqa: E402
@@ -55,9 +57,15 @@ from botrbac_server.service import DOC_MIME, SHEET_MIME  # noqa: E402
 from botrbac_server.store import MemoryStore, protocol  # noqa: E402
 from tests.conftest import FakeOAuth  # noqa: E402
 from tests.fake_drive import FakeDrive  # noqa: E402
+from tests.handoff_world import PATCH, Computer  # noqa: E402
 
 OWNER = "sam@example.com"
 SIGN_IN_CODE = "demo-code"
+# The person Sam works with, for handoffs. Signs in with a code of her own.
+MAYA = "maya@example.com"
+MAYA_CODE = "maya-code"
+# Looks like a key and is none, for the page that warns of one.
+KEY = b"ghp_" + b"Ab3" * 12
 WIDTH = 1600  # widest saved image, in pixels
 MCP_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 # Redirects the OAuth server accepts for these assistants (the same ones the tests use).
@@ -67,6 +75,7 @@ CURSOR = ("Cursor", "cursor://anysphere.cursor-mcp/oauth/callback")
 
 # The made-up Drive. Ids look like Drive ids; none is real.
 ROOT = "demoRootMyDrive0001"
+MAYAS = "demoFolderMaya00001"
 PLANNING = "demoFolderPlanning01"
 BRIEFS = "demoFolderBriefs0001"
 FINANCE = "demoFolderFinance001"
@@ -92,8 +101,10 @@ def demo_drive() -> FakeDrive:
     """One person's Drive: a few folders and files, some of them private."""
     d = FakeDrive()
     d.roots[OWNER] = ROOT
+    d.roots[MAYA] = "demoRootMaya000001"
     o = {"owner": OWNER}
     d.add(PLANNING, "Q1 planning", FOLDER_MIME, [ROOT], **o)
+    d.add(MAYAS, "Launch, with Sam", FOLDER_MIME, ["demoRootMaya000001"], owner=MAYA)
     d.add(BRIEFS, "Client briefs", FOLDER_MIME, [ROOT], **o)
     d.add(FINANCE, "Finance", FOLDER_MIME, [ROOT], **o)
     d.add(CHECKLIST, "Launch checklist", DOC_MIME, [PLANNING], b"1. Freeze the copy\n", **o)
@@ -155,11 +166,13 @@ def serve(
     drive = demo_drive()
     oauth = LocalOAuth(base)
     oauth.accounts[SIGN_IN_CODE] = (OWNER, True)
+    oauth.accounts[MAYA_CODE] = (MAYA, True)
     app = build_app(
         settings,
         drive.as_user(OWNER),
         store=MemoryStore(),
-        owner_drive_factory=lambda _token: drive.as_user(OWNER),
+        owner_drive_factory=lambda token: drive.as_user(token.removeprefix("rt-")),
+        bot_drive_factory=lambda token: drive.as_user(token.removeprefix("rt-")),
         oauth=oauth,
     )
     if connect_services:
@@ -226,8 +239,8 @@ class LocalOAuth(FakeOAuth):
 class Person:
     """The signed-in person, as a browser would be: a cookie jar and the CSRF field."""
 
-    def __init__(self, base: str) -> None:
-        self.base = base
+    def __init__(self, base: str, code: str = SIGN_IN_CODE) -> None:
+        self.base, self.code = base, code
         self.c = httpx.Client(base_url=base, follow_redirects=False, timeout=30)
 
     def csrf(self, page: str = "/overview") -> str:
@@ -246,7 +259,7 @@ class Person:
         """Finish the fake Google round trip a sign-in or connect redirect started."""
         assert r.status_code == 303, r.text[:300]
         state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
-        self.c.get("/auth/callback", params={"code": SIGN_IN_CODE, "state": state})
+        self.c.get("/auth/callback", params={"code": self.code, "state": state})
 
     def decide(self, request_id: str, decision: str) -> None:
         self.post(f"/requests/{request_id}/{decision}")
@@ -349,6 +362,176 @@ def refused(base: str, token: str, file_id: str) -> str:
     return str(error["approval_url"]).rstrip("/").rsplit("/", 1)[1]
 
 
+def work(base: str, claude: str, chatgpt: str) -> None:
+    """Shared tasks in each state, an alarm and a watch, for the Tasks page."""
+
+    def ask(token: str, tool: str, **arguments: object) -> dict:
+        return dict(call_tool(base, token, tool, **arguments)["structuredContent"])
+
+    def add(title: str, **more: object) -> str:
+        return str(ask(claude, "add_task", title=title, **more)["task_id"])
+
+    done = add("List the open questions from Monday", files=[NOTES])
+    held = ask(chatgpt, "claim_task", task_id=done)["claim"]
+    ask(
+        chatgpt,
+        "finish_task",
+        task_id=done,
+        claim=held,
+        result="Three are open: dates, copy, price.",
+    )
+    copy = add(
+        "Check the launch copy against the checklist",
+        detail="Mark each line that is missing. Do not change the copy.",
+        files=[CHECKLIST],
+    )
+    held = ask(chatgpt, "claim_task", task_id=copy)["claim"]
+    ask(chatgpt, "update_task", task_id=copy, claim=held, note="Halfway. Two lines are missing.")
+    add("Write the summary for the team", needs=[copy])
+    add("Move the budget notes into the plan")
+    ask(claude, "set_alarm", note="Check the renewals", zone="Europe/Paris", at="09:00", days=[0])
+    ask(chatgpt, "watch_item", service="drive", item=BUDGET)
+
+
+def handoffs(sam: Person, claude: str) -> None:
+    """Sam and Maya paired, and a handoff in each state: one that waits for him, one to
+    approve, a free run under way, and one that is done."""
+    maya = Person(sam.base, MAYA_CODE)
+    maya.sign_in_and_connect_drive()
+    hers = maya.connect_app(CLAUDE, "editor")
+    sam.post("/bridge/invite")
+    page = sam.c.get("/sharing?tab=people").text
+    code = re.search(r"with code <code>([^<]+)</code>", page)
+    link = re.search(r'id="link-([^"]+)"', page)
+    assert code and link, "no invite on the page"
+    maya.post("/bridge/join", invite_code=code[1])
+    pairing = link[1]
+    for person, peer in ((sam, MAYA), (maya, OWNER)):
+        person.post(f"/bridge/{pairing}/approve", peer=peer)
+    for person in (sam, maya):
+        person.post(
+            f"/handoffs/with/{pairing}",
+            free="on",
+            where="any",
+            warned="on",
+            reads="100",
+            changes="20",
+            hours="24",
+            open="2",
+        )
+
+    def ask(token: str, tool: str, **arguments: object) -> dict:
+        return dict(call_tool(sam.base, token, tool, **arguments)["structuredContent"])
+
+    def write(person: Person, to: str, title: str, brief: str, **form: str) -> str:
+        fields = {"email": to, "title": title, "brief": brief, "hours": "24", "accept_hours": "24"}
+        r = person.post("/handoffs/new", action="save", **{"mode": "ask", **fields, **form})
+        assert r.status_code == 303, r.text[-3000:]
+        return r.headers["location"]
+
+    def send(person: Person, path: str) -> str:
+        digest = re.search(r'name="digest" value="([^"]+)"', person.c.get(path).text)
+        assert digest, "nothing to send"
+        person.post(f"{path}/send", digest=digest[1])
+        return path.rsplit("/", 1)[1]
+
+    def accept(person: Person, one: str) -> None:
+        grant = re.search(
+            r'<option value="([^"]+)" selected', person.c.get(f"/handoffs/{one}").text
+        )
+        assert grant, "no assistant to take it"
+        person.post(f"/handoffs/{one}/act", action="accept", turn="1", grant=grant[1])
+
+    checklist = {f"file:{CHECKLIST}": "edit", f"name:{CHECKLIST}": "Launch checklist"}
+    notes = {f"file:{NOTES}": "read", f"name:{NOTES}": "Meeting notes.txt"}
+    done = send(sam, write(sam, MAYA, "Read Monday’s notes", "List what is still open.", **notes))
+    accept(maya, done)
+    ask(
+        hers,
+        "return_handoff",
+        handoff_id=done,
+        summary="Two points are open: dates and price.",
+        changed=[],
+    )
+    maya.post(f"/handoffs/{done}/act", action="result_send")
+    sam.post(f"/handoffs/{done}/act", action="close")
+
+    brief = "Go through the checklist and mark what is missing. Keep the order."
+    form = sam.c.get("/handoffs/new").text
+    follows = re.search(r'name="assistant".*?value="([^"]+)">Claude', form)
+    assert follows, "no assistant to follow it"
+    run = send(
+        sam,
+        write(
+            sam,
+            MAYA,
+            "Finish the launch checklist",
+            brief,
+            mode="free",
+            where="any",
+            warned="on",
+            assistant=follows[1],
+            reads="40",
+            **checklist,
+        ),
+    )
+    accept(maya, run)
+    ask(hers, "read_handoff_file", handoff_id=run, file_id=CHECKLIST)
+    said = (
+        (hers, "I have the checklist. Is the copy final, or can lines still change?"),
+        (claude, "The copy is final. Only mark what is missing."),
+        (hers, "Then two things are missing: a date for the press note, and who sends it."),
+        (claude, "Put 12 January, and leave the name open. Sam decides that on Friday."),
+    )
+    for token, text in said:
+        ask(token, "message_handoff", handoff_id=run, kind="message", text=text)
+
+    more = {**checklist, **notes, "reads": "20", "backup1": "lee@example.com"}
+    write(sam, MAYA, "Prepare the press note", "Draft it from the checklist and the notes.", **more)
+    send(
+        maya, write(maya, OWNER, "Check my renewal dates", "Are these dates right? 3 March, 9 May.")
+    )
+
+    shared_list(sam, maya, pairing, claude, hers)
+
+    # Code from a computer, with one file that looks like it holds a key.
+    example = bundle.Untracked("config.example", "100644", b'user = "sam"\ntoken = "%s"\n' % KEY)
+    code_brief = "The tests in tests/test_add.py say what is missing."
+    Computer(None, SimpleNamespace(page=sam.c), "Work laptop").create(
+        MAYA,
+        bundle.Bundle(
+            "a" * 40, "b" * 40, PATCH, (example,), title="Finish the parser", brief=code_brief
+        ),
+    )
+
+
+def shared_list(sam: Person, maya: Person, pairing: str, claude: str, hers: str) -> None:
+    """A task list the two share: one task done, one under way, and one that asks Sam for a
+    file from outside the folder."""
+    half = {"hours": "168", "tasks_open": "20", "tasks_a_day": "50", "warned": "on"}
+    for person, folder, may in ((sam, PLANNING, "edit"), (maya, MAYAS, "read")):
+        path = f"/handoffs/list/{pairing}"
+        mine = re.search(
+            r'name="(with:[^"]+)" value="on"[^>]*> <span>Claude', person.c.get(path).text
+        )
+        assert mine, "no assistant for the shared list"
+        r = person.post(path, folder=folder, may=may, reads="40", **{mine[1]: "on"}, **half)
+        assert r.status_code == 303, r.text[-3000:]
+
+    def do(token: str, tool: str, **arguments: object) -> dict:
+        return dict(call_tool(sam.base, token, tool, **arguments)["structuredContent"])
+
+    def add(title: str, *files: str) -> str:
+        return str(do(claude, "add_task", title=title, files=[*files], with_person=MAYA)["task_id"])
+
+    done, now = add("Check the dates in the checklist", CHECKLIST), add("Collect open questions")
+    claim = do(hers, "claim_task", task_id=done)["claim"]
+    do(hers, "read_handoff_file", handoff_id=done, file_id=CHECKLIST)
+    do(hers, "finish_task", task_id=done, claim=claim, result="All dates are right.", changed=[])
+    do(hers, "claim_task", task_id=now)
+    add("Compare with last year’s budget", BUDGET)
+
+
 class Backdate:
     """Moves the time the app stamps on new records into the past, so the seeded history
     reads like a few days of use and not like one second. Two stamps are moved: the audit
@@ -435,7 +618,9 @@ def seed(base: str) -> dict:
         reason="To check the renewal dates you asked about for the Q1 plan.",
         file_id=CONTRACTS,
     )
+    work(base, claude, chatgpt)
     clock.ago()
+    handoffs(sam, claude)
     sam.c.get("/files")  # shows, and so uses up, the "Allowed ..." notice from the last change
 
     name, redirect = CURSOR

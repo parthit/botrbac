@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}A task for you{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Someone has a task for you</h1>
+  {% if tried %}
+  <p role="alert">This link does not work for this account. It may have been used or be over. Ask whoever sent it for a new one.</p>
+  {% elif signed_in %}
+  <p class="muted">The link works once, for the address it was sent to.</p>
+  {% else %}
+  <p class="muted">Sign in with the address it was sent to.</p>
+  {% endif %}
+  {% if not signed_in %}
+  <p><a class="btn primary" href="{{ sign_in }}">Sign in</a></p>
+  {% elif not tried %}
+  <form method="post" action="/handoff/i">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="primary" type="submit">Open it</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

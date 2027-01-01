@@ -30,7 +30,7 @@ def _band(page: str, title_id: str) -> str:
 
 def test_hero_says_what_bot_rbac_is_in_one_sentence(home) -> None:
     hero = _section(home, '<section class="hero">')
-    assert hero.count("<h1>") == 1 and "Pick what agents see.<br>Refuse the rest.</h1>" in hero
+    assert hero.count("<h1>") == 1 and "whole Drive.<br>It needs one folder.</h1>" in hero
     # The definition is further down, so the hero stays short.
     covers = _band(home, "covers-title")
     assert "open-source access-control gateway" in covers
@@ -83,6 +83,18 @@ def test_the_three_checks_are_an_ordered_list(home) -> None:
         "Google",
         "Your Allowed list",
     ]
+
+
+def test_the_handoff_is_shown_and_called_experimental(home) -> None:
+    how = _band(home, "how-title")
+    steps = how.split('<ol class="checks handoff">', 1)[1].split("</ol>", 1)[0]
+    assert re.findall(r"<li><h3>([^<]+)</h3>", steps) == [
+        "You choose",
+        "The agent works",
+        "You get proof",
+    ]
+    assert 'href="/docs/hand-off-a-task"' in how
+    assert "Handing work to another person is Experimental." in how
 
 
 def test_what_each_connection_opens_to_bot_rbac_is_said_plainly(home) -> None:
@@ -148,9 +160,9 @@ def test_dashboard_preview_matches_the_real_activity_and_inbox(home) -> None:
     # Every state is a word as well as a colour, so it reads without seeing the colour.
     assert all(css == word.lower() for css, word in states)
     assert {word for _, word in states} == {"Asked", "Blocked", "Allowed", "Approved"}
-    # The request as the Inbox shows it.
-    assert "Waiting for you" in preview and "Claude asks for “Vendor contracts”" in preview
-    for label in ("Approve", "Deny"):
+    # The handoff as its page shows it before it is sent.
+    assert "Not sent yet" in preview and "20 reads, then ask me" in preview
+    for label in ("Send", "Change"):
         assert f">{label}</span>" in preview, label
 
 

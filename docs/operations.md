@@ -42,6 +42,14 @@ it checks that the site, its storage and the sign-in address answer, that `/mcp`
 token, and that the dashboard asks a stranger to sign in. For botrbac.com, GitHub Actions runs it after each
 production deploy and every 3 hours (`.github/workflows/site-check.yml`); GitHub emails the maintainer when it fails. GitHub turns scheduled runs off after 60 days without activity in the repository, so after a quiet spell check that it is still on under **Actions**.
 
+### Calling the tick
+
+Some things fall due when nobody calls the server: an alarm, a watched file, an event webhook to try again, a wake-up that was held back.
+`GET /internal/tick` with `Authorization: Bearer <CRON_SECRET>` does what is due. `botrbac serve` does it every minute by
+itself, and the daily clean-up does it too. On Vercel's free plan a cron runs once a day, so point any scheduler that can
+send a header at it, once a minute. Two calls at once are safe. It answers 401 without the secret, and
+`{"status":"ok"}` with nothing about anyone. What fails in it is logged as `"where":"due:`.
+
 ### Request ids
 
 Every answer carries an `X-Request-Id` header, and every log line written while handling that request
@@ -276,6 +284,11 @@ Below 1.0 a release can change things you rely on; such changes are called out u
   back to a version from before records were signed ([security.md](security.md)), and do not expect a
   rollback to undo the tie between an address and its Google account
   ([self-hosting.md](self-hosting.md#upgrade-note-addresses-are-tied-to-google-accounts)).
+- **To a version without handoffs** (0.5.0 or older): it does not know [limits](limits.md), so they no longer stop
+  anyone, and what an assistant's limit was may be forgotten when you come back. Take away access that rested on a limit
+  first. Stop open handoffs and shared task lists too: nobody can reach their files there, and they go on where they were
+  if you come back in time. A Terminal role with `event/` lines still works for tools, but can't be saved until those
+  lines are gone.
 - Off Vercel: `git pull && uv sync --no-dev`, then restart the server process.
 
 ## Tell people about a problem

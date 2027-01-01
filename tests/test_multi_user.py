@@ -39,7 +39,7 @@ def as_actor(email: str | None) -> Iterator[None]:
         current_actor.reset(token)
 
 
-def _app(world, memstore, oauth, root_folder_id: str | None = None, **extra):
+def _app(world, memstore, oauth, root_folder_id: str | None = None, settings=None, **extra):
     _accounts(oauth)
     _extend(world)
 
@@ -51,6 +51,7 @@ def _app(world, memstore, oauth, root_folder_id: str | None = None, **extra):
             root_folder_id=root_folder_id,
             google_oauth_refresh_token=None,
             allowlist_cache_ttl=0,
+            **(settings or {}),
         ),
         store=memstore,
         owner_drive_factory=drive_for,

@@ -167,17 +167,17 @@ class MemoryStore:
             current[:] = kept
             return removed
 
-    def incr(self, key: str, ex: int) -> int:
-        """Add one and return the new value. An expired key starts again at 1."""
+    def incr(self, key: str, ex: int, by: int = 1) -> int:
+        """Add `by` and return the new value. An expired key starts again from zero."""
         with self._lock:
             current = self._live(key)
             if isinstance(current, str) and current.isdigit():
                 # A fixed window, like Redis: the first hit sets the expiry, later ones keep it.
                 expires = self._values[key][0]
-                count = int(current) + 1
+                count = max(int(current) + by, 0)
             else:
                 expires = self._clock() + ex if ex else None
-                count = 1
+                count = max(by, 0)
             self._values[key] = (expires, str(count))
             return count
 
