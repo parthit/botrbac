@@ -626,19 +626,32 @@ def test_search_returns_only_allowed_matches(allowed) -> None:
     assert hits == []
 
 
-@pytest.mark.parametrize(("pages", "said"), [(3, False), (4, True)])
-def test_search_says_when_notion_has_more_than_it_reads(allowed, monkeypatch, pages, said) -> None:
+def test_search_answers_the_same_when_only_closed_pages_match(allowed, notion, monkeypatch) -> None:
+    """Notion gives pages the person did not allow too. Neither running out of lookups nor
+    out of result pages may show in the answer: it would tell that many titles match."""
+    for i in range(330):
+        parent, kid = nid(20_000 + i), nid(30_000 + i)
+        notion.objects[parent] = page(parent, "x", {"type": "workspace", "workspace": True})
+        notion.objects[kid] = page(kid, f"Layoff {i}", {"type": "page_id", "page_id": parent})
+        notion.shared |= {parent, kid}
+    real = FakeNotionApi.search
     asked: list[str | None] = []
 
     def paged(self, query, cursor=None, page_size=100):
         asked.append(cursor)
-        last = len(asked) == pages
-        return {"results": [], "has_more": not last, "next_cursor": None if last else "more"}
+        rows, at = real(self, query)["results"], int(cursor or 0)
+        more = at + 100 < len(rows)
+        return {
+            "results": rows[at : at + 100],
+            "has_more": more,
+            "next_cursor": str(at + 100) if more else None,
+        }
 
     monkeypatch.setattr(FakeNotionApi, "search", paged)
-    out = result(allowed, "notion_search", query="plan")["structuredContent"]
-    assert out["results"] == [] and len(asked) == 3
-    assert ("could not be checked" in out.get("note", "")) is said
+    many = result(allowed, "notion_search", query="layoff")["structuredContent"]
+    assert len(asked) == 3
+    none = result(allowed, "notion_search", query="zebra")["structuredContent"]
+    assert many == none and many["results"] == [] and "may miss some" in many["note"]
 
 
 def test_removed_page_is_off_the_list_and_unreadable_at_once(allowed, memstore) -> None:

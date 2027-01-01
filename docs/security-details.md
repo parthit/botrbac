@@ -820,7 +820,7 @@ calendar the person has, so the person's list of allowed calendars (signed, like
 limit on assistants. A call that names a calendar is checked against the list before Google is asked, and a list
 without one asks only about allowed calendars. Not allowed and not found give the same
 `google_calendar_not_allowed` answer. An event marked private gives its times alone, and is left out of a search,
-so a query cannot be used to guess its title. All text in an event goes inside untrusted-content markers:
+so a query cannot be used to guess its title; the answer does not say that one matched. All text in an event goes inside untrusted-content markers:
 invitations from strangers can land in a calendar unasked.
 
 It has a Google OAuth client of its own (`GOOGLE_CALENDAR_OAUTH_CLIENT_ID`) and connects the way Gmail does: a

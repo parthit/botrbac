@@ -426,6 +426,8 @@ def test_names_show_only_while_they_are_on_and_never_the_past(two, clock) -> Non
         ("onedrive_read_file", {"name": "a.txt"}, "a.txt"),
         ("notion_read_page", {"title": "Plan"}, "Plan"),
         ("read_shared_file", {"name": "of someone else"}, ""),
+        ("finish_upload", {"name": "mine.txt"}, "mine.txt"),
+        ("finish_upload", {"name": "theirs.txt", "owner": "ada@example.com"}, ""),
         ("vault_read", {"name": "Bank"}, ""),
         ("check_messages", {"messages": [{"subject": "private"}]}, ""),
         ("google_calendar_read_event", {"title": "Doctor"}, ""),

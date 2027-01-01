@@ -83,6 +83,10 @@ SEARCH_PAGES = 3
 SEARCH_LOOKUPS = 60
 # Wall-clock limit for one search, so a busy workspace cannot hold a worker for long.
 SEARCH_SECONDS = 15.0
+SEARCH_NOTE = (
+    "Only allowed pages are shown, and a broad search may miss some. If one you expect is "
+    "missing, use more of its title."
+)
 # How far a search can be paged (tools: page_token); tools/notion.py stops its tokens here.
 MAX_SEARCH_OFFSET = 150
 # Pages one Notion listing on the dashboard may page through.
@@ -579,11 +583,9 @@ class NotionService:
             access = NotionAccess(api, allowed, budget=SEARCH_LOOKUPS)
             results: list[dict[str, Any]] = []
             cursor: str | None = None
-            incomplete = False
             deadline = time.monotonic() + SEARCH_SECONDS
             for _ in range(SEARCH_PAGES):
                 if time.monotonic() > deadline:
-                    incomplete = True
                     break
                 page = api.search(query, cursor)
                 for obj in page.get("results") or []:
@@ -591,7 +593,6 @@ class NotionService:
                         continue
                     kind = DATABASE if obj.get("object") == DATABASE else PAGE
                     access.remember(kind, obj)
-                    before = access.budget
                     if access.covering(kind, obj["id"], obj) is not None:
                         results.append(
                             {
@@ -603,17 +604,12 @@ class NotionService:
                         )
                         if len(results) >= limit:
                             return {"results": results}
-                    elif access.budget <= 0 and before > 0:
-                        incomplete = True
                 if not page.get("has_more") or not page.get("next_cursor"):
                     break
                 cursor = str(page["next_cursor"])
-            else:
-                incomplete = True  # Notion has more result pages than one search reads
-            out: dict[str, Any] = {"results": results}
-            if incomplete:
-                out["note"] = "Some matches could not be checked. Try a more specific query."
-            return out
+            # The same words whether or not the search read everything: that it did not
+            # would tell that many pages the person did not allow match.
+            return {"results": results, "note": SEARCH_NOTE}
 
         found = self._run(run)
         hits = found.get("results") or []

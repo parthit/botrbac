@@ -1,5 +1,7 @@
 """A paired person's assistant writes into a folder the owner marked editable."""
 
+import base64
+import hashlib
 import json
 
 import pytest
@@ -193,3 +195,29 @@ def test_peer_written_files_are_untrusted_wherever_the_owner_meets_them(setup) -
     _mcp(c, token, "rename_shared_file", owner=OWNER_EMAIL, file_id="proj-notes", new_name="n")
     notes = mcp_call(owner, "get_metadata", file_id="proj-notes")["structuredContent"]
     assert "written_by" not in notes
+
+
+def test_a_file_uploaded_in_pieces_says_whose_folder_it_is_in(world, memstore, oauth) -> None:
+    """Both ways to upload name the owner: an organization's managers never see the name of a
+    file put in another person's folder (org_activity.note_result)."""
+    app = _app(world, memstore, oauth)
+    ada, eve = client(app), client(app)
+    login(ada)
+    login(eve, "eve-code")
+    token = _editor_app(eve, "Grok Eve")
+    _pair(app, OWNER_EMAIL, EVE)
+    post(ada, "/sharing/add", file_id="proj")
+    _set(ada, "proj")
+    about = {"owner": OWNER_EMAIL, "parent_id": "proj", "mime_type": "text/plain"}
+    whole = _mcp(
+        eve, token, "upload_file", service="shared", name="a.txt", content_text="x", **about
+    )
+    begun = _mcp(eve, token, "start_upload", service="shared", name="b.txt", size=3,
+                 sha256=hashlib.sha256(b"abc").hexdigest(), **about)  # fmt: skip
+    upload = begun["structuredContent"]["upload_id"]
+    _mcp(eve, token, "append_chunk", upload_id=upload, index=0,
+         content_base64=base64.b64encode(b"abc").decode())  # fmt: skip
+    pieces = _mcp(eve, token, "finish_upload", upload_id=upload)
+    for done in (whole, pieces):
+        assert done["isError"] is False, done
+        assert done["structuredContent"]["owner"] == OWNER_EMAIL

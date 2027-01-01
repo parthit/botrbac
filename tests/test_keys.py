@@ -962,6 +962,18 @@ def during_the_call(service, api, act) -> None:
     service.sender = slow
 
 
+def test_a_block_on_get_is_one_on_head_too(c, api) -> None:
+    key_id = add_key(c)
+    ok(call(c, "keys_call", key_id=key_id, method="GET", path="/customers"))
+    ok(call(c, "keys_call", key_id=key_id, method="HEAD", path="/customers"))
+    post(c, f"/keys/{key_id}/endpoint", endpoint=endpoint_id(c, key_id, "GET", "/customers"),
+         action="block")  # fmt: skip
+    for method in ("GET", "HEAD"):
+        out = refused(call(c, "keys_call", key_id=key_id, method=method, path="/Customers"))
+        assert out["error"] == "keys_endpoint_blocked", method
+    assert [r.method for r in api.requests] == ["GET", "HEAD"]
+
+
 def test_blocking_an_endpoint_holds_while_a_call_to_it_is_out(service, api) -> None:
     key = service.add("EXAMPLE", "", BASE, SECRET)
     service.call(key.id, "GET", "/a")

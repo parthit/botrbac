@@ -11,6 +11,12 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Security
+
+- Searching Google Calendar or Notion no longer hints that private events or pages you didn't allow match the words.
+- Blocking `GET` on a saved API key's endpoint also refuses `HEAD`.
+- A manager no longer sees the name of a file that someone uploads in pieces into another person's shared folder.
+
 ## [0.6.0] - 2027-01-01
 
 ### Highlights
