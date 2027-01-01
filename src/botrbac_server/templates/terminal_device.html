@@ -23,7 +23,7 @@
       <span><b>{{ r.name }}</b>{% if r.id == 'read-only' %} <span class="role-tag">Recommended</span>{% endif %}
         {% if r.id == "read-only" and r.builtin %}<span class="muted">Allows only tools whose names say they read, get, list or search. A badly named tool could still change something.</span>{% elif r.id == "full" and r.builtin %}<span class="muted">Nothing is blocked. You can give this later, once you see what the agent needs.</span>{% elif r.description %}<span class="muted">{{ r.description }}</span>{% elif not r.builtin %}{% set lines = summary(r.patterns) %}<span class="muted">{% if lines %}{{ lines[:3] | join("; ") }}{% if lines | length > 3 %}; and {{ lines | length - 3 }} more{% endif %}.{% else %}Blocks every tool.{% endif %}</span>{% endif %}</span></label>
     {% endfor %}
-    <p class="muted"><a href="/terminal/roles">Manage roles</a></p>
+    <p class="muted"><a class="lone-link" href="/terminal/roles">Manage roles</a></p>
   </fieldset>
   <div class="consent-check">
     <p><b>Did you start this login yourself, a moment ago?</b> If not, choose Deny.</p>
@@ -35,11 +35,11 @@
   </div>
 </form>
 {% else %}
-{% if typed %}<div class="flash error">That code is not valid or has expired. Check your terminal, or run <code>botrbac login</code> again.</div>{% endif %}
 <p>Enter the code shown in your terminal.</p>
 <p class="muted small">No code yet? On the computer you want to connect, run <code>botrbac login</code>. It prints a link and a code like ABCD-EFGH. Don’t have botrbac? <a href="/terminal#setup">Set it up first</a>.</p>
 <form class="stack" method="get" action="/device">
-  <label>Code <input type="text" name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH" value="{{ typed }}"></label>
+  <label>Code <input type="text" name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH" value="{{ typed }}"{% if typed %} autofocus aria-invalid="true" aria-describedby="code-error"{% endif %}></label>
+  {% if typed %}<p class="field-error" id="code-error">That code is not valid or has expired. Check your terminal, or run <code>botrbac login</code> again.</p>{% endif %}
   <div class="actions"><button class="primary" type="submit">Continue</button></div>
 </form>
 {% endif %}

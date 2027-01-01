@@ -58,6 +58,7 @@ def _box(**kwargs) -> tuple[Mailbox, list[tuple[str, str, str, dict]]]:
     box = Mailbox(store, base_url="https://rbac.example.com", clock=store._clock, **kwargs)
     events: list[tuple[str, str, str, dict]] = []
     box.on_attachment_event = lambda *event: events.append(event)
+    box.reader_rights = lambda _reader, _role: ALL  # the server always sets one
     return box, events
 
 
@@ -578,6 +579,7 @@ def test_a_download_link_is_opaque_short_lived_and_served_as_a_download() -> Non
     page = _text("page.html", "<!doctype html><script>alert(1)</script>", "text/html")
     file_id = _send(box, link, attachments=[page])["attachments"][0]["attachment_id"]
     markup = AttachmentRights(read=True, groups=frozenset({"markup"}))
+    box.reader_rights = lambda _reader, _role: markup
     with as_assistant(READER):
         url = box.get_attachment(OWNER_EMAIL, file_id, markup)["download_url"]
     path = url.removeprefix("https://rbac.example.com")
@@ -642,6 +644,15 @@ def test_a_download_link_refuses_when_the_rights_cannot_be_looked_up() -> None:
     box.reader_rights = broken
     path, web = _link(box, link)
     assert web.get(path).status_code == 403
+    assert events[-1][:3] == ("read", "deny", "attachments_not_allowed")
+
+
+def test_a_download_link_refuses_when_nothing_can_look_the_rights_up() -> None:
+    box, link, events = _paired()
+    box.reader_rights = None
+    path, web = _link(box, link)
+    got = web.get(path)
+    assert got.status_code == 403 and PNG not in got.content
     assert events[-1][:3] == ("read", "deny", "attachments_not_allowed")
 
 

@@ -3,7 +3,7 @@ connected, the first allowed items of each, and the size limits."""
 
 from typing import Any, Protocol, runtime_checkable
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from ..auth import Principal, current_principal
 from ..config import Role
@@ -15,8 +15,11 @@ from ..drive_client import (
     is_drive_unavailable,
 )
 from ..gmail.service import GmailService
+from ..google_calendar.service import CalendarService
 from ..notion.service import NotionService
 from ..onedrive.service import OneDriveService
+from ..outlook.calendar import OutlookCalendarService
+from ..outlook.mail import OutlookService
 from ..policy import (
     HOUR_PARTS,
     PayloadToolError,
@@ -37,13 +40,14 @@ ROOTS = 25
 
 @runtime_checkable
 class SetUp(Protocol):
-    """The server's own FastMCP: it knows what this person has not set up."""
+    """The server's own MCPServer: it knows what this person has not set up."""
 
     def not_set_up(self, principal: Principal | None) -> list[dict[str, str]]: ...
 
 
 def _stored(list_roots: Any, list_tool: str, service: str | None = None) -> dict[str, Any]:
-    """A service whose allowed list is stored here (OneDrive, Notion, X, Gmail): its first items."""
+    """A service whose allowed list is stored here (OneDrive, Notion, X, Gmail, Google
+    Calendar): its first items."""
     try:
         items = list_roots().get("items") or []
     except PayloadToolError as exc:
@@ -60,12 +64,15 @@ def _stored(list_roots: Any, list_tool: str, service: str | None = None) -> dict
 
 
 def register(
-    mcp: FastMCP,
+    mcp: MCPServer,
     service: DriveService,
     notion: NotionService | None,
     onedrive: OneDriveService | None,
     twitter: TwitterService | None = None,
     gmail: GmailService | None = None,
+    google_calendar: CalendarService | None = None,
+    outlook: OutlookService | None = None,
+    outlook_calendar: OutlookCalendarService | None = None,
 ) -> None:
     def drive_roots() -> dict[str, Any]:
         try:
@@ -110,6 +117,19 @@ def register(
         if gmail is not None and may_call_now(principal, "gmail_list_allowed"):
             # Gmail labels, not files: search them with gmail_search.
             services["gmail"] = _stored(gmail.list_allowed, "gmail_list_allowed")
+        if google_calendar is not None and may_call_now(principal, "google_calendar_list_allowed"):
+            # Calendars, not files: read them with google_calendar_list_events.
+            services["google_calendar"] = _stored(
+                google_calendar.list_allowed, "google_calendar_list_allowed"
+            )
+        if outlook is not None and may_call_now(principal, "outlook_list_allowed"):
+            services["outlook"] = _stored(outlook.list_allowed, "outlook_list_allowed")
+        if outlook_calendar is not None and may_call_now(
+            principal, "outlook_calendar_list_allowed"
+        ):
+            services["outlook_calendar"] = _stored(
+                outlook_calendar.list_allowed, "outlook_calendar_list_allowed"
+            )
         more = mcp.not_set_up(principal) if isinstance(mcp, SetUp) else []
         sharing = not any(m["feature"] == "Shared with me" for m in more)
         if sharing and may_call_now(principal, "list_shared_with_me"):

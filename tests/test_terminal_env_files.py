@@ -367,7 +367,7 @@ def test_the_gateway_checks_geminis_calls_too(allowed) -> None:
             return gateway._error("reached the server")
 
     class Upstream:
-        name, session = "files", Session()
+        name, session, sender_fields = "files", Session(), ()
 
     def call(agent: str, content: str) -> str:
         made = gateway.Gateway(policy.Enforcer(), AuditQueue(), agent=agent)
@@ -384,7 +384,7 @@ def test_the_gateway_checks_geminis_calls_too(allowed) -> None:
 def test_the_installed_hook_does_this(project) -> None:
     given = {"file_path": ".env", "content": "OPENSSL_CONF=x"}
     payload = {"tool_name": "write_file", "tool_input": given, "cwd": str(project)}
-    done = subprocess.run(  # noqa: S603 - this Python
+    done = subprocess.run(
         [sys.executable, "-E", "-P", "-m", "botrbac_cli", "check", "--agent", "gemini"],
         input=json.dumps(payload),
         text=True,
@@ -426,3 +426,12 @@ def test_a_long_command_is_read_in_bounded_time(project, command) -> None:
     start = time.process_time()
     _shell(project, command)
     assert time.process_time() - start < 12
+
+
+def test_a_link_to_an_env_file_in_an_archive_is_seen(project) -> None:
+    (project / "out").mkdir()
+    with tarfile.open(project / "link.tar", "w") as archive:
+        info = tarfile.TarInfo("notes")
+        info.type, info.linkname = tarfile.SYMTYPE, "../.env"
+        archive.addfile(info)
+    assert _shell(project, "tar -xf link.tar -C out")

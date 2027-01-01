@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_handoff.html" import choose_files with context %}
+{% block title %}Add files · Handoffs{% endblock %}
+{% block content %}
+<h1>Add files</h1>
+<p class="muted lead">{{ h.to.name if h.to.email == h["from"].email else h.to.email }} can open them as soon as you add them, for “{{ h.title }}”.</p>
+{% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+<form class="stack hand-form" method="post" action="/handoffs/{{ h.id }}/files">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {{ choose_files(files, missing, q, may) }}
+  <div class="actions"><button class="primary" type="submit" name="action" value="add">Add</button> <a class="btn" href="/handoffs/{{ h.id }}">Cancel</a></div>
+</form>
+{% endblock %}

@@ -2,7 +2,7 @@
 
 On this page: [In one minute](#in-one-minute) · [Set up](#set-up) ·
 [Asking you when something is blocked](#asking-you-when-something-is-blocked) · [Roles](#roles) ·
-[Narrower roles for one run](#narrower-roles-for-one-run---role) · [The limits](#the-limits) ·
+[Narrower roles for one run](#narrower-roles-for-one-run---role) · [The limits](#the-limits) · [Secret files](#secret-files) ·
 [Troubleshooting](#when-something-isnt-working) · [Uninstall](#uninstall) · [Commands](#commands). How commands,
 edits and browser extensions are checked: [terminal-reference.md](terminal-reference.md).
 
@@ -93,6 +93,9 @@ terminal. The same steps can be done by hand. Each way ends with you approving o
   3. `botrbac add-gateway --agent claude-code` (it runs `claude mcp add`; run again, it says whether the entry is right), or `--agent cursor`, `codex` or
      `gemini`, which adds the gateway to that agent's file in your home directory, keeps the
      other servers and a backup, and does nothing when it is already there.
+  4. `botrbac hooks install claude-code --user --allow-unguarded` (or `cursor`, `codex`, `gemini`): the hook that makes the agent's
+     own shell and file edits follow the role. `botrbac handoff accept … -- claude` does not start without it. With it, the agent
+     on a new computer can only look until you give the computer a wider role.
 
 Then put MCP servers behind the gateway so their tools follow the role:
 
@@ -166,7 +169,9 @@ connection to the website, and botrbac and the website on a version that has it.
   with one of them keeps habits in check and does not contain an agent.
 - **Use on.** Tick the computers that should switch to this role when you save; their agents follow it from the
   next check-in. Unticking changes nothing: to move a computer off a role, pick another one for it on **Terminals**.
-- **Templates** (Reviewer, Coding, Coding with a limited shell) fill all of that in for a new role.
+- **Events.** What a server sends by itself has a list of its own, **Events from …**
+  ([events](terminal-reference.md#events-eventservername)).
+- **Templates** (Reviewer, three for coding, two for [Croncierge](croncierge.md)) fill all of that in for a new role.
   Not sure? Start with **Coding** on your own computer.
 
 A line above the list says what the role comes to, for example "Allows 17 of the 30 tools listed. The shell
@@ -247,9 +252,13 @@ to wrap.
   `codex exec`, scripts and gateways. A session started inside another one gets the intersection again, so
   it can only **narrow**; asking for a wider role changes nothing. `botrbac run` says so when it starts inside
   another session, and `botrbac roles` shows the roles the current run is narrowed to.
+- A run keeps the roles it was started with. Making one of them **narrower** on the website also counts for
+  runs that are under way, once the computer checks in (about a minute while online). Making one wider does not.
 - Subagents running inside the agent's own process share its connection and so its role.
-- This relies on the agent keeping `BOTRBAC_SESSION`. An agent that can run shell commands could start
-  `botrbac gateway` without it and get the terminal's own role (never more). If that matters, make the
+- This relies on the agent keeping `BOTRBAC_SESSION`. When the role lists programs (`cmd/`), a command that sets
+  or clears it, or starts an agent or `botrbac` without it, is refused. A program that
+  [runs anything](terminal-reference.md#programs-that-run-anything) can still drop it and get the terminal's own
+  role (never more), and so can any command under a role that allows the whole shell. If that matters, make the
   terminal's role itself narrow, or block the agent's shell tool with the hook below.
 - `--task "fix the flaky login test"` says what the session is for. It is recorded only sealed, with
   [Record commands](terminal-reference.md#record-commands) on, and shown on the session page.
@@ -265,10 +274,43 @@ to wrap.
 - `cmd/` rules are not a sandbox. A program that can run anything (`python3`, `npm`, `make`) still can once a
   role allows it; `botrbac doctor` and the role page say which of yours do. For a hard boundary, run the agent
   in a container or a virtual machine.
+- **Secret files** are hidden only in the sandbox ([below](#secret-files)).
 - If the `botrbac` program is missing or removed, most agents skip its hook and let calls through.
 - Offline, it uses the last role the site signed until the grace period ends. Then every tool is blocked.
 
 The full list, with what is done about each: [what it can and cannot guarantee](terminal-reference.md#what-it-can-and-cannot-guarantee).
+
+## Secret files
+
+Bot RBAC keeps one list of names that usually hold secrets:
+
+- `.env` and `.env.*`, but not `.env.example`, `.env.sample` or `.env.template`
+- private keys: `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`
+- `.netrc`, `.npmrc`, `.pypirc`, and everything in `.aws`, `.ssh` and `.gnupg`
+
+| Where | Are they hidden? |
+| --- | --- |
+| In the [sandbox](sandbox-vm.md), `botrbac vm run` (Experimental) | **Yes**, without any rule. The agent cannot see, read or create them |
+| Under a tool role, without the sandbox | **No.** A role says which tools run, not which files they open. An agent that may read can open `.env` |
+| botrbac's own login and keys | Refused by the hook under every role |
+
+See what the sandbox would do with a file. This runs nothing, and works without the sandbox's own set-up:
+
+```bash
+echo 'fs/read:**' > rules.txt
+botrbac vm explain --rules rules.txt .env README.md
+```
+
+```
+1 file rule from rules.txt
+.env: hidden by the built-in rule for secrets (**/.env)
+README.md: read by fs/read:**
+```
+
+To let the sandbox open one, add its name: `fs/allow-secret:.env.test`. It still needs an `fs/read` or `fs/write` rule.
+
+The list goes by name. A password in `config.yaml` is not hidden anywhere: add `fs/deny:config.yaml` in the sandbox.
+Without the sandbox, keep secrets out of folders where an agent works.
 
 ## When something isn't working
 
@@ -286,8 +328,28 @@ Start with `botrbac doctor`. Each `✗` line is followed by a `fix:` line with t
 | One tool you want is blocked | Tell the agent to [ask you](#asking-you-when-something-is-blocked), or open **Terminal → Agent activity** and use the call's "To allow it" link ([what a blocked agent is told](#what-a-blocked-agent-is-told)) |
 | `✗ … is not behind botrbac` | Run the `botrbac wrap …` command doctor prints, then restart the agent |
 | `✗ <agent> hook is missing` | `botrbac hooks install <agent> --user --allow-unguarded` (`--allow-unguarded` checks MCP tools outside the gateway against the role rather than blocking them; it turns no check off). In Codex, also run `/hooks` once to trust it |
-| Hooks stopped working after reinstalling or moving botrbac | The hook holds botrbac's full path. Run `botrbac hooks install <agent> --user` again, then `botrbac doctor` |
+| Hooks stopped working after reinstalling or moving botrbac | The hook holds botrbac's full path. Run `botrbac hooks install <agent> --user --allow-unguarded` again (leave out the last part only if you did before), then `botrbac doctor` |
 | Changed the role on the website, nothing changed here | An online terminal checks in about once a minute. `botrbac sync` fetches it now; `botrbac status` shows the role in force |
+
+## Out of tokens: hand the work over
+
+When your coding agent stops at its usage limit, someone else can go on with the work and send it back:
+
+```bash
+botrbac handoff create --to ben@example.com --note "sub() is half done"   # you
+botrbac handoff accept ho_abc123 -- claude                                # Ben, in his copy
+botrbac handoff return ho_abc123 --changed calc.py --note "Done, tests pass"   # Ben, or his agent
+botrbac handoff apply ho_abc123                                           # you
+```
+
+`--changed` names a file Ben says he changed, once for each file. `apply` compares that with what came back. Without it
+Ben is shown the list and asked whether it is right, and his agent is told to say it. `accept … -- claude` needs [the hook](terminal-reference.md#an-agents-own-tools-hooks), and a role that may edit
+and run commands: on a **Look only** computer Ben can run every command himself, but his agent can only read.
+
+Each step shows everything first and asks. To another person, `create` and `return` also print a link: press **Send** or **Send result** there.
+Handing work to another person is Experimental. Your files stay as they are until you say yes to `apply`. What is
+sent, what is refused and what an agent may do by itself: [Handing work
+over](terminal-reference.md#handing-work-over).
 
 ## Uninstall
 
@@ -314,8 +376,9 @@ missing program.
 | `botrbac add-gateway --agent A` | Add the gateway to Claude Code's (by `claude mcp add`), Cursor's, Codex's or Gemini CLI's config (others kept, backed up) |
 | `botrbac status` | Account, role, policy age, rows waiting, current session. Without a saved role it says that every tool is blocked. `--json` prints one JSON object (`"policy_age_seconds": null` without a saved role; `"fix"` names the command to run when there is one); exit code 1 when not logged in or disconnected on the website (`"disconnected": true`) |
 | `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns. `--json` prints `{"role", "narrowed_to", "roles": [{"id", "name", "patterns", "this_computer"}]}` with every pattern of every role, or `{"error": "not_logged_in"\|"no_policy"\|"no_such_role", …}` with exit code 1 |
-| `botrbac servers add/remove/list [--url U]` | The MCP servers the gateway sits in front of. `add` does not replace a server that is already there. `list --json` prints `{"servers": [{"name", "url"}, {"name", "command", "args"}]}` |
+| `botrbac servers add/remove/list [--url U] [--template croncierge]` | The MCP servers the gateway sits in front of. `add` does not replace a server that is already there. `--template` also has agents act there only [under their own name](terminal-reference.md#sender-names). `list --json` prints `{"servers": [{"name", "url"}, {"name", "command", "args"}]}` |
 | `botrbac gateway [--agent NAME]` | The MCP server your agent starts. Besides your servers' tools it offers `botrbac__vault_list` and `botrbac__vault_read` when the role allows `botrbac/vault_*` ([Vault](vault.md#from-a-computer-bot-rbac-terminal)), and always `botrbac__ask_permission` ([asking you](#asking-you-when-something-is-blocked)) |
+| `botrbac listen [--server S] [--event E] [--arguments JSON] [--agent NAME]` | Print the [events](terminal-reference.md#events-eventservername) your servers send and the role allows, one JSON line each, until Ctrl-C |
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
 | `botrbac doctor` | Login (it asks the website, so a disconnected terminal shows as one), policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
 | `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session. Ctrl-C goes to the command (an interrupt from elsewhere, such as `kill -INT`, ends it after 3 seconds), and its exit code is returned (126: it could not be started, 127: not found) |
@@ -325,6 +388,12 @@ missing program.
 | `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor`. Any other agent exits 2 and says how to set its hook up by hand |
 | `botrbac hooks remove A [--user]` | Take botrbac's hook out of that agent's file (others kept, backed up) |
 | `botrbac check --agent A [--tool T] [--format json] [--block-unguarded]` | The hook adapter (reads the tool call on stdin) |
+| `botrbac handoff create --to WHO [--note T] [--file F] [--test C --exit N] [--until 2h] [--read-only]` | Show the unfinished work here, ask, and hand it to a person, an assistant or a computer ([Handing work over](terminal-reference.md#handing-work-over)) |
+| `botrbac handoff accept ID [--into FOLDER] [-- claude]` | Put the work in a new folder on a new branch; with `-- claude`, start the agent there |
+| `botrbac handoff return [ID] [--note T] [--changed F] [--test C --exit N]` | Send it back |
+| `botrbac handoff apply ID [--run-tests]` | Show and check what came back, ask, and put it in your folder |
+| `botrbac handoff list` / `show ID` / `stop ID` / `decline ID` / `again ID --note T` | Your handoffs, one of them, ending it, saying no, and sending it back for more work |
+| `botrbac handoff keys` (`show ID`, `accept ID`, `allow ID`, `ask ID`) | The computers this one can seal a handoff to, the twelve words to compare with the other screen, and accepting a key after you compared them. `allow` lets agents on this computer take that computer's sealed handoffs without you, and `ask` undoes it. `accept` and `allow` need a person at the keyboard ([Sealed handoffs](security-details.md#sealed-handoffs)) |
 | `botrbac sync [--retry-rejected]` | Send waiting rows and fetch the role now (`--retry-rejected` also resends rows the site refused). Exit code 1 when it could not: `Offline` means the site was not reached, `Not sent` that it answered but did not take the rows; it also says when nobody is logged in, the terminal was disconnected or the role could not be fetched |
 | `botrbac log [-n N] [--json]` | Show the last N rows (20) |
 | `botrbac verify [--offline]` | Check `audit.db`'s hash chain and the site's signed checkpoint |
@@ -339,7 +408,7 @@ missing program.
 with (`ts`, `decision`, `tool`, `reason`, …) and `status` (`waiting`, `sent` or `rejected`).
 
 Files live in `$BOTRBAC_HOME`, by default `~/.config/botrbac`: `credentials.json` (mode 0600),
-`terminal_key.json` (the terminal's signing key, mode 0600), `policy.json`, `config.json`, `audit.db`,
+`terminal_key.json` (the terminal's signing and sealing keys, mode 0600), `handoff_keys.json` (other computers' keys it has met), `handoffs/` (the work you handed over or accepted), `policy.json`, `config.json`, `audit.db`,
 `handoff.db` (the hook's ids for gateway calls, mode 0600, kept two minutes), `sessions/`, `state.json`,
 `git-cache.json` and `repeats.json` (a digest of each agent session's last call and how often it failed
 in a row, mode 0600) and `approvals.json` (blocked calls you can be asked about, with their text, for up to a

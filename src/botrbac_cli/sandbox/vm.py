@@ -317,6 +317,20 @@ def cmd_run(args: argparse.Namespace) -> int:
     run_id = secrets_module.token_hex(8)
     extra: list[str] = ["-e", f"BOTRBAC_RUN={run_id}"]
     env = list(args.env or [])
+    if args.talk:
+        from ..handoffs import launcher  # with its keys and seals, which few runs need
+
+        extra += [*bind(Path(args.talk), launcher.IN_SANDBOX),
+                  "-e", f"{launcher.VARIABLE}={launcher.IN_SANDBOX}"]  # fmt: skip
+    if args.ready:
+        from . import ready
+
+        if _inside(Path(args.ready).resolve(), folder):
+            print("Keep the --ready folder outside the shared folder.", file=sys.stderr)
+            return 2
+        extra += [*bind(Path(args.ready) / ready.SHARED, ready.IN_SANDBOX),
+                  "--cidfile", str(Path(args.ready) / ready.CONTAINER),
+                  "-e", f"{ready.VARIABLE}={ready.IN_SANDBOX}"]  # fmt: skip
     if mode in ("rules", "learn"):
         # Root in the sandbox brings up loopback in the agent's own network namespace;
         # the agent never holds this capability.
@@ -458,14 +472,14 @@ def _queue_effects(fs_audit: Path, offset: int, run_id: str) -> None:
                 f"botrbac: {len(rows) - MAX_EFFECT_ROWS} more calls are only in {fs_audit}",
                 file=sys.stderr,
             )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - said below
         print(f"botrbac: could not record what the calls did: {exc}", file=sys.stderr)
 
 
 def _clone_out(given: str | None) -> Path:
     if given:
         return Path(given).expanduser().resolve()
-    base = state.home_path() / "vm-clones" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    base = state.home_path() / "vm-clones" / datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
     out, n = base, 1
     while out.exists():
         n += 1
@@ -481,7 +495,7 @@ def _report_clone(out: Path, folder: Path) -> None:
     if not patch.exists() or not files.exists():
         print(f"botrbac: no patch was written to {out}; your folder is unchanged.", file=sys.stderr)
         return
-    rows = [r for r in files.read_text(errors="replace").splitlines() if r]
+    rows = [r for r in files.read_text(encoding="utf-8", errors="replace").splitlines() if r]
     if not rows:
         print(f"botrbac: the agent changed no files. Your folder is unchanged ({out}).")
     else:
@@ -619,6 +633,12 @@ def _count(rules: FileRules) -> str:
 
 def cmd_confine(args: argparse.Namespace) -> int:
     from .confine import run
+
+    return run(list(args.command_line))
+
+
+def cmd_ready(args: argparse.Namespace) -> int:
+    from .ready import run
 
     return run(list(args.command_line))
 
@@ -824,7 +844,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
 
 def add_parser(sub: Any) -> None:
     p = sub.add_parser("vm", help="run an agent in a sandbox that sees files only through rules")
-    # The parts the sandbox starts itself (confine, egress, isolate, fs, note, clone-*) get
+    # The parts the sandbox starts itself (confine, ready, egress, isolate, fs, note, clone-*) get
     # no `help`, and this metavar instead of every name, so `vm --help` lists only commands
     # a person runs.
     vm_sub = p.add_subparsers(dest="vm_cmd", required=True, metavar="COMMAND")
@@ -929,6 +949,13 @@ def add_parser(sub: Any) -> None:
         "confine", description="Inside the sandbox: run a command with no namespaces or mounts."
     )
     confine.set_defaults(fn=cmd_confine)
+
+    ready = vm_sub.add_parser(
+        "ready",
+        description="Inside the sandbox, as the agent: say that all is in place, then run a "
+        "command.",
+    )
+    ready.set_defaults(fn=cmd_ready)
 
     network = vm_sub.add_parser("network", help="the network audit: what the agent reached")
     net_sub = network.add_subparsers(dest="network_cmd", required=True)
@@ -1051,6 +1078,8 @@ def _add_layer_options(p: Any) -> None:
     p.add_argument(
         "--role", help="also apply the fs/ rules of this role and of the computer's signed role"
     )
+    p.add_argument("--talk", metavar="FOLDER", help=argparse.SUPPRESS)  # handoffs/launcher.py
+    p.add_argument("--ready", metavar="FOLDER", help=argparse.SUPPRESS)  # ready.py
     p.add_argument(
         "--use-role",
         action="store_true",

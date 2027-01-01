@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_org.html" import org_tabs %}
+{% block title %}Settings · {{ org.name }}{% endblock %}
+{% block content %}
+<h1>{{ org.name }}</h1>
+{{ org_tabs(org, 'settings') }}
+<p class="muted lead">Only you, at the top, can change these.</p>
+<div class="card">
+  <form class="stack" method="post" action="/orgs/{{ org.id }}/settings">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="back" value="settings">
+    <label>Name
+    <input type="text" id="org-name" name="name" maxlength="{{ limit }}" value="{{ org.name }}" required></label>
+    <label>Your title (optional)
+    <input type="text" id="org-title" name="title" maxlength="{{ limit }}" value="{{ title }}"></label>
+    <label class="check"><input type="checkbox" name="names" value="1"{% if names %} checked{% endif %}> <span>Show file names and email subjects <span class="muted hint">From now on, not for the past. Everyone is told when this changes.</span></span></label>
+    <div class="actions"><button class="primary" type="submit">Save</button></div>
+  </form>
+</div>
+{% if people %}
+<div class="card">
+  <h2>Hand over</h2>
+  <p class="muted">They take the top place and see everyone, you included.</p>
+  <form class="stack" method="post" action="/orgs/{{ org.id }}/hand-over" data-confirm="Hand over the top place? Only they can give it back.">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="back" value="settings">
+    <label>To
+    <select id="new-root" name="member">{% for mid, name in people %}<option value="{{ mid }}">{{ name }}</option>{% endfor %}</select></label>
+    <div class="actions"><button class="danger" type="submit">Hand over</button></div>
+  </form>
+</div>
+{% endif %}
+<div class="card">
+  <h2>Delete</h2>
+  <p class="muted">Deletes the organization and all of its activity, for everyone.</p>
+  <form method="post" action="/orgs/{{ org.id }}/delete" data-confirm="Delete {{ org.name }} and all of its activity?">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="danger" type="submit">Delete</button>
+  </form>
+</div>
+{% endblock %}

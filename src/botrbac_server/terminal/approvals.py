@@ -38,6 +38,7 @@ from botrbac_cli.runs import runs_anything
 from botrbac_cli.sealing import MAX_SEALED
 from botrbac_cli.shellcmd import SHELL_TOOLS, is_shell_tool
 
+from ..store.change import change_field
 from .device import Terminal, Terminals
 from .roles import MAX_NAME, NO_TOOLS, Role, TerminalRoles
 
@@ -55,6 +56,10 @@ ANSWERS = ("once", "role", "no")
 _ID = re.compile(r"p_[0-9a-f]{24}")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _AGENT = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}")
+
+
+# What an answer sets in a request's record (`_answer`).
+_SAID = ("answer", "answered_at", "answered_in")
 
 
 class RequestError(ValueError):
@@ -182,12 +187,24 @@ class CommandRequests:
     def _load(self, email: str, raw: Any) -> CommandRequest | None:
         try:
             data = json.loads(raw)
-            return CommandRequest(**data)
+            return CommandRequest(**data) if isinstance(data, dict) else None
         except (TypeError, ValueError):
             return None
 
-    def _save(self, email: str, request: CommandRequest) -> None:
-        self.store.hset(REQUESTS_KEY.format(email=email), request.id, json.dumps(asdict(request)))
+    def _save(self, email: str, request: CommandRequest, *changed: str) -> None:
+        """Keep a new request, or the fields of it named in `changed`. Only those are put
+        into the record as it is now, so what another request saved at the same moment (an
+        answer, "add to role" said in the terminal) stays."""
+
+        def edit(old: str | None) -> str | None:
+            kept = self._load(email, old) if old else None
+            if kept is None:
+                return json.dumps(asdict(request))
+            if not changed:
+                return None  # it is there already: sent twice at once
+            return json.dumps(asdict(replace(kept, **{f: getattr(request, f) for f in changed})))
+
+        change_field(self.store, REQUESTS_KEY.format(email=email), request.id, edit)
 
     def _settled(self, email: str, request: CommandRequest) -> CommandRequest:
         """With its answer, which is a record of its own: the first one stands."""
@@ -198,7 +215,9 @@ class CommandRequests:
             answered = json.loads(raw) if raw else {}
         except ValueError:
             answered = {}
-        return replace(request, **answered) if answered else request
+        if not isinstance(answered, dict) or not answered:
+            return request
+        return replace(request, **answered)
 
     def get(self, email: str, request_id: str) -> CommandRequest | None:
         if not _ID.fullmatch(request_id):
@@ -341,7 +360,7 @@ class CommandRequests:
         if answer == "once" and plan.paused:
             raise RequestError("paused", "That computer is paused: its role is No tools.")
         done = self._answer(email, request, answer, where)
-        self._save(email, done)
+        self._save(email, done, *_SAID)
         return done
 
     def wish(self, email: str, request_id: str) -> CommandRequest:
@@ -350,7 +369,7 @@ class CommandRequests:
         if plan.paused or plan.refused:
             raise RequestError("cannot_add", plan.refused)
         asked = replace(request, wants_role=True)
-        self._save(email, asked)
+        self._save(email, asked, "wants_role")
         return asked
 
     def add_to_role(self, email: str, request_id: str, mark: str) -> CommandRequest:
@@ -373,7 +392,7 @@ class CommandRequests:
         done = replace(
             done, role_id=role.id, role_name=role.name, role_owner=role.owner, added=plan.add
         )
-        self._save(email, done)
+        self._save(email, done, *_SAID, "role_id", "role_name", "role_owner", "added")
         return done
 
     def _grow(self, email: str, request: CommandRequest, plan: Plan) -> Role:

@@ -19,7 +19,7 @@ STORES = ("store", "kv", "_kv")
 class _Module:
     def __init__(self, path: Path) -> None:
         self.name = str(path.relative_to(SRC))
-        self.tree = ast.parse(path.read_text())
+        self.tree = ast.parse(path.read_text(encoding="utf-8"))
         self.functions: dict[str, ast.FunctionDef] = {}
         self.constants: dict[str, ast.expr] = {}
         self.parents: dict[ast.AST, ast.AST] = {}
@@ -99,6 +99,29 @@ def _family(key: str) -> str:
     return head if head == key else head + "*"
 
 
+def lasting_families() -> dict[str, set[str]]:
+    """Family -> the functions that write it so that it stays: a text without an expiry, a
+    field of a hash, a list row where nothing trims the list."""
+    found: dict[str, set[str]] = {}
+    for module in MODULES:
+        for node in ast.walk(module.tree):
+            func = node.func if isinstance(node, ast.Call) else None
+            if not isinstance(node, ast.Call) or not isinstance(func, ast.Attribute):
+                continue
+            if func.attr not in ("set", "hset", "lpush") or module.name.startswith("store/change"):
+                continue
+            if ast.unparse(func.value).split(".")[-1] not in STORES or not node.args:
+                continue
+            if func.attr == "set" and (len(node.args) > 2 or node.keywords):
+                continue
+            where = module.function_of(node)
+            if func.attr == "lpush" and where is not None and "ltrim(" in ast.unparse(where):
+                continue
+            family = _family(_text(node.args[0], module, where))
+            found.setdefault(family, set()).add(f"{module.name}:{where.name if where else ''}")
+    return found
+
+
 def written_families() -> tuple[set[str], set[str]]:
     """(the families, the places whose key could not be worked out)."""
     families: set[str] = set()
@@ -108,7 +131,9 @@ def written_families() -> tuple[set[str], set[str]]:
             if not isinstance(node, ast.Call) or not node.args:
                 continue
             func = node.func
-            if isinstance(func, ast.Name) and func.id == "log_row":
+            if module.name == "store/change.py":
+                continue  # writes what its callers name: they are counted
+            if isinstance(func, ast.Name) and func.id in ("log_row", "change_key", "change_field"):
                 args = node.args[1:2]
             elif isinstance(func, ast.Name) and func.id == "log_rows":
                 args = []  # its keys are inside the rows: HELPERS says what they are

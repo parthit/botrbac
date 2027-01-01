@@ -232,7 +232,7 @@ def test_a_write_in_the_same_request_is_read_back(world, memstore, oauth) -> Non
     ctx = app.state.dashboard
     out: dict[str, object] = {}
 
-    async def change(_request):
+    def change(_request):
         reset = current_actor.set(OWNER_EMAIL)
         try:
             out["before"] = ctx.drive_connected()

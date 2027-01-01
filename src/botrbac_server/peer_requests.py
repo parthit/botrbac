@@ -38,6 +38,7 @@ from .audit import audit_owner
 from .drive_client import SHORTCUT_MIME
 from .external import acting_as
 from .grants import KEEP, GrantError, GrantService
+from .jsontext import json_object, record_of
 from .scope import InvalidInputError, validate_drive_id
 from .store import (
     ACCESS_EDIT,
@@ -92,9 +93,7 @@ class PeerRequest:
 
     @classmethod
     def from_json(cls, raw: str) -> "PeerRequest":
-        data = json.loads(raw)
-        known = set(cls.__dataclass_fields__)
-        req = cls(**{k: v for k, v in data.items() if k in known})
+        req = record_of(cls, json_object(raw))
         if req.kind not in KINDS or not usable_email(req.requester):
             raise ValueError("not a peer request")
         return req
@@ -384,7 +383,7 @@ class PeerRequestService:
         out: list[dict[str, Any]] = []
         for raw in self.directory.store_for(you).lrange(SENT_KEY, 0, SENT_MAX - 1):
             try:
-                row = json.loads(raw)
+                row = json_object(raw)
                 owner, rid = _email(row["o"]), str(row["id"])
             except (ValueError, KeyError, TypeError):
                 continue
@@ -471,7 +470,7 @@ class PeerRequestService:
             if not self.mailbox.is_linked(owner, req.requester):
                 raise GrantError(
                     f"You are no longer paired with {req.requester}, so nothing can be "
-                    "shared with them. Decline this request."
+                    "shared with them. Deny this request."
                 )
             if req.kind == DESCRIBE:
                 if not target_id:
@@ -501,13 +500,13 @@ class PeerRequestService:
         if entry is None or not named:
             raise GrantError(
                 f"“{req.item_name or 'That item'}” is no longer shared with "
-                f"{req.requester}, so there is nothing to change. Decline this request."
+                f"{req.requester}, so there is nothing to change. Deny this request."
             )
         audience = _audience_of(entry)
         if req.kind == EDIT:
             if entry.expired():
                 raise GrantError(
-                    f"Sharing of “{entry.name}” has ended. Decline this request, "
+                    f"Sharing of “{entry.name}” has ended. Deny this request, "
                     "or give the item a new end date on Shared by me first."
                 )
             if entry.access == ACCESS_EDIT:

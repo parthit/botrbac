@@ -22,7 +22,7 @@ guide for servers that accept it](https://platform.claude.com/docs/en/managed-ag
 | Role, switches, Rename, Disconnect | On its card                         | The same, on its card                                              |
 
 Everything else is unchanged: the allowlist, roles and file lists, the switches (Mailbox, Shared with me,
-X, Gmail), rate limits and the activity log all treat it like any other connection.
+X, Gmail, Google Calendar, Outlook), rate limits and the activity log all treat it like any other connection.
 
 ## Set it up (Claude Managed Agents)
 

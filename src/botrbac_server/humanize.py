@@ -13,7 +13,9 @@ from typing import Any
 from markupsafe import Markup
 
 from .audit import app_tag, caller_agent, caller_country
+from .events.log import EVENTS
 from .mcp_oauth import principal_name
+from .untrusted import quoted
 
 # ---- time ------------------------------------------------------------------------
 
@@ -177,9 +179,33 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "get_plan": ("read a plan", "read a plan"),
     "update_step": ("updated a step of a plan", "update a plan step"),
     "change_plan": ("changed a plan", "change a plan"),
+    "find_tasks": ("looked at the shared tasks", "look at the shared tasks"),
+    "add_task": ("added a shared task", "add a shared task"),
+    "claim_task": ("took a shared task", "take a shared task"),
+    "update_task": ("updated a shared task", "update a shared task"),
+    "finish_task": ("finished a shared task", "finish a shared task"),
+    "release_task": ("put a shared task back", "put a shared task back"),
+    "cancel_task": ("cancelled a shared task", "cancel a shared task"),
+    "set_alarm": ("set an alarm", "set an alarm"),
+    "list_alarms": ("looked at its alarms", "look at its alarms"),
+    "delete_alarm": ("deleted an alarm", "delete an alarm"),
+    "watch_item": ("started watching an item", "watch an item"),
+    "list_watches": ("looked at its watches", "look at its watches"),
+    "stop_watch": ("stopped watching an item", "stop watching an item"),
+    "create_handoff": ("wrote a handoff", "write a handoff"),
+    "list_handoffs": ("looked at its handoffs", "look at its handoffs"),
+    "get_handoff": ("read a handoff", "read a handoff"),
+    "read_handoff_file": ("read a file of a handoff", "read a file of a handoff"),
+    "edit_handoff_file": ("changed a file of a handoff", "change a file of a handoff"),
+    "message_handoff": ("wrote in a handoff", "write in a handoff"),
+    "return_handoff": ("returned a handoff", "return a handoff"),
     "get_webhook": ("checked its wake-up setting", "check its wake-up setting"),
     "set_webhook": ("changed its wake-up setting", "change its wake-up setting"),
     "clear_webhook": ("removed its wake-up setting", "remove its wake-up setting"),
+    "events_poll": ("checked for {item}", "check for {item}"),
+    "events_subscribe": ("asked to be told of {item}", "be told of {item}"),
+    "events_unsubscribe": ("asked not to be told of {item} any more", "stop being told of {item}"),
+    "events_deliver": ("was told of {item}", "be told of {item}"),
     "list_shared_with_me": (
         "looked at what people share with you",
         "look at what people share with you",
@@ -216,6 +242,25 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "gmail_search": ("searched your allowed Gmail labels", "search your Gmail"),
     "gmail_read_message": ("read an email", "read an email"),
     "gmail_read_thread": ("read an email conversation", "read an email conversation"),
+    "outlook_list_allowed": ("listed your allowed Outlook folders", "list your Outlook folders"),
+    "outlook_search": ("searched your allowed Outlook folders", "search your Outlook"),
+    "outlook_read_message": ("read an Outlook email", "read an Outlook email"),
+    "outlook_read_thread": ("read an Outlook conversation", "read an Outlook conversation"),
+    "outlook_create_draft": ("saved an Outlook draft", "save an Outlook draft"),
+    "outlook_draft_reply": ("saved an Outlook reply draft", "save an Outlook reply draft"),
+    "outlook_calendar_list_allowed": (
+        "listed your allowed Outlook calendars",
+        "list your Outlook calendars",
+    ),
+    "outlook_calendar_list_events": (
+        "looked at your Outlook calendar",
+        "look at your Outlook calendar",
+    ),
+    "outlook_calendar_read_event": ("read an Outlook event", "read an Outlook event"),
+    "outlook_calendar_create_event": (
+        "added an event to your Outlook calendar",
+        "add an event to your Outlook calendar",
+    ),
     "keys_list": ("listed your saved API keys", "list your saved API keys"),
     "keys_list_endpoints": (
         "looked at what one of your saved keys can call",
@@ -232,6 +277,19 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     ),
     "gmail_create_draft": ("saved an email draft", "save an email draft"),
     "gmail_draft_reply": ("saved a reply draft", "save a reply draft"),
+    "google_calendar_list_allowed": (
+        "listed your allowed Google calendars",
+        "list your Google calendars",
+    ),
+    "google_calendar_list_events": (
+        "looked at your allowed Google calendars",
+        "look at your Google calendars",
+    ),
+    "google_calendar_read_event": ("read a calendar event", "read a calendar event"),
+    "google_calendar_create_event": (
+        "added an event to your Google Calendar",
+        "add an event to your Google Calendar",
+    ),
     "vault_list": ("looked at the names in your Vault", "look at your Vault"),
     "vault_read": ("read a value from your Vault", "read a value from your Vault"),
     "vault_save": ("saved an item in your Vault", "save an item in your Vault"),
@@ -255,7 +313,14 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
 
 # The assistant asking "anything new?" on a timer. Hidden unless asked for.
 POLLING_TOOLS = frozenset(
-    {"check_access_request", "check_messages", "list_inbox", "list_links", "get_webhook"}
+    {
+        "check_access_request",
+        "check_messages",
+        "list_inbox",
+        "list_links",
+        "get_webhook",
+        "events_poll",
+    }
 )
 _FOLDER_TOOLS = frozenset(
     {
@@ -317,9 +382,26 @@ _MAIL_BADGES: dict[str, Badge] = {
     "get_plan": _DONE,
     "update_step": _DONE,
     "change_plan": _DONE,
+    "find_tasks": _DONE,
+    "add_task": _DONE,
+    "claim_task": _DONE,
+    "update_task": _DONE,
+    "finish_task": _DONE,
+    "release_task": _DONE,
+    "cancel_task": _DONE,
+    "set_alarm": _DONE,
+    "list_alarms": _DONE,
+    "delete_alarm": _DONE,
+    "watch_item": _DONE,
+    "list_watches": _DONE,
+    "stop_watch": _DONE,
     "get_webhook": _DONE,
     "set_webhook": _DONE,
     "clear_webhook": _DONE,
+    "events_poll": _DONE,
+    "events_subscribe": _DONE,
+    "events_unsubscribe": _DONE,
+    "events_deliver": _SENT,
 }
 
 
@@ -368,6 +450,11 @@ def _item_text(
         if isinstance(method, str) and isinstance(path, str) and method and path:
             return f"{method} {path}"
         return "an API"
+    if tool.startswith("events_"):
+        event = EVENTS.get(str(record.get("about") or ""))
+        host = record.get("host")
+        what = f"an event ({event.title})" if event else "an event"
+        return f"{what} at {host}" if isinstance(host, str) and host else what
     if tool in ("attachments:send", "attachments:read") and isinstance(filename, str):
         # The file's own (cleaned) name, written on the person's Activity only.
         return _quoted(" ".join(filename.split())[:120]) if filename.strip() else "a file"
@@ -416,6 +503,8 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
         return "/connections#assistants", "Turn it on for this assistant"
     if reason == "outside_hours":
         return "/connections#hours", "Change its hours"
+    if reason == "events_host_waiting":
+        return "/activity?tab=mailbox#wake-asks", "Allow or deny it"
     if (
         reason.startswith("role ")
         or "may not call" in reason
@@ -423,6 +512,14 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
     ):
         return "/connections#assistants", "Change what this assistant can do"
     return "", ""
+
+
+_EVENT_DENIALS = {
+    "events_not_allowed": "it can’t use the tool that reads it",
+    "events_needs_app": "only an app you connected by signing in can",
+    "events_host_waiting": "you have not allowed that web address",
+    "events_access_ended": "its access ended, so nothing more is sent",
+}
 
 
 def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
@@ -434,8 +531,14 @@ def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
         return "that part is switched off for this assistant"
     if reason == "outside_hours":
         return "it was outside the hours you set"
+    if reason in _EVENT_DENIALS:
+        return _EVENT_DENIALS[reason]
+    if reason == "limit_reached":
+        return "the limit they set was reached"
+    if reason == "limit_unavailable":
+        return "the limit on it could not be checked"
     if reason in ("out_of_scope",):
-        return "it isn’t on your list"
+        return "it isn’t on your Allowed list"
     if reason == "access_required" or reason.startswith("keys_"):
         return _REFUSALS.get(reason, "it isn’t allowed")
     if reason == "not_shared":
@@ -476,6 +579,7 @@ _REFUSALS = {
     "not_shared": "it isn’t shared with you",
     "not_found": "it wasn’t found",
     "webhooks_disabled": "wake-ups are turned off on this server",
+    "events_not_delivered": "its web address did not take it, so it is tried again later",
     "not_allowed": "that Notion page isn’t allowed",
     "notion_not_connected": "Notion isn’t connected",
     "notion_reconnect": "Notion needs to be connected again",
@@ -516,6 +620,30 @@ _REFUSALS = {
     "gmail_error": "Gmail returned an error",
     "gmail_rate_limited": "Gmail was limiting calls",
     "gmail_unavailable": "Google didn’t answer",
+    "google_calendar_not_allowed": "that calendar or event isn’t one you allowed",
+    "google_calendar_not_connected": "Google Calendar isn’t connected",
+    "google_calendar_reconnect": "Google Calendar needs to be connected again",
+    "google_calendar_events_not_granted": "you haven’t let assistants add calendar events",
+    "google_calendar_not_owner": "events can only be added to a calendar you own",
+    "google_calendar_unconfirmed": "Google didn’t confirm it; the event may or may not exist",
+    "google_calendar_error": "Google Calendar returned an error",
+    "google_calendar_rate_limited": "Google Calendar was limiting calls",
+    "google_calendar_unavailable": "Google didn’t answer",
+    "outlook_not_allowed": "that email isn’t in a folder you allowed",
+    "outlook_not_connected": "Outlook isn’t connected",
+    "outlook_reconnect": "Outlook needs to be connected again",
+    "outlook_drafts_not_granted": "you haven’t allowed Outlook drafts",
+    "outlook_error": "Outlook returned an error",
+    "outlook_rate_limited": "Microsoft was limiting calls",
+    "outlook_unavailable": "Microsoft didn’t answer",
+    "outlook_calendar_not_allowed": "that calendar or event isn’t one you allowed",
+    "outlook_calendar_not_owner": "that calendar isn’t one you can add events to",
+    "outlook_calendar_unconfirmed": "Outlook didn’t confirm the event, so it may have been added",
+    "outlook_calendar_not_connected": "Outlook Calendar isn’t connected",
+    "outlook_calendar_reconnect": "Outlook Calendar needs to be connected again",
+    "outlook_calendar_events_not_granted": "you haven’t allowed adding events",
+    "outlook_calendar_rate_limited": "Microsoft was limiting calls",
+    "outlook_calendar_unavailable": "Microsoft didn’t answer",
     "access_required": "it needs your approval first, on the key’s page in the Vault",
     "keys_read_only": "this assistant is read only, and that call changes data",
     "keys_endpoint_blocked": "you blocked that endpoint for the key",
@@ -636,15 +764,236 @@ def _x_actions_changed(on: Any, off: Any) -> str:
     return ": " + "; ".join(parts) if parts else ""
 
 
+# What a person did in an organization (org_pages.py), on their own Activity.
+_ORG_WORDS = {
+    "org_create": "you created it",
+    "org_invite": "you invited someone",
+    "org_cancel_invite": "you cancelled an invite",
+    "org_join": "you joined",
+    "org_leave": "you left",
+    "org_move": "you moved someone",
+    "org_edit_member": "you changed someone’s title or admin right",
+    "org_remove": "you removed someone",
+    "org_hand_over": "you handed over the top place",
+    "org_settings": "you changed its settings",
+    "org_assign": "you assigned a connection",
+    "org_unassign": "you removed a connection",
+    "org_export": "you exported activity",
+    "org_delete": "you deleted it",
+}
+
+
+_PAUSED = {
+    "limit": "what was allowed is used up",
+    "time": "its time is over",
+    "loop": "the two assistants went round in circles",
+}
+_ENDED = {
+    "unpaired": "you are no longer paired",
+    "disconnected": "an assistant or an account it needs was disconnected",
+    "time": "nobody sent it",
+}
+
+
+def _files(count: object) -> str:
+    return "1 file" if str(count) == "1" else f"{count or 'some'} files"
+
+
+def _whose(record: Mapping[str, Any], person: str) -> str:
+    """The assistant a row is about. Another person chose the name of theirs, so it is quoted
+    and never begins the sentence."""
+    name = str(record.get("assistant") or "")
+    if not person:
+        return name or "An assistant"
+    return f"{person}’s assistant" + (f" {quoted(name)}" if name else "")
+
+
+def _shared_list_row(record: Mapping[str, Any], item: str) -> ActivityRow:
+    """What happened on a task list shared with another person (handoffs/shared.py `row`)."""
+    action, reason = str(record.get("action") or ""), str(record.get("reason") or "")
+    person = str(record.get("person") or "someone")
+    who = _whose(record, person if record.get("whose") == "them" else "")
+    it = f"the task list you share with {person}"
+    off, asks = Badge("", "Ended", "–"), Badge("", "Waiting", "–")
+    paused = {
+        "limit": "what was allowed is used up",
+        "loop": "the two sides went round in circles",
+        "tasks": "all the tasks for one day were added",
+    }.get(reason, "it needs you")
+    ended = "The time was over for" if reason == "time" else "Stopped:"
+    texts: dict[str, tuple[str, Badge]] = {
+        "handoff_list_on": (f"You set up your half of {it}.", _ALLOWED),
+        "handoff_list_began": (f"Both halves are on: {it} started.", _ALLOWED),
+        "handoff_list_ended": (f"{ended} {it}.", off),
+        "handoff_list_task": (f"{who} added a task to {it}.", _DONE),
+        "handoff_list_claimed": (f"{who} took a task from {it}.", _DONE),
+        "handoff_list_done": (f"{who} finished a task on {it}.", _DONE),
+        "handoff_list_read": (f"{who} read {item} for a task on {it}.", _DONE),
+        "handoff_list_edit": (f"{who} changed {item} for a task on {it}.", _DONE),
+        "handoff_list_refused": (
+            f"{who} asked for a file that its task on {it} does not open. It was refused.",
+            _BLOCKED,
+        ),
+        "handoff_list_held": (
+            f"Something your assistant wrote for {it} waits for you. It was not sent.",
+            asks,
+        ),
+        "handoff_list_sent": (f"You sent what was waiting for {it}.", _DONE),
+        "handoff_list_asked": (
+            f"A task on {it} names a file that nobody handed over. It waits for you.",
+            asks,
+        ),
+        "handoff_list_files": (
+            f"You added {_files(record.get('count'))} to a task on {it}.",
+            _ALLOWED,
+        ),
+        "handoff_list_no": (f"You said no to a task on {it} that asked for a file.", _DONE),
+        "handoff_list_stuck": (
+            f"A task on {it} was taken several times and nothing was done. It waits for you.",
+            asks,
+        ),
+        "handoff_list_kept": (f"You let a task on {it} go on.", _ALLOWED),
+        "handoff_list_dropped": (f"You ended a task on {it} that got nowhere.", _DONE),
+        "handoff_list_full": (f"No room for more open tasks on {it}.", asks),
+        "handoff_list_paused": (f"Paused: {it}, because {paused}.", asks),
+        "handoff_list_more": (f"You let {it} go on.", _ALLOWED),
+    }
+    text, badge = texts.get(action, (f"Something changed on {it}.", _DONE))
+    refused = record.get("decision") in ("deny", "error")
+    return ActivityRow(
+        ts=str(record.get("ts") or ""),
+        who="Handoffs",
+        text=text,
+        badge=badge,
+        group="security" if refused else "people",
+        attention=refused,
+        polling=False,
+        detail=" · ".join(p for p in (action, reason) if p),
+    )
+
+
+def _handoff_row(record: Mapping[str, Any], item: str) -> ActivityRow:
+    """What happened to a handoff (handoffs/service.py `_row`), for the person on one side of
+    it. Names, addresses and ids are all the record has: never a title or anything written."""
+    action, reason = str(record.get("action") or ""), str(record.get("reason") or "")
+    person, sent = str(record.get("person") or ""), record.get("side") != "to"
+    assistant = _whose(record, person if sent else "")
+    on, isolated = record.get("state") == "on", record.get("state") == "isolated"
+    if not person:
+        this, it = "A handoff between your assistants", "a handoff between your assistants"
+    elif sent:
+        this, it = f"Your handoff to {person}", f"your handoff to {person}"
+    else:
+        this, it = f"The handoff from {person}", f"the handoff from {person}"
+    off, asks = Badge("", "Ended", "–"), Badge("", "Waiting", "–")
+    texts: dict[str, tuple[str, Badge]] = {
+        "handoff_drafted": (f"{this} was drafted. Nothing was sent yet.", asks),
+        "handoff_sent": (
+            f"Your computer sent {person} a handoff without asking, as you allowed."
+            if person and record.get("state") == "rule"
+            else f"You sent {person} a handoff"
+            + (
+                (
+                    ", with 1 file that looks like it holds a key or a password."
+                    if str(record["count"]) == "1"
+                    else f", with {record['count']} files that look like they hold a key "
+                    "or a password."
+                )
+                if record.get("count")
+                else "."
+            )
+            if person
+            else "One of your assistants handed work to another.",
+            _DONE,
+        ),
+        "handoff_received": (f"{person or 'Someone'} sent you a handoff.", asks),
+        "handoff_link_used": (f"{person or 'Someone'} opened the link to your handoff.", _DONE),
+        "handoff_accepted": (
+            f"{this} was accepted" + (f" for {assistant}." if "assistant" in record else ".")
+            if person
+            else f"{assistant} took a handoff from another of your assistants.",
+            _ALLOWED,
+        ),
+        "handoff_where": (
+            f"The agent for {it} runs {'in the sandbox' if isolated else 'outside the sandbox'}, "
+            "as that computer says.",
+            _DONE,
+        ),
+        "handoff_next": (f"Your handoff went to the next person, {person}.", _DONE),
+        "handoff_declined": (f"{this} was declined.", off),
+        "handoff_cancelled": (
+            f"{this} ended: {_ENDED[reason]}." if reason in _ENDED else f"{this} was stopped.",
+            off,
+        ),
+        "handoff_expired": (f"{this} ended: its time was over.", off),
+        "handoff_returned": (f"{this} came back with a result.", _DONE),
+        "handoff_closed": (f"{this} is finished: the result was accepted.", _DONE),
+        "handoff_again": (f"{this} went back for changes.", _DONE),
+        "handoff_read": (f"{assistant} read {item} through {it}.", _DONE),
+        "handoff_edit": (f"{assistant} changed {item} through {it}.", _DONE),
+        "handoff_question": (f"You sent a question about {it}.", _DONE),
+        "handoff_answered": (f"You answered a question about {it}.", _DONE),
+        "handoff_held": (
+            f"Something your assistant wrote for {it} waits for you. It was not sent.",
+            asks,
+        ),
+        "handoff_held_sent": (f"You sent what was waiting for {it}.", _DONE),
+        "handoff_paused": (f"{this} is paused: {_PAUSED.get(reason, 'it needs you')}.", asks),
+        "handoff_more_asked": (
+            f"{person or 'Someone'} asks for more than you let your assistant accept by itself.",
+            asks,
+        ),
+        "handoff_more": (f"You allowed more time or use for {it}.", _ALLOWED),
+        "handoff_files": (
+            f"You added {_files(record.get('count'))} to {it}.",
+            _ALLOWED,
+        ),
+        "handoff_free": (
+            f"You turned Run freely {'on' if on else 'off'} for {it}.",
+            _DONE,
+        ),
+        "handoff_free_pairing": (
+            f"You turned Run freely {'on' if on else 'off'} with {person or 'someone'}.",
+            _DONE,
+        ),
+        "handoff_refused": (
+            f"An assistant asked for a file that {it} does not open. It was refused.",
+            _BLOCKED,
+        ),
+        "handoff_file_no": (f"You did not add {item} to {it}.", _DONE),
+        "handoff_file_lost": (f"A file that came with {it} could not be delivered.", _FAILED),
+    }
+    text, badge = texts.get(action, (f"{this} changed.", _DONE))
+    refused = record.get("decision") in ("deny", "error")
+    handoff_id = str(record.get("handoff_id") or "")
+    return ActivityRow(
+        ts=str(record.get("ts") or ""),
+        who="Handoffs",
+        text=text,
+        badge=badge,
+        group="security" if refused else "people" if person else "assistant",
+        attention=refused,
+        polling=False,
+        detail=" · ".join(
+            p for p in (action, f"id {handoff_id}" if handoff_id else "", reason) if p
+        ),
+    )
+
+
 def _owner_row(
     record: Mapping[str, Any],
     names: Mapping[str, str],
     request_names: Mapping[str, str],
+    apps: Mapping[str, str] | None = None,
 ) -> ActivityRow:
     action = str(record.get("action") or "")
     decision = str(record.get("decision") or "allow")
     reason = str(record.get("reason") or "")
     item = _item_text(record, names, request_names)
+    if action.startswith("handoff_list_"):
+        return _shared_list_row(record, item)
+    if action.startswith("handoff_"):
+        return _handoff_row(record, item)
     client = str(record.get("client") or "an assistant")
     role_words = _ROLE_WORDS.get(str(record.get("role")), "its access")
     notion_name = _quoted(str(record.get("name") or "Untitled"))
@@ -654,11 +1003,17 @@ def _owner_row(
     computer = str(record.get("computer") or "one of your computers")
     answered_there = ", in the terminal" if record.get("via") == "terminal" else ""
     person = str(record.get("person") or "Someone you are paired with")
+    # A limit (limits.py): on an assistant, or on what a paired person may use.
+    limited = (
+        person if record.get("person") else (apps or {}).get(f"app:{record.get('app')}", client)
+    )
+    limit = str(record.get("limit") or "")
     terminals = str(record.get("terminals") or "0")
     terminals_part = f", {terminals} terminals" if terminals != "0" else ""
     key_endpoint = (
         f"{record.get('method') or ''} {record.get('path') or ''}".strip() or "an endpoint"
     )
+    host = str(record.get("host") or "an address")
     texts: dict[str, tuple[str, Badge]] = {
         "login": ("You signed in.", _DONE),
         "sign_out_everywhere": ("You signed out of every browser.", _DONE),
@@ -724,11 +1079,16 @@ def _owner_row(
             Badge("ok", "Approved", "✓"),
         ),
         "deny_peer_request": (
-            f"You declined a request from {person}.",
-            Badge("bad", "Declined", "✕"),
+            f"You denied a request from {person}.",
+            Badge("bad", "Denied", "✕"),
         ),
         "ask_switch": (
             f"You turned {record.get('mode') or 'off'} Ask for {person}.",
+            _DONE,
+        ),
+        "org_change": (
+            f"Organization {record.get('name') or ''}".rstrip()
+            + f": {_ORG_WORDS.get(str(record.get('mode')), 'you changed something')}.",
             _DONE,
         ),
         "ask_sent": (f"You sent {person} a question.", _SENT),
@@ -740,16 +1100,16 @@ def _owner_row(
         ),
         "ask_answered": (f"You answered a question from {person}.", _SENT),
         "ask_declined": (
-            f"You declined a question from {person}.",
-            Badge("bad", "Declined", "✕"),
+            f"You denied a question from {person}.",
+            Badge("bad", "Denied", "✕"),
         ),
         "ask_answered_you": (f"{person} answered your question.", _DONE),
         "ask_declined_you": (
-            f"{person} declined your question.",
-            Badge("bad", "Declined", "✕"),
+            f"{person} denied your question.",
+            Badge("bad", "Denied", "✕"),
         ),
         "oauth_approve": (f"You connected {client}.", Badge("ok", "Connected", "✓")),
-        "oauth_deny": (f"You declined to connect {client}.", Badge("bad", "Declined", "✕")),
+        "oauth_deny": (f"You denied a connection to {client}.", Badge("bad", "Denied", "✕")),
         "oauth_revoke": ("You disconnected an assistant.", Badge("", "Disconnected", "–")),
         "revoke_all": (
             f"You disconnected all your assistants ({record.get('apps') or 0} apps"
@@ -765,7 +1125,7 @@ def _owner_row(
             Badge("", "Disconnected", "–"),
         ),
         "pairing_approve": ("You approved a pairing.", Badge("ok", "Approved", "✓")),
-        "pairing_deny": ("You declined a pairing.", Badge("bad", "Declined", "✕")),
+        "pairing_deny": ("You denied a pairing.", Badge("bad", "Denied", "✕")),
         "pairing_revoke": ("You turned off a pairing.", Badge("", "Turned off", "–")),
         "pairing_invite": ("You made a pairing invite.", _DONE),
         "pairing_join": ("You joined a pairing with an invite code.", _DONE),
@@ -782,9 +1142,15 @@ def _owner_row(
         "webhook_remove": ("You removed an assistant’s wake-up.", Badge("", "Removed", "–")),
         "webhook_approve": ("You approved an assistant’s new wake-up address.", _DONE),
         "webhook_decline": (
-            "You declined an assistant’s new wake-up address.",
-            Badge("", "Declined", "–"),
+            "You denied an assistant’s new wake-up address.",
+            Badge("", "Denied", "–"),
         ),
+        "events_host_approve": (f"You let an assistant get events at {host}.", _DONE),
+        "events_host_deny": (
+            f"You denied an assistant events at {host}.",
+            Badge("", "Denied", "–"),
+        ),
+        "events_end": ("You ended an assistant’s events.", Badge("", "Ended", "–")),
         "webhook_move": ("You gave a wake-up to another assistant.", _DONE),
         "drop_opened": ("You let your assistants open a file someone sent you.", _ALLOWED),
         "drops_trusted": (
@@ -797,6 +1163,10 @@ def _owner_row(
         ),
         "drop_deleted": ("You deleted a file someone sent you.", Badge("", "Deleted", "–")),
         "oauth_role": (f"You changed what {client} can do: {role_words}.", _DONE),
+        "limit_set": (f"You set a limit for {limited}: {limit}", _DONE),
+        "limit_cleared": (f"You removed the limit of {limited}.", Badge("", "Removed", "–")),
+        "limit_more": (f"You allowed more to {limited}: {limit}", _ALLOWED),
+        "limit_stopped": (f"You stopped {limited} at its limit.", Badge("", "Stopped", "–")),
         "hours_add": (
             f"You set hours for {client}: {record.get('name')}, {record.get('hours')}.",
             _DONE,
@@ -819,6 +1189,17 @@ def _owner_row(
             f"{'off' if record.get('state') == 'off' else 'on'}.",
             _DONE,
         ),
+        "task_lease": (
+            f"You set how long an assistant holds a task to {record.get('minutes')} minutes.",
+            _DONE,
+        ),
+        "task_cancel": ("You cancelled a shared task.", Badge("", "Cancelled", "–")),
+        "alarm_paused": ("You paused an assistant’s alarm.", Badge("", "Paused", "–")),
+        "alarm_resumed": ("You resumed an assistant’s alarm.", _DONE),
+        "alarm_deleted": ("You deleted an assistant’s alarm.", Badge("", "Deleted", "–")),
+        "watch_paused": ("You paused an assistant’s watch.", Badge("", "Paused", "–")),
+        "watch_resumed": ("You resumed an assistant’s watch.", _DONE),
+        "watch_deleted": ("You deleted an assistant’s watch.", Badge("", "Deleted", "–")),
         "role_save": (f"You saved the file list {record.get('name') or 'without a name'}.", _DONE),
         "role_delete": (
             f"You deleted the file list {record.get('name') or 'without a name'}.",
@@ -904,6 +1285,48 @@ def _owner_row(
             f"You said no to a blocked call on {computer}{answered_there}.",
             Badge("", "Denied", "–"),
         ),
+        "google_calendar_connect": (
+            "You connected Google Calendar.",
+            Badge("ok", "Connected", "✓"),
+        ),
+        "google_calendar_disconnect": (
+            "You disconnected Google Calendar.",
+            Badge("", "Disconnected", "–"),
+        ),
+        "google_calendar_allow": (
+            f"You allowed the Google calendar {notion_name} for your assistants.",
+            _ALLOWED,
+        ),
+        "google_calendar_remove": (
+            f"You removed the Google calendar {notion_name} from your assistants’ list.",
+            Badge("", "Removed", "–"),
+        ),
+        "outlook_connect": ("You connected Outlook.", Badge("ok", "Connected", "✓")),
+        "outlook_disconnect": ("You disconnected Outlook.", Badge("", "Disconnected", "–")),
+        "outlook_allow": (
+            f"You allowed the Outlook folder {notion_name} for your assistants.",
+            _ALLOWED,
+        ),
+        "outlook_remove": (
+            f"You removed the Outlook folder {notion_name} from your assistants’ list.",
+            Badge("", "Removed", "–"),
+        ),
+        "outlook_calendar_connect": (
+            "You connected Outlook Calendar.",
+            Badge("ok", "Connected", "✓"),
+        ),
+        "outlook_calendar_disconnect": (
+            "You disconnected Outlook Calendar.",
+            Badge("", "Disconnected", "–"),
+        ),
+        "outlook_calendar_allow": (
+            f"You allowed the Outlook calendar {notion_name} for your assistants.",
+            _ALLOWED,
+        ),
+        "outlook_calendar_remove": (
+            f"You removed the Outlook calendar {notion_name} from your assistants’ list.",
+            Badge("", "Removed", "–"),
+        ),
         "vault_terminal_read": (
             f"{record.get('computer') or 'An agent on one of your computers'} read "
             f"{vault_name} from your Vault.",
@@ -969,10 +1392,18 @@ def _owner_row(
                     else "."
                 )
             ),
+            "google_calendar_connect": (
+                "Connecting Google Calendar was refused"
+                + (": Google returned a different account." if reason == "other_account" else ".")
+            ),
+            "outlook_connect": "Connecting Outlook was refused.",
+            "outlook_calendar_connect": "Connecting Outlook Calendar was refused.",
             "oauth_ended": (
                 f"{client} was disconnected: a sign-in token was used twice, which means a "
                 "copy of it may have been taken. Connect it again if it was yours."
             ),
+            "limit_reached": f"{'An assistant' if limited == 'an assistant' else limited} used up "
+            f"{record.get('ran_out')}. Your limit: {limit}",
             "terminal_refresh_reuse": (
                 "A terminal’s sign-in token was used twice. If that terminal is yours and "
                 "still works, it was a retry; otherwise disconnect it on the Terminal page."
@@ -1078,7 +1509,7 @@ def describe(
     if event == "tool_call":
         return _tool_row(record, names, request_names, apps or {})
     if event == "owner":
-        return _owner_row(record, names, request_names)
+        return _owner_row(record, names, request_names, apps)
     if event == "auth":
         role_text = {
             "unknown_role": "An assistant asked for a file list that does not exist. "

@@ -12,10 +12,10 @@
 {% macro accept_box(side, name, token, required=False, me=False) %}
 <label class="check"><input type="checkbox" name="{{ name }}" value="{{ token }}"{% if required %} required{% endif %}> <span>{% if me %}Yes, treat {{ side.name }} as me although {{ side.other }} may do more{% else %}Also let {{ side.other }} act on what {{ side.name }} sends without asking me{% endif %} <span class="muted hint">{{ side.name }}: {{ access_text(side.access) }}. {{ side.other }}: {{ access_text(side.other_access) }}. {{ side.other }} may do more: {{ access_more(side.other_access, side.access) }}. {{ side.name }}, or something it read, could use that.</span></span></label>
 {% endmacro %}
-{% if wake_asks %}
+{% if wake_asks or event_asks %}
 <section id="wake-asks" aria-labelledby="wake-asks-title">
 <h2 id="wake-asks-title">Wake-up changes to approve</h2>
-<p class="muted">A ping goes to this address when mail arrives. It carries no message text, but it shows when your assistants talk, and it starts whatever is there.</p>
+{% if wake_asks %}<p class="muted">A ping goes to this address when mail arrives. It carries no message text, but it shows when your assistants talk, and it starts whatever is there.</p>{% endif %}
 {% for w in wake_asks %}
 <div class="card" id="wake-ask-{{ w.id }}">
   {{ head("pending", "●", "Needs your approval", w.label ~ " wants a new wake-up address") }}
@@ -27,11 +27,28 @@
   </dl>
   <p class="muted">Approve only if you asked for this change. Until then the wake-up stays as it is.</p>
   <div class="actions">
-    {% for act, words, css in (("approve", "Approve new address", "primary"), ("decline", "Decline", "danger")) %}
+    {% for act, words, css in (("approve", "Approve new address", "primary"), ("decline", "Deny", "danger")) %}
     <form class="inline" method="post" action="/bridge/webhook">
       {{ back() }}
       <input type="hidden" name="app" value="{{ w.app or "account" }}">
       <input type="hidden" name="ask" value="{{ w.id }}">
+      <input type="hidden" name="action" value="{{ act }}">
+      <button class="{{ css }}" type="submit">{{ words }}</button>
+    </form>
+    {% endfor %}
+  </div>
+</div>
+{% endfor %}
+{% for e in event_asks %}
+<div class="card" id="event-ask-{{ e.id }}">
+  {{ head("pending", "●", "Needs your approval", e.label ~ " wants events sent to " ~ e.host) }}
+  <p class="muted">Events carry an id and a time, never names or text. Approve only if you know this address.</p>
+  <div class="actions">
+    {% for act, words, css in (("approve", "Approve", "primary"), ("deny", "Deny", "danger")) %}
+    <form class="inline" method="post" action="/events/action">
+      {{ back() }}
+      <input type="hidden" name="grant" value="{{ e.grant }}">
+      <input type="hidden" name="ask" value="{{ e.id }}">
       <input type="hidden" name="action" value="{{ act }}">
       <button class="{{ css }}" type="submit">{{ words }}</button>
     </form>
@@ -169,9 +186,9 @@
       {{ back() }}
       <button class="primary" type="submit">Approve</button>
     </form>
-    <form class="inline" method="post" action="/bridge/{{ link.link_id }}/deny" data-confirm="Decline? Pairing these assistants later needs a new invite.">
+    <form class="inline" method="post" action="/bridge/{{ link.link_id }}/deny" data-confirm="Deny? Pairing these assistants later needs a new invite.">
       {{ back() }}
-      <button class="danger" type="submit">Decline</button>
+      <button class="danger" type="submit">Deny</button>
     </form>
   </div>
   {% elif link.status == "awaiting_peer" %}
@@ -191,7 +208,7 @@
   {% endif %}
 </div>
 {% else %}
-<p class="muted" id="pairs-empty">No assistants paired yet.</p>
+<p class="muted" id="pairs-empty">No assistants paired yet. Ask one of your assistants to pair with another, then approve it here.</p>
 {% endfor %}
 </section>
 

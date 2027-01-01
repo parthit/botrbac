@@ -173,6 +173,7 @@ def test_an_address_that_no_account_can_have_deletes_nothing() -> None:
 def _box(store: MemoryStore) -> tuple[Mailbox, TenantDirectory]:
     directory = TenantDirectory(SignedStore(store, b"k" * 32), OWNER_EMAIL, KEY)
     box = Mailbox(directory.store, encryption_key=KEY, base_url="https://rbac.example.com")
+    box.reader_rights = lambda _reader, _role: AttachmentRights(read=True)
     return box, directory
 
 

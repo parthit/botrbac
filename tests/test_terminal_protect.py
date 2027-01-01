@@ -1,7 +1,11 @@
 """Terminal: files an agent may not change whatever its role, and spotting a missing hook."""
 
+import io
 import json
+import stat
+import tarfile
 import time
+import zipfile
 
 import pytest
 
@@ -300,7 +304,7 @@ def test_gateway_refuses_protected_paths() -> None:
     upstream = stub_upstream("fs", "write_file")
     gateway.add(upstream)
     result = anyio.run(gateway.call, "fs__write_file", {"path": "~/.claude/settings.json"})
-    assert result.isError and "Blocked by Bot RBAC" in result.content[0].text
+    assert result.is_error and "Blocked by Bot RBAC" in result.content[0].text
     assert upstream.session.calls == []
     anyio.run(gateway.call, "fs__write_file", {"path": "notes.txt"})
     assert upstream.session.calls == [("write_file", {"path": "notes.txt"})]
@@ -729,3 +733,104 @@ def test_a_variable_the_command_never_sets_is_read_from_the_environment(home, mo
 def test_the_refusal_for_an_unplaced_write_says_what_to_do() -> None:
     reason = refusal("Bash", {"command": 'echo x > "$OUT"'}) or ""
     assert '"$OUT"' in reason and "set the variable to it in the same command" in reason
+
+
+# ---- archives: links, and names that lead out of the folder ---------------------------------
+
+LINK, HARD = tarfile.SYMTYPE, tarfile.LNKTYPE
+
+
+def _tar(path, *members) -> None:
+    """`members`: a file's name, or (name, type of link, what it points to)."""
+    with tarfile.open(path, "w") as archive:
+        for member in members:
+            name, kind, target = member if isinstance(member, tuple) else (member, None, "")
+            info = tarfile.TarInfo(name)
+            if kind is None:
+                info.size = 1
+                archive.addfile(info, io.BytesIO(b"x"))
+            else:
+                info.type, info.linkname = kind, target
+                archive.addfile(info)
+
+
+def _zip(path, *members) -> None:
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, target in members:
+            info = zipfile.ZipInfo(name)
+            if target:
+                info.external_attr = (stat.S_IFLNK | 0o777) << 16
+            archive.writestr(info, target or "x")
+
+
+@pytest.fixture
+def out(home):
+    """An ordinary folder to unpack into: it holds nothing protected."""
+    (home / "home" / ".claude").mkdir()
+    (home / "out").mkdir()
+    (home / "shared").mkdir()
+    return home
+
+
+def _unpacks(command: str = "tar -xf a.tar -C out") -> bool:
+    return refusal("Bash", {"command": command}) is None
+
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        [("d", LINK, "{home}/.claude"), "d/settings.json"],
+        [("d", LINK, "{home}/.claude")],
+        [("d", LINK, "../home/.claude")],
+        [("d", LINK, "{home}")],
+        [("d", LINK, "/")],
+        [("f", HARD, "{home}/.claude/settings.json")],
+        [("f", HARD, "../home/.bashrc")],
+        [("a", LINK, "../shared"), ("d", LINK, "a/../home/.claude")],
+        [("a", LINK, "{root}/shared"), ("a", LINK, "{root}/out")],
+        [("d", LINK, "{root}/shared/.claude"), "d/settings.json"],
+        ["{home}/.claude/settings.json"],
+        ["../home/.bashrc"],
+    ],
+)
+def test_an_archive_that_leads_to_a_protected_file_is_refused(out, members) -> None:
+    def fill(text: str) -> str:
+        return text.format(home=out / "home", root=out)
+
+    _tar(
+        out / "a.tar",
+        *((fill(m[0]), m[1], fill(m[2])) if isinstance(m, tuple) else fill(m) for m in members),
+    )
+    assert not _unpacks()
+    assert not _unpacks("cd out && tar xf ../a.tar")
+    assert not _unpacks("tar -xf a.tar -C out --transform s/x/y/")
+
+
+def test_a_link_in_a_zip_is_read_too(out) -> None:
+    _zip(out / "a.zip", ("d", str(out / "home" / ".claude")), ("d/settings.json", None))
+    assert not _unpacks("unzip a.zip -d out")
+    _zip(out / "long.zip", ("d", "x" * 5000))  # no real link is this long
+    assert not _unpacks("unzip long.zip -d out")
+    _zip(out / "ok.zip", ("d/a", None), ("d/b", "a"))
+    assert _unpacks("unzip ok.zip -d out")
+
+
+def test_ordinary_archives_with_links_still_unpack(out) -> None:
+    _tar(
+        out / "a.tar", "pkg/lib/a.js", ("pkg/bin/a", LINK, "../lib/a.js"),
+        ("pkg/b", HARD, "pkg/lib/a.js"), ("pkg/in/self", LINK, ".."),
+        ("pkg/cur", LINK, "lib"), "pkg/cur/c.js", ("loop", LINK, "loop"),
+        ("lib", LINK, "/usr/lib/x"), ("near", LINK, "../shared"), ("gone", LINK, "nowhere"),
+    )  # fmt: skip
+    assert _unpacks()
+    assert _unpacks("tar -xf a.tar -C out --strip-components=1")
+    assert _unpacks("tar -tf a.tar")
+
+
+def test_names_that_may_point_anywhere_need_an_archive_botrbac_can_list(out) -> None:
+    _tar(out / "a.tar", "pkg/a")
+    assert _unpacks("tar -xPf a.tar -C out")
+    assert _unpacks("curl -s https://example.com/a.tgz | tar -xz -C out")
+    reason = refusal("Bash", {"command": "tar -xPf missing.tar -C out"}) or ""
+    assert "missing.tar" in reason and "without -P" in reason
+    assert not _unpacks("cat a.tar | tar -x --absolute-names -C out")

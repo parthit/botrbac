@@ -37,9 +37,11 @@ from ..config import Role
 from ..hours import Closed
 from ..hours import item as hours_item
 from ..item_vault import ItemVault, VaultItem
+from ..jsontext import json_object
 from ..policy import PayloadToolError, outside_hours
 from ..scope import InvalidInputError
 from ..store import KeyValueStore
+from ..store.change import change_field
 from ..store.keys import API_KEY_ENDPOINTS_KEY, API_KEY_NOTES_KEY, API_KEYS_KEY
 from ..untrusted import register, wrap
 from . import shape
@@ -155,7 +157,7 @@ class Endpoint:
 
     @classmethod
     def from_json(cls, raw: str) -> Endpoint:
-        data = json.loads(raw)
+        data = json_object(raw)
         status = str(data.get("status"))
         if status not in (ACTIVE, PENDING, BLOCKED):
             raise ValueError("unknown status")
@@ -291,8 +293,25 @@ class KeysService:
         return self._key(item) if item is not None else None
 
     def _save(self, key: ApiKey) -> None:
+        self.store.hset(API_KEYS_KEY, key.id, self._record(key))
+
+    @staticmethod
+    def _record(key: ApiKey) -> str:
         record = {"id": key.id, **{name: getattr(key, name) for name in SETTINGS}}
-        self.store.hset(API_KEYS_KEY, key.id, json.dumps(record, separators=(",", ":")))
+        return json.dumps(record, separators=(",", ":"))
+
+    def _change_settings(self, key: ApiKey, **settings: Any) -> ApiKey:
+        """Change only these settings of a saved key, as it is at this moment: the limits and
+        the lock are two forms on one record."""
+        now = key
+
+        def edit(_raw: str | None) -> str:
+            nonlocal now
+            now = replace(key, **{**self._settings(key.id), **settings})
+            return self._record(now)
+
+        change_field(self.store, API_KEYS_KEY, key.id, edit)
+        return now
 
     def add(
         self,
@@ -312,7 +331,8 @@ class KeysService:
         value = (secret or "").strip()
         if not value or len(value) > MAX_SECRET or any(not 0x21 <= ord(ch) <= 0x7E for ch in value):
             raise shape.ShapeError(
-                "Paste the key itself: one line of letters, digits and symbols, no spaces."
+                "Paste the key itself: one line of letters, digits and symbols, no spaces.",
+                "vault-value",
             )
         if len(self.saved()) >= MAX_KEYS:
             raise shape.ShapeError(
@@ -323,10 +343,12 @@ class KeysService:
         except KeyCallError as exc:
             if exc.code == "host_not_public":
                 raise shape.ShapeError(
-                    f"{base.host} is not a public address, so a key can’t be sent there."
+                    f"{base.host} is not a public address, so a key can’t be sent there.",
+                    "vault-base",
                 ) from None
             raise shape.ShapeError(
-                f"{base.host} doesn’t exist, or couldn’t be looked up. Check the base URL."
+                f"{base.host} doesn’t exist, or couldn’t be looked up. Check the base URL.",
+                "vault-base",
             ) from None
         item = self.vault.add(
             name,
@@ -372,11 +394,12 @@ class KeysService:
         try:
             cap = int(str(daily_cap).strip())
         except ValueError:
-            raise shape.ShapeError("The daily limit must be a whole number.") from None
+            raise shape.ShapeError("The daily limit must be a whole number.", "key-cap") from None
         if not 1 <= cap <= MAX_DAILY_CAP:
-            raise shape.ShapeError(f"The daily limit must be between 1 and {MAX_DAILY_CAP}.")
-        changed = replace(key, limit=limit, daily_cap=cap)
-        self._save(changed)
+            raise shape.ShapeError(
+                f"The daily limit must be between 1 and {MAX_DAILY_CAP}.", "key-cap"
+            )
+        changed = self._change_settings(key, limit=limit, daily_cap=cap)
         if limit == READ and key.limit == ALL:
             # Write endpoints found while every method was allowed were never decided one
             # by one. Back to read only, each waits for that decision.
@@ -386,7 +409,7 @@ class KeysService:
                     and endpoint.status == ACTIVE
                     and endpoint.source != "approved"
                 ):
-                    self._put(Endpoint(**{**asdict(endpoint), "status": PENDING}))
+                    self._change(endpoint, lambda now: replace(now, status=PENDING))
         return changed
 
     def set_locked(self, key_id: str, locked: bool) -> ApiKey | None:
@@ -394,9 +417,7 @@ class KeysService:
         if key is None:
             return None
         learn_until = key.learn_until if locked else int(self.clock()) + LEARN_SECONDS
-        changed = replace(key, locked=locked, learn_until=learn_until)
-        self._save(changed)
-        return changed
+        return self._change_settings(key, locked=locked, learn_until=learn_until)
 
     # ---- endpoints ---------------------------------------------------------------
 
@@ -493,11 +514,8 @@ class KeysService:
             self.store.hdel(API_KEY_ENDPOINTS_KEY, f"{key_id}:{found.id}")
             return found
         if action == "approve":
-            changed = Endpoint(**{**asdict(found), "status": ACTIVE, "source": "approved"})
-        else:
-            changed = Endpoint(**{**asdict(found), "status": BLOCKED})
-        self._put(changed)
-        return changed
+            return self._change(found, lambda now: replace(now, status=ACTIVE, source="approved"))
+        return self._change(found, lambda now: replace(now, status=BLOCKED))
 
     def approval_url(self, key_id: str) -> str:
         return f"{self.base_url}/keys/{key_id}#waiting"
@@ -505,10 +523,15 @@ class KeysService:
     # ---- notes -------------------------------------------------------------------
 
     def notes(self, key_id: str) -> list[dict[str, Any]]:
-        raw = self.store.hget(API_KEY_NOTES_KEY, key_id)
+        return self._parsed_notes(self.store.hget(API_KEY_NOTES_KEY, key_id))
+
+    @staticmethod
+    def _parsed_notes(raw: str | None) -> list[dict[str, Any]]:
         try:
             rows = json.loads(raw) if raw else []
         except ValueError:
+            return []
+        if not isinstance(rows, list):
             return []
         return [
             {"id": str(r["id"]), "text": str(r["text"])[:MAX_NOTE], "at": int(r.get("at") or 0)}
@@ -517,12 +540,12 @@ class KeysService:
         ][:MAX_NOTES]
 
     def remove_note(self, key_id: str, note_id: str) -> bool:
-        rows = self.notes(key_id)
-        kept = [r for r in rows if r["id"] != note_id]
-        if len(kept) == len(rows):
-            return False
-        self.store.hset(API_KEY_NOTES_KEY, key_id, json.dumps(kept, separators=(",", ":")))
-        return True
+        def edit(raw: str | None) -> str | None:
+            rows = self._parsed_notes(raw)
+            kept = [r for r in rows if r["id"] != note_id]
+            return json.dumps(kept, separators=(",", ":")) if len(kept) < len(rows) else None
+
+        return change_field(self.store, API_KEY_NOTES_KEY, key_id, edit) is not None
 
     # ---- what the tools return ---------------------------------------------------
 
@@ -614,17 +637,24 @@ class KeysService:
         text = " ".join(note.split()) if isinstance(note, str) else ""
         if not text or len(text) > MAX_NOTE:
             raise InvalidInputError(f"note must be 1 to {MAX_NOTE} characters.")
-        rows = self.notes(key.id)
-        if any(r["text"] == text for r in rows):
+        rows: list[dict[str, Any]] = []
+
+        def edit(raw: str | None) -> str | None:
+            nonlocal rows
+            rows = self._parsed_notes(raw)
+            if any(r["text"] == text for r in rows):
+                return None
+            if len(rows) >= MAX_NOTES:
+                raise _refusal(
+                    "keys_notes_full",
+                    f"This key already has {MAX_NOTES} notes. Your human can remove some on its "
+                    f"page: {self.base_url}/keys/{key.id}",
+                )
+            rows.append({"id": secrets.token_hex(4), "text": text, "at": int(self.clock())})
+            return json.dumps(rows, separators=(",", ":"))
+
+        if change_field(self.store, API_KEY_NOTES_KEY, key.id, edit) is None:
             return {"saved": False, "reason": "That note is already saved.", "notes": len(rows)}
-        if len(rows) >= MAX_NOTES:
-            raise _refusal(
-                "keys_notes_full",
-                f"This key already has {MAX_NOTES} notes. Your human can remove some on its "
-                f"page: {self.base_url}/keys/{key.id}",
-            )
-        rows.append({"id": secrets.token_hex(4), "text": text, "at": int(self.clock())})
-        self.store.hset(API_KEY_NOTES_KEY, key.id, json.dumps(rows, separators=(",", ":")))
         return {"saved": True, "notes": len(rows)}
 
     def _caller(self) -> tuple[bool, str]:

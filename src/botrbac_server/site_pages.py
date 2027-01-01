@@ -48,7 +48,7 @@ SITE_PAGES: list[SitePage] = [
         "Bot RBAC guides: access control for AI agents",
         "Guides to Bot RBAC, the open-source gateway that limits what Claude, ChatGPT, Grok and "
         "coding agents can reach in Google Drive, Notion and OneDrive.",
-        _UPDATED,
+        dt.date(2026, 12, 31),
         "All guides",
     ),
     SitePage(
@@ -129,7 +129,7 @@ SITE_PAGES: list[SitePage] = [
         "Bot RBAC Terminal: roles for coding agents",
         "Put Claude Code, Codex, Cursor or Gemini CLI behind a role you set on the website: "
         "allowed tools, allowed shell programs and a log of every call.",
-        _UPDATED,
+        dt.date(2026, 12, 31),
         "Terminal",
     ),
     SitePage(
@@ -147,8 +147,17 @@ SITE_PAGES: list[SitePage] = [
         "Bot RBAC security model and its limits",
         "How Bot RBAC protects your files: Google's drive.file scope, an encrypted token, a check "
         "on every call, no stored file contents, and the limits to know.",
-        _UPDATED,
+        dt.date(2026, 12, 31),
         "Security",
+    ),
+    SitePage(
+        "/docs/what-we-can-read",
+        "site/what_we_can_read.html",
+        "Exactly what Bot RBAC can read",
+        "A table for each service, and for all you leave on the site: what the Bot RBAC server can "
+        "read, what it cannot, and what encrypted does and does not mean.",
+        dt.date(2026, 12, 31),
+        "What we can read",
     ),
     SitePage(
         "/docs/prompt-injection-mcp",
@@ -158,6 +167,15 @@ SITE_PAGES: list[SitePage] = [
         "gateway like Bot RBAC limits, and what it can never stop.",
         _UPDATED,
         "Prompt injection",
+    ),
+    SitePage(
+        "/docs/hand-off-a-task",
+        "site/hand_off.html",
+        "Hand off a task to another AI agent",
+        "Give a task to another agent, yours or someone else's, with only the files, limits and "
+        "end time you choose. Copy-paste steps for Google Drive and for code.",
+        dt.date(2026, 12, 31),
+        "Hand off a task",
     ),
     SitePage(
         "/docs/sharing",
@@ -183,7 +201,7 @@ SITE_PAGES: list[SitePage] = [
         "FAQ: AI assistants, your files and Bot RBAC",
         "Answers about Bot RBAC: keeping Claude or ChatGPT out of your whole Google Drive, which "
         "assistants work, what is stored, cost, revoking and self-hosting.",
-        _UPDATED,
+        dt.date(2026, 12, 31),
         "FAQ",
     ),
     SitePage(
@@ -221,6 +239,21 @@ FAQ_ITEMS: list[FaqItem] = [
         "encrypted tokens and an activity log without file contents. A file sent to a person or "
         "attached to a message is held for a limited time, encrypted.",
         "store-files",
+    ),
+    FaqItem(
+        "Can Bot RBAC’s server read my files?",
+        "It can read what a service opens to it: in Google Drive the files you picked, in Notion "
+        "the pages you shared, in OneDrive, Gmail, Outlook and the calendars the whole account, in "
+        "X all but direct messages. It can open what it stores encrypted, except sealed handoffs. "
+        "A guide has the table.",
+        "server-read",
+    ),
+    FaqItem(
+        "Can I hand a task to someone else's AI agent?",
+        "Yes. You choose the files, read or edit, the limits and the end time, and see all of it "
+        "before you send it. The other person picks the assistant that takes it. Either of you can "
+        "stop it, and when it is back you see which files changed. It is experimental.",
+        "hand-off",
     ),
     FaqItem(
         "Which AI assistants work with Bot RBAC?",
@@ -289,7 +322,7 @@ FAQ_ITEMS: list[FaqItem] = [
         "Yes. Both are optional, each with its own Allowed list. Notion opens to Bot RBAC only the "
         "pages you share on Notion's own screen, and your list narrows that. OneDrive has no "
         "per-file permission for personal accounts, so there Bot RBAC's list is the only check. "
-        "Gmail and X work like OneDrive, where a site offers them.",
+        "Gmail, Google Calendar, Outlook and X work like OneDrive, where a site offers them.",
         "notion-onedrive",
     ),
     FaqItem(

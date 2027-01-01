@@ -7,8 +7,7 @@ import re
 import time
 
 import pytest
-from mcp import types
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp import Client, types
 
 from botrbac_cli import approvals, identity, policy, state
 from botrbac_cli.api import Api
@@ -51,10 +50,12 @@ def setup(logged_in):  # noqa: F811
     return app.state.dashboard.terminal, browser, gateway
 
 
-def ask(gateway: Gateway, wanted: str, *answers) -> tuple[types.CallToolResult, list]:
+def ask(
+    gateway: Gateway, wanted: str, *answers, mode: str = "legacy"
+) -> tuple[types.CallToolResult, list]:
     """Call ask_permission as an agent whose program shows forms. Each of `answers` is what
     the person does with one question: a choice, or "decline" or "cancel". No answers: a
-    program that cannot ask."""
+    program that cannot ask. `mode` is how the agent speaks MCP (mcp.Client)."""
     seen: list = []
     left = list(answers)
 
@@ -66,8 +67,11 @@ def ask(gateway: Gateway, wanted: str, *answers) -> tuple[types.CallToolResult, 
         return types.ElicitResult(action="accept", content={"answer": said} if said else None)
 
     async def session():
-        async with create_connected_server_and_client_session(
-            gateway.server(), elicitation_callback=person if answers else None
+        async with Client(
+            gateway.server(),
+            elicitation_callback=person if answers else None,
+            mode=mode,
+            cache=None,
         ) as client:
             return await client.call_tool("botrbac__ask_permission", {"request_id": wanted})
 
@@ -105,10 +109,10 @@ def test_just_this_time_allows_that_call_once(setup) -> None:
     wanted = request_id(message)
 
     result, questions = ask(gateway, wanted, "once")
-    assert not result.isError and "just this time" in result.content[0].text
+    assert not result.is_error and "just this time" in result.content[0].text
     text = questions[0].message
     assert CURL in text and "Look only" in text and "/work" in text
-    titles = [c["title"] for c in questions[0].requestedSchema["properties"]["answer"]["oneOf"]]
+    titles = [c["title"] for c in questions[0].requested_schema["properties"]["answer"]["oneOf"]]
     assert titles[0] == "Just this time" and titles[-1] == "No"
     assert "copy of Look only" in titles[1]
 
@@ -181,12 +185,12 @@ def test_no_is_final_for_that_call(setup, said) -> None:
     _feature, browser, gateway = setup
     wanted = request_id(run(bash())[1])
     result, _ = ask(gateway, wanted, said)
-    assert result.isError and "said no" in result.content[0].text
+    assert result.is_error and "said no" in result.content[0].text
     allowed, message = run(bash())
     assert not allowed and "said no" in message and "request_id" not in message
     # Not asked again, whatever the agent does with the id.
     result, questions = ask(gateway, wanted, "once")
-    assert result.isError and questions == []
+    assert result.is_error and questions == []
     assert "Denied" in browser.get(f"/terminal/requests/{wanted}").text
 
 
@@ -217,7 +221,7 @@ def test_adding_to_a_built_in_role_makes_a_copy_for_this_computer(setup) -> None
     assert feature.terminals.get(other["terminal_id"]).role_id == "read-only"
 
     result, _ = ask(gateway, wanted, "once")
-    assert not result.isError and "Added to the role" in result.content[0].text
+    assert not result.is_error and "Added to the role" in result.content[0].text
     assert run(bash())[0] and run(bash("curl https://other.example"))[0]
     allowed, message = run(bash("rm -rf /tmp/x"))
     assert not allowed and "running cmd/rm" in message
@@ -332,6 +336,19 @@ def test_an_agent_that_cannot_ask_gets_a_link_and_the_inbox_has_it(setup) -> Non
     assert "just this time" in result.content[0].text and run(bash())[0]
 
 
+def test_an_agent_on_the_newer_protocol_gets_a_link_and_the_person_is_told(setup) -> None:
+    """From 2026-07-28 an agent cannot be sent a question while its call runs: it must not
+    be counted as one that asks in the terminal, or nobody would be told."""
+    feature, _browser, gateway = setup
+    told: list = []
+    feature.notify = lambda person, item: told.append((person, item))
+    wanted = request_id(run(bash())[1])
+    result, questions = ask(gateway, wanted, "once", mode="2026-07-28")
+    assert f"{BASE_URL}/terminal/requests/{wanted}" in result.content[0].text
+    assert questions == [] and told == [(OWNER_EMAIL, f"command:{wanted}")]
+    assert not run(bash())[0]
+
+
 def test_the_call_is_shown_on_the_site_only_when_commands_are_recorded(setup) -> None:
     feature, browser, gateway = setup
     feature.activity.set_records_commands(OWNER_EMAIL, True)
@@ -403,7 +420,7 @@ def test_an_agent_cannot_flood_the_inbox(setup) -> None:
     for n in range(20):
         ask(gateway, request_id(run(bash(f"curl https://example.com/{n}"))[1]), "cancel")
     result, questions = ask(gateway, request_id(run(bash())[1]), "once")
-    assert result.isError and "too many requests" in result.content[0].text and not questions
+    assert result.is_error and "too many requests" in result.content[0].text and not questions
     assert feature.requests.waiting_count(OWNER_EMAIL) == 20
 
 

@@ -4,7 +4,7 @@ An assistant reads the whole tool list into its context every time it connects, 
 that can only answer "Notion is not connected" costs every session and helps none. This
 module says which features have nothing behind them for this person right now: a service
 that is not connected, a mailbox with no second assistant, sharing with nobody paired.
-`ScopedFastMCP.list_tools` leaves their tools out, the instructions leave out their text,
+`ScopedMCP.list_tools` leaves their tools out, the instructions leave out their text,
 and `list_allowed` names them with what the human does to turn each one on.
 
 Plans, the board, checkouts and wake-ups (TEAMWORK) are left out too until this person's
@@ -46,14 +46,21 @@ from .policy import (
     FEATURE_TOOLS,
     GMAIL_DRAFT_TOOLS,
     GMAIL_TOOLS,
+    GOOGLE_CALENDAR_TOOLS,
+    GOOGLE_CALENDAR_WRITE_TOOLS,
     GUEST_TOOLS,
     GUEST_WRITE_TOOLS,
+    HANDOFF_ALL,
     KEYS_TOOLS,
     LIST_ONLY_TOOLS,
     NOTION_TOOLS,
     NOTION_WRITE_TOOLS,
     ONEDRIVE_TOOLS,
     ONEDRIVE_WRITE_TOOLS,
+    OUTLOOK_CALENDAR_TOOLS,
+    OUTLOOK_DRAFT_TOOLS,
+    OUTLOOK_EVENT_TOOLS,
+    OUTLOOK_TOOLS,
     PLAN_TOOLS,
     TEAMWORK_ALL,
     TWITTER_TOOLS,
@@ -69,8 +76,11 @@ from .store import TokenVault
 from .store.keys import (
     ACTIVITY_CHANGES_KEY,
     GMAIL_TOKEN_KEY,
+    GOOGLE_CALENDAR_TOKEN_KEY,
     NOTION_TOKEN_KEY,
     ONEDRIVE_TOKEN_KEY,
+    OUTLOOK_CALENDAR_TOKEN_KEY,
+    OUTLOOK_TOKEN_KEY,
     TEAMWORK_USED_KEY,
     TWITTER_TOKEN_KEY,
 )
@@ -141,6 +151,30 @@ FEATURES: tuple[Feature, ...] = (
         "Gmail",
     ),
     Feature(
+        "google_calendar",
+        "Google Calendar",
+        GOOGLE_CALENDAR_TOOLS | GOOGLE_CALENDAR_WRITE_TOOLS,
+        "read events in the Google calendars they allow",
+        _CONNECT.format(name="Google Calendar"),
+        "Google Calendar",
+    ),
+    Feature(
+        "outlook",
+        "Outlook",
+        OUTLOOK_TOOLS | OUTLOOK_DRAFT_TOOLS,
+        "read mail in the Outlook folders they allow",
+        _CONNECT.format(name="Outlook"),
+        "Outlook",
+    ),
+    Feature(
+        "outlook_calendar",
+        "Outlook Calendar",
+        OUTLOOK_CALENDAR_TOOLS | OUTLOOK_EVENT_TOOLS,
+        "read events in the Outlook calendars they allow",
+        _CONNECT.format(name="Outlook Calendar"),
+        "Outlook Calendar",
+    ),
+    Feature(
         "keys",
         "Keys",
         KEYS_TOOLS,
@@ -178,6 +212,8 @@ FEATURES: tuple[Feature, ...] = (
     ),
     # Listed only while Ask is on for both people of a pairing (asks.py).
     Feature("ask", "Ask", ASK_TOOLS | LIST_ONLY_TOOLS, "", ""),
+    # Listed once this person has a handoff, or let this app write one.
+    Feature("handoffs", "Handoffs", HANDOFF_ALL, "", ""),
     # Files already sent to them stay reachable after a pairing ends.
     Feature("received", "Files sent to them", RECEIVED_TOOLS, "", ""),
 )
@@ -187,6 +223,9 @@ _SIGN_INS: dict[str, tuple[str, Callable[[TokenVault], dict[str, str] | None]]] 
     "notion": (NOTION_TOKEN_KEY, TokenVault.notion),
     "x": (TWITTER_TOKEN_KEY, TokenVault.twitter),
     "gmail": (GMAIL_TOKEN_KEY, TokenVault.gmail),
+    "google_calendar": (GOOGLE_CALENDAR_TOKEN_KEY, TokenVault.google_calendar),
+    "outlook": (OUTLOOK_TOKEN_KEY, TokenVault.outlook),
+    "outlook_calendar": (OUTLOOK_CALENDAR_TOKEN_KEY, TokenVault.outlook_calendar),
 }
 
 
@@ -320,6 +359,8 @@ class ToolListing:
     def _present(self, principal: Principal, asked: set[str]) -> set[str]:
         found: set[str] = {"vault"}  # listed only for an app whose own switch is on
         services = [key for key in _SIGN_INS if key in asked]
+        if principal.handoffs or may_call(principal, "create_handoff"):
+            found.add("handoffs")
         if services:
             vault = copy.copy(self.vault)
             vault.store = _Fetched(

@@ -116,7 +116,7 @@ class GrantService:
             ]
             if targets:
                 found = {**found, **many(targets, OWNER_FIELDS)}
-        except Exception:
+        except Exception:  # noqa: BLE001 - each lookup is made again on its own
             # The lookups happen one at a time instead, where a failure is reported.
             return
         self._preloaded = {
@@ -185,11 +185,12 @@ class GrantService:
                     else (existing.audience if existing.audience is not None else self.audience),
                     expires_at if expires_at is not None else KEEP,
                 )
-            if request_id and not existing.request_id:
-                updated = replace(existing, request_id=request_id)
-                self.allowlist.add(updated)
+            if not request_id or existing.request_id:
+                return existing
+            updated = self.allowlist.change(item_id, lambda e: replace(e, request_id=request_id))
+            if updated is not None:
                 return updated
-            return existing
+            # Taken off the list just now, and approved after that: allowed anew below.
         # My Drive itself is a folder with no parent. Anything else cannot be it, so Drive
         # is only asked for My Drive's id when the item could be.
         if (
@@ -242,19 +243,24 @@ class GrantService:
         chosen = self._audience_for(audience)
         if isinstance(chosen, tuple) and not chosen:
             raise GrantError("Choose at least one person, or stop sharing the item.")
-        until = entry.expires_at if isinstance(expires_at, _Keep) else (expires_at or None)
-        if access is None or isinstance(access, _Keep):
-            mode = entry.access
-        elif access in (ACCESS_READ, ACCESS_EDIT):
-            mode = access
-        else:
-            raise GrantError("Choose read or edit.")
-        updated = replace(entry, audience=chosen, expires_at=until, access=mode)
-        self.allowlist.add(updated)
+        settings: dict[str, Any] = {"audience": chosen}
+        if not isinstance(expires_at, _Keep):
+            settings["expires_at"] = expires_at or None
+        if access is not None and not isinstance(access, _Keep):
+            if access not in (ACCESS_READ, ACCESS_EDIT):
+                raise GrantError("Choose read or edit.")
+            settings["access"] = access
+        updated = self.allowlist.change(file_id, lambda now: replace(now, **settings))
+        if updated is None:
+            raise GrantError("That item is not on your Sharing list.")
         self._on_change()
         who = ",".join(chosen) if isinstance(chosen, tuple) else "everyone"
         audit_owner(
-            "share_audience", file_id=file_id, audience=who, expires_at=until or "", access=mode
+            "share_audience",
+            file_id=file_id,
+            audience=who,
+            expires_at=updated.expires_at or "",
+            access=updated.access,
         )
         return updated
 

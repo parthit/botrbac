@@ -3,7 +3,7 @@
     uv run python scripts/demo.py              # http://127.0.0.1:8765, Ctrl+C stops it
     uv run python scripts/demo.py --port 9000
     uv run python scripts/demo.py --new-account     # nothing connected or allowed yet
-    uv run python scripts/demo.py --every-service   # Notion, OneDrive, X and Gmail offered
+    uv run python scripts/demo.py --every-service   # every optional service offered
 
 It builds the app the way scripts/make_screenshots.py does: an in-memory store, the fake
 Drive from `tests/fake_drive.py` and a fake Google sign-in that finishes at once as
@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from make_screenshots import seed, serve  # noqa: E402
+from make_screenshots import seed, serve
 
 
 def main() -> None:
@@ -42,7 +42,7 @@ def main() -> None:
     base = f"http://127.0.0.1:{args.port}"
     real_stdout = sys.stdout
     # The app writes one audit line per call to stdout; they would bury the address.
-    sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - for the life of the process
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 - for the life of the process
     # A new account sees every service offered and none connected.
     server = serve(
         base,

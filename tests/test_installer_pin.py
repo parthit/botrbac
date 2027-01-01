@@ -152,9 +152,7 @@ def test_install_script_is_pinned_and_still_parses() -> None:
     assert f"PINNED='{SHA}'" in script and f"SERVER='{BASE_URL}'" in script
     assert "{{" not in script and "parthit" not in script
     for text in (script, install_script(BASE_URL)):
-        result = subprocess.run(  # noqa: S603 - the script this repo serves
-            ["/bin/sh", "-n"], input=text, text=True, capture_output=True
-        )
+        result = subprocess.run(["/bin/sh", "-n"], input=text, text=True, capture_output=True)
         assert result.returncode == 0, result.stderr
     assert "PINNED=''" in install_script(BASE_URL)
 
@@ -178,7 +176,7 @@ def _run_script(tmp_path: Path, script: str) -> tuple[subprocess.CompletedProces
     home.mkdir()
     log = tmp_path / "calls.log"
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(home), "STUB_LOG": str(log)}
-    result = subprocess.run(  # noqa: S603 - the script this repo serves
+    result = subprocess.run(
         ["/bin/sh", "-s", "--"], input=script, text=True, capture_output=True, env=env, timeout=30
     )
     return result, log.read_text().splitlines()

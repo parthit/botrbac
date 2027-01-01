@@ -294,6 +294,9 @@ def unguarded(cwd: Path | None = None) -> list[tuple[AgentConfig, str]]:
 
 def to_upstream(spec: dict[str, Any]) -> dict[str, Any] | None:
     """An agent's server entry as a gateway upstream, or None if the gateway can't run it."""
+    for name, kind in (("args", list), ("headers", dict), ("env", dict)):
+        if spec.get(name) and not isinstance(spec[name], kind):
+            return None  # not a shape botrbac knows: it stays where it is
     url = spec.get("url") or spec.get("httpUrl")
     if url:
         if "sse" in str(spec.get("type") or ""):
@@ -362,6 +365,9 @@ def add_server(name: str, spec: dict[str, Any]) -> dict[str, Any]:
     return holder
 
 
+_TABLES = ("mcpServers", "projects")
+
+
 def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
     """Move the file's servers behind the gateway. Returns what was done; nothing is
     written when there was nothing to do.
@@ -372,7 +378,7 @@ def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
         return _wrap_codex(config, dry_run)
     data = read_settings(config.path)
     before = json.dumps(data)
-    if any(not isinstance(data.get(key) or {}, dict) for key in ("mcpServers", "projects")):
+    if any(data.get(k) is not None and not isinstance(data[k], dict) for k in _TABLES):
         raise ValueError(f"{config.path} has a shape botrbac does not know; it was left as it is")
     gateway = _gateway_step(table(data.get("mcpServers")).get(GATEWAY_NAME), config.agent)
     found: Found = []

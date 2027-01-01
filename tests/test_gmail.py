@@ -763,6 +763,7 @@ def test_a_refused_refresh_asks_to_reconnect(allowed, g, g_oauth) -> None:
         raise GmailOAuthError("no")
 
     g_oauth.refresh = refuse  # type: ignore[method-assign]
+    assert 'id="gmail-ended"' in allowed.get("/files?tab=gmail").text
     assert sc(allowed, "gmail_read_message", message_id="m1")["error"] == "gmail_reconnect"
 
 
@@ -987,9 +988,8 @@ def test_consent_offers_gmail_unticked(c) -> None:
 
     client_id = register(c, GROK).json()["client_id"]
     page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
-    assert (
-        'name="features_shown" value="mailbox,shared,gmail,gmail_drafts,vault,vault_save"' in page
-    )
+    shown = 'name="features_shown" value="mailbox,shared,gmail,gmail_drafts,vault,vault_save,'
+    assert shown + 'tasks,tasks_create,tasks_claim,alarms,handoffs,handoffs_send"' in page
     assert 'name="feature_gmail_drafts" value="on">' in page
     assert 'name="feature_gmail" value="on">' in page
 
@@ -1105,6 +1105,7 @@ def test_connect_gmail_never_asks_to_compose(c) -> None:
 def test_allowing_drafts_asks_for_compose_and_says_so_on_the_page(allowed, g_oauth) -> None:
     page = allowed.get("/files?tab=gmail").text
     assert 'id="gmail-drafts-off"' in page and "Let assistants write drafts" in page
+    assert 'id="gmail-more"' in allowed.get("/connections").text
     query = parse_qs(urlparse(start_connect_drafts(allowed)).query)
     assert query["scope"] == [f"{READONLY_SCOPE} {COMPOSE_SCOPE}"]
     g_oauth.grant = f"{READONLY_SCOPE} {COMPOSE_SCOPE}"

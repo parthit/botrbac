@@ -7,7 +7,7 @@ scope. Nothing here sends, labels, moves or deletes mail."""
 
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..gmail.service import (
@@ -33,7 +33,7 @@ DRAFT_BODY = Field(
 MESSAGE_ID = Field(description="A message's id, from gmail_search or gmail_read_thread.")
 
 
-def register(mcp: FastMCP, gmail: GmailService | None) -> None:
+def register(mcp: MCPServer, gmail: GmailService | None) -> None:
     if gmail is None:
         return
     service = gmail

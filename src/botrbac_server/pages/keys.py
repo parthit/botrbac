@@ -108,7 +108,9 @@ def keys_pages(kit: Kit) -> KeysPages:
                 ctx.keys.set_limits, key_id, form.get("limit", ""), form.get("daily_cap", "")
             )
         except shape.ShapeError as exc:
-            return action_done(request, "error", str(exc), key_url(key_id), changed=False)
+            return action_done(
+                request, "error", str(exc), key_url(key_id), changed=False, field=exc.field
+            )
         if key is None:
             return action_done(
                 request, "error", "That key isn’t in your Vault.", BACK, changed=False

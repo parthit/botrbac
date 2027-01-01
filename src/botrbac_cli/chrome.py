@@ -211,7 +211,7 @@ def installed(browser: str) -> dict[str, Any] | None:
     its content, {} when it is there but cannot be read as a policy, None when absent."""
     path = Path(BROWSERS[browser][0]) / FILE_NAME
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return None
     except (OSError, ValueError):

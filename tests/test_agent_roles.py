@@ -542,7 +542,7 @@ def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
     code = code_from(posted_redirect(owner_c, allowed))
     assert exchange(owner_c, client_id, code, verifier, GROK, resource=RESOURCE).status_code == 200
     page = owner_c.get("/connections").text
-    assert "Give one assistant only some of your allowed files" in page
+    assert "A file list is a smaller set of your allowed files" in page
     assert "If the assistant also has the main address" in page
 
 

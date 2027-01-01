@@ -4,7 +4,8 @@ Writes a PreToolUse hook into Claude Code's settings (the project's
 .claude/settings.json, or ~/.claude/settings.json with --user), keeping everything else
 in the file and a backup of it. Running it twice changes nothing. UserPromptSubmit,
 PostToolUse and PostToolUseFailure hooks run the same command, which records the
-prompt and each call's outcome there and never blocks.
+prompt and each call's outcome there and never blocks. StopFailure, for a usage limit, runs
+it too: it offers `botrbac handoff create` (handoffs/offer.py).
 """
 
 import json
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, state
-from .agents import runs_check
+from .agents import hooks_in, runs_check
 from .coverage import backup_file, installed_command, json_text, read_settings, write_atomic
 
 # Claude Code hook event -> its matcher (None: the event takes none). All run the same
@@ -25,6 +26,7 @@ EVENTS: dict[str, str | None] = {
     "UserPromptSubmit": None,
     "PostToolUse": "*",
     "PostToolUseFailure": "*",
+    "StopFailure": "rate_limit|billing_error",
 }
 
 
@@ -39,8 +41,7 @@ def hook_command(block_unguarded: bool, agent: str = "claude-code") -> str:
 
 def _ours(entry: Any) -> bool:
     """A hook entry this command added: it runs botrbac's own `check --agent`."""
-    hooks = entry.get("hooks") if isinstance(entry, dict) else None
-    return any(isinstance(h, dict) and runs_check(h.get("command")) for h in hooks or [])
+    return any(isinstance(h, dict) and runs_check(h.get("command")) for h in hooks_in(entry))
 
 
 def remove_claude_code(path: Path) -> dict[str, Any]:
@@ -122,7 +123,7 @@ def claude_code_hook_status(cwd: Path | None = None) -> str:
     found = False
     for path in claude_code_settings_files(cwd):
         try:
-            data = json.loads(path.read_text() or "{}")
+            data = json.loads(path.read_text(encoding="utf-8-sig") or "{}")
         except (OSError, ValueError):
             continue
         if not isinstance(data, dict):
@@ -180,7 +181,7 @@ def hook_launchers(cwd: Path | None = None) -> list[list[str]]:
     found = [botrbac_command()]
     for path in claude_code_settings_files(cwd):
         try:
-            data = json.loads(path.read_text() or "{}")
+            data = json.loads(path.read_text(encoding="utf-8-sig") or "{}")
         except (OSError, ValueError):
             continue
         hooks = data.get("hooks") if isinstance(data, dict) else None
@@ -188,7 +189,7 @@ def hook_launchers(cwd: Path | None = None) -> list[list[str]]:
         for entry in entries if isinstance(entries, list) else []:
             if not _ours(entry):
                 continue
-            for hook in entry.get("hooks") or []:
+            for hook in hooks_in(entry):
                 try:
                     parts = _launcher(shlex.split(str(hook.get("command", ""))))
                 except (ValueError, AttributeError):
@@ -207,7 +208,7 @@ def launcher_lines(cwd: Path | None = None) -> tuple[list[str], int]:
         shown = " ".join(shlex.quote(p) for p in parts)
         try:
             answer = subprocess.run(  # noqa: S603 - botrbac's own program, no shell
-                [*parts, "--version"], capture_output=True, text=True, timeout=30
+                [*parts, "--version"], capture_output=True, text=True, timeout=30, check=False
             )
             said = answer.stdout.strip() if answer.returncode == 0 else ""
         except (OSError, subprocess.SubprocessError):

@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -26,7 +27,16 @@ from starlette.routing import Route
 
 from botrbac_cli import __version__, chain, sealing, signing, versions
 from botrbac_cli.api import DEFAULT_SERVER
-from botrbac_cli.identity import ANSWER_PATH, REQUEST_PATH, VAULT_LIST_PATH, VAULT_READ_PATH
+from botrbac_cli.identity import (
+    ANSWER_PATH,
+    HANDOFFS_PATH,
+    REQUEST_PATH,
+    SEALING_KEY_PATH,
+    SEALING_KEYS_PATH,
+    TIMESTAMP,
+    VAULT_LIST_PATH,
+    VAULT_READ_PATH,
+)
 from botrbac_cli.patterns import allows
 from botrbac_cli.patterns import validate as validate_pattern
 from botrbac_cli.patterns import validate_all as validate_patterns
@@ -37,7 +47,7 @@ from ..config import DEFAULT_SOURCE_REPO, clean_install_ref, clean_source_repo
 from ..item_vault import Caller, VaultError, terminal_reader
 from ..ratelimit import allow, ip_identity
 from ..untrusted import safe_labels
-from . import backtest, identity, present
+from . import backtest, handoffs, identity, present
 from . import export as otlp_export
 from .approval_pages import approval_routes
 from .approvals import ANSWERS, CommandRequest, CommandRequests, RequestError
@@ -55,8 +65,19 @@ from .ingest import (
 )
 from .provenance import DROPPED_FIELDS, SEALED_FIELDS
 from .provenance import FIELDS as PROVENANCE_FIELDS
-from .roles import BUILTIN, DEFAULT_OFFLINE_DAYS, FORMER_NAMES, READ_ONLY, RoleError, TerminalRoles
+from .roles import (
+    BUILTIN,
+    DEFAULT_OFFLINE_DAYS,
+    FORMER_NAMES,
+    READ_ONLY,
+    TEMPLATES,
+    RoleError,
+    TerminalRoles,
+)
+from .sealing_keys import KeyRefused, SealingKeys
 from .webhook import AuditWebhook, WebhookError
+
+logger = logging.getLogger(__name__)
 
 Handler = Callable[[Request], Awaitable[Response]]
 FormHandler = Callable[[Request, Any], Awaitable[Response]]
@@ -127,6 +148,7 @@ MAX_BODY = 2 * 1024 * 1024
 VAULT_BODY = 4096
 # A blocked call: ids, program names, and the command when it is recorded, sealed.
 REQUEST_BODY = 64 * 1024
+SEALING_KEY_BODY = 1024
 _AGENT_NAME = re.compile(r"[^A-Za-z0-9 _.-]")
 MAX_UNGUARDED = 50
 # Activity links that narrow the page to one thing by its id: one prompt, one agent
@@ -344,10 +366,16 @@ class TerminalFeature:
     item_vault: Any = None
     # Tells a person's browsers about an Inbox item (webpush.py): (address, item key).
     notify: Callable[[str, str], Any] | None = None
+    # Handoffs of code between computers (handoffs/code.py), where the deployment has them.
+    handoffs: Any = None
     roles: TerminalRoles = field(init=False)
     terminals: Terminals = field(init=False)
     requests: CommandRequests = field(init=False)
     activity: TerminalActivity = field(init=False)
+    # (email, terminal id, new rows): for the organization it is assigned to (orgs.py).
+    on_rows: Callable[[str, str, list[dict[str, Any]]], None] | None = field(
+        init=False, default=None
+    )
     webhook: AuditWebhook = field(init=False)
 
     def __post_init__(self) -> None:
@@ -360,6 +388,7 @@ class TerminalFeature:
         self.roles = TerminalRoles(self.store)
         self.terminals = Terminals(self.store, self.roles, self.signed_in)
         self.requests = CommandRequests(self.store, self.roles, self.terminals)
+        self.sealing_keys = SealingKeys(self.store, self.terminals)
         self.activity = TerminalActivity(
             self.store,
             retention_days=self.activity_days,
@@ -643,6 +672,95 @@ class TerminalFeature:
                 return JSONResponse({"error": "rate_limited"}, status_code=429)
             return terminal
 
+        async def signed_body(
+            request: Request, terminal: Terminal, limit: int
+        ) -> dict[str, Any] | Response:
+            """The JSON object in a request this terminal signed with its own key, once. An
+            unsigned one is refused too: a copied access token alone does nothing here."""
+            raw = await _read_capped(request, limit)
+            if raw is None:
+                return JSONResponse({"error": "too_large"}, status_code=413)
+            public_key = await _run(self.terminals.public_key, terminal.id)
+            try:
+                signed = await _run(
+                    identity.verify_request,
+                    self.store,
+                    public_key,
+                    terminal.id,
+                    request.url.path,
+                    request.headers,
+                    raw,
+                    time.time(),
+                )
+            except identity.SignatureRejected as exc:
+                return JSONResponse({"error": exc.code}, status_code=401)
+            if not signed:
+                # Logged in before computers had keys: `botrbac login` again gives it one.
+                return JSONResponse({"error": "signature_required"}, status_code=401)
+            try:
+                data = json.loads(raw or b"{}")
+            except ValueError:
+                data = None
+            if not isinstance(data, dict):
+                return JSONResponse({"error": "invalid_request"}, status_code=400)
+            return data
+
+        async def sealing_key(request: Request) -> Response:
+            """Registers this computer's public sealing key (`botrbac_cli.handoffs`)."""
+            terminal = await caller(request)
+            if isinstance(terminal, Response):
+                return terminal
+            data = await signed_body(request, terminal, SEALING_KEY_BODY)
+            if isinstance(data, Response):
+                return data
+            try:
+                added = await _run(self.sealing_keys.register, terminal, data.get("key"))
+            except KeyRefused as exc:
+                return JSONResponse({"error": exc.code}, status_code=exc.status)
+            if added:
+                actor = current_actor.set(terminal.email)
+                try:
+                    audit_owner("sealing_key_registered", terminal=terminal.id)
+                finally:
+                    current_actor.reset(actor)
+            return JSONResponse({"registered": True}, headers={"cache-control": "no-store"})
+
+        async def sealing_keys(request: Request) -> Response:
+            """The person's own computers' public keys, or those of the one computer named
+            when `sealing_keys.may_read` lets this one have them."""
+            terminal = await caller(request)
+            if isinstance(terminal, Response):
+                return terminal
+            data = await signed_body(request, terminal, SEALING_KEY_BODY)
+            if isinstance(data, Response):
+                return data
+            wanted = data.get("terminal_id")
+            if wanted:
+                one = await _run(self.sealing_keys.read_for, terminal, str(wanted))
+                if one is None:
+                    return JSONResponse({"error": "not_found"}, status_code=404)
+                found = [one]
+            else:
+                found = await _run(self.sealing_keys.of_person, terminal.email)
+            return JSONResponse({"computers": found}, headers={"cache-control": "no-store"})
+
+        async def handoff(request: Request) -> Response:
+            """One request about a handoff (terminal/handoffs.py). Signed, like the rest."""
+            terminal = await caller(request)
+            if isinstance(terminal, Response):
+                return terminal
+            data = await signed_body(request, terminal, handoffs.MAX_BODY)
+            if isinstance(data, Response):
+                return data
+            if self.handoffs is None:
+                return JSONResponse({"error": "handoffs_unavailable"}, status_code=404)
+            action = request.path_params["action"]
+            signed_at = int(request.headers[TIMESTAMP])  # signed_body checked it
+            status, said = await _run(
+                handoffs.answer, self.handoffs, terminal, action, data, signed_at
+            )
+            return JSONResponse(said, status_code=status, headers={"cache-control": "no-store"})
+
         async def policy(request: Request) -> Response:
             terminal = await caller(request)
             if isinstance(terminal, Response):
@@ -713,6 +831,12 @@ class TerminalFeature:
                     status_code=429,
                     headers={"retry-after": str(exc.retry_after)},
                 )
+            if stored and self.on_rows is not None:
+                try:
+                    await _run(self.on_rows, terminal.email, terminal.id, stored)
+                except Exception:
+                    # The upload stands: the computer would only send the same rows again.
+                    logger.exception("an organization's rows from a terminal were not saved")
             if stored:
                 # Best effort, short timeout; never fails the upload (terminal.webhook).
                 await _run(self.webhook.deliver, terminal.email, stored, command_key)
@@ -753,45 +877,13 @@ class TerminalFeature:
             body = await _run(self.checkpoint_for, terminal.email, terminal.id)
             return JSONResponse({"checkpoint": body}, headers={"cache-control": "no-store"})
 
-        async def signed_json(
-            request: Request, terminal: Terminal, limit: int
-        ) -> dict[str, Any] | Response:
-            """The JSON object a computer signed with its own key, or the refusal."""
-            raw = await _read_capped(request, limit)
-            if raw is None:
-                return JSONResponse({"error": "too_large"}, status_code=413)
-            public_key = await _run(self.terminals.public_key, terminal.id)
-            try:
-                signed = await _run(
-                    identity.verify_request,
-                    self.store,
-                    public_key,
-                    terminal.id,
-                    request.url.path,
-                    request.headers,
-                    raw,
-                    time.time(),
-                )
-            except identity.SignatureRejected as exc:
-                return JSONResponse({"error": exc.code}, status_code=401)
-            if not signed:
-                # Logged in before computers had keys: `botrbac login` again gives it one.
-                return JSONResponse({"error": "signature_required"}, status_code=401)
-            try:
-                data = json.loads(raw or b"{}")
-            except ValueError:
-                data = None
-            if not isinstance(data, dict):
-                return JSONResponse({"error": "invalid_request"}, status_code=400)
-            return data
-
         async def permission(request: Request) -> Response:
             """A blocked call the person is asked about, and what they chose in the
             terminal (terminal/approvals.py). Signed with the computer's own key."""
             terminal = await caller(request)
             if isinstance(terminal, Response):
                 return terminal
-            data = await signed_json(request, terminal, REQUEST_BODY)
+            data = await signed_body(request, terminal, REQUEST_BODY)
             if isinstance(data, Response):
                 return data
             answering = request.url.path == ANSWER_PATH
@@ -825,7 +917,7 @@ class TerminalFeature:
                 return terminal
             if self.item_vault is None:
                 return JSONResponse({"error": "vault_unavailable"}, status_code=404)
-            data = await signed_json(request, terminal, VAULT_BODY)
+            data = await signed_body(request, terminal, VAULT_BODY)
             if isinstance(data, Response):
                 return data
             reading = request.url.path == VAULT_READ_PATH
@@ -923,6 +1015,9 @@ class TerminalFeature:
             Route(VAULT_READ_PATH, vault, methods=["POST"]),
             Route(REQUEST_PATH, permission, methods=["POST"]),
             Route(ANSWER_PATH, permission, methods=["POST"]),
+            Route(SEALING_KEY_PATH, sealing_key, methods=["POST"]),
+            Route(SEALING_KEYS_PATH, sealing_keys, methods=["POST"]),
+            Route(HANDOFFS_PATH + "{action}", handoff, methods=["POST"]),
         ]
 
     def page_routes(self, kit: Kit) -> list[Route]:
@@ -1122,6 +1217,7 @@ class TerminalFeature:
                 error=error,
                 typed=typed,
                 adding=adding or [],
+                starters=TEMPLATES,
                 tested=tested,
                 test_days=test_days,
                 test_windows=backtest.WINDOWS,

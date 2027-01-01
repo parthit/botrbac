@@ -14,7 +14,9 @@ Rules:
 - The target file itself is always fetched fresh; only ancestor folders are cached
   (for `ttl` seconds), so a folder moved out of the tree drops out of scope once its
   cache entry expires. The allowlist is re-read every `allowlist_ttl` seconds
-  (default 2), so a revoke takes effect within that time on every instance.
+  (default 2), so a revoke takes effect within that time on every instance. Something let
+  in holds at once: a refusal that a cached list decided is checked against the list read
+  again, at most once per request (`assert_in_scope`).
 - Trashed files and files Drive reports as missing are treated as out of scope.
   An allowlisted folder that is itself trashed does not keep its descendants in scope.
 - The walk is breadth-first over all parents, tracks visited IDs (cycles) and is
@@ -45,8 +47,9 @@ from typing import Any
 
 from .auth import GUEST_PARTITION_SEP, current_actor
 from .drive_client import FOLDER_MIME, DriveClient, DriveNotFoundError
+from .request_memo import LIST_READ_AGAIN, first
 
-_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
+_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,200}\Z")
 # Drive resolves these to a different item for each caller. They must never be stored
 # on an access request: the owner would then be shown their own My Drive or app-data folder.
 _DRIVE_ALIASES = frozenset({"root", "appDataFolder"})
@@ -281,12 +284,19 @@ class ScopeGuard:
         return self._lists()[1]
 
     def _lists(self) -> tuple[dict[str, str], frozenset[str]]:
+        return self._kept_lists() or self._read_lists()
+
+    def _kept_lists(self) -> tuple[dict[str, str], frozenset[str]] | None:
+        """The lists as this instance read them a moment ago, if it did."""
+        with self._lock:
+            cached = self._allowed.get(self._who())
+            if cached is not None and cached[0] > self._clock():
+                return cached[1], cached[2]
+        return None
+
+    def _read_lists(self) -> tuple[dict[str, str], frozenset[str]]:
         who = self._who()
         now = self._clock()
-        with self._lock:
-            cached = self._allowed.get(who)
-            if cached is not None and cached[0] > now:
-                return cached[1], cached[2]
         items: dict[str, str] = {}
         out: frozenset[str] = frozenset()
         if self.lists_source is not None:
@@ -312,6 +322,15 @@ class ScopeGuard:
                 self._allowed.pop(key, None)
             for key in self._owned_keys(self._folders):
                 self._folders.pop(key, None)
+            for key in self._owned_keys(self._ancestors):
+                self._forget_unseen(key)
+
+    def _forget_unseen(self, who: str) -> None:
+        """Under the lock: drop the folders this sign-in could not see. Allowing an item can
+        be what makes the folders around it visible."""
+        folders = self._ancestors.get(who, OrderedDict())
+        for folder_id in [key for key, (_, ref) in folders.items() if ref is None]:
+            del folders[folder_id]
 
     def default_parent(self) -> str | None:
         """Where creates go without a parent_id: the admin's root, else the only folder."""
@@ -484,7 +503,11 @@ class ScopeGuard:
         """Return the file's FileRef, or raise if it is outside the allowlist.
 
         `allow_root=False` additionally refuses allowlisted items themselves (used for
-        rename/trash)."""
+        rename/trash).
+
+        A cached list may be from before the person's yes on another instance, so a refusal
+        it decides is checked once more with the list as it is now. That costs a refused
+        call the one read an empty cache would have cost it, and an allowed call nothing."""
         validate_drive_id(file_id)
         if ref is None:
             ref = self.resolve(file_id)
@@ -493,7 +516,28 @@ class ScopeGuard:
             # for the owner. Report the canonical id so an access request is not filed
             # under the alias (which the owner would load as their own My Drive).
             raise OutOfScopeError(ref.id)
-        allowed, kept_out = self._lists()
+        kept = self._kept_lists()
+        if kept is None:
+            return self._decide(ref, self._read_lists(), allow_root)
+        try:
+            return self._decide(ref, kept, allow_root)
+        except OutOfScopeError:
+            who = self._who()
+            if not first((LIST_READ_AGAIN, id(self), who)):
+                raise
+            now = self._read_lists()
+            if now == kept:
+                raise
+            with self._lock:
+                self._forget_unseen(who)
+        return self._decide(ref, now, allow_root)
+
+    def _decide(
+        self, ref: FileRef, lists: tuple[dict[str, str], frozenset[str]], allow_root: bool
+    ) -> FileRef:
+        """`assert_in_scope` by these lists."""
+        file_id = ref.id
+        allowed, kept_out = lists
         if ref.id in kept_out:
             # Taken out of an allowed folder: the same answer as any item outside the list.
             raise OutOfScopeError(file_id)
@@ -576,9 +620,18 @@ class ScopeGuard:
         cleared.update(visited)
         return False
 
-    def is_in_scope(self, file_id: str, *, ref: FileRef | None = None) -> bool:
+    def is_in_scope(self, file_id: str, *, ref: FileRef | None = None, fresh: bool = False) -> bool:
+        """For filters and hints, by the lists as cached. `fresh` is for a check that decides
+        whether to refuse: it takes the second look `assert_in_scope` takes."""
         try:
-            self.assert_in_scope(file_id, ref=ref)
+            if fresh:
+                self.assert_in_scope(file_id, ref=ref)
+            else:
+                validate_drive_id(file_id)
+                found = ref or self.resolve(file_id)
+                if found.id != file_id:
+                    return False
+                self._decide(found, self._lists(), True)
         except (ForbiddenError, InvalidInputError):
             return False
         return True

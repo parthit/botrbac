@@ -323,3 +323,69 @@ def test_other_agents_shell_tools() -> None:
     bad = json.dumps({"tool_name": "shell", "tool_input": {"command": ["rm", "-rf", "x"]}})
     assert not check("codex", bad, None, False)[0]
     assert not check("Gemini CLI", _bash("gh x", tool="run_shell_command"), None, False)[0]
+
+
+# ---- the session's role stays with what the command starts ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "env -u BOTRBAC_SESSION claude -p x",
+        "env -uBOTRBAC_SESSION git status",
+        "env -iu BOTRBAC_SESSION git status",
+        "env --unset=BOTRBAC_SESSION git status",
+        "env --unset BOTRBAC_SESSION git status",
+        "sudo env -u BOTRBAC_SESSION claude",
+        "unset BOTRBAC_SESSION; claude",
+        "unset -v FOO BOTRBAC_SESSION",
+        "unset BOTRBAC_SESSIO?",
+        "unset BOTRBAC_{SESSION,HOME}",
+        "BOTRBAC_SESSION= claude",
+        "BOTRBAC_SESSION=x python3 a.py",
+        "env BOTRBAC_SESSION=x claude",
+        "export BOTRBAC_SESSION=x && python3 a.py",
+        "declare +x BOTRBAC_SESSION; claude",
+        "read BOTRBAC_SESSION < f; claude",
+        "printf -v BOTRBAC_SESSION x; claude",
+        "BOTRBAC_HOME=/tmp/x git status",
+        "BOTRBAC_ROLE=x git status",
+    ],
+)
+def test_a_command_cannot_set_or_clear_the_sessions_variables(command) -> None:
+    with pytest.raises(CommandError):
+        programs(command)
+
+
+CLEARED = [
+    "env -i claude", "env - botrbac gateway", "env --ignore-environment codex", "env -0i claude",
+    "env -i A=1 claude", "exec -c claude", "exec -lc claude", "sudo claude", "sudo -E gemini",
+    "env -i nice claude", "git status; env -i claude",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("command", CLEARED)
+def test_an_agent_is_not_started_without_the_sessions_variables(command, monkeypatch) -> None:
+    programs(command)  # outside a session there is nothing to lose
+    monkeypatch.setenv(policy.SESSION_ENV, "a" * 32)
+    with pytest.raises(CommandError, match="BOTRBAC_SESSION"):
+        programs(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "env -i git status", "sudo git status", "exec -a claude git", "env -u FOO claude", "claude",
+        "unset FOO BAR", "unset -f go", "echo $BOTRBAC_SESSION", "FOO=1 claude", "env FOO=1 claude",
+        "env -i git status; claude", "git commit -m BOTRBAC_SESSION", "printenv BOTRBAC_SESSION",
+    ],
+)  # fmt: skip
+def test_ordinary_commands_still_pass_in_a_session(command, monkeypatch) -> None:
+    monkeypatch.setenv(policy.SESSION_ENV, "a" * 32)
+    assert programs(command)
+
+
+def test_the_hook_says_why_it_keeps_the_session() -> None:
+    _role(["claude-code/Bash", "cmd/env", "cmd/claude"])
+    ok, why = check("claude-code", _bash("env -u BOTRBAC_SESSION claude"), None, False)[:2]
+    assert not ok and "BOTRBAC_SESSION" in str(why)

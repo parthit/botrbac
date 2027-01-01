@@ -109,10 +109,14 @@ you use git, open the folder in an editor or agent, push, or `cd` into it:
 | `.git` itself | a `.git` *file* (`gitdir: elsewhere`) points git at a config the agent wrote. Inside a `.git` folder, ordinary git work (objects, refs, the index, commits) is allowed |
 | `.gitmodules`, `.gitattributes`, `.git/info/attributes` | submodule `update = !command`; filter and diff drivers |
 | `.claude/**`, `.mcp.json`, `.gemini/settings.json`, `.cursor/mcp.json`, `.cursor/hooks.json`, `.codex/config.toml`, `.codex/hooks.json` | agent settings, hooks and MCP servers (Claude Code, Gemini CLI, Cursor, Codex) |
-| `.vscode/**`, `.idea/**`, `.devcontainer/**` | editor tasks, launch and settings, dev containers |
+| `.vscode/**`, `*.code-workspace`, `.idea/**`, `.zed/**`, `.fleet/**`, `.vs/**`, `.devcontainer/**`, `.devcontainer.json` | editor tasks, launch and settings, dev containers |
+| `.vimrc`, `.gvimrc`, `.lvimrc`, `.nvimrc`, `.exrc`, `.nvim.lua`, `.dir-locals.el`, `.dir-locals-2.el` | settings that Vim, Neovim and Emacs read from the folder |
 | `.github/workflows/**`, `.gitlab-ci.yml`, `.circleci/**` | CI that runs when you push |
-| `.envrc`, `mise.toml`, `.mise.toml` | direnv and mise, which run commands when you `cd` in |
-| `.husky/**`, `.githooks/**`, `.pre-commit-config.yaml`, `lefthook.yml`, `.lefthook.yml`, `lefthook-local.yml`, `.lefthook-local.yml` | git hook managers, and the usual `core.hooksPath` folder |
+| `.envrc`, `.autoenv`, `.autoenv.zsh`, `mise.toml`, `.mise.toml`, `mise.*.toml`, `.mise.*.toml`, `.mise/**`, `.config/mise/**`, `mise/config*.toml`, `mise/conf.d/**` | direnv, autoenv and mise, which run commands when you `cd` in |
+| `.husky/**`, `.githooks/**`, `.pre-commit-config.yaml`, `lefthook.*`, `lefthook-local.*` (also with a dot before), `.lefthook/**`, `.lefthook-local/**`, `.huskyrc*`, `.cargo-husky/**`, `.rusty-hook.toml`, `.git-hooks/**`, `.overcommit.yml`, `captainhook.json`, `simple-git-hooks.*`, `.lintstagedrc*`, `lint-staged.config.*`, `grumphp.yml`, `hk.pkl`, `prek.toml` | git hook managers, and the usual `core.hooksPath` folder |
+
+A list like this can't be complete: any tool may start reading a file of its own. Read the diff before you use what an
+agent changed.
 
 A rename cannot get around this: moving a file onto one of these names, or moving a folder that
 holds one (or would hold one where it lands), is refused like any other move of a read-only
@@ -730,6 +734,10 @@ into `net/allow` rules.
   already sent before the read is gone, the hosts you keep reachable still receive what it
   reads, and data can leave by ways that are not the network (a file it may write in your
   folder, a commit you later push). See [Marked files](#marked-files).
+- **In a handoff** (`botrbac handoff accept ID -- claude`) two more things can leave, both only to the other side of that handoff:
+  messages, and with `return` the changes in the folder. The program outside sends them, after its own checks. The work goes
+  without a person only while both people run freely, and this run is isolated or its person chose **Any assistant**
+  ([security-details.md](security-details.md#work-an-agent-in-the-sandbox-sends-back)).
 
 ## Not built yet
 
@@ -800,7 +808,8 @@ of the rules in step.
 Everything is in the `src/botrbac_cli/sandbox/` package; nothing else in the CLI depends on it
 except `main.py`, which adds the `vm` command. In it: `fsrules.py` (the rules, pure Python),
 `policyfs.py` (the filesystem; its logic runs without FUSE, so `tests/test_vm_sandbox.py` calls it
-directly), `vm.py` (`botrbac vm`), `confine.py` (the seccomp filter), `denials.py` (the agent's
+directly), `vm.py` (`botrbac vm`), `confine.py` (the seccomp filter), `ready.py` (the signal to a handoff's `accept` that all is in
+place before the agent starts, and the check of it from outside; `tests/test_vm_ready.py`), `denials.py` (the agent's
 list of refusals; `tests/test_vm_guard.py` with the built-in rules), `vmclone.py` (clone mode),
 `fslayers.py` (layers), `vmsafe.py` (safe defaults), `vmlog.py` (`vm policy log`), `vmlima.py`
 (the Lima prototype), `netrules.py` (the `net/` rules, pure Python), `egress.py` (the proxy, the

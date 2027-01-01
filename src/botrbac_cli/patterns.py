@@ -15,6 +15,9 @@ A pattern is one of:
 - `site-off/host`     a website it may not use
 - `site-read/host`    a website where it may look but not send or change anything
                       (`site-read/*` is every site); see `browser_rules`
+- `event/server/name` events one MCP server sends, through `botrbac gateway`
+                      (`event/server/*`, `event/server/prefix*`, `event/*/name`). Only
+                      these and `*` allow an event, and these never allow a tool.
 
 A role is a list of patterns. A session narrows a role by adding more lists; a tool is
 allowed only when every list in the chain allows it. Pure Python, no imports from the
@@ -26,10 +29,14 @@ from typing import Any
 
 _SERVER = r"[a-z0-9][a-z0-9_.-]{0,63}"
 _TOOL = r"[A-Za-z0-9_.:-]{1,128}"
-_PATTERN = re.compile(rf"^(\*|{_SERVER})/(\*|{_TOOL}\*?)$")
-_TOOL_ID = re.compile(rf"^{_SERVER}/{_TOOL}$")
+_PATTERN = re.compile(rf"^(\*|{_SERVER})/(\*|{_TOOL}\*?)\Z")
+_TOOL_ID = re.compile(rf"^{_SERVER}/{_TOOL}\Z")
+# An event an MCP server sends is `event/server/name`: a slash more than any tool has.
+EVENT_SERVER = "event"
+_EVENT_PATTERN = re.compile(rf"^{EVENT_SERVER}/(\*|{_SERVER})/(\*|{_TOOL}\*?)\Z")
+_EVENT_ID = re.compile(rf"^{EVENT_SERVER}/{_SERVER}/{_TOOL}\Z")
 _UNSAFE_TOOL = re.compile(r"[^A-Za-z0-9_.:-]")
-_BARE_WORD = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
+_BARE_WORD = re.compile(r"^[A-Za-z0-9_.+-]{1,64}\Z")
 MAX_PATTERNS = 200
 # `cmd/<program>` patterns name programs a shell tool may run, not MCP tools.
 COMMAND_SERVER = "cmd"
@@ -42,9 +49,9 @@ SITE_SERVERS = (SITE_SERVER, SITE_OFF_SERVER, SITE_READ_SERVER)
 # The name Tab Guard's rows carry in Activity (`tab-guard/write`).
 TAB_GUARD_SERVER = "tab-guard"
 # Names an MCP server may not take, since their patterns mean something else.
-RESERVED_SERVERS = (COMMAND_SERVER, *SITE_SERVERS, TAB_GUARD_SERVER)
+RESERVED_SERVERS = (COMMAND_SERVER, EVENT_SERVER, *SITE_SERVERS, TAB_GUARD_SERVER)
 _HOST_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-_HOST = re.compile(rf"^{_HOST_LABEL}(?:\.{_HOST_LABEL})*$")
+_HOST = re.compile(rf"^{_HOST_LABEL}(?:\.{_HOST_LABEL})*\Z")
 # Chrome keeps at most 100 hosts in one list and drops the rest without saying so.
 MAX_SITES = 100
 
@@ -68,8 +75,18 @@ def tool_id(server: str, tool: str) -> str:
     return f"{normalize_server(server)}/{tool}"
 
 
+def event_id(server: str, event: str) -> str:
+    """How roles and Activity name an event: `event/server/name`."""
+    return f"{EVENT_SERVER}/{normalize_server(server)}/{safe_tool(event)}"
+
+
+def is_event_id(value: str) -> bool:
+    return bool(_EVENT_ID.fullmatch(value))
+
+
 def is_tool_id(value: str) -> bool:
-    return bool(_TOOL_ID.fullmatch(value))
+    """A tool, or an event: what a role decides about and a row in Activity names."""
+    return bool(_TOOL_ID.fullmatch(value)) or is_event_id(value)
 
 
 def validate(pattern: str) -> str:
@@ -79,6 +96,13 @@ def validate(pattern: str) -> str:
     family = value.partition("/")[0].lower()
     if family in SITE_SERVERS and "/" in value:
         return _validate_site(family, value)
+    if family == EVENT_SERVER and "/" in value:
+        if not _EVENT_PATTERN.fullmatch(value):
+            raise PatternError(
+                f"{value[:80]!r} is not an event pattern. Use event/server/name, "
+                "event/server/prefix* or event/server/*."
+            )
+        return value
     if not _PATTERN.fullmatch(value):
         if _BARE_WORD.fullmatch(value):
             raise PatternError(
@@ -134,6 +158,13 @@ def validate_all(patterns: list[str]) -> list[str]:
 def matches(pattern: str, tool: str) -> bool:
     if pattern == "*":
         return True
+    # Events and tools never match each other's patterns: `*/read*` says nothing about
+    # events. What is left after `event/` follows the same rule as a tool.
+    head = EVENT_SERVER + "/"
+    if pattern.startswith(head) or tool.startswith(head):
+        if not (_EVENT_PATTERN.fullmatch(pattern) and is_event_id(tool)):
+            return False
+        pattern, tool = pattern[len(head) :], tool[len(head) :]
     p_server, _, p_tool = pattern.partition("/")
     server, sep, name = tool.partition("/")
     if not sep:

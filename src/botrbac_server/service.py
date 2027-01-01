@@ -24,10 +24,12 @@ from .drive_client import (
     DriveExportTooLargeError,
     DriveNotFoundError,
 )
+from .errors import report_exception
 from .extract import Extracted, ExtractError, document_kind, extract
 from .extract_ooxml import read_xlsx_tabs
 from .extract_worker import ExtractBusy, extract_isolated, in_process_slot, xlsx_tabs_isolated
-from .paging import read_reach, read_window, window
+from .limits import about_to_write
+from .paging import MAX_OFFSET, read_reach, read_window, window
 from .scope import (
     FileRef,
     InvalidInputError,
@@ -181,7 +183,7 @@ TEXT_EXTENSIONS = frozenset(
 )
 
 _MIME_RE = re.compile(
-    r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}$"
+    r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\Z"
 )
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -191,7 +193,7 @@ MAX_QUERY_LEN = 200
 MAX_TOP_LEVEL = 500
 # How far a folder listing and a search can be paged (see paging.py). Each page reads
 # from the start again, so these bound the work one call can ask for.
-MAX_LIST_OFFSET = 5000
+MAX_LIST_OFFSET = MAX_OFFSET
 MAX_SEARCH_OFFSET = 450
 
 
@@ -411,7 +413,9 @@ class DriveService:
         # Whether another assistant passed this file to the one calling (server.py sets it).
         self.passed: Callable[[str, FileRef], bool] | None = None
 
-    def _about_to_write(self) -> None:
+    def _about_to_write(self, size: int = 0) -> None:
+        """Every check passed and Drive is next. `size`: how many bytes will be written."""
+        about_to_write(size)
         if self.before_write is not None:
             self.before_write()
 
@@ -462,7 +466,7 @@ class DriveService:
         """The file's name if this sign-in can see it (for the approval page only)."""
         try:
             return str(self.drive.get_file(file_id, fields="id,name").get("name") or "") or None
-        except Exception:
+        except Exception:  # noqa: BLE001 - the page shows the id
             return None
 
     def item_kind(self, file_id: str) -> str | None:
@@ -472,7 +476,7 @@ class DriveService:
                 str(self.drive.get_file(file_id, fields="id,mimeType").get("mimeType") or "")
                 or None
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - the Inbox shows no icon
             return None
 
     def probe(self, file_id: str) -> tuple[str, str | None]:
@@ -483,7 +487,7 @@ class DriveService:
             meta = self.drive.get_file(file_id, fields="id,name,trashed")
         except DriveNotFoundError:
             return "missing", None
-        except Exception:
+        except Exception:  # noqa: BLE001 - the caller is told "unknown"
             return "unknown", None
         if meta.get("trashed"):
             return "missing", None
@@ -517,6 +521,16 @@ class DriveService:
         else:
             del out["parents"]
         return out
+
+    def _changed(self, updated: dict[str, Any]) -> dict[str, Any]:
+        """`_public` for a file that was just changed. The change is made, so when its
+        folders can no longer be checked (the database or Drive went away) they are left
+        out: an error would have the assistant do it again."""
+        try:
+            return self._public(updated)
+        except Exception as exc:  # noqa: BLE001 - see above
+            report_exception(exc, where="the folders of a changed file")
+            return self._public({k: v for k, v in updated.items() if k != "parents"})
 
     def _encode(self, content: str, what: str = "content") -> bytes:
         if not isinstance(content, str):
@@ -674,6 +688,14 @@ class DriveService:
 
     def get_metadata(self, file_id: str) -> dict[str, Any]:
         return self._public(self._get_readable(file_id))
+
+    def revision(self, file_id: str) -> str:
+        """What changes when this file does, for a watch (monitors.py): checked as a read is,
+        and nothing of the file is fetched."""
+        meta = self._get_in_scope(file_id)
+        if meta.get("mimeType") == FOLDER_MIME:
+            raise InvalidInputError("Watch a file, not a folder.")
+        return str(meta.get("modifiedTime") or "")
 
     def read_file(
         self,
@@ -1068,7 +1090,7 @@ class DriveService:
 
             self.write_gate(ids, None)
         metadata = {**metadata, "parents": [parent], **self._stamp(created=True)}
-        self._about_to_write()
+        self._about_to_write(len(content or b""))
         created = self.drive.create(metadata, content, mime, fields=META_FIELDS)
         ref = FileRef.from_api(created)
         if ref.is_folder:
@@ -1192,11 +1214,11 @@ class DriveService:
         else:
             raise InvalidInputError("binary files cannot be updated with text content")
         self._gate(FileRef.from_api(meta))
-        self._about_to_write()
+        self._about_to_write(len(data))
         updated = self.drive.update(
             file_id, self._stamp() or None, data, upload_mime, fields=META_FIELDS
         )
-        return self._public(updated)
+        return self._changed(updated)
 
     def rename_file(self, file_id: str, new_name: str) -> dict[str, Any]:
         new_name = validate_name(new_name, "new_name")
@@ -1217,7 +1239,7 @@ class DriveService:
         self._gate(FileRef.from_api(meta))
         self._about_to_write()
         updated = self.drive.update(file_id, metadata, None, None, fields=META_FIELDS)
-        return self._public(updated)
+        return self._changed(updated)
 
     # ---- admin tools -----------------------------------------------------
 
@@ -1232,4 +1254,4 @@ class DriveService:
         self._about_to_write()
         updated = self.drive.update(file_id, {"trashed": True}, None, None, fields=META_FIELDS)
         self.guard.invalidate(file_id)
-        return {**self._public(updated), "trashed": bool(updated.get("trashed", True))}
+        return {**self._changed(updated), "trashed": bool(updated.get("trashed", True))}

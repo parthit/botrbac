@@ -40,7 +40,9 @@ def test_messaging_and_shared_start_unticked(owner_c) -> None:
     _verifier, params = auth_params(client_id, GROK)
     page = owner_c.get("/oauth/authorize", params=params).text
     assert 'id="consent-features"' in page
-    assert 'name="features_shown" value="mailbox,shared,vault,vault_save"' in page
+    shown = "mailbox,shared,vault,vault_save,tasks,tasks_create,tasks_claim,alarms"
+    shown += ",handoffs,handoffs_send"
+    assert f'name="features_shown" value="{shown}"' in page
     # Least access by default: messaging other assistants is a choice the person makes, and
     # no one shares yet, so Shared with me is off too.
     assert 'name="feature_mailbox" value="on" checked' not in page
@@ -110,6 +112,12 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "google_calendar": False,
+        "google_calendar_events": False,
+        "outlook": False,
+        "outlook_drafts": False,
+        "outlook_calendar": False,
+        "outlook_calendar_events": False,
         "keys": False,
         "vault": False,
         "vault_save": False,
@@ -117,6 +125,12 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
         "attachments_read": False,
         "teamwork": True,
         "teamwork_ticked": False,
+        "tasks": False,
+        "tasks_create": False,
+        "tasks_claim": False,
+        "alarms": False,
+        "handoffs": False,
+        "handoffs_send": False,
     }
 
 
@@ -356,6 +370,12 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "google_calendar": False,
+        "google_calendar_events": False,
+        "outlook": False,
+        "outlook_drafts": False,
+        "outlook_calendar": False,
+        "outlook_calendar_events": False,
         "keys": False,
         "vault": False,
         "vault_save": False,
@@ -363,6 +383,12 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "attachments_read": False,
         "teamwork": True,
         "teamwork_ticked": False,
+        "tasks": False,
+        "tasks_create": False,
+        "tasks_claim": False,
+        "alarms": False,
+        "handoffs": False,
+        "handoffs_send": False,
     }
     # A form that showed nothing changes nothing.
     post(owner_c, "/oauth/grants/features", grant_id=gid)
@@ -373,6 +399,12 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "google_calendar": False,
+        "google_calendar_events": False,
+        "outlook": False,
+        "outlook_drafts": False,
+        "outlook_calendar": False,
+        "outlook_calendar_events": False,
         "keys": False,
         "vault": False,
         "vault_save": False,
@@ -380,9 +412,16 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "attachments_read": False,
         "teamwork": True,
         "teamwork_ticked": False,
+        "tasks": False,
+        "tasks_create": False,
+        "tasks_claim": False,
+        "alarms": False,
+        "handoffs": False,
+        "handoffs_send": False,
     }
     # The Settings form says which parts it shows.
     parts = "mailbox,shared,vault,vault_save,attachments_send,attachments_read,teamwork"
+    parts += ",tasks,tasks_create,tasks_claim,alarms,handoffs,handoffs_send"
     shown = f'name="features_shown" value="{parts}"'
     assert shown in owner_c.get("/connections").text
 

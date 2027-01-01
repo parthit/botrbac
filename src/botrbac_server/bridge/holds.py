@@ -12,6 +12,7 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+from ..jsontext import json_object
 from ..store.protocol import KeyValueStore
 from .common import (
     HOLD_MAX,
@@ -52,12 +53,11 @@ class HoldsMixin:
         out: dict[str, dict[str, Any]] = {}
         for file_id, raw in self.store.hgetall(key).items():
             try:
-                row = json.loads(raw)
-            except json.JSONDecodeError:
-                row = None
+                row = json_object(raw)
+            except ValueError:
+                row = {}
             live = (
-                isinstance(row, dict)
-                and isinstance(row.get("holder"), str)
+                isinstance(row.get("holder"), str)
                 and isinstance(row.get("expires"), int | float)
                 and not isinstance(row.get("expires"), bool)
                 and row["expires"] > now

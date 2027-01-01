@@ -57,13 +57,13 @@ SCOPE_KEY = "botrbac.request_id"
 # ---- ids --------------------------------------------------------------------
 
 # W3C Trace Context, version 00: version-traceid-parentid-flags, lowercase hex only.
-_TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$")
+_TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}\Z")
 # Vercel's id for a request: region codes and a random part, joined by "::" and "-".
-_VERCEL_ID = re.compile(r"^[A-Za-z0-9]+(?:(?:::|-)[A-Za-z0-9]+){1,7}$")
+_VERCEL_ID = re.compile(r"^[A-Za-z0-9]+(?:(?:::|-)[A-Za-z0-9]+){1,7}\Z")
 _MAX_VERCEL_ID = 120
 # What this module itself ever puts in an id. `safe_id` is the last check before an id
 # is written to a header or a page.
-_SAFE_ID = re.compile(r"^[A-Za-z0-9:_-]{8,120}$")
+_SAFE_ID = re.compile(r"^[A-Za-z0-9:_-]{8,120}\Z")
 
 
 def new_id() -> str:
@@ -171,7 +171,7 @@ def note_store_op() -> None:
 
 
 # The services a call can go out to. A fixed set: these are label values.
-UPSTREAMS = ("drive", "notion", "onedrive", "twitter", "gmail")
+UPSTREAMS = ("drive", "notion", "onedrive", "twitter", "gmail", "google_calendar", "outlook")
 _UPSTREAM_HOSTS = {
     "api.notion.com": "notion",
     "graph.microsoft.com": "onedrive",
@@ -179,10 +179,12 @@ _UPSTREAM_HOSTS = {
     "api.x.com": "twitter",
     "api.twitter.com": "twitter",
     "gmail.googleapis.com": "gmail",
+    # Drive is called through its own client, which names itself: only Calendar comes by host.
+    "www.googleapis.com": "google_calendar",
 }
 
 
-class upstream_call:  # noqa: N801 - used as `with upstream_call("drive"):`
+class upstream_call:
     """Times one outgoing call and adds it to the current request. `service` is one of
     UPSTREAMS, or a host name, which is mapped to one (anything else counts as "other":
     a host name is never written)."""
@@ -228,7 +230,7 @@ def stamp(line: dict[str, Any]) -> None:
         record.audit_error = _class_name(line.get("reason"))
 
 
-_CLASS_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,79}$")
+_CLASS_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,79}\Z")
 
 
 def _class_name(value: object) -> str | None:
@@ -256,7 +258,7 @@ def error_line(exc: BaseException, *, where: str) -> None:
 
 
 # `where` is a constant from the code ("dashboard", "sweep:expired_rows").
-_WHERE = re.compile(r"^[A-Za-z0-9_:.-]{1,80}$")
+_WHERE = re.compile(r"^[A-Za-z0-9_:.-]{1,80}\Z")
 
 
 def _cls(exc: BaseException) -> str:
@@ -306,6 +308,10 @@ _OUTCOME_BY_CODE = {
     "onedrive_not_allowed": "refused_allowlist",
     "twitter_not_allowed": "refused_allowlist",
     "gmail_not_allowed": "refused_allowlist",
+    "google_calendar_not_allowed": "refused_allowlist",
+    "outlook_not_allowed": "refused_allowlist",
+    "outlook_calendar_not_allowed": "refused_allowlist",
+    "outlook_calendar_unconfirmed": "upstream_error",
     "trashed": "refused_allowlist",
     "invalid_input": "invalid_input",
     "too_large": "invalid_input",
@@ -315,6 +321,9 @@ _OUTCOME_BY_CODE = {
     "too_many_requests": "rate_limited",
     "twitter_rate_limited": "rate_limited",
     "gmail_rate_limited": "rate_limited",
+    "google_calendar_rate_limited": "rate_limited",
+    "outlook_rate_limited": "rate_limited",
+    "outlook_calendar_rate_limited": "rate_limited",
     "row_budget_exceeded": "rate_limited",
     "busy": "rate_limited",
     "upstream_error": "upstream_error",
@@ -338,7 +347,7 @@ def outcome_for_code(code: object) -> str:
 
 
 def _upstream_of(tool: str) -> str:
-    for prefix in ("notion", "onedrive", "twitter", "gmail"):
+    for prefix in ("notion", "onedrive", "twitter", "gmail", "google_calendar", "outlook"):
         if tool.startswith(prefix + "_"):
             return prefix
     return "drive" if tool in _DRIVE_TOOLS else "none"
@@ -386,7 +395,7 @@ def _role_level() -> str:
     return str(principal.role) if principal is not None else "none"
 
 
-class tool_call:  # noqa: N801 - used as `with tool_call(name, known=...) as seen:`
+class tool_call:
     """Observes one MCP tool call: times it, classes how it ended and writes its
     tool_metric line. It never changes what the call returns or raises.
 
@@ -456,8 +465,8 @@ class tool_call:  # noqa: N801 - used as `with tool_call(name, known=...) as see
 def classify_tool(exc: BaseException | None, result: Any) -> str:
     """The outcome class of a finished tool call, from what it raised or returned."""
     if exc is not None:
-        # FastMCP wraps what a tool raised and keeps the original as the cause.
-        from mcp.server.fastmcp.exceptions import ToolError
+        # The MCP SDK wraps what a tool raised and keeps the original as the cause.
+        from mcp.server.mcpserver.exceptions import ToolError
 
         from .policy import CodedToolError  # policy imports audit, which imports this
 
@@ -465,8 +474,8 @@ def classify_tool(exc: BaseException | None, result: Any) -> str:
             if isinstance(seen, CodedToolError):
                 return outcome_for_code(seen.code)
         return "tool_error" if isinstance(exc, ToolError) else "error"
-    if getattr(result, "isError", False):
-        payload = getattr(result, "structuredContent", None)
+    if getattr(result, "is_error", False):
+        payload = getattr(result, "structured_content", None)
         return outcome_for_code(payload.get("error") if isinstance(payload, dict) else None)
     return "ok"
 

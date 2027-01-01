@@ -29,15 +29,22 @@ Open the page for your task; each can be followed on its own.
 | [faq.md](faq.md) | Everyday questions and problems, in plain words |
 | [roles.md](roles.md) | File lists: giving an agent only part of your list |
 | [hours.md](hours.md) | Hours: letting an assistant use something only at set times |
+| [limits.md](limits.md) | Limits: letting an assistant or a person use only so much |
 | [sharing.md](sharing.md) | Pairing with people, sharing and sending files |
+| [organizations.md](organizations.md) | A reporting tree where managers see activity, never files |
 | [mailbox.md](mailbox.md) | Your own assistants writing to each other: messages, tasks, plans |
+| [events.md](events.md) | Wake an agent (Experimental): an app that speaks MCP Events waits for an approval, a message or a task and goes on by itself |
+| [tasks.md](tasks.md) | A task list your assistants share (Experimental), where work goes on when one of them stops |
+| [handoffs.md](handoffs.md) | Hand off a task: to another assistant or person, with the files it needs and nothing else. Between people it is Experimental |
+| [alarms.md](alarms.md) | Alarms and watches (Experimental): telling an assistant at a time, or when a file or mailbox changes |
 | [tools.md](tools.md) | Every MCP tool and the level that may use it |
-| [notion.md](notion.md), [onedrive.md](onedrive.md), [gmail.md](gmail.md), [twitter.md](twitter.md) | The optional connections |
+| [notion.md](notion.md), [onedrive.md](onedrive.md), [gmail.md](gmail.md), [google-calendar.md](google-calendar.md), [outlook.md](outlook.md), [twitter.md](twitter.md) | The optional connections |
 | [keys.md](keys.md) | Keys: letting an assistant call an API with a key it never holds |
 | [vault.md](vault.md) | The Vault: API keys and small files an assistant sees by name and reads only by asking, each read logged |
 | [terminal.md](terminal.md) | The `botrbac` command: roles for coding agents on your computer |
 | [terminal-agent-setup.md](terminal-agent-setup.md) | The steps a coding agent follows to set Terminal up for you |
 | [terminal-reference.md](terminal-reference.md) | How commands and edits are checked, offline use, and the limits |
+| [croncierge.md](croncierge.md) | Croncierge behind the gateway: tasks, messages and events held to roles |
 | [tab-guard.md](tab-guard.md) | Tab Guard, the Chrome extension for assistants in the browser |
 | [agent-identity.md](agent-identity.md) | Agents that connect with their own signed grants |
 | [sandbox-vm.md](sandbox-vm.md) | The sandbox VM prototype |
@@ -68,6 +75,7 @@ Open the page for your task; each can be followed on its own.
 
 ## For the maintainer
 
-[releasing.md](maintainers/releasing.md) (cutting a release), [google-verification.md](maintainers/google-verification.md)
+[releasing.md](maintainers/releasing.md) (cutting a release), [guardrails.md](maintainers/guardrails.md) (what CI
+checks, and why), [google-verification.md](maintainers/google-verification.md)
 (Google's app verification), [launch.md](maintainers/launch.md), [listings.md](maintainers/listings.md) and `posts/` (getting
 the project found). You do not need these to use, run or change Bot RBAC.

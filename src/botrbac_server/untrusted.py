@@ -291,6 +291,13 @@ def visible_text(text: str) -> str:
     return _BLANK_LINES.sub("\n\n", _BLANK_RUN.sub(" ", text)).strip()
 
 
+def quoted(name: str) -> str:
+    """A name that somebody else chose, inside a sentence of ours: in quotes that it cannot
+    close, so it does not read as part of the sentence."""
+    flat = " ".join(visible_text(name).split())
+    return "“" + re.sub('[“”„‟"]', "'", flat) + "”"
+
+
 # The fields of a tool's answer that hold such a label. A tool that returns one under a new
 # name adds it here (tests/test_untrusted_labels.py checks the ones there are).
 LABEL_FIELDS = frozenset(
@@ -298,7 +305,7 @@ LABEL_FIELDS = frozenset(
         "name", "title", "file_name", "folder_name", "parent_name", "covered_by", "owner",
         "display_name", "from_assistant", "with_assistant", "peer_label", "you_label",
         "asked_by", "asked_of", "created_by", "updated_by", "assistants", "held_by", "holder",
-        "author", "account", "filename", "source_name", "label", "saved_by",
+        "author", "account", "filename", "source_name", "label", "saved_by", "subject",
     }
 )  # fmt: skip
 

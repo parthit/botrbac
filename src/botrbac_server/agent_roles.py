@@ -46,15 +46,16 @@ import anyio.to_thread
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .audit import audit_auth_failure
-from .auth import ROLE_PATH_PARAM, current_principal
+from .auth import ROLE_PATH_PARAM, Principal, current_principal
 from .auth import ROLE_SLUG as SLUG
 from .config import Role
+from .jsontext import json_object
 from .store import AGENT_ROLES_KEY, KeyValueStore, utc_now
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["ROLE_PATH_PARAM", "SLUG"]
-_ITEM_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
+_ITEM_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}\Z")
 MAX_NAME = 40
 MAX_ROLES = 20
 MAX_ROLE_ITEMS = 200
@@ -90,7 +91,12 @@ def slugify(name: str) -> str:
 
 
 class AgentRoleError(Exception):
-    """A role could not be saved. The message is written for the owner."""
+    """A role could not be saved. The message is written for the owner; `field` names the box
+    it is about ("name" or "items"), if it is about one."""
+
+    def __init__(self, message: str, field: str = "") -> None:
+        super().__init__(message)
+        self.field = field
 
 
 @dataclass(frozen=True)
@@ -141,7 +147,7 @@ class AgentRole:
 
     @classmethod
     def from_json(cls, raw: str) -> "AgentRole":
-        data = json.loads(raw)
+        data = json_object(raw)
         slug = str(data["slug"])
         if SLUG.fullmatch(slug) is None:
             raise ValueError("bad role slug")
@@ -241,7 +247,7 @@ class AgentRoles:
             if self.get(slug) is None:
                 raise AgentRoleError("That file list no longer exists.")
             if not slugify(name):
-                raise AgentRoleError("Give the file list a name with letters or numbers.")
+                raise AgentRoleError("Give the file list a name with letters or numbers.", "name")
             clash = next(
                 (
                     r
@@ -251,16 +257,18 @@ class AgentRoles:
                 None,
             )
             if clash is not None:
-                raise AgentRoleError(f"You already have a file list called {clash.name}.")
+                raise AgentRoleError(f"You already have a file list called {clash.name}.", "name")
         else:
             slug = slugify(name)
         if not slug:
-            raise AgentRoleError("Give the file list a name with letters or numbers.")
+            raise AgentRoleError("Give the file list a name with letters or numbers.", "name")
         if level not in {r.value for r in _LEVELS}:
             raise AgentRoleError("Choose what this file list may do.")
         chosen = tuple(dict.fromkeys(i for i in items if i in allowlisted))
         if not chosen:
-            raise AgentRoleError("Choose at least one allowed file or folder for this list.")
+            raise AgentRoleError(
+                "Choose at least one allowed file or folder for this list.", "items"
+            )
         if len(chosen) > MAX_ROLE_ITEMS:
             raise AgentRoleError(f"A file list can hold at most {MAX_ROLE_ITEMS} items.")
         existing = self.get(slug)
@@ -447,23 +455,25 @@ class AgentRoleMiddleware:
                 "This account has no file list with that name. File lists are made in Connections.",
             )
             return
-        reset_principal = current_principal.set(
-            replace(
-                principal,
-                role=narrowed(principal.role, role.level),
-                agent_role=role.slug,
-                role_mailbox=role.mailbox and principal.grant_id is not None,
-                role_attachments=(
-                    role.attachment_permissions() if principal.grant_id is not None else frozenset()
-                ),
-            )
-        )
+        reset_principal = current_principal.set(under_role(principal, role))
         reset_role = current_agent_role.set(role)
         try:
             await self.app(scope, receive, send)
         finally:
             current_agent_role.reset(reset_role)
             current_principal.reset(reset_principal)
+
+
+def under_role(principal: Principal, role: AgentRole) -> Principal:
+    """The caller as it is at that role's address: never more than either allows."""
+    app = principal.grant_id is not None
+    return replace(
+        principal,
+        role=narrowed(principal.role, role.level),
+        agent_role=role.slug,
+        role_mailbox=role.mailbox and app,
+        role_attachments=role.attachment_permissions() if app else frozenset(),
+    )
 
 
 async def _refused(send: Send, error: str, message: str) -> None:

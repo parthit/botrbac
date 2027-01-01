@@ -306,8 +306,8 @@ def test_add_next_stops_at_the_tools_own_limit() -> None:
     assert "next_page_token" in paging.add_next(dict(more), "t", 0, "files", furthest=3)
     capped = paging.add_next(dict(more), "t", 1, "files", furthest=3)
     assert "next_page_token" not in capped and capped["note"] == paging.PAGED_TO_THE_END
-    # Without a limit of its own, the module's furthest page still applies.
-    at_end = paging.add_next(dict(more), "t", paging.MAX_OFFSET - 2, "files")
+    # Whatever a tool says its limit is, the module's furthest page still applies.
+    at_end = paging.add_next(dict(more), "t", paging.MAX_OFFSET - 2, "files", furthest=10**9)
     assert "next_page_token" not in at_end
     # A listing that ended gets neither a token nor the note.
     done = paging.add_next({"files": [1]}, "t", 0, "files", furthest=0)

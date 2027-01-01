@@ -17,7 +17,8 @@ Pick the parts that match the change, then finish with `scripts/check`.
 | `src/botrbac_cli/` | 1, 4 |
 | `tab_guard_extension/`, `tabguard.py` | `tests/browser/install`, then `node tests/browser/tab_guard/all.mjs` |
 | `vm/`, `src/botrbac_cli/sandbox/` | `docker build -f vm/Dockerfile -t botrbac-vm .`, then `uv run python tests/sandbox/run.py` |
-| Notion, OneDrive, X, Gmail | 1 with `--every-service`. The demo has no real data for these, so say what only a real account can show |
+| Events, tasks, limits, alarms, handoffs | `scripts/journeys` (add a run, or a step to one), then 1, 2 |
+| Notion, OneDrive, X, Gmail, Google Calendar, Outlook | 1 with `--every-service`. The demo has no real data for these, so say what only a real account can show |
 
 ## 1. Start the demo
 

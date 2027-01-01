@@ -27,6 +27,7 @@ from typing import Any
 
 from botrbac_cli import chain
 
+from ..jsontext import json_object
 from ..store import log_rows, read_many
 from ..store.protocol import HashValue, NewRow
 
@@ -249,7 +250,7 @@ class Chains:
 
 def _arrived(raw: str) -> float:
     try:
-        row = json.loads(raw)
+        row = json_object(raw)
         return float(row.get("received") or row.get("ts") or 0)
     except (ValueError, TypeError, AttributeError):
         return 0.0

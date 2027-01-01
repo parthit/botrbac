@@ -76,7 +76,7 @@ def test_site_addresses() -> None:
 
 
 def test_install_sh_parses() -> None:
-    result = subprocess.run(  # noqa: S603 - the script this repo serves
+    result = subprocess.run(
         ["/bin/sh", "-n"], input=install_script(BASE_URL), text=True, capture_output=True
     )
     assert result.returncode == 0, result.stderr

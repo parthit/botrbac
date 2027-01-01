@@ -17,7 +17,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from . import chain, identity, policy, provenance, sealing, state
+from . import chain, identity, policy, provenance, sealing, state, unrecorded
+from .jsontext import json_object
 
 SEND_BATCH = 500
 KEEP_SENT = 5000
@@ -74,7 +75,8 @@ class AuditQueue:
         """Queue a row. `command` (what the agent ran) is kept only sealed to the
         website's key, and only when the person turned on "Record commands"; it is
         never written to this file as text. With it go `input_digest` and `input_size`
-        of the whole command, before sealing cuts it.
+        of the whole command, before sealing cuts it. The words of a `botrbac handoff`
+        command are left out first, and the two with them (unrecorded.py).
 
         `sealed` holds other text fields ({"task": ...}), sealed
         the same way with `event_id:<name>` as associated data, so one cannot be moved
@@ -90,16 +92,18 @@ class AuditQueue:
         # is kept without the text, marked so the owner sees some is missing.
         try:
             key = policy.command_key()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - the row says so (command_error)
             key = None
             if command is not None:
                 row["command_error"] = type(exc).__name__
         if key and command is not None:
             try:
                 text = str(command)
-                row["command"] = sealing.seal(key, row["event_id"], text)
-                row.update(provenance.input_digest(text))
-            except Exception as exc:  # noqa: BLE001
+                instead = unrecorded.without_handoffs(text)
+                row["command"] = sealing.seal(key, row["event_id"], instead or text)
+                if instead is None:
+                    row.update(provenance.input_digest(text))
+            except Exception as exc:  # noqa: BLE001 - the row says so (command_error)
                 for name in ("command", "input_digest", "input_size"):
                     row.pop(name, None)
                 row["command_error"] = type(exc).__name__
@@ -161,7 +165,7 @@ class AuditQueue:
         file once the website had it (rows up to it may be missing); and the newest seq
         given out."""
         cur = self.db.execute("SELECT body FROM rows WHERE seq IS NOT NULL ORDER BY seq, ts")
-        rows = [json.loads(body) for (body,) in cur.fetchall()]
+        rows = [json_object(body) for (body,) in cur.fetchall()]
         return rows, int(self._meta("pruned_through") or 0), self._chain_tip()[0]
 
     @_locked
@@ -169,7 +173,7 @@ class AuditQueue:
         cur = self.db.execute(
             "SELECT body FROM rows WHERE sent = 0 ORDER BY COALESCE(seq, 0), ts LIMIT ?", (limit,)
         )
-        return [json.loads(body) for (body,) in cur.fetchall()]
+        return [json_object(body) for (body,) in cur.fetchall()]
 
     @_locked
     def mark_sent(self, event_ids: list[str]) -> None:
@@ -224,6 +228,6 @@ class AuditQueue:
         cur = self.db.execute("SELECT body, sent FROM rows ORDER BY ts DESC LIMIT ?", (limit,))
         status = {0: "waiting", 1: "sent", 2: "rejected"}
         return [
-            {**json.loads(body), "sent": sent == 1, "status": status.get(sent, "waiting")}
+            {**json_object(body), "sent": sent == 1, "status": status.get(sent, "waiting")}
             for body, sent in cur.fetchall()
         ]

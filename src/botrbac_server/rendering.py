@@ -128,9 +128,14 @@ def shortened(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def flash(request: Request, kind: str, message: str) -> None:
+def flash(request: Request, kind: str, message: str, field: str = "") -> None:
+    """Say `message` at the top of the next page. `field` is the id of the box it is about,
+    if there is one: ui.js repeats the message under it and moves there (fieldError)."""
     text = _QUOTED.sub(lambda m: f"“{shortened(m.group(1), FLASH_NAME_MAX)}”", message)
-    messages = [*request.session.get("flash", []), [kind, shortened(text, FLASH_MAX)]][-5:]
+    messages = [
+        *request.session.get("flash", []),
+        [kind, shortened(text, FLASH_MAX), *([field] if field else [])],
+    ][-5:]
     request.session["flash"] = messages
 
     def too_large() -> bool:
@@ -155,6 +160,7 @@ def action_done(
     *,
     changed: bool | None = None,
     extra: dict[str, Any] | None = None,
+    field: str = "",
 ) -> Response:
     """Finish a dashboard action that changes one row.
 
@@ -162,7 +168,8 @@ def action_done(
     JSON back. A plain form POST (no JavaScript) still gets a flash and a redirect.
     `changed` says whether the row's state changed. It defaults to success, but a revoke
     can remove the item from the list and still report a Drive error. `extra` adds fields
-    to the JSON answer only, such as a new count for a tab label on the page.
+    to the JSON answer only, such as a new count for a tab label on the page. `field` is
+    the id of the box a refusal is about (flash).
     """
     if wants_json(request):
         # ui.js shows this as it is, outside any template: take out what templates take
@@ -173,11 +180,12 @@ def action_done(
                 "kind": kind,
                 "message": _no_bidi_controls(message),
                 "changed": (kind == "ok") if changed is None else changed,
+                **({"field": field} if field else {}),
                 **(extra or {}),
             },
             status_code=200 if kind == "ok" else 400,
         )
-    flash(request, kind, message)
+    flash(request, kind, message, field)
     return RedirectResponse(next_url, status_code=303)
 
 
@@ -198,10 +206,13 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     ctx.setdefault("mailbox_count", getattr(request.state, "mailbox_count", 0))
     ctx.setdefault("own_pair_count", getattr(request.state, "own_pair_count", 0))
     ctx.setdefault("allow_count", getattr(request.state, "allow_count", None))
+    ctx.setdefault("needs_assistant", getattr(request.state, "needs_assistant", False))
     ctx.setdefault("notion_tab", getattr(request.state, "notion_tab", False))
     ctx.setdefault("onedrive_tab", getattr(request.state, "onedrive_tab", False))
     ctx.setdefault("twitter_tab", getattr(request.state, "twitter_tab", False))
     ctx.setdefault("gmail_tab", getattr(request.state, "gmail_tab", False))
+    ctx.setdefault("google_calendar_tab", getattr(request.state, "google_calendar_tab", False))
+    ctx.setdefault("outlook_tab", getattr(request.state, "outlook_tab", False))
     ctx.setdefault("tabs_used", getattr(request.state, "tabs_used", ()))
     ctx.setdefault("twitter_post", getattr(request.app.state, "twitter_post", False))
     ctx.setdefault("twitter_engage", getattr(request.app.state, "twitter_engage", False))
@@ -209,6 +220,10 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     tab = request.query_params.get("tab")
     ctx.setdefault("mailbox_part", getattr(request.app.state, "mailbox_part", False))
     ctx.setdefault("vault_part", getattr(request.app.state, "vault_part", False))
+    ctx.setdefault("org_part", getattr(request.app.state, "org_part", False))
+    ctx.setdefault("in_org", getattr(request.state, "in_org", False))
+    ctx.setdefault("handoffs_part", getattr(request.app.state, "handoffs_part", False))
+    ctx.setdefault("tasks_part", getattr(request.app.state, "tasks_part", False))
     ctx.setdefault("in_mailbox", request.url.path == "/activity" and tab == "mailbox")
     ctx.setdefault("in_vault", request.url.path == "/files" and tab == "vault")
     ctx.setdefault("terminal_tab", getattr(request.app.state, "terminal_tab", False))
@@ -220,8 +235,9 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
         csrf=_csrf_token(request) if owner else None,
         # A speculative prefetch (the browser guessing the next click) may never be shown,
         # so it leaves waiting messages in the session for the page that is.
-        flashes=request.session.pop("flash", [])
-        if owner and not focused and not is_prefetch(request)
+        # (kind, message, field), the field empty where the message is about none.
+        flashes=[(*note, "")[:3] for note in request.session.pop("flash", [])]
+        if owner and not focused and not is_prefetch(request) and not is_peek(request)
         else [],
         focused=focused,
         nav=request.url.path,
@@ -263,6 +279,11 @@ def cached_for_everyone[R: Response](response: R) -> R:
 def is_prefetch(request: Request) -> bool:
     """Whether the browser fetched this page ahead of a click it expects (Sec-Purpose)."""
     return "prefetch" in (request.headers.get("sec-purpose") or "")
+
+
+def is_peek(request: Request) -> bool:
+    """Whether ui.js fetched this page only to see what changed: nobody reads its messages."""
+    return request.query_params.get("peek") == "1"
 
 
 def render_plain(template: str, status_code: int = 200, **ctx: Any) -> HTMLResponse:
@@ -394,6 +415,12 @@ _PART_WORDS = {
     "x_write": "Act on X for you",
     "gmail": "Gmail",
     "gmail_drafts": "Gmail drafts",
+    "google_calendar": "Google Calendar",
+    "google_calendar_events": "Add calendar events",
+    "outlook": "Outlook",
+    "outlook_drafts": "Outlook drafts",
+    "outlook_calendar": "Outlook Calendar",
+    "outlook_calendar_events": "adding Outlook events",
     "keys": "Keys",
     "vault": "Vault",
     "vault_save": "Save to Vault",
@@ -451,12 +478,33 @@ _EXTRA_NAMES = {
     "x_write": "acting on X",
     "gmail": "Gmail",
     "gmail_drafts": "Gmail drafts",
+    "google_calendar": "Google Calendar",
+    "google_calendar_events": "adding calendar events",
+    "outlook": "Outlook",
+    "outlook_drafts": "Outlook drafts",
+    "outlook_calendar": "Outlook Calendar",
+    "outlook_calendar_events": "adding Outlook events",
     "keys": "Keys",
     "vault": "Vault",
     "vault_save": "saving to Vault",
+    "tasks": "Shared tasks",
+    "tasks_create": "adding tasks",
+    "tasks_claim": "working on tasks without asking",
+    "alarms": "alarms and watches",
+    "handoffs": "handoffs",
+    "handoffs_send": "handing work over",
 }
 # Ticked, but of no use to an assistant that may only read.
-_EXTRAS_THAT_WRITE = frozenset({"x_write", "gmail_drafts", "vault_save"})
+_EXTRAS_THAT_WRITE = frozenset(
+    {
+        "x_write",
+        "gmail_drafts",
+        "google_calendar_events",
+        "outlook_drafts",
+        "outlook_calendar_events",
+        "vault_save",
+    }
+)
 
 
 def _extra_name(part: str, role: str) -> str:

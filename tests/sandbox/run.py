@@ -4,13 +4,20 @@
     uv run python tests/sandbox/run.py
 
 Needs Docker and /dev/fuse. Each check starts the image the way `botrbac vm run` does and
-runs a shell command as the agent. CI runs this (job "Sandbox (Docker)").
+runs a shell command as the agent. handoff.py does the same for handed-over code, and freely.py
+for two people who let their agents run freely. CI runs this (job "Sandbox (Docker)").
 """
 
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
+
+from freely import freely
+from handoff import handoffs
+
+from botrbac_cli.sandbox import ready, vm
 
 failed: list[str] = []
 
@@ -92,6 +99,65 @@ def files(folder: Path, rules: Path) -> None:
     )
 
 
+def run_later(folder: Path, rules: Path) -> None:
+    """Files that some program on the computer runs by itself, where all else may be written."""
+    wide = rules.with_name("wide.txt")
+    wide.write_text("fs/write:**\n", encoding="utf-8")
+    names = [".zed/tasks.json", ".devcontainer.json", "mise.local.toml", ".mise/config.toml",
+             "lefthook.toml", ".lefthook.yml", ".vscode/tasks.json", ".git/hooks/pre-commit",
+             ".envrc"]  # fmt: skip
+    script = "echo x > plain.txt; for f in %s; do mkdir -p $(dirname $f); echo x > $f; done; true"
+    done = agent(folder, wide, script % " ".join(names), "--no-network")
+    check(
+        "files that run by themselves cannot be made, and an ordinary one can",
+        (folder / "plain.txt").exists() and not [n for n in names if (folder / n).exists()],
+        ([n for n in names if (folder / n).exists()], done),
+    )
+
+
+def signal(folder: Path, rules: Path) -> None:
+    """The word that all is in place (sandbox/ready.py), in runs that must not pass."""
+    limited = rules.with_name("ready.txt")
+    limited.write_text(rules.read_text(encoding="utf-8") + "net/allow:allowed.example\n")
+    old = f"{vm.DEFAULT_IMAGE}-silent"
+    made = subprocess.run(  # noqa: S603
+        ["docker", "build", "-q", "-t", old, "-"],  # noqa: S607
+        input=f"FROM {vm.DEFAULT_IMAGE}\n"
+        "RUN sed -i 's/^  ready=.*/  ready=/' /usr/local/bin/botrbac-vm-entrypoint\n",
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    try:
+        for name, options, expected in (
+            ("a run with all in place passes the check from outside", [], ""),
+            ("an image that does not say so does not", ["--image", old], ready.OLD_IMAGE),
+            ("nor does a run with an open network", ["--network", "open"],
+             "the agent has a way to the network of its own"),
+        ):  # fmt: skip
+            why, done = confirmed(folder, limited, *options)
+            check(f"signal: {name}", why == expected and "RAN" in done.stdout, (why, made, done))
+    finally:
+        subprocess.run(["docker", "rmi", "-f", old], capture_output=True, check=False)  # noqa: S603, S607
+
+
+def confirmed(folder: Path, rules: Path, *options: str) -> tuple[str, subprocess.CompletedProcess]:
+    with tempfile.TemporaryDirectory() as tmp:
+        private, ended, why = Path(tmp), threading.Event(), []
+        ready.make(private)
+
+        def look() -> None:
+            shares = {vm.RAW_IN_SANDBOX: folder.resolve()}
+            why.append(ready.confirm(private, "docker", shares, ended, limit=20))
+            ready.let_go(private)
+
+        thread = threading.Thread(target=look)
+        thread.start()
+        done = agent(folder, rules, "sleep 25; echo RAN" if "--image" in options else "echo RAN",
+                     "--ready", str(private), *options)  # fmt: skip
+        ended.set()
+        thread.join()
+    return why[0], done
+
+
 def privileges(folder: Path, rules: Path) -> None:
     done = agent(
         folder,
@@ -127,7 +193,7 @@ def network(folder: Path, rules: Path) -> None:
     check("--no-network: nothing gets out", "OUT" not in done.stdout and done.stderr, done)
 
     limited = rules.with_name("net.txt")
-    limited.write_text(rules.read_text() + "net/allow:allowed.example\n")
+    limited.write_text(rules.read_text(encoding="utf-8") + "net/allow:allowed.example\n")
     ask = (
         "python3 -c 'import urllib.request as u; u.urlopen(\"http://denied.example/\", timeout=5)' "
         "2>&1 | tail -1"
@@ -163,11 +229,17 @@ def main() -> int:
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
             (folder / name).write_text(text)
         rules.parent.mkdir()
-        rules.write_text("fs/write:src/**\nfs/read:docs/**\nfs/read:*\nfs/deny:**/.env\n")
+        rules.write_text(
+            "fs/write:src/**\nfs/read:docs/**\nfs/read:*\nfs/deny:**/.env\n", encoding="utf-8"
+        )
         files(folder, rules)
+        run_later(folder, rules)
+        signal(folder, rules)
         privileges(folder, rules)
         network(folder, rules)
         clone(folder, rules)
+        handoffs(check, Path(tmp))
+        freely(check, Path(tmp))
     print("all passed" if not failed else f"{len(failed)} failed")
     return bool(failed)
 

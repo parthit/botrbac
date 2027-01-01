@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_org.html" import org_tabs, status, title_field, admin_box, manager_field %}
+{% block title %}{{ org.name }}{% endblock %}
+{% macro branch(p) -%}
+<li>
+  <div class="org-node">
+    <span class="org-who">{% if p.you %}<b>You</b>{% else %}<a href="/orgs/{{ org.id }}/people/{{ p.id }}"><b>{{ p.email }}</b></a>{% endif %}{% if p.title %} <span class="muted">{{ p.title }}</span>{% endif %}{% if p.admin %} <span class="pill">Admin</span>{% endif %}</span>
+    <span class="org-state">{{ status(*p.status) }}{% if p.last %} <span class="muted small">{{ p.last | when }}</span>{% endif %}</span>
+  </div>
+  {% if p.agents or p.reports %}
+  <ul>
+    {% for a in p.agents %}
+    <li class="org-agent">
+      <div class="org-node">
+        <span class="org-who"><a href="/orgs/{{ org.id }}/activity?person={{ p.id }}&amp;agent={{ a.id }}">{{ a.name }}</a> <span class="muted">{{ a.kind }}</span></span>
+        <span class="org-state">{{ status(*a.status) }}{% if a.last %} <span class="muted small">{{ a.last | when }}</span>{% endif %}</span>
+      </div>
+    </li>
+    {% endfor %}
+    {% for r in p.reports %}{{ branch(r) }}{% endfor %}
+  </ul>
+  {% endif %}
+</li>
+{%- endmacro %}
+{% block content %}
+<h1>{{ org.name }}</h1>
+{{ org_tabs(org, 'people') }}
+<p class="muted lead">{% if above %}You report to {{ above[0].email }}. {% endif %}You see yourself and everyone below you.</p>
+<ul class="org-tree card" aria-label="People and their assistants">{{ branch(tree) }}</ul>
+{% if org.is_admin %}
+{% if invites %}
+<h2 id="invites">Waiting to join</h2>
+<table class="cards">
+  <thead><tr><th>Email</th><th>Title</th><th>Reports to</th><th>Ends</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for i in invites %}
+  <tr>
+    <td data-label="Email">{{ i.to }}</td>
+    <td data-label="Title">{{ i.title or "—" }}</td>
+    <td data-label="Reports to">{{ i.manager }}</td>
+    <td data-label="Ends">{{ i.expires | when(date_only=True) }}</td>
+    <td data-label="Action"><div class="row-actions">
+      <button type="button" data-copy="{{ site.base_url }}/orgs/invite/{{ i.id }}">Copy link<span class="sr-only"> for {{ i.to }}</span></button>
+      <form class="inline" method="post" action="/orgs/{{ org.id }}/invites/{{ i.id }}/cancel" data-confirm="Cancel this invite?">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="danger" type="submit">Cancel<span class="sr-only"> the invite for {{ i.to }}</span></button>
+      </form>
+    </div></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+<div class="card">
+  <h2>Invite someone</h2>
+  <form class="stack" method="post" action="/orgs/{{ org.id }}/invite">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Email
+    <input id="invite-email" type="email" name="email" maxlength="200" required autocomplete="off"></label>
+    {{ manager_field("invite-manager", managers) }}
+    {{ title_field("invite-title", titles, limit) }}
+    {{ admin_box() }}
+    <div class="actions"><button class="primary" type="submit">Invite</button></div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

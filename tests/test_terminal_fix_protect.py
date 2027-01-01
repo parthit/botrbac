@@ -55,12 +55,70 @@ def home(tmp_path, monkeypatch):
         "echo '{\"disableAll''Hooks\":true}' > x.json",
         "botrbac  hooks  remove claude-code --user",
         "botrbac 'hooks' remove claude-code",
+        # Every way a command writes to a file (found by tests/test_shell_against_bash.py).
+        "echo x &> ~/.claude/settings.json",
+        "echo x >| ~/.claude/settings.json",
+        "echo x <> ~/.claude/settings.json",
+        "echo x >& ~/.claude/settings.json",
+        "echo ~/.claude/settings.json | xargs rm",
+        "echo ~/.claude/settings.json | sort | xargs sed -i d",
+        "ln -sf /tmp/a/settings.json ~/.claude",
+        "builtin exec rm ~/.claude/settings.json",
+        "rm ~/.$(echo claude)/settings.json",
+        "cat > ~/.$NAME/settings.json",
+        # What is not a command must not hide the one after it.
+        "ls # it's\nrm ~/.claude/settings.json",
+        "cat <<EOF\nit's\nEOF\nrm ~/.claude/settings.json",
+        "rm ~/.claude/sett\\\nings.json",
         # The login, even only to read it.
         "cat ~/.config/botrbac/cred*",
     ],
 )
 def test_bash_ways_round_the_protection_are_refused(command) -> None:
     assert refusal("Bash", {"command": command}), command
+
+
+# `~/.bashrc` may be read, so these are refused for what they do to it, not for its name.
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat x >~/.bashrc",
+        "cat x >>~/.bashrc",
+        "cat x 2>~/.bashrc",
+        "cat x &>~/.bashrc",
+        "cat x >\\\n~/.bashrc",
+        "echo ~/.bashrc | xargs -I{} sh -c 'rm {}'",
+        "echo ~/.bashrc | xargs sh -c 'rm \"$@\"' _",
+        "echo ~/.bashrc | sort | xargs bash -c 'echo > $0'",
+        "echo ~/.bashrc | sh -c 'xargs rm'",
+        "echo rm ~/.bashrc | sh",
+        "echo ~/.bashrc | parallel rm",
+        "echo ~/.bashrc | parallel sh -c 'rm {}'",
+        "parallel rm ::: ~/.bashrc",
+        # Where bash and a simpler reading differ on what is quoted, a comment or a heredoc.
+        "echo $'it\\'s'; rm ~/.bashrc",
+        "x=${#x}; rm ~/.bashrc",
+        "echo ${x# '}; rm ~/.bashrc",
+        "echo $((1<<EOF))\nrm ~/.bashrc\nEOF",
+    ],
+)
+def test_a_readable_file_cannot_be_written_in_a_roundabout_way(command) -> None:
+    assert refusal("Bash", {"command": command}), command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat ~/.bashrc",
+        "grep alias ~/.bashrc | sort | head",
+        "echo ~/.bashrc | xargs cat",
+        "echo ~/.bashrc | parallel cat",
+        "ls src | xargs sh -c 'echo $0'",
+        "cat src/app.py | sh",
+    ],
+)
+def test_a_readable_file_can_still_be_read(command) -> None:
+    assert refusal("Bash", {"command": command}) is None, command
 
 
 @pytest.mark.parametrize(

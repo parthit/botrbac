@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .access import AccessRequests
+from .access import PENDING_READY, AccessRequests
 from .auth import current_actor
 from .config import Settings
 from .connections import CONNECTIONS, NOTION_WITH_CREATE, Connection, twitter_connection
@@ -19,12 +19,25 @@ from .drive_client import (
     LazyBotDriveClient,
     OwnerDriveClient,
 )
+from .gmail.client import can_draft
+from .gmail.client import normalize_scopes as normalize_gmail_scopes
+from .google_calendar.client import can_add_events
 from .grants import GrantError, GrantService
+from .limits import ANY_KEY, Limit, Limits
 from .mcp_oauth import McpOAuth
 from .oauth import OAuthClient
+from .onedrive.service import can_write as onedrive_can_write
 from .pages.common import FolderMemo, OwnerNotConnectedError
 from .request_memo import DRIVE_SIGN_IN, recall
-from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, KeyValueStore, TokenVault
+from .store import (
+    AUDIENCE_LINKED,
+    ActivityLog,
+    Allowlist,
+    KeyValueStore,
+    TokenVault,
+    read_many,
+)
+from .store.keys import HANDOFFS_USED_KEY, SHARED_LISTS_KEY
 
 
 @dataclass
@@ -46,6 +59,11 @@ class DashboardContext:
     # Whether this person's assistants use plans, the board, checkouts or a wake-up
     # (tool_listing.TeamworkUse).
     teamwork: Any = None
+    # The task list of a person's assistants, their alarms and their watches (tasks.py,
+    # clocks.py, monitors.py).
+    tasks: Any = None
+    clocks: Any = None
+    monitors: Any = None
     # This person's named roles (agent_roles.py). None hides the Roles section.
     agent_roles: Any = None
     # The list other people's assistants may read (external.py). None disables Sharing.
@@ -59,6 +77,8 @@ class DashboardContext:
     sharer_of: Callable[[str, str], str | None] | None = None
     # The first read by each paired person's assistant, shown on Overview.
     first_reads: Any = None
+    # What assistants listen for (events/feature.py). None with EVENTS_ENABLED=0.
+    events: Any = None
     # Items removed from Bot RBAC on Files (store.HiddenFiles). None keeps every item listed.
     hidden: Any = None
     # Notion (notion.NotionService), when its OAuth client is configured. None hides it.
@@ -80,12 +100,23 @@ class DashboardContext:
     twitter_engage: bool = False
     # Gmail (gmail.GmailService), when its OAuth client is configured. None hides it.
     gmail: Any = None
+    # Google Calendar (google_calendar.CalendarService), when its OAuth client is configured.
+    google_calendar: Any = None
+    # Outlook email and Outlook Calendar (outlook/), when their OAuth client is configured.
+    outlook: Any = None
+    outlook_calendar: Any = None
     # The Vault (item_vault.ItemVault), when ENCRYPTION_KEY is set. None hides it.
     item_vault: Any = None
     # Files paired people send this person (drops.DropBox). None hides sending.
     drops: Any = None
     # One question and one answer between paired people (asks.Asks). None hides Ask.
     asks: Any = None
+    # Organizations (orgs.Orgs), when ENCRYPTION_KEY is set. None hides them.
+    orgs: Any = None
+    # Work handed to another assistant (handoffs.service.Handoffs). None hides it.
+    handoffs: Any = None
+    # How much an assistant or a paired person may still do (limits.py).
+    limits: Limits | None = None
     # Bot RBAC Terminal (terminal.TerminalFeature): roles for agents on people's own
     # computers. None leaves its pages out (tests that build a bare context).
     terminal: Any = None
@@ -277,6 +308,21 @@ class DashboardContext:
         """Gmail is configured here (its OAuth client is set), so everyone who signs in has it."""
         return self.gmail is not None
 
+    def google_calendar_record(self) -> dict[str, str] | None:
+        """This person's stored Google Calendar connection, when it is offered here."""
+        if self.google_calendar is None or not self.vault.enabled:
+            return None
+        return self.vault.google_calendar()
+
+    def outlook_record(self, key: str = "outlook") -> dict[str, str] | None:
+        """This person's Outlook email ("outlook") or calendar ("outlook_calendar")
+        connection, when it is offered here and can still be used."""
+        service = getattr(self, key)
+        if service is None or not self.vault.enabled:
+            return None
+        record: dict[str, str] | None = service.record()
+        return record
+
     def allowed_total(self, drive_count: int | None = None) -> int:
         """How many items the Allowed tab lists: Drive, plus OneDrive and Notion when offered."""
         total = len(self.allowlist.entries()) if drive_count is None else drive_count
@@ -305,6 +351,9 @@ class DashboardContext:
             "onedrive": lambda: self.onedrive_record() is not None,
             "twitter": lambda: self.twitter_record() is not None,
             "gmail": lambda: self.gmail_record() is not None,
+            "google_calendar": lambda: self.google_calendar_record() is not None,
+            "outlook": lambda: self.outlook_record() is not None,
+            "outlook_calendar": lambda: self.outlook_record("outlook_calendar") is not None,
             "vault": lambda: self.item_vault is not None and bool(self.item_vault.items()),
         }
         return frozenset(key for key, check in used.items() if check())
@@ -315,6 +364,9 @@ class DashboardContext:
         for conn in CONNECTIONS.values():
             detail = None
             needs_reconnect = False
+            # What the connection was not granted that could be asked for (X's in words).
+            missing: list[str] = []
+            account = ""
             if conn.provider == "notion":
                 if self.notion is None:
                     continue
@@ -332,6 +384,8 @@ class DashboardContext:
                 connected = record is not None
                 if record and record.get("account"):
                     detail = f"Account: {record['account']}"
+                if record and not onedrive_can_write(record):
+                    missing = ["edit"]
                 needs_upgrade = False
             elif conn.provider == "gmail":
                 if not self.gmail_offered():
@@ -340,6 +394,29 @@ class DashboardContext:
                 connected = record is not None
                 if record and record.get("email"):
                     detail = f"Mailbox: {record['email']}"
+                if record and not can_draft(normalize_gmail_scopes(record.get("scp"))):
+                    missing = ["drafts"]
+                needs_upgrade = False
+            elif conn.provider == "google_calendar":
+                if self.google_calendar is None:
+                    continue
+                record = self.google_calendar_record()
+                connected = record is not None
+                if record and record.get("email"):
+                    detail = f"Account: {record['email']}"
+                if record and not can_add_events(normalize_gmail_scopes(record.get("scp"))):
+                    missing = ["events"]
+                needs_upgrade = False
+            elif conn.provider == "outlook":
+                service = getattr(self, conn.key)
+                if service is None:
+                    continue
+                record = self.outlook_record(conn.key)
+                connected = record is not None
+                if record and record.get("account"):
+                    detail = f"Account: {record['account']}"
+                if record and not service.can_write(record):
+                    missing = ["drafts" if conn.key == "outlook" else "events"]
                 needs_upgrade = False
             elif conn.provider == "twitter":
                 if self.twitter is None:
@@ -348,6 +425,9 @@ class DashboardContext:
                 connected = record is not None
                 if record and record.get("username"):
                     detail = f"Account: @{record['username']}"
+                if record:
+                    account = record.get("username") or ""
+                    missing = self.twitter.missing(record)
                 needs_upgrade = False
                 conn = twitter_connection(self.twitter_post, self.twitter_engage)
             else:
@@ -363,6 +443,8 @@ class DashboardContext:
                     "connected": connected,
                     "needs_upgrade": needs_upgrade,
                     "needs_reconnect": needs_reconnect,
+                    "missing": missing,
+                    "account": account,
                     "detail": detail,
                 }
             )
@@ -375,7 +457,9 @@ class DashboardContext:
             "notion": self.notion is not None,
             "microsoft": self.onedrive is not None,
             "gmail": self.gmail_offered(),
+            "google_calendar": self.google_calendar is not None,
             "twitter": self.twitter is not None,
+            "outlook": self.outlook is not None,
         }
         return [c for c in CONNECTIONS.values() if not offered.get(c.provider, True)]
 
@@ -408,6 +492,57 @@ class DashboardContext:
         if current and current.get("t") == record["t"]:
             self.vault.clear_owner()
         return True
+
+    def first_look(self) -> tuple[bool, bool, bool, bool]:
+        """Whether this person's waiting requests are listed (AccessRequests.pending_count),
+        whether they ever set a limit, ever had a handoff, and ever had a shared task list:
+        one round trip, asked by every page."""
+        keys = (PENDING_READY, ANY_KEY, HANDOFFS_USED_KEY, SHARED_LISTS_KEY)
+        ready, limited, handed, listed = read_many(
+            self.requests.store, [(key, None) for key in keys]
+        )
+        return ready is not None, limited is not None, handed is not None, listed is not None
+
+    def limits_of(self, email: str) -> dict[str, Limit | None]:
+        """The limits this person set, by who they are on. No store call without any."""
+        return self._limits(email, self.first_look()[1]) if self.limits is not None else {}
+
+    def _limits(self, email: str, limited: bool) -> dict[str, Limit | None]:
+        return self.limits.read_all(email) if self.limits is not None and limited else {}
+
+    def handoffs_of(self, email: str) -> list[dict[str, Any]]:
+        """This person's handoffs. No store call of their own without any."""
+        return self._handoffs(email, self.first_look()[2]) if self.handoffs is not None else []
+
+    def _handoffs(self, email: str, handed: bool) -> list[dict[str, Any]]:
+        return self.handoffs.list_for(email) if self.handoffs is not None and handed else []
+
+    def shared_lists_of(self, email: str) -> list[dict[str, Any]]:
+        """What of this person's shared task lists waits. No store call without any."""
+        return self._shared_lists(email, self.first_look()[3]) if self.handoffs else []
+
+    def _shared_lists(self, email: str, listed: bool) -> list[dict[str, Any]]:
+        shared = self.handoffs.shared if self.handoffs is not None and listed else None
+        return shared.glance(email) if shared is not None else []
+
+    def waiting_here(self, email: str | None) -> int:
+        """Requests, limits and handoffs that wait for this person."""
+        from .pages.handoffs import waits  # the pages import this module
+        from .pages.shared_list import list_waits
+
+        ready, limited, handed, listed = self.first_look()
+        waiting = self.requests.pending_count(ready)
+        if not email:
+            return waiting
+        limits = self._limits(email, limited)
+        # A limit on a handoff or a shared list waits as that one does.
+        waiting += sum(
+            1
+            for name, limit in limits.items()
+            if limit is not None and limit.waiting and not name.startswith(("handoff:", "list:"))
+        )
+        waiting += sum(1 for one in self._shared_lists(email, listed) if list_waits(one))
+        return waiting + sum(1 for view in self._handoffs(email, handed) if waits(view))
 
     def reconsent_needed(self) -> bool:
         """True when an old sign-in is stored that this server no longer uses.

@@ -1,6 +1,7 @@
 """Follow-ups to the design review: Activity by day, a Files filter, every service named on
 Connections, a guided first share on Sharing, and shorter notes on assistant cards."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from tests.dash import client, login, post
 from tests.test_mcp_oauth import connect
 
-UI_JS = Path("src/botrbac_server/templates/ui.js").read_text()
+UI_JS = Path("src/botrbac_server/templates/ui.js").read_text(encoding="utf-8")
 
 
 @pytest.fixture
@@ -115,4 +116,4 @@ def test_assistant_card_notes_are_short(owner_c, p2_app) -> None:
     assert "your whole Allowed list" not in card
     assert "Nothing has to be entered again" not in card
     assert "Usually you don’t need this" not in card
-    assert ">View</a>" in card
+    assert re.search(r">View<span class=\"sr-only\"> what [^<]+ can open</span></a>", card)

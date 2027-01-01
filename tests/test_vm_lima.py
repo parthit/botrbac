@@ -103,5 +103,5 @@ def test_runs_limactl_in_order(dirs, monkeypatch, capsys):
     assert calls[2].startswith("start --tty=false botrbac-")
     assert "TOKEN=t0" in calls[4]  # taken from here, not from the VM's environment
     config = Path(calls[1].split()[-1])
-    assert "mountType" in config.read_text()
+    assert "mountType" in config.read_text(encoding="utf-8")
     assert (dirs / "audit").is_dir()

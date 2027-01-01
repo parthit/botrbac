@@ -50,7 +50,7 @@ def _coverage(unguarded: Any) -> dict[str, Any]:
 
     try:
         return coverage_summary(unguarded=unguarded if isinstance(unguarded, list) else None)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - the rows are sent without it
         return {}
 
 
@@ -102,9 +102,18 @@ def _probe(api: Any, row: dict[str, Any]) -> bool:
     """Whether the server takes one row on its own (any failure counts as no)."""
     try:
         api.send_audit({"rows": [row]})
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - any failure is a no
         return False
     return True
+
+
+def share_sealing_key(api: Any) -> bool:
+    """Registers the key others seal handoffs to: at login, and here for a computer that
+    logged in before there was one. Never raises."""
+    try:
+        return bool(api.share_sealing_key())
+    except Exception:  # noqa: BLE001 - the next sync tries again; a handoff says why not
+        return False
 
 
 def sync(api: Any, queue: AuditQueue) -> dict[str, Any]:
@@ -188,6 +197,7 @@ def _sync(api: Any, queue: AuditQueue) -> dict[str, Any]:
         if len(rows) < SEND_BATCH:
             break
     fresh = policy.refresh(api)
+    share_sealing_key(api)
     result: dict[str, Any] = {"sent": sent, "waiting": queue.waiting(), "policy": bool(fresh)}
     if rejected:
         result["rejected"] = rejected

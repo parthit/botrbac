@@ -18,15 +18,15 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 if TYPE_CHECKING:
     from .store.wrappers import KeyRing
 
-_SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
-_TOKEN_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
-_DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{10,200}$")
+_SHA256_HEX = re.compile(r"^[0-9a-f]{64}\Z")
+_TOKEN_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}\Z")
+_DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{10,200}\Z")
 # Each address keys its own store (`u:{email}:`), so ':' and control, whitespace and
 # Redis glob characters are refused (see store.tenant_prefix).
 _EMAIL_CHAR = r"[^@:\s\x00-\x1f\x7f*?\[\]\\]"
-_EMAIL = re.compile(rf"^{_EMAIL_CHAR}+@{_EMAIL_CHAR}+\.{_EMAIL_CHAR}+$")
-_HOST_NAME = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$")
-_PROJECT_NUMBER = re.compile(r"^[0-9]{6,20}$")
+_EMAIL = re.compile(rf"^{_EMAIL_CHAR}+@{_EMAIL_CHAR}+\.{_EMAIL_CHAR}+\Z")
+_HOST_NAME = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?\Z")
+_PROJECT_NUMBER = re.compile(r"^[0-9]{6,20}\Z")
 _LOCAL_HOSTS = ("localhost", "127.0.0.1")
 # Settings that have more than one variable name. Vercel's Upstash integration sets the
 # KV_REST_API_* names, an Upstash account the UPSTASH_REDIS_REST_* ones: messages name both,
@@ -176,7 +176,8 @@ class Settings(BaseSettings):
     # computer could be listening there, so they are off unless you run such a client.
     oauth_loopback_callback: bool = False
     # You set it in Vercel (Project → Settings → Environment Variables); its cron sends it as
-    # `Authorization: Bearer …`. The daily clean-up route exists only when this is set.
+    # `Authorization: Bearer …`. The daily clean-up route and /internal/tick exist only when
+    # this is set.
     cron_secret: SecretStr | None = None
     # A scraper sends it as `Authorization: Bearer …` to /internal/metrics (Prometheus text).
     # That route exists only when this is set to 32 or more characters (metrics.py).
@@ -187,6 +188,9 @@ class Settings(BaseSettings):
     # Wake-up pings to paired assistants are on whenever WEBHOOK_KEK is set.
     webhook_kek: SecretStr | None = None
     webhook_host_allowlist: str = "api2.cursor.sh,api.anthropic.com"
+    # MCP Events (events/): an assistant can wait for an approval, a message or its turn, by
+    # polling or at a web address. 0 turns it off.
+    events_enabled: bool = True
     # Agent identity (Workload Authorization Grants, wag.py): hosts whose issuers an owner
     # may trust on Connections. Empty turns it off.
     wag_issuer_hosts: str = "identity.anthropic.com"
@@ -234,6 +238,17 @@ class Settings(BaseSettings):
     # scopes are restricted; see docs/gmail.md). Offered only when both are set.
     gmail_oauth_client_id: SecretStr | None = None
     gmail_oauth_client_secret: SecretStr | None = None
+    # Optional: Google Calendar, only the calendars each person allows. An OAuth client in a
+    # Google Cloud project of its own: Google ends a person's grant for a whole project at
+    # once, so sharing Gmail's would let disconnecting one end the other. Offered only when
+    # both are set. See docs/google-calendar.md.
+    google_calendar_oauth_client_id: SecretStr | None = None
+    google_calendar_oauth_client_secret: SecretStr | None = None
+    # Optional: Outlook email and Outlook Calendar, limited to the folders and calendars each
+    # person allows. A Microsoft app registration of its own, apart from OneDrive's
+    # (docs/outlook.md says why). Both are offered only when both values are set.
+    outlook_oauth_client_id: SecretStr | None = None
+    outlook_oauth_client_secret: SecretStr | None = None
     # Optional: Keys. Off: nobody can save an API key here and no keys_ tool exists. On
     # (and with ENCRYPTION_KEY): each person can save API keys with the base URL each is
     # for, and assistants they turn Keys on for call those APIs through this server
@@ -665,12 +680,32 @@ class Settings(BaseSettings):
         )
 
     @property
+    def outlook_configured(self) -> bool:
+        """Both Outlook OAuth values are set (not placeholders) and there is a public
+        address for Microsoft to send people back to."""
+        return (
+            _real_secret(self.outlook_oauth_client_id)
+            and _real_secret(self.outlook_oauth_client_secret)
+            and bool(self.app_base_url)
+        )
+
+    @property
     def gmail_configured(self) -> bool:
         """Both Gmail OAuth values are set (not placeholders) and there is a public
         address for Google to send people back to."""
         return (
             _real_secret(self.gmail_oauth_client_id)
             and _real_secret(self.gmail_oauth_client_secret)
+            and bool(self.app_base_url)
+        )
+
+    @property
+    def google_calendar_configured(self) -> bool:
+        """Both Google Calendar OAuth values are set (not placeholders) and there is a public
+        address for Google to send people back to."""
+        return (
+            _real_secret(self.google_calendar_oauth_client_id)
+            and _real_secret(self.google_calendar_oauth_client_secret)
             and bool(self.app_base_url)
         )
 

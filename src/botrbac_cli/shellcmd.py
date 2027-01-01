@@ -33,6 +33,7 @@ from .shelltypes import CommandError, Values
 from .shelltypes import Token as _Token
 
 __all__ = [
+    "OPERATOR",
     "SHELL_TOOLS",
     "CommandError",
     "command_text",
@@ -60,7 +61,7 @@ SHELL_TOOLS: dict[str, frozenset[str]] = {
 WRAPPERS = frozenset(
     {"sudo", "env", "time", "nohup", "xargs", "command", "exec", "nice", "ionice", "setsid",
      "stdbuf", "timeout", "flock", "taskset", "unbuffer", "systemd-run", "pkexec", "doas",
-     "chroot", "busybox", "chronic"}
+     "chroot", "busybox", "chronic", "builtin"}
 )  # fmt: skip
 # Wrappers that take words of their own before the program: `timeout 5 gh` (the time),
 # `flock FILE gh` (the lock file), `taskset 0x3 gh` (the CPUs), `chroot DIR gh`. After
@@ -125,6 +126,8 @@ _WRAPPER_OPTIONS: dict[str, tuple[str, str, frozenset[str], frozenset[str]]] = {
     # `busybox rm x` runs its own rm: the applet is the program.
     "busybox": ("", "", frozenset(), frozenset({"list", "list-full", "help"})),
     "chronic": ("", "ve", frozenset(), frozenset()),
+    # `builtin exec rm x` runs rm.
+    "builtin": ("", "", frozenset(), frozenset()),
 }  # fmt: skip
 
 
@@ -163,9 +166,9 @@ SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "ash"})
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # One shell operator. _tokens hands back a run of operator characters as one token
 # (`;>` in `gh;>f rm`), so the run is split into these, longest first, as bash does.
-_OPERATOR = re.compile(r"&>>|&>|>>|>&|<&|<<<|<<-|<<|<>|>\||;;&|;;|;&|&&|\|\||\|&|[;&|\n<>()]")
+OPERATOR = re.compile(r"&>>|&>|>>|>&|<&|<<<|<<-|<<|<>|>\||;;&|;;|;&|&&|\|\||\|&|[;&|\n<>()]")
 _SEPARATORS = frozenset({";;&", ";;", ";&", "&&", "||", "|&", ";", "&", "|", "\n"})
-_PROGRAM = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
+_PROGRAM = re.compile(r"^[A-Za-z0-9_.+-]{1,64}\Z")
 MAX_COMMAND = 100_000
 # Never followed: they run text that is only known when the shell runs it.
 _UNCHECKABLE = (
@@ -561,7 +564,7 @@ def _tokens(command: str) -> _Scan:
 
 
 def _operators(run: str) -> list[str]:
-    ops = _OPERATOR.findall(run)
+    ops = OPERATOR.findall(run)
     if "".join(ops) != run:
         raise CommandError("botrbac could not read this command")
     return ops
@@ -608,7 +611,7 @@ class _Steered(NamedTuple):
     """A variable the command sets that chooses which program runs (envvars.steering)."""
 
     name: str
-    kind: str  # "any" or "family"
+    kind: str  # "any", "family" or "session"
 
 
 def _assignment(word: str, exposed: str = "") -> tuple[list[str], _Steered | None]:
@@ -696,6 +699,9 @@ def _redirect_target(word: str, op: str) -> None:
     become one."""
     if op == "<<<":
         return  # a here-string is text, not a file
+    if op in (">&", "<&") and re.search(r"[$`\[]", word):
+        # bash reads this word twice when it is no number: `>&'$(rm f)'` runs rm.
+        raise CommandError(f"botrbac does not run a redirect to {op}{word[:40]}: name the file")
     head = word.split("$", 1)[0]
     if (
         word.startswith(_SOCKETS)
@@ -712,6 +718,13 @@ def _builtin_argument(builtin: str, word: str) -> None:
     """Refuses a subscript, or the name of a variable the shell evaluates
     (_EVALUATED_NAMES), as an argument of a builtin that may evaluate or set it: the
     value can come from a file, so nothing in the command shows the `$(…)` it runs."""
+    if builtin == "unset" and (word == envvars.SESSION or not re.fullmatch(r"[\w-]+", word)):
+        # A glob or braces could name it (`unset BOTRBAC_*`, zsh's `unset -m`).
+        raise CommandError(
+            envvars.refusal(envvars.SESSION)
+            if word == envvars.SESSION
+            else "botrbac reads only plain names after unset: write each one out"
+        )
     # The name alone, or glued to its option (`printf -vRANDOM`).
     special = word in _EVALUATED_NAMES or (
         re.fullmatch(r"-[A-Za-z0-9_]+", word) is not None
@@ -792,6 +805,30 @@ _MOVES = {"env": ("C", "--chdir"), "sudo": ("DRi", "--chdir"), "chroot": ("", "-
           "systemd-run": ("", "--working-directory"), "doas": ("", "--")}  # fmt: skip
 
 
+# Wrappers that do not hand their own environment on, unless told to.
+_CLEARS = frozenset({"sudo", "doas", "pkexec", "systemd-run"})
+# What reads the session's role from the environment, itself or through its hook.
+_READS_SESSION = frozenset({"botrbac", "claude", "codex", "gemini", "cursor-agent"})
+
+
+def _unset_by(wrapper: str, word: str, following: str) -> str:
+    """The variable an option of `env` takes out (`-u NAME`, `--unset=NAME`), or ""."""
+    if wrapper != "env":
+        return ""
+    if word.startswith("--"):
+        name, eq, value = word[2:].partition("=")
+        return (value if eq else following) if name == "unset" else ""
+    flag = re.match(r"-[i0v]*u(.*)", word, re.DOTALL)
+    return (flag[1] or following) if flag else ""
+
+
+def _empties(wrapper: str, word: str) -> bool:
+    """Whether the option starts the program with no variables (`env -i`, `exec -c`)."""
+    if wrapper == "env":
+        return word in ("-", "--ignore-environment") or bool(re.match(r"-[0v]*i", word))
+    return wrapper == "exec" and bool(re.match(r"-l*c", word))
+
+
 class _Reading:
     """What `programs` keeps while it goes through a command line."""
 
@@ -810,6 +847,7 @@ class _Reading:
         self.marker = "{}"
         self.limited = False  # xargs has -n or -L, which undo -I
         self.moved = False  # a wrapper changes the folder (`env -C DIR git …`)
+        self.cleared = False  # a wrapper empties the environment (`env -i`, sudo)
         # Every folder the line could be in (a `cd` can fail, or run in a subshell), None
         # for one only the shell knows. Nothing is followed when the hook gave no folder.
         self.follows = cwd is not None
@@ -850,7 +888,12 @@ class _Reading:
             self.line_steered += self.steered  # `PATH=/tmp/x` alone sets it for the rest
         elif self.steered and not any(runs_anything(n) for n in self.running):
             raise CommandError(envvars.refusal(self.steered[0].name))
+        elif any(s.kind == "session" for s in self.steered) or (
+            self.cleared and name in _READS_SESSION and os.environ.get(envvars.SESSION)
+        ):
+            raise CommandError(envvars.refusal(envvars.SESSION))
         self.running, self.steered, self.words = [], [], None
+        self.cleared = False
         self.fed, self.marker, self.moved, self.limited = "", "{}", False, False
 
     def _go(self, words: list[_Token]) -> None:
@@ -873,7 +916,7 @@ class _Reading:
         self.end_command()
         anything = any(runs_anything(n) for n in self.found)
         for steered in self.line_steered:
-            if steered.kind == "any" or not anything:
+            if steered.kind != "family" or not anything:
                 raise CommandError(envvars.refusal(steered.name))
 
 
@@ -989,6 +1032,10 @@ def programs(command: str, cwd: Path | None = None) -> list[str]:
         if in_wrapper and word.startswith("-"):
             _wrapper_word(exposed)
             wrapper_skip = _wrapper_option(in_wrapper, word)
+            following = tokens[index + 1].text if index + 1 < len(tokens) else ""
+            if _unset_by(in_wrapper, word, following) == envvars.SESSION:
+                raise CommandError(envvars.refusal(envvars.SESSION))
+            line.cleared = line.cleared or _empties(in_wrapper, word)
             if in_wrapper == "xargs":
                 fills, limits = _xargs_fills(word)
                 line.limited = line.limited or limits
@@ -1015,6 +1062,7 @@ def programs(command: str, cwd: Path | None = None) -> list[str]:
             # Checked itself (cmd/sudo) and as the program it runs.
             line.runs(name)
             line.moved = line.moved or name == "chroot"
+            line.cleared = line.cleared or name in _CLEARS
             in_wrapper = name
             operands, operand_read = _WRAPPER_OPERANDS.get(name, 0), False
             if name == "xargs":

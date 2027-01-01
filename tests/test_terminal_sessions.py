@@ -81,6 +81,18 @@ def test_sessions_only_narrow(monkeypatch) -> None:
     assert not decision.allowed and "revoked" in decision.reason
 
 
+@pytest.mark.parametrize(
+    "damage", ["{}", "[]", "", '{"chain": []}', '{"id": "other", "chain": [["*"]]}']
+)
+def test_a_damaged_session_file_blocks_instead_of_widening(home, monkeypatch, damage) -> None:
+    _cache()
+    started = session.start("reviewer", "true")
+    monkeypatch.setenv(policy.SESSION_ENV, started["id"])
+    (state.home() / "sessions" / f"{started['id']}.json").write_text(damage)
+    assert policy.Enforcer().decide("Read").reason == "unknown session"
+    assert not _allowed("Read")
+
+
 def test_session_errors(monkeypatch) -> None:
     with pytest.raises(session.SessionError):
         session.start("reviewer", "claude")  # no policy yet
@@ -491,7 +503,7 @@ def test_two_backups_in_one_second_keep_the_first_file(home, monkeypatch) -> Non
         "mcp.json.botrbac-backup-1800000000-2",
         "mcp.json.botrbac-backup-1800000000-3",
     ]
-    assert Path(names[0]).read_text() == "the person's own"
+    assert Path(names[0]).read_text(encoding="utf-8") == "the person's own"
     assert {Path(n).stat().st_mode & 0o777 for n in names} == {0o600}
 
 

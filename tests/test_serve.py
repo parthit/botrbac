@@ -65,16 +65,20 @@ def clean(tmp_path, monkeypatch):
 
 
 def _env(path: Path) -> dict[str, str]:
-    lines = [ln for ln in path.read_text().splitlines() if "=" in ln and not ln.startswith("#")]
+    lines = [
+        ln
+        for ln in path.read_text(encoding="utf-8").splitlines()
+        if "=" in ln and not ln.startswith("#")
+    ]
     return dict(line.split("=", 1) for line in lines)
 
 
 def _fill(path: Path, **values: str) -> None:
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     for name, value in values.items():
         assert f"\n{name}=\n" in text, name
         text = text.replace(f"\n{name}=\n", f"\n{name}={value}\n")
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
 
 
 GOOGLE = {
@@ -458,7 +462,7 @@ def test_python_m_botrbac_server_is_botrbac_serve(capsys) -> None:
 
 
 def test_serve_help_says_what_it_needs() -> None:
-    result = subprocess.run(  # noqa: S603 - this repository's own command
+    result = subprocess.run(
         [sys.executable, "-m", "botrbac_cli", "serve", "--help"],
         capture_output=True,
         text=True,

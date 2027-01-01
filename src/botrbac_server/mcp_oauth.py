@@ -28,7 +28,7 @@ import re
 import secrets
 import time
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import batched
 from typing import Any
@@ -51,10 +51,13 @@ from .auth import (
 from .config import Role
 from .hours import ALL as ALL_HOURS
 from .hours import Hours, Window
+from .jsontext import json_object
+from .limits import Held, Limits, Subject
 from .oauth_keys import (
     _LIST_BATCH,
     _LISTED_ALL,
     _SIDE_KEYS,
+    _USES_EVENTS,
     _at_key,
     _bounce_key,
     _chosen_key,
@@ -66,6 +69,7 @@ from .oauth_keys import (
     _hours_key,
     _label_key,
     _of_key,
+    _org_key,
     _pinned_key,
     _retired_key,
     _revoked_key,
@@ -87,9 +91,11 @@ from .oauth_records import (
     RegistrationError,
     TokenError,
 )
-from .policy import FEATURES, HOUR_PARTS, ROLE_TOOLS, VAULT_ALL, tools_off
+from .policy import FEATURES, HOUR_PARTS, ROLE_TOOLS, VAULT_ALL, switches_off, tools_off
 from .ratelimit import allow, ip_identity
 from .store import KeyValueStore, purpose_fernet, read_many, utc_now
+from .store.change import change_key
+from .store.keys import HANDOFFS_USED_KEY
 from .wag import ACCESS_TTL as WAG_ACCESS_TTL
 from .wag import JWT_BEARER, WAG_PROFILE, IssuerKeys, WagError, check_issuer
 from .wag import unverified_claims as wag_unverified_claims
@@ -136,7 +142,7 @@ WAG_CLIENT_ID = "wag"
 # The `aud_tenant` a trusted issuer's grants must carry: random, and not the grant id,
 # which stays out of logs and other services (audit.app_tag).
 WAG_TENANT_PREFIX = "brt_"
-_WAG_TENANT = re.compile(r"^brt_[A-Za-z0-9_-]{16,64}$")
+_WAG_TENANT = re.compile(r"^brt_[A-Za-z0-9_-]{16,64}\Z")
 # Agent ids an owner may list on one trusted issuer, and how long each may be.
 MAX_WAG_AGENTS = 50
 MAX_WAG_AGENT = 300
@@ -208,9 +214,9 @@ class RedirectPlatform:
     test: bool = False
 
 
-_VERIFIER = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
-_CHALLENGE = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
-_GRANT_ID = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
+_VERIFIER = re.compile(r"^[A-Za-z0-9._~-]{43,128}\Z")
+_CHALLENGE = re.compile(r"^[A-Za-z0-9._~-]{43,128}\Z")
+_GRANT_ID = re.compile(r"^[A-Za-z0-9_-]{8,128}\Z")
 
 PRM_PATHS = (
     "/.well-known/oauth-protected-resource",
@@ -391,6 +397,7 @@ class McpOAuth:
         encryption_key: str | None = None,
         client_key: bytes | None = None,
         wag_keys: IssuerKeys | None = None,
+        limits: Limits | None = None,
     ):
         # Signs client ids. Without one (direct use in tests) each instance makes its own,
         # so ids only work on the instance that issued them.
@@ -426,6 +433,9 @@ class McpOAuth:
         # `signed_in` is optional so a caller can keep the old owner-only check.
         self.signed_in = signed_in
         self.resource = resource_identifier(self.base_url)
+        # How much each app may still do (limits.py), when its owner set that.
+        self.limits = limits or Limits(store, owner_email)
+        self.limits.marks["app"] = self._mark_limited
         # Called with (email, grant_id) after any grant is removed, whatever the reason.
         self.on_revoke: Callable[[str, str], object] | None = None
         # Workload Authorization Grants are accepted only with keys to check them by, and
@@ -504,7 +514,7 @@ class McpOAuth:
             logger.warning("unencrypted parked redirect refused; Allow has to be redone")
             return None
         try:
-            saved = json.loads(raw)
+            saved = json_object(raw)
         except ValueError:
             return None
         url = saved.get("url")
@@ -732,7 +742,7 @@ class McpOAuth:
         if not body or not mac or not _same(mac, self._client_mac(body)):
             return None
         try:
-            data = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+            data = json_object(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
             tags = data["r"]
             if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
                 return None
@@ -1165,7 +1175,7 @@ class McpOAuth:
                 self.revoke(used, reason="code_reuse")
             raise TokenError("invalid_grant", "code is invalid or expired")
         try:
-            saved = json.loads(raw)
+            saved = json_object(raw)
         except ValueError:
             raise TokenError("invalid_grant", "code is invalid or expired") from None
         grant = self._grant(str(saved.get("grant_id", "")))
@@ -1217,7 +1227,7 @@ class McpOAuth:
                 self.revoke(retired, reason="refresh_reuse")
             raise TokenError("invalid_grant", "refresh token is not valid")
         try:
-            saved = json.loads(raw)
+            saved = json_object(raw)
             grant_id = str(saved.get("grant_id", ""))
         except (ValueError, AttributeError):
             raise TokenError("invalid_grant", "refresh token is not valid") from None
@@ -1278,7 +1288,7 @@ class McpOAuth:
         try:
             if swap(GRANTS_KEY, grant.id, before, grant.to_json()):
                 return True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - raised below, unless the write did land
             failed = exc
         now = self._grant(grant.id)
         if now is not None and now.refresh_hash == grant.refresh_hash:
@@ -1374,7 +1384,7 @@ class McpOAuth:
         if not raw:
             return None
         try:
-            saved = json.loads(raw)
+            saved = json_object(raw)
             grant_id = str(saved.get("grant_id", ""))
         except (ValueError, TypeError, AttributeError):
             return None
@@ -1382,7 +1392,8 @@ class McpOAuth:
             return None
         # Every call pays for this, so the grant and its side keys are one round trip.
         # Nothing read here is used unless the grant below is the one the token names.
-        grant_raw, role, chosen, seen, label, features, hours, listed = read_many(
+        email = str(saved.get("email", ""))
+        grant_raw, role, chosen, seen, label, features, hours, limit, listed, used, org = read_many(
             self.store,
             [
                 (GRANTS_KEY, grant_id),
@@ -1392,7 +1403,10 @@ class McpOAuth:
                 (_label_key(grant_id), None),
                 (_features_key(grant_id), None),
                 (_hours_key(grant_id), None),
-                (_of_key(str(saved.get("email", ""))), grant_id),
+                (self.limits.key(email), f"app:{grant_id}"),
+                (_of_key(email), grant_id),
+                (self.limits.key(email, HANDOFFS_USED_KEY), None),
+                (_org_key(grant_id), None),
             ],
         )
         grant = self._parse_grant(grant_id, grant_raw)
@@ -1405,6 +1419,8 @@ class McpOAuth:
             or _expired(saved)
         ):
             return None
+        if email != grant.email:  # a token from before tokens named their account
+            limit = self.store.hget(self.limits.key(grant.email), f"app:{grant.id}")
         # Last-use is a side key. Rewriting the grant here races _issue_tokens and can
         # drop a refresh hash or access hash that was saved in between.
         self._note_use(grant.id, seen)
@@ -1412,20 +1428,13 @@ class McpOAuth:
             # Whatever is used is shown, also one approved by a server from before
             # connections were listed by account.
             self._list_grant(grant)
-        return Principal(
-            # From the registered name, which never changes, so the activity log keeps
-            # matching this app after the owner renames it.
-            token_name=_principal_name(grant.client_name),
-            role=Role(self._role_from(grant, role, chosen is not None)),
-            email=grant.email,
-            grant_id=grant.id,
-            client_name=clean_label(label) or grant.client_name,
-            bound_role=grant.agent_role,
-            tools_off=tools_off(_features_from(features, grant.features_saved)),
-            hours=Hours.from_json(hours, grant.hours_saved),
-            # Which agent of a trusted issuer this is, for the activity log only.
-            workload=str(saved["workload"])[:MAX_WAG_AGENT] if saved.get("workload") else None,
+        limits = self.limits.held(
+            Subject(grant.email, "app", grant.id, marked=grant.limits_saved), limit
         )
+        workload = str(saved["workload"])[:MAX_WAG_AGENT] if saved.get("workload") else None
+        found = self._principal(grant, role, chosen, label, features, hours, limits, workload)
+        # Only for listing its tools. What a handoff opens is read from its own record.
+        return replace(found, handoffs=used is not None, org=org)
 
     def list_grants(self, email: str | None) -> list[GrantView]:
         """`email`'s connections, newest first, for showing them. Several dashboard pages
@@ -1474,7 +1483,14 @@ class McpOAuth:
             for field in (*mine, _LISTED_ALL):
                 self.store.hset(_of_key(email), field, "1")
             listed = {**listed, **mine}
-        return [grant_id for grant_id in listed if grant_id != _LISTED_ALL]
+        return [name for name in listed if name not in (_LISTED_ALL, _USES_EVENTS)]
+
+    def note_events(self, email: str) -> None:
+        """An app of theirs asked for events at a web address: pages look for them from now on."""
+        self.store.hset(_of_key(email), _USES_EVENTS, "1")
+
+    def uses_events(self, email: str) -> bool:
+        return _USES_EVENTS in self.store.hgetall(_of_key(email))
 
     def relist_grants(self) -> int:
         """Put back any connection missing from its account's list, for the daily sweep.
@@ -1509,6 +1525,7 @@ class McpOAuth:
             agent_role=grant.agent_role,
             features=_features_from(side.features, grant.features_saved),
             hours=Hours.from_json(side.hours, grant.hours_saved),
+            limits_saved=grant.limits_saved,
             ends_at=grant.refresh_until,
             wag_issuer=grant.wag_issuer,
             wag_tenant=grant.wag_tenant,
@@ -1576,6 +1593,8 @@ class McpOAuth:
             self.store.delete(_wag_tenant_key(grant.wag_tenant))
         self.store.hdel(GRANTS_KEY, grant.id)
         self.store.hdel(_of_key(grant.email), grant.id)
+        if grant.limits_saved:
+            self.limits.forget(Subject(grant.email, "app", grant.id))
         if reason:
             self._audit_ended(grant, reason)
         if self.on_revoke is not None:
@@ -1667,9 +1686,9 @@ class McpOAuth:
         return self._mark(grant, "roles")
 
     def _mark(self, grant: "OAuthGrant", flag: str) -> bool:
-        """Set a flag (`roles`, `features_saved`, `hours_saved`) on the stored grant, only
-        if nothing else changed it meanwhile (a token refresh rewrites the same record). False when
-        it lost that race."""
+        """Set a flag (`roles`, `features_saved`, `hours_saved`, `limits_saved`) on the
+        stored grant, only if nothing else changed it meanwhile (a token refresh rewrites the
+        same record). False when it lost that race."""
         replace = getattr(self.store, "hreplace", None)
         if replace is None:
             return False
@@ -1679,7 +1698,7 @@ class McpOAuth:
             before = self.store.hget(GRANTS_KEY, grant.id)
             if not before:
                 return False
-            after = json.dumps({**json.loads(before), flag: True}, separators=(",", ":"))
+            after = json.dumps({**json_object(before), flag: True}, separators=(",", ":"))
             if not replace(GRANTS_KEY, grant.id, before, after):
                 return False
             setattr(grant, flag, True)
@@ -1711,8 +1730,13 @@ class McpOAuth:
         missing one for an app whose switches were written down, turns every part off,
         so a damaged or deleted key never widens what an app can do."""
         grant = self._grant(grant_id) if _GRANT_ID.fullmatch(grant_id) else None
-        saved_before = grant.features_saved if grant is not None else True
-        return _features_from(self.store.get(_features_key(grant_id)), saved_before)
+        if grant is not None:
+            return self._features(grant)
+        return _features_from(self.store.get(_features_key(grant_id)), True)
+
+    def _features(self, grant: OAuthGrant) -> dict[str, bool]:
+        """`features_of` for a grant just read."""
+        return _features_from(self.store.get(_features_key(grant.id)), grant.features_saved)
 
     def may_read_vault(self, grant_id: str) -> tuple[bool, Hours] | None:
         """Read anew, just before a Vault value leaves: whether this app has the whole Vault
@@ -1722,7 +1746,7 @@ class McpOAuth:
         grant = self._grant(grant_id)
         if grant is None:
             return None
-        return VAULT_ALL not in tools_off(self.features_of(grant_id)), self._hours(grant)
+        return VAULT_ALL not in tools_off(self._features(grant)), self._hours(grant)
 
     def standing(self, grant_id: str) -> tuple[str, frozenset[str], str | None] | None:
         """(owner, tools switched off, bound named role) of a connected app that can still
@@ -1736,7 +1760,7 @@ class McpOAuth:
         if hours.closed(ALL_HOURS) or hours.closed("mailbox"):
             # The links are to files on messages, which are closed at this time.
             return None
-        return grant.email, tools_off(self.features_of(grant_id)), grant.agent_role
+        return grant.email, tools_off(self._features(grant)), grant.agent_role
 
     def connection(self, grant_id: str) -> tuple[str, Role, dict[str, bool], str | None] | None:
         """(owner, access level, parts switched on, bound named role) of a connected app that
@@ -1744,7 +1768,66 @@ class McpOAuth:
         grant = self._grant(grant_id) if _GRANT_ID.fullmatch(grant_id or "") else None
         if grant is None or not self._may_act(grant.email):
             return None
-        return grant.email, Role(self.role_of(grant)), self.features_of(grant_id), grant.agent_role
+        return grant.email, Role(self.role_of(grant)), self._features(grant), grant.agent_role
+
+    def principal_now(self, grant_id: str) -> Principal | None:
+        """Who a connected app is at this moment, for work the server does for it between its
+        calls (monitors.py). None once it was disconnected or its owner can no longer sign in,
+        and for one on a file list."""
+        found = self.caller_now(grant_id)
+        return found if found is not None and found.bound_role is None else None
+
+    def caller_now(self, grant_id: str) -> Principal | None:
+        """The caller a connected app is, read anew and without its token: for telling it
+        something it did not ask for just now (events/webhooks.py). None once it was
+        disconnected or its owner can no longer sign in. One bound to a named role still has to
+        be narrowed to it (agent_roles.under_role). It carries no limit: being told something
+        is not a call."""
+        if _GRANT_ID.fullmatch(grant_id or "") is None:
+            return None
+        grant_raw, role, chosen, label, features, hours = read_many(
+            self.store,
+            [
+                (GRANTS_KEY, grant_id),
+                (_role_key(grant_id), None),
+                (_chosen_key(grant_id), None),
+                (_label_key(grant_id), None),
+                (_features_key(grant_id), None),
+                (_hours_key(grant_id), None),
+            ],
+        )
+        grant = self._parse_grant(grant_id, grant_raw)
+        if grant is None or not self._may_act(grant.email):
+            return None
+        return self._principal(grant, role, chosen, label, features, hours)
+
+    def _principal(
+        self,
+        grant: OAuthGrant,
+        role: str | None,
+        chosen: str | None,
+        label: str | None,
+        features: str | None,
+        hours: str | None,
+        limits: Held | None = None,
+        workload: str | None = None,
+    ) -> Principal:
+        """What a grant and its side keys, just read, allow."""
+        return Principal(
+            # From the registered name, which never changes, so the activity log keeps
+            # matching this app after the owner renames it.
+            token_name=_principal_name(grant.client_name),
+            role=Role(self._role_from(grant, role, chosen is not None)),
+            email=grant.email,
+            grant_id=grant.id,
+            client_name=clean_label(label) or grant.client_name,
+            bound_role=grant.agent_role,
+            tools_off=tools_off(_features_from(features, grant.features_saved)),
+            hours=Hours.from_json(hours, grant.hours_saved),
+            limits=limits,
+            # Which agent of a trusted issuer this is, for the activity log only.
+            workload=workload,
+        )
 
     def may_still(self, grant_id: str, tool: str) -> bool:
         """Whether a connected app, not one on a file list, may use `tool` at this moment,
@@ -1756,7 +1839,7 @@ class McpOAuth:
         hours = self._hours(grant)
         return (
             tool in ROLE_TOOLS[Role(self.role_of(grant))]
-            and tool not in tools_off(self.features_of(grant_id))
+            and tool not in tools_off(self._features(grant))
             and not any(hours.closed(part) for part in parts)
         )
 
@@ -1773,6 +1856,23 @@ class McpOAuth:
             self._mark(grant, "features_saved")
         return True
 
+    def switch_part(self, grant_id: str, email: str, part: str, on: bool) -> bool:
+        """Turn one part of the owner's app on or off because of something they chose on
+        another page, and leave the rest as it is. False: it is not their app."""
+        grant = self._own_grant(grant_id, email)
+        if grant is None:
+            return False
+        features = {**self._features(grant), part: on}
+        if not self.set_features(grant_id, email, features):
+            return False
+        audit_owner(
+            "oauth_features",
+            grant=grant_id[-5:],
+            client=grant.client_name,
+            off=switches_off(features),
+        )
+        return True
+
     def _hours(self, grant: "OAuthGrant") -> Hours:
         return Hours.from_json(self.store.get(_hours_key(grant.id)), grant.hours_saved)
 
@@ -1786,7 +1886,7 @@ class McpOAuth:
         grant = self._own_grant(grant_id, email)
         if grant is None:
             return False
-        self._save_hours(grant, self._hours(grant).adding(window))
+        self._change_hours(grant, lambda hours: hours.adding(window))
         return True
 
     def remove_window(self, grant_id: str, email: str, window_id: str) -> Window | None:
@@ -1794,10 +1894,9 @@ class McpOAuth:
         grant = self._own_grant(grant_id, email)
         if grant is None:
             return None
-        hours = self._hours(grant)
-        gone = next((w for w in hours.windows if w.id == window_id), None)
+        gone = next((w for w in self._hours(grant).windows if w.id == window_id), None)
         if gone is not None:
-            self._save_hours(grant, hours.without(window_id))
+            self._change_hours(grant, lambda hours: hours.without(window_id))
         return gone
 
     def clear_hours(self, grant_id: str, email: str) -> bool:
@@ -1805,17 +1904,30 @@ class McpOAuth:
         grant = self._own_grant(grant_id, email)
         if grant is None:
             return False
-        self._save_hours(grant, Hours())
+        self._change_hours(grant, lambda _: Hours())
         return True
 
-    def _save_hours(self, grant: "OAuthGrant", hours: Hours) -> None:
-        self.store.set(_hours_key(grant.id), hours.to_json())
+    def _change_hours(self, grant: "OAuthGrant", edit: Callable[[Hours], Hours]) -> None:
+        change_key(
+            self.store,
+            _hours_key(grant.id),
+            lambda raw: edit(Hours.from_json(raw, grant.hours_saved)).to_json(),
+        )
         # Best effort, as for the switches: the grant is signed and says hours exist, so
         # deleting the record cannot open what it closed. A token refresh can win the race
         # for the grant, so it is tried again.
         for _ in range(3):
             if grant.hours_saved or self._mark(grant, "hours_saved"):
                 break
+
+    def _mark_limited(self, subject: Subject) -> bool:
+        """Before a limit is saved for one of a person's apps: the grant, which is signed,
+        says so, and a limit that goes missing then refuses instead of allowing."""
+        grant = self._own_grant(subject.id, subject.email)
+        # A token refresh can win the race for the grant, so it is tried again.
+        return grant is not None and (
+            grant.limits_saved or any(self._mark(grant, "limits_saved") for _ in range(3))
+        )
 
     def _label(self, grant_id: str) -> str | None:
         return clean_label(self.store.get(_label_key(grant_id)))
@@ -1834,6 +1946,17 @@ class McpOAuth:
             return grant.client_name
         self.store.set(_label_key(grant.id), cleaned)
         return cleaned
+
+    def set_org(self, email: str, grant_id: str, pointer: str | None) -> bool:
+        """Which organization this connection's activity is recorded for (orgs.py). It
+        changes nothing about what the connection may do."""
+        if self._own_grant(grant_id, email) is None:
+            return False
+        if pointer is None:
+            self.store.delete(_org_key(grant_id))
+        else:
+            self.store.set(_org_key(grant_id), pointer)
+        return True
 
     def _note_use(self, grant_id: str, current: str | None) -> None:
         """Write down the last use, at most once a minute. `current` is what is stored."""

@@ -8,6 +8,7 @@ import re
 import socket
 import ssl
 import threading
+import time
 
 import pytest
 from cryptography.exceptions import InvalidTag
@@ -130,7 +131,7 @@ def test_the_real_post_goes_to_the_checked_address_with_the_hosts_name(monkeypat
     seen: list[tuple[str, str, dict]] = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
-        def do_POST(self) -> None:  # noqa: N802 - http.server's name
+        def do_POST(self) -> None:
             length = int(self.headers["content-length"])
             headers = {k.lower(): v for k, v in self.headers.items()}
             seen.append((self.path, self.rfile.read(length).decode(), headers))
@@ -218,6 +219,7 @@ def test_public_address_helper_rejects_mapped_loopback() -> None:
     assert _public("8.8.8.8") is True
     assert _public("127.0.0.1") is False
     assert _public("10.1.2.3") is False
+    assert _public("3fff::1") is False
     assert _public("169.254.169.254") is False
     assert _public("::ffff:127.0.0.1") is False
 
@@ -850,3 +852,47 @@ def test_kek_must_be_32_bytes_of_base64() -> None:
     assert wake_module.decode_kek(base64.b64encode(KEK).decode()) == KEK
     for bad in (None, "  ", "not base64!", base64.b64encode(b"short").decode()):
         assert wake_module.decode_kek(bad) is None
+
+
+def test_one_post_ends_in_its_time_however_slowly_it_is_answered(monkeypatch) -> None:
+    server = socket.create_server(("127.0.0.1", 0))
+    port, real = server.getsockname()[1], socket.create_connection
+    stop = threading.Event()
+
+    def drip() -> None:
+        conn, _ = server.accept()
+        with conn:
+            for byte in b"HTTP/1.1 200 OK\r\nx-slow: " + b"a" * 60:
+                if stop.wait(0.2):
+                    return
+                try:
+                    conn.sendall(bytes([byte]))
+                except OSError:
+                    return
+
+    threading.Thread(target=drip, daemon=True).start()
+
+    class Plain:
+        post_handshake_auth = None
+
+        def set_alpn_protocols(self, _names) -> None:
+            pass
+
+        def wrap_socket(self, sock, server_hostname=None):
+            return sock
+
+    monkeypatch.setattr(ssl, "_create_default_https_context", Plain)
+    monkeypatch.setattr(
+        socket, "create_connection", lambda _to, timeout=None: real(("127.0.0.1", port), timeout)
+    )
+    settings = wake_module.WakeSettings(lookup=lambda _host: ["8.8.8.8"], timeout=0.5)
+    began = time.monotonic()
+    try:
+        wake_module.post_to(settings, "https://slow.example.com/x", "{}", {})
+    except (OSError, ValueError):
+        pass
+    finally:
+        stop.set()
+        server.close()
+    took = time.monotonic() - began
+    assert took < 2, f"0.5 seconds were allowed and it held its worker for {took:.0f}"

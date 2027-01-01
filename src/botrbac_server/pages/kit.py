@@ -48,7 +48,7 @@ class Kit:
     refused: Callable[..., Response]
     render: Callable[..., HTMLResponse]
     render_plain: Callable[..., HTMLResponse]
-    flash: Callable[[Request, str, str], None]
+    flash: Callable[..., None]
     action_done: Callable[..., Response]
     wants_json: Callable[[Request], bool]
     blocking: Callable[..., Awaitable[Any]]

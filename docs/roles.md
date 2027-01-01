@@ -76,7 +76,7 @@ that assistant is woken by a routine, the question waits in that session for you
 one pair, turn on **Let them work without asking** on its card in Mailbox
 ([what it does](mailbox.md#working-together)). **Treat as me**, next to it, goes further for one direction:
 the receiving assistant then takes the other's messages as asked by you, without the untrusted mark. Both have a limit: when the
-sender may do less than the receiver (a lower level, other files, or no Keys, Gmail, Vault or X), the receiver
+sender may do less than the receiver (a lower level, other files, or no Keys, Gmail, Google Calendar, Outlook, Vault or X), the receiver
 keeps asking you unless you accept that on the same card. Two assistants with different lists, as in this
 example, can each open files the other cannot, so accept it for each direction you want
 ([why](mailbox.md#when-the-sender-may-do-less)).

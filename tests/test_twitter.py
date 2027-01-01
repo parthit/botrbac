@@ -108,11 +108,14 @@ class FakeTwitterApi:
             raise TwitterUnauthorizedError(401, "Unauthorized")
         self.world.calls.append(call)
 
-    def _page(self, posts: list[dict]) -> dict:
+    def _page(self, posts: list[dict], max_results: int) -> dict:
+        more = {"meta": {"next_token": "more"}} if len(posts) > max_results else {}
+        posts = posts[:max_results]
         authors = {p["author_id"] for p in posts}
         return {
             "data": posts,
             "includes": {"users": [self.world.users[a] for a in authors]},
+            **more,
         }
 
     def me(self) -> dict:
@@ -159,13 +162,13 @@ class FakeTwitterApi:
     def user_posts(self, user_id: str, max_results: int) -> dict:
         self._check("user_posts", user_id)
         posts = [p for p in self.world.posts.values() if p["author_id"] == user_id]
-        return self._page(posts[:max_results])
+        return self._page(posts, max_results)
 
     def list_posts(self, list_id: str, max_results: int) -> dict:
         self._check("list_posts", list_id)
         members = self.world.members.get(list_id, set())
         posts = [p for p in self.world.posts.values() if p["author_id"] in members]
-        return self._page(posts[:max_results])
+        return self._page(posts, max_results)
 
     def get_post(self, post_id: str) -> dict:
         self._check("get_post", post_id)
@@ -184,7 +187,7 @@ class FakeTwitterApi:
 
             raise TwitterForbiddenError(403, "client-not-enrolled")
         # Answers as if the query were ignored: every post. Bot RBAC must filter.
-        return self._page(list(self.world.posts.values())[:max_results])
+        return self._page(list(self.world.posts.values()), max_results)
 
     def like(self, user_id: str, post_id: str) -> dict:
         self._check("like", user_id, post_id)
@@ -502,6 +505,150 @@ def test_reconnecting_another_account_clears_the_list(allowed, x, memstore) -> N
     assert memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}") == {}
 
 
+RECONNECT = 'id="twitter-reconnect-form"'
+
+
+def x_card(c) -> str:
+    page = c.get("/connections").text
+    return page.split('id="connection-twitter"')[1].split("</article>")[0]
+
+
+def x_token(app) -> str:
+    with as_actor(OWNER_EMAIL):
+        return app.state.dashboard.vault.twitter()["t"]
+
+
+@pytest.fixture
+def before_posting(c, x_oauth, memstore):
+    """Connected while this server only read X, with a list and Search turned off."""
+    connect(c)
+    allow(c, "@bob")
+    allow(c, f"list:{FRIENDS}")
+    set_actions(c, "read")
+    assert len(allowed_ids(memstore)) == 2
+    return c
+
+
+@with_all
+def test_reconnect_shows_only_while_a_permission_is_missing(before_posting, x_oauth) -> None:
+    c = before_posting
+    for page in (x_card(c), c.get("/files?tab=twitter").text):
+        assert RECONNECT in page and ">Reconnect X</button>" in page
+        assert "post, reply, like or repost yet" in page
+        # Switching accounts is warned about before the button is pressed.
+        warning, button = page.index("different X account clears"), page.index(">Reconnect X<")
+        assert warning < button and "<b>@owner</b>" in page
+    assert "Disconnect" in x_card(c)
+    x_oauth.grant = WITH_ENGAGE
+    connect(c)
+    for page in (x_card(c), c.get("/files?tab=twitter").text):
+        assert RECONNECT not in page and "Reconnect X" not in page
+
+
+def test_reconnect_is_not_offered_for_what_this_server_does_not_offer(c) -> None:
+    assert RECONNECT not in x_card(c)  # not connected: Connect X is there instead
+    connect(c)
+    assert RECONNECT not in x_card(c)
+    assert RECONNECT not in c.get("/files?tab=twitter").text
+
+
+@with_all
+def test_reconnecting_the_same_account_keeps_the_list_and_the_actions(
+    before_posting, x, x_oauth, memstore
+) -> None:
+    c = before_posting
+    kept = allowed_ids(memstore)
+    x_oauth.grant = WITH_ENGAGE
+    scope = parse_qs(urlparse(start_connect(c)).query)["scope"][0]
+    assert {"tweet.write", "like.write"} <= set(scope.split())
+    r = connect(c)
+    assert r.status_code == 303 and r.headers["location"] == "/files?tab=twitter"
+    assert "X is reconnected" in c.get("/files?tab=twitter").text
+    assert allowed_ids(memstore) == kept
+    assert call(c, "twitter_list_allowed", role="admin")["structuredContent"]["actions"] == {
+        "read": True, "search": False, "post": False, "reply": False, "like": False,
+        "repost": False,
+    }  # fmt: skip
+    out = call(c, "twitter_like", role="editor", post_id="1001")["structuredContent"]
+    assert out["error"] == "twitter_action_off" and x.engaged == []
+    set_actions(c, "read", "like")
+    out = call(c, "twitter_like", role="editor", post_id="1001")["structuredContent"]
+    assert out["done"] == "liked"
+
+
+def test_reconnecting_does_not_turn_reading_on_when_the_choices_are_gone(
+    before_posting, memstore
+) -> None:
+    from botrbac_server.store import TWITTER_ACTIONS_KEY
+
+    key = f"{KEY_PREFIX}{TWITTER_ACTIONS_KEY}"
+    for field in memstore.hgetall(key):
+        memstore.hdel(key, field)
+    connect(before_posting)
+    actions = call(before_posting, "twitter_list_allowed")["structuredContent"]["actions"]
+    assert actions == {"read": False, "search": False}
+
+
+@with_all
+def test_reconnecting_as_another_account_clears_the_list_and_says_so(
+    before_posting, x, x_oauth, memstore
+) -> None:
+    c = before_posting
+    set_actions(c, "read", "post")
+    x_oauth.grant = WITH_ENGAGE
+    x.users[ME] = {"id": "999", "username": "someone", "name": "Someone"}
+    assert connect(c).status_code == 303
+    assert allowed_ids(memstore) == set()
+    page = c.get("/files?tab=twitter").text
+    assert "now connected as @someone, a different account" in page
+    actions = call(c, "twitter_list_allowed", role="admin")["structuredContent"]["actions"]
+    assert actions["read"] and not actions["post"]
+
+
+@with_all
+@pytest.mark.parametrize("how", ["cancelled", "error", "bad state", "bad code", "wrong scopes"])
+def test_a_reconnect_that_does_not_finish_keeps_the_connection(
+    app, before_posting, x_oauth, memstore, how
+) -> None:
+    c = before_posting
+    kept, stored = allowed_ids(memstore), memstore.get(f"{KEY_PREFIX}{TWITTER_TOKEN_KEY}")
+    state = parse_qs(urlparse(start_connect(c)).query)["state"][0]
+    params = {
+        "cancelled": {"error": "access_denied", "state": state},
+        "error": {"error": "server_error", "state": state},
+        "bad state": {"code": "x-code", "state": "made-up"},
+        "bad code": {"code": "nope", "state": state},
+        "wrong scopes": {"code": "x-code", "state": state},
+    }[how]
+    if how == "wrong scopes":
+        x_oauth.grant = WITH_ENGAGE + " dm.write"
+    r = c.get("/connect/twitter/callback", params=params)
+    assert r.status_code >= 400 and "The X connection you already had is kept" in r.text
+    assert memstore.get(f"{KEY_PREFIX}{TWITTER_TOKEN_KEY}") == stored
+    assert allowed_ids(memstore) == kept and x_token(app) == "x-access-1"
+    if how != "wrong scopes":  # the fake X hands out the same token again, and it was revoked
+        out = call(c, "twitter_read_timeline", source="@bob")
+        assert "bob says hi" in json.dumps(out)
+    actions = call(c, "twitter_list_allowed")["structuredContent"]["actions"]
+    assert actions["read"] and not actions["search"]
+
+
+def test_reconnecting_needs_csrf(before_posting, x_oauth) -> None:
+    asked = len(x_oauth.urls)
+    r = before_posting.post("/connect/twitter", data={"next": "/connections"})
+    assert r.status_code in (400, 403) and len(x_oauth.urls) == asked
+
+
+def test_files_offers_reconnect_when_x_ended_the_connection(before_posting, x, x_oauth) -> None:
+    def refused(_token):
+        raise TwitterOAuthError("X rejected the connection code")
+
+    x.tokens.clear()
+    x_oauth.refresh = refused
+    page = before_posting.get("/files?tab=twitter").text
+    assert "X ended this connection" in page and RECONNECT in page
+
+
 # ---- the From X tab -----------------------------------------------------------------------
 
 
@@ -511,6 +658,52 @@ def test_tab_offers_connect_then_lists_own_lists(c) -> None:
     connect(c)
     page = c.get("/files?tab=twitter").text
     assert "Friends" in page and "Private" in page and "Account: <b>@owner</b>" in page
+
+
+def test_the_buttons_that_add_accounts_come_before_the_list(allowed) -> None:
+    page = allowed.get("/files?tab=twitter").text
+    first_row = page.index('action="/twitter/remove"')
+    assert page.index('id="twitter-allow"') < page.index('id="twitter-import"') < first_row
+
+
+@pytest.fixture
+def many(app, c, x):
+    """Connected, with 115 accounts allowed."""
+    connect(c)
+    with as_actor(OWNER_EMAIL):
+        for i in range(115):
+            entry = AllowEntry(f"user:{9000 + i}", f"@person{i} (Ann {i})", "twitter/user", None)
+            app.state.dashboard.twitter.allowlist.add(entry)
+    x.calls.clear()
+    return c
+
+
+def test_searching_the_allowed_list_never_calls_x(many, x) -> None:
+    page = many.get("/files?tab=twitter").text
+    assert 'id="twitter-search"' in page and page.count('action="/twitter/remove"') == 115
+    assert "Remove all accounts" in page
+    x.calls.clear()
+    for q, found in (("person114", 1), ("@PERSON114", 1), ("ann 11", 6), ("nobody", 0)):
+        page = many.get("/files", params={"tab": "twitter", "q": q}).text
+        assert page.count('action="/twitter/remove"') == found, q
+        assert f"Showing {found} of 115" in page
+        # It would remove everyone, not only the accounts the search shows.
+        assert "Remove all accounts" not in page
+    assert 'id="twitter-no-match"' in page and x.calls == []
+    page = many.get("/files", params={"tab": "twitter", "q": "<b>x"}).text
+    assert "<b>x" not in page and "&lt;b&gt;x" in page
+
+
+def test_removing_from_a_search_goes_back_to_it(many, memstore) -> None:
+    token = csrf(many, "/files?tab=twitter")
+    data = {"csrf": token, "source": "user:9114", "q": "ann 11&next=//evil"}
+    r = many.post("/twitter/remove", data=data)
+    assert r.headers["location"] == "/files?tab=twitter&q=ann+11%26next%3D%2F%2Fevil"
+    assert "user:9114" not in allowed_ids(memstore) and len(allowed_ids(memstore)) == 114
+
+
+def test_a_short_allowed_list_has_no_search(allowed) -> None:
+    assert 'id="twitter-search"' not in allowed.get("/files?tab=twitter").text
 
 
 def test_allow_by_handle_and_list_stores_ids(allowed, memstore) -> None:
@@ -941,12 +1134,13 @@ def test_a_timeline_returns_no_more_posts_than_asked(allowed, x, monkeypatch) ->
         FakeTwitterApi,
         "user_posts",
         lambda self, uid, n: self._page(
-            [p for p in self.world.posts.values() if p["author_id"] == uid]
+            [p for p in self.world.posts.values() if p["author_id"] == uid], 5
         ),
     )
     out = call(allowed, "twitter_read_timeline", source=f"user:{BOB}", max_results=1)
     body = out["structuredContent"]
     assert len(body["posts"]) == 1 and body["content"].count("[post ") == 1
+    assert body["truncated"] is True
 
 
 # ---- posting ------------------------------------------------------------------------------
@@ -1448,7 +1642,8 @@ def test_consent_offers_x_unticked_even_when_connected(c, x, x_oauth) -> None:
     connect(c)
     client_id = register(c, GROK).json()["client_id"]
     page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
-    assert 'name="features_shown" value="mailbox,shared,x,x_write,vault,vault_save"' in page
+    shown = 'name="features_shown" value="mailbox,shared,x,x_write,vault,vault_save,'
+    assert shown + 'tasks,tasks_create,tasks_claim,alarms,handoffs,handoffs_send"' in page
     assert 'name="feature_x" value="on">' in page
     assert 'name="feature_x_write" value="on">' in page
     assert "Act on X for you" in page
@@ -1459,7 +1654,8 @@ def test_consent_leaves_x_unticked_before_x_is_connected(c) -> None:
 
     client_id = register(c, GROK).json()["client_id"]
     page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
-    assert 'name="features_shown" value="mailbox,shared,x,vault,vault_save"' in page
+    shown = 'name="features_shown" value="mailbox,shared,x,vault,vault_save,'
+    assert shown + 'tasks,tasks_create,tasks_claim,alarms,handoffs,handoffs_send"' in page
     assert 'name="feature_x" value="on">' in page
     assert "feature_x_write" not in page  # this deployment offers no X writes
 
@@ -1541,11 +1737,18 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
     oauth.store.set(f"oauth:features:{gid}", '{"mailbox": true, "shared": true}')
     assert oauth.features_of(gid) == {"mailbox": True, "shared": True, "x": True,
                                       "x_write": False, "gmail": False,
-                                      "gmail_drafts": False, "keys": False,
+                                      "gmail_drafts": False,
+                                      "google_calendar": False,
+                                      "google_calendar_events": False, "outlook": False,
+                                      "outlook_drafts": False, "outlook_calendar": False,
+                                      "outlook_calendar_events": False, "keys": False,
                                       "vault": False, "vault_save": False,
                                       "attachments_send": False,
                                       "attachments_read": False,
-                                      "teamwork": True, "teamwork_ticked": False}  # fmt: skip
+                                      "teamwork": True, "teamwork_ticked": False,
+                                      "tasks": False, "tasks_create": False,
+                                      "tasks_claim": False, "alarms": False,
+                                      "handoffs": False, "handoffs_send": False}  # fmt: skip
     assert "twitter_read_timeline" in _x_tools(c, token)
     assert "twitter_like" not in _x_tools(c, token)
 

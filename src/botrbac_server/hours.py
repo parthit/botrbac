@@ -33,6 +33,8 @@ from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from .jsontext import json_object
+
 ALL = "all"
 ITEM_PREFIX = "item:"
 MAX_WINDOWS = 20
@@ -60,7 +62,12 @@ _ZONE = re.compile(r"[A-Za-z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+){0,2}")
 
 
 class HoursError(Exception):
-    """A window could not be saved. The message is written for the owner."""
+    """A window could not be saved. The message is written for the owner; `field` is the id
+    of the box on the page it is about, if it is about one."""
+
+    def __init__(self, message: str, field: str = "") -> None:
+        super().__init__(message)
+        self.field = field
 
 
 def item(item_id: str) -> str:
@@ -70,6 +77,8 @@ def item(item_id: str) -> str:
 
 @lru_cache(maxsize=64)
 def _zone(name: str) -> ZoneInfo:
+    """An IANA time zone by name. The names are data that the `tzdata` package brings, so
+    they are there on a server image without its own."""
     if len(name) > 64 or _ZONE.fullmatch(name) is None:
         raise ValueError("not a time zone")
     try:
@@ -122,8 +131,8 @@ class Window:
 
         def at(that: date, clock: str) -> float:
             hour, minute = clock.split(":")
-            local = datetime(that.year, that.month, that.day, int(hour), int(minute))
-            return local.replace(tzinfo=_zone(self.tz)).timestamp()
+            day_of = (that.year, that.month, that.day)
+            return datetime(*day_of, int(hour), int(minute), tzinfo=_zone(self.tz)).timestamp()
 
         last = day + timedelta(days=1) if self.end <= self.start else day
         return at(day, self.start), at(last, self.end)
@@ -165,20 +174,20 @@ def new_window(
     """A window from the dashboard's form."""
     start, end, tz, on = start.strip(), end.strip(), tz.strip(), on.strip()
     if not (_CLOCK.fullmatch(start) and _CLOCK.fullmatch(end)):
-        raise HoursError("Give a start and an end time, such as 05:00 and 05:05.")
+        raise HoursError("Give a start and an end time, such as 05:00 and 05:05.", "hours-start")
     if start == end:
-        raise HoursError("The end time must differ from the start time.")
+        raise HoursError("The end time must differ from the start time.", "hours-end")
     try:
         _zone(tz)
     except ValueError:
-        raise HoursError("Give a time zone such as America/New_York.") from None
+        raise HoursError("Give a time zone such as America/New_York.", "hours-tz") from None
     if repeat != ONCE and repeat not in REPEATS:
         raise HoursError("Choose how often it repeats.")
     if repeat == ONCE:
         try:
             on = date.fromisoformat(on).isoformat()
         except ValueError:
-            raise HoursError("Choose the date.") from None
+            raise HoursError("Choose the date.", "hours-date") from None
     try:
         window = Window(
             id=secrets.token_hex(6),
@@ -264,7 +273,7 @@ class Hours:
         if raw is None:
             return cls(unreadable=saved)
         try:
-            return cls(tuple(Window.from_dict(w) for w in json.loads(raw)["windows"]))
+            return cls(tuple(Window.from_dict(w) for w in json_object(raw)["windows"]))
         except (ValueError, KeyError, TypeError, OverflowError):
             return cls(unreadable=True)
 

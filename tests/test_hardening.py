@@ -1,5 +1,7 @@
 """Dashboard hardening: redirects, refusals that are not dead ends, headers and caching."""
 
+import re
+
 import pytest
 
 from botrbac_server.dashboard import safe_next
@@ -118,3 +120,13 @@ def test_final_decisions_ask_first() -> None:
         forms = [f for f in template.split("<form")[1:] if action in f.split(">")[0]]
         removing = [f for f in forms if "deny" in f.split(">")[0] or 'value="remove"' in f]
         assert removing and all("data-confirm=" in f.split(">")[0] for f in removing)
+
+
+def test_no_page_sets_an_inline_style() -> None:
+    """The policy blocks them (security_headers.STRICT_CSP), so one would silently do nothing."""
+    from pathlib import Path
+
+    import botrbac_server
+
+    for page in (Path(botrbac_server.__file__).parent / "templates").rglob("*.html"):
+        assert not re.search(r"<style|\sstyle\s*=", page.read_text(encoding="utf-8")), page.name

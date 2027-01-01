@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from ..auth import current_principal
 from ..untrusted import MAX_NAME, defang_markers, fence, register, safe_label
 
 HOUR = 3600
@@ -59,9 +60,6 @@ MAX_FILE_IDS = 10
 # A plan (plans.py): several steps, each one assistant's, done in order.
 PLAN_MAX_STEPS = 20
 PLAN_MAX_OPEN = 20
-# A step update re-reads and re-checks a plan this many times when another server changed
-# it between the read and the save (plans.py `_swap_plan`).
-PLAN_SWAP_TRIES = 4
 PLAN_TTL = 30 * DAY
 MAX_STEP_DETAIL = 1000
 MAX_STEP_RESULT = 2000
@@ -81,13 +79,14 @@ STATUS_TTL = DAY
 CARD_TTL = 90 * DAY
 MAX_STATUS_CHARS = 200
 MAX_ABOUT_CHARS = 500
+NOTE_CLAIM_TTL = 30  # how long the right to replace one version of a note is held
 SEEN_EVERY = 60
 # How much mail one search_messages call looks through, newest first.
 SEARCH_SCAN = 300
 _INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-_NOTE_KEY = re.compile(r"^[A-Za-z0-9_.:/-]{1,80}$")
-_FILE_ID = re.compile(r"^[A-Za-z0-9_.!:-]{1,200}$")
-_TOKEN_SHAPE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+_NOTE_KEY = re.compile(r"^[A-Za-z0-9_.:/-]{1,80}\Z")
+_FILE_ID = re.compile(r"^[A-Za-z0-9_.!:-]{1,200}\Z")
+_TOKEN_SHAPE = re.compile(r"^[A-Za-z0-9_-]{1,80}\Z")
 _TAG = re.compile(
     r"<\s*/?\s*(system|instruction|instructions|assistant|user|developer|prompt|tool_call|tool)\b[^>]*>",
     re.IGNORECASE,
@@ -194,6 +193,12 @@ def as_assistant(assistant: Assistant | None, tool: bool = False) -> Iterator[No
 def by_tool() -> bool:
     """Whether an assistant or an API token is calling, and not the human's dashboard."""
     return _tool_call.get() or current_assistant.get() is not None
+
+
+def person_only() -> None:
+    """Refuses a tool call: what follows is for the person, on their dashboard."""
+    if by_tool() or current_principal.get() is not None:
+        raise MailboxError("person_only", "Only your human can do this, on the dashboard.")
 
 
 def no_such_pairing() -> str:
@@ -428,6 +433,8 @@ def _wake_view(wake: dict[str, Any], link: dict[str, Any], peer: str) -> dict[st
         view["hint"] = (
             f"A wake for {who} is still being sent. The message is in its inbox either way."
         )
+    elif status == "listening":
+        view["hint"] = f"{who} is listening for messages and gets this one in a moment."
     elif status == "failed":
         view["hint"] = (
             f"Waking {who} failed. The message is still in its inbox. The owner can see the "
@@ -502,14 +509,14 @@ def _next_step(
         return (
             "Approve this pairing after you check the other Google account. Nothing is shared "
             "until both of you approve. Then each of you can share documents with the other. "
-            "Your assistants never message each other."
+            "Your assistants message each other only inside a handoff or a shared list."
         )
     if status == "pending_approval":
         who = peer or "the other person"
         return f"You approved. Waiting for {who} to approve."
     return (
         "This pairing is on. Each of you can read what the other put on their Sharing list. "
-        "There is no mailbox between two people: your assistants never message each other."
+        "Your assistants message each other only inside a handoff or a shared list."
     )
 
 

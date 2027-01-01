@@ -6,12 +6,13 @@ import mimetypes
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..auth import current_principal
 from ..bridge import MailboxError
 from ..bridge.attachments import MAX_ATTACHMENT_BYTES, TYPES, clean_filename, normalize_mime
+from ..limits import about_to_write
 from ..onedrive.service import OneDriveService
 from ..policy import (
     ATTACHMENT_SEND,
@@ -66,7 +67,7 @@ def _shared_write_allowed() -> None:
 
 
 def register(
-    mcp: FastMCP,
+    mcp: MCPServer,
     guarded: Guarded,
     service: DriveService,
     sessions: UploadSessions,
@@ -249,8 +250,10 @@ def register(
     def complete_upload(upload_id: str) -> dict[str, Any]:
         meta, data = run_upload(lambda: sessions.take(upload_who(), upload_id))
         if meta.get("target") == "attachment":
-            # Nothing is written: the file waits for the message that carries it.
+            # Nothing is written: the file waits for the message that carries it. Its bytes
+            # count here (limits.py), where they are known, and not again when it is sent.
             sessions.release(upload_id)
+            about_to_write(len(data))
             return {
                 "upload_id": upload_id,
                 "for_message": True,
@@ -262,6 +265,7 @@ def register(
             }
         try:
             if meta.get("target") == "onedrive":
+                about_to_write(len(data))
                 created = write_onedrive(meta, data)
             elif meta.get("owner"):
                 _shared_write_allowed()

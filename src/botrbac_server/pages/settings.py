@@ -3,7 +3,7 @@ bridge), the wake webhook, and the /files and /sharing hubs that pick a tab's pa
 """
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -24,6 +24,7 @@ from ..audit import app_tag, audit_owner
 from ..auth import current_actor
 from ..bridge import MailboxError
 from ..bridge.attachments import GROUP_LABELS
+from ..handoffs.records import OFFERED, OPEN
 from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE
 from ..policy import TEAMWORK_TICKED, chosen_features, switches_off
 from ..wag import WagError
@@ -31,6 +32,8 @@ from .account import browser_rows
 from .common import ROLE_LABELS, SESSION_MAX_AGE, WAKE_HOME, beside, describe_mime
 from .hours import hours_view
 from .kit import FormHandler, Handler, Kit
+from .limits import limits_view
+from .signin import INVITED
 
 # Invites made from the dashboard that nobody has joined yet. Each press of "Invite someone"
 # makes a new code, so this keeps a person from collecting a page of dead ones. The hourly
@@ -104,6 +107,7 @@ class SettingsPages:
     settings_page: Handler
     moved: Callable[..., Handler]
     bridge_webhook: FormHandler
+    events_action: FormHandler
     bridge_decide: FormHandler
     bridge_invite: FormHandler
     checkout_release: FormHandler
@@ -135,6 +139,8 @@ def settings_pages(
     onedrive_files: Handler,
     twitter_files: Handler,
     gmail_files: Handler,
+    google_calendar_files: Handler,
+    outlook_files: Mapping[str, Handler],
     vault_files: Handler,
     sharing: Handler,
     shared_overview: Handler,
@@ -200,6 +206,7 @@ def settings_pages(
             ticked = bool(g.features.get(TEAMWORK_TICKED))
             return ticked or ctx.teamwork is not None and ctx.teamwork.used_by(email, g.id)
 
+        subscriptions = ctx.events.subscriptions(email) if ctx.events is not None else []
         for g in grants:
             rows.append(
                 {
@@ -212,10 +219,12 @@ def settings_pages(
                     "created_at": g.created_at,
                     "last_used": g.last_used,
                     "hours": g.hours,
+                    "limits_saved": g.limits_saved,
                     "ends_at": g.ends_at,
                     "paired_with": ", ".join(m["name"] for m in mates.get(g.id, [])) or None,
                     "mates": mates.get(g.id, []),
                     "hook": box.get_webhook(email, g.id) if wake_on else None,
+                    "events": [s for s in subscriptions if s["grant"] == g.id],
                     "role": g.role,
                     "legacy_full": g.legacy_full,
                     "features": {**g.features, "teamwork": teamwork(g)},
@@ -238,6 +247,16 @@ def settings_pages(
             "missing_wakeups": missing_rows,
         }
 
+    def limits_for(email: str, assistants: list[dict[str, Any]]) -> dict[str, Any]:
+        """The limits this person set, for Connections."""
+        box = ctx.mailbox
+        people = box.active_peers(email) if box is not None else []
+        limited = box.people_limited(email) if people and box is not None else set()
+        mine = ctx.limits_of(email)
+        marked = [f"app:{a['id']}" for a in assistants if a["limits_saved"]]
+        marked += [f"peer:{p}" for p in people if p in limited]
+        return limits_view(ctx.limits, email, mine, assistants, people, marked)
+
     async def bridge_page(request: Request) -> Response:
         if ctx.mailbox is None:
             return refused(request, 404, "Pairing is not set up on this server.")
@@ -252,8 +271,8 @@ def settings_pages(
         data["sharing_on"] = ext is not None
         data["shared_items"] = []
         data["visible_to"] = {}
+        entries = await blocking(ext.entries) if ext is not None else {}
         if ext is not None:
-            entries = await blocking(ext.entries)
             ordered = sorted(entries.values(), key=lambda e: e.granted_at, reverse=True)
             # A new person is never named on an item yet: approving shows them only what
             # is shared with everyone paired.
@@ -266,7 +285,7 @@ def settings_pages(
         # The first share, as three steps, until the person has a pairing and shares
         # something: then it steps aside.
         paired = any(link.get("status") == "active" for link in data["links"])
-        shared = bool(ext is not None and any(not e.expired() for e in entries.values()))
+        shared = any(not e.expired() for e in entries.values())
         data["first_share"] = (
             None
             if (paired and shared) or ext is None
@@ -298,6 +317,7 @@ def settings_pages(
                 "rows": ctx.connection_rows(),
                 "unoffered": ctx.unoffered_connections(),
                 **assistants,
+                **limits_for(email, assistants["assistants"]),
                 **hours_view(
                     assistants["assistants"],
                     vault_items,
@@ -308,12 +328,20 @@ def settings_pages(
                             ("shared", ctx.shared_with_me is not None),
                             ("x", ctx.twitter is not None),
                             ("gmail", ctx.gmail_offered()),
+                            ("google_calendar", ctx.google_calendar is not None),
+                            ("outlook", ctx.outlook is not None),
+                            ("outlook_calendar", ctx.outlook_calendar is not None),
                             ("keys", ctx.keys is not None),
                             ("vault", ctx.item_vault is not None),
+                            ("tasks", ctx.tasks is not None),
+                            ("alarms", ctx.clocks is not None),
                         )
                         if shown
                     ),
                 ),
+                "tasks_feature": ctx.tasks is not None,
+                "alarms_feature": ctx.clocks is not None,
+                "handoffs_feature": ctx.handoffs is not None,
                 "roles_on": ctx.agent_roles is not None,
                 "wag_on": ctx.mcp_oauth is not None and ctx.mcp_oauth.wag_on,
                 "wag_hosts": ctx.mcp_oauth.wag_keys.hosts
@@ -325,6 +353,8 @@ def settings_pages(
                 "x_write_feature": ctx.twitter is not None
                 and (ctx.twitter_post or ctx.twitter_engage),
                 "gmail_feature": ctx.gmail_offered(),
+                "google_calendar_feature": ctx.google_calendar is not None,
+                "outlook_feature": ctx.outlook is not None,
                 "keys_feature": ctx.keys is not None,
                 "vault_feature": ctx.item_vault is not None,
                 "vault_used": bool(vault_items),
@@ -340,12 +370,24 @@ def settings_pages(
                         ),
                         ("gmail", ctx.gmail_offered()),
                         ("gmail_drafts", ctx.gmail_offered()),
+                        ("google_calendar", ctx.google_calendar is not None),
+                        ("google_calendar_events", ctx.google_calendar is not None),
+                        ("outlook", ctx.outlook is not None),
+                        ("outlook_drafts", ctx.outlook is not None),
+                        ("outlook_calendar", ctx.outlook is not None),
+                        ("outlook_calendar_events", ctx.outlook is not None),
                         ("keys", ctx.keys is not None),
                         ("vault", ctx.item_vault is not None),
                         ("vault_save", ctx.item_vault is not None),
                         ("attachments_send", ctx.mailbox is not None),
                         ("attachments_read", ctx.mailbox is not None),
                         ("teamwork", ctx.mailbox is not None),
+                        ("tasks", ctx.tasks is not None),
+                        ("tasks_create", ctx.tasks is not None),
+                        ("tasks_claim", ctx.tasks is not None),
+                        ("alarms", ctx.clocks is not None),
+                        ("handoffs", ctx.handoffs is not None),
+                        ("handoffs_send", ctx.handoffs is not None),
                     )
                     if shown
                 ),
@@ -375,6 +417,18 @@ def settings_pages(
                 "notify_requests": ctx.notifier is not None and ctx.notifier.enabled(),
             }
 
+        def task_back() -> str:
+            """The way back for somebody a link brought here, while what it opened is still
+            to be accepted or worked on. No store call without such a link."""
+            one = request.session.get(INVITED)
+            if on_settings or not one or ctx.handoffs is None:
+                return ""
+            try:
+                state = ctx.handoffs.view(email, one)["state"]
+            except MailboxError:
+                return ""
+            return f"/handoffs/{one}" if state == OFFERED or state in OPEN else ""
+
         data = await blocking(gather)
         page = "settings.html" if on_settings else "connections.html"
         return render(
@@ -385,6 +439,7 @@ def settings_pages(
             describe_mime=describe_mime,
             drive_connected=drive_row_connected(data["rows"]),
             next=request.url.path,
+            task_back=await blocking(task_back),
             missing=settings.missing_settings(),
             store_kind=getattr(ctx.store, "kind", "custom"),
             root_folder_id=ctx.visible_root_folder_id(),
@@ -396,14 +451,22 @@ def settings_pages(
         )
 
     async def files_counts(request: Request) -> None:
-        """The Allowed tab's count and which optional tabs are in use, for the route to read
-        beside the nav badges."""
+        """The Allowed tab's count, which optional tabs are in use and whether an assistant
+        is connected (if none is, Files says that comes next), for the route to read beside
+        the nav badges."""
+        email = str(request.session.get("owner") or "")
 
-        def read() -> tuple[int, frozenset[str]]:
+        def read() -> tuple[int, frozenset[str], bool]:
             used = beside(ctx.sources_in_use)
-            return ctx.allowed_total(), used.result()
+            oauth = ctx.mcp_oauth
+            apps = beside(lambda: bool(oauth.list_grants(email))) if oauth else None
+            return ctx.allowed_total(), used.result(), bool(apps and not apps.result())
 
-        request.state.allow_count, request.state.tabs_used = await blocking(read)
+        (
+            request.state.allow_count,
+            request.state.tabs_used,
+            request.state.needs_assistant,
+        ) = await blocking(read)
 
     async def files_page(request: Request) -> Response:
         if getattr(request.state, "allow_count", None) is None:
@@ -413,6 +476,8 @@ def settings_pages(
         request.state.onedrive_tab = ctx.onedrive is not None
         request.state.twitter_tab = ctx.twitter is not None
         request.state.gmail_tab = ctx.gmail_offered()
+        request.state.google_calendar_tab = ctx.google_calendar is not None
+        request.state.outlook_tab = ctx.outlook is not None
         if request.query_params.get("tab") == "notion" and ctx.notion is not None:
             # Notion does not need Google Drive, so this tab works without it.
             return await notion_files(request)
@@ -422,6 +487,10 @@ def settings_pages(
             return await twitter_files(request)
         if request.query_params.get("tab") == "gmail" and ctx.gmail_offered():
             return await gmail_files(request)
+        if request.query_params.get("tab") == "google_calendar" and ctx.google_calendar is not None:
+            return await google_calendar_files(request)
+        if (tab := request.query_params.get("tab")) in outlook_files and ctx.outlook is not None:
+            return await outlook_files[str(tab)](request)
         if request.query_params.get("tab") == "vault" and ctx.item_vault is not None:
             # The Vault holds what the person typed in: it works without Google Drive.
             return await vault_files(request)
@@ -472,6 +541,7 @@ def settings_pages(
             details=details,
             holds=holds,
             wake_asks=wake_asks,
+            event_asks=await blocking(ctx.events.host_asks, email) if ctx.events else [],
         )
 
     def moved(path: str, **extra: str) -> Handler:
@@ -599,7 +669,7 @@ def settings_pages(
         if same and result["status"] == "active":
             return "Approved. Your two assistants can message each other now."
         if action == "deny" or result["status"] == "revoked":
-            return "Pairing declined. Nothing is shared through it."
+            return "Pairing denied. Nothing is shared through it."
         if result["status"] == "active":
             return "You approved. You can now share documents with each other."
         return "You approved. Nothing is shared until the other person approves."
@@ -730,13 +800,13 @@ def settings_pages(
         back = RedirectResponse("/sharing?tab=people", status_code=303)
         code = (form.get("invite_code") or "").strip()
         if not code or len(code) > INVITE_CODE_MAX:
-            flash(request, "error", "Enter the invite code you were given.")
+            flash(request, "error", "Enter the invite code you were given.", "invite-code")
             return back
         try:
             link = await blocking(ctx.mailbox.request_link, email, code)
         except MailboxError as exc:
             audit_owner("pairing_join", "deny", reason=exc.code)
-            flash(request, "error", exc.message)
+            flash(request, "error", exc.message, "invite-code")
             return back
         audit_owner("pairing_join", link=link["link_id"])
         if link.get("created_by_you"):
@@ -793,7 +863,7 @@ def settings_pages(
                     "ok",
                     "Approved. New mail now starts that assistant at the new address."
                     if yes
-                    else "Declined. Its wake-up stays as it was.",
+                    else "Denied. Its wake-up stays as it was.",
                 )
             elif action == "remove":
                 await blocking(ctx.mailbox.clear_webhook, email, app)
@@ -840,6 +910,27 @@ def settings_pages(
                     from_app=app_tag(from_app) if from_app else None,
                 )
         return action_done(request, kind, message, back, changed=changed)
+
+    async def events_action(request: Request, form: dict[str, str]) -> Response:
+        """The person allows or denies a host for an assistant's events, or ends them."""
+        if ctx.events is None:
+            return refused(request, 404, "Events are turned off on this server.")
+        email = str(request.session.get("owner") or "")
+        back = safe_next(form.get("next") or "/connections#assistants")
+        action = form.get("action")
+        if action in ("approve", "deny"):
+            yes = action == "approve"
+            grant, ask = form.get("grant") or "", form.get("ask") or ""
+            done = await blocking(ctx.events.decide_host, email, grant, ask, yes)
+            said = "Approved. The assistant can ask again now." if yes else "Denied."
+        elif action == "end":
+            done = await blocking(ctx.events.end, email, form.get("id") or "")
+            said = "Ended. Nothing more is sent there."
+        else:
+            return action_done(request, "error", "That action is not available.", back)
+        if not done:
+            return action_done(request, "error", "That is no longer there.", back, changed=True)
+        return action_done(request, "ok", said, back)
 
     async def oauth_grant_role(request: Request, form: dict[str, str]) -> Response:
         """The owner changes what one of their connected apps may do."""
@@ -958,7 +1049,8 @@ def settings_pages(
             if taken:
                 raise AgentRoleError(
                     f"You already have the file list {taken.name}, and this name would get the "
-                    "same address. Change that list instead, or pick another name."
+                    "same address. Change that list instead, or pick another name.",
+                    "name",
                 )
             # Only a form that showed the box changes the mailbox switch: an unticked box
             # is absent, so without the marker a page that never offered it (loaded before
@@ -994,7 +1086,8 @@ def settings_pages(
         try:
             role = await blocking(save)
         except AgentRoleError as exc:
-            return action_done(request, "error", str(exc), back)
+            box = f"role-{exc.field}-{form.get('slug') or 'new'}" if exc.field else ""
+            return action_done(request, "error", str(exc), back, field=box)
         # The scope guard caches each role's part of the list.
         ctx.on_allowlist_change()
         audit_owner(
@@ -1095,7 +1188,7 @@ def settings_pages(
         return action_done(
             request,
             "ok",
-            "Disconnected the assistant. Its tokens no longer work.",
+            "Disconnected the assistant. It can no longer open anything here.",
             "/connections#assistants",
         )
 
@@ -1183,8 +1276,8 @@ def settings_pages(
         return action_done(
             request,
             "ok",
-            f"Disconnected {' and '.join(parts)}. Their tokens no longer work; "
-            "each one has to sign in and be allowed again.",
+            f"Disconnected {' and '.join(parts)}. They can no longer open anything "
+            "here; each one has to sign in and be allowed again.",
             "/connections#assistants",
         )
 
@@ -1196,6 +1289,7 @@ def settings_pages(
         settings_page=settings_page,
         moved=moved,
         bridge_webhook=bridge_webhook,
+        events_action=events_action,
         bridge_decide=bridge_decide,
         bridge_invite=bridge_invite,
         checkout_release=checkout_release,

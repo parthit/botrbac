@@ -22,7 +22,8 @@ There are two gates, both checked on every call:
    rows) is included, like a file in an allowed Drive folder. Allowed pages are listed, with Drive and OneDrive
    items, on **Files → Allowed**.
 
-To share more pages with Bot RBAC, use **Pick pages in Notion** on the same tab. That reopens Notion's
+To share more pages with Bot RBAC, use **Pick pages in Notion** on the same tab, or on the
+Notion card under **Connections → Services**. That reopens Notion's
 screen.
 
 Disconnecting Notion clears the list of allowed Notion pages, and so does connecting a different
@@ -138,7 +139,7 @@ If it doesn't work:
 | --- | --- |
 | Notion is listed under **Not on this server** on **Connections → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
 | Notion shows an error about the redirect URI instead of its consent screen | The connection's redirect URI must be exactly `<APP_BASE_URL>/connect/notion/callback`: same scheme and host, no trailing slash |
-| "Notion connection expired" | Connecting took too long or finished in another browser. Choose **Connect Notion** again |
+| "Notion connection expired" | Connecting took too long or finished in another browser. Start again from **Connections → Services** |
 | A page is missing from **Files → Notion** | It wasn't shared on Notion's screen. Use **Pick pages in Notion** on that tab |
 | An assistant gets `not_allowed` for a page you can see there | Sharing it with Bot RBAC isn't enough: choose **Allow** on it (or on a page above it) |
 
@@ -150,7 +151,7 @@ Both switches are needed. Either one alone leaves Notion read-only.
    connections and changes what the dashboard and privacy page say about Notion.
 2. In Notion, open the connection (**Developer tools → Developer connections → your connection →
    Configuration → Capabilities**), tick **Insert content** and save.
-3. Each person who already connected chooses **Connect Notion** again on **Connections → Services**, so
+3. Each person who already connected chooses **Pick pages in Notion** on **Connections → Services**, so
    Notion's screen shows the new permission and they can accept it.
 4. Give the assistant **Read and edit** or **Full** on its connection, and allow the parent page or
    database on **Files → Notion**.

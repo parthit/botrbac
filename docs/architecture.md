@@ -36,7 +36,7 @@ flowchart LR
     PY --> BLOB[(Vercel Blob<br/>held files, optional)]
     PY -->|as the person, drive.file scope| G[Google Drive API]
     PY -.optional.-> N[Notion API]
-    PY -.optional.-> M[Microsoft Graph]
+    PY -.optional.-> M["Microsoft Graph (OneDrive, Outlook)"]
     PY -.optional.-> X[X API]
     PY -.optional.-> GM[Gmail API]
     B -.pieces of a held file, sealed.-> BLOB
@@ -50,7 +50,7 @@ signer to it. The app is stateless: any instance can serve any request, and all 
 | Choice | Reason | Cost |
 |---|---|---|
 | One Python function for MCP, OAuth and the dashboard | One deploy, one set of secrets, one place the allowlist is checked. Fits Vercel's free plan | Cold starts import everything; no independent scaling of the dashboard |
-| Connection pools for Notion, Graph, X and Gmail are built on first use | A cold start that calls none of them does not build four TLS contexts (about 0.1 s) | The first call to each service pays for its own |
+| Connection pools for Notion, Graph, X and Gmail are built on first use | A cold start that calls none of them does not build a TLS context for each (about 0.1 s) | The first call to each service pays for its own |
 | A second, tiny Node function | Vercel's Blob client-token signing exists only in the Node SDK. It holds no logic: it checks an HMAC from the Python app and signs a URL | Two runtimes to keep patched (dependabot covers both) |
 | Stateless MCP (JSON responses, a session manager per request) | Serverless runtimes may skip ASGI lifespan, and nothing needs a stream. Any instance can answer | No server-initiated messages; assistants poll (`check_messages`) or are woken by a webhook |
 | A key-value store, not a relational schema | The data is small, per person, and read by key. Redis and Postgres both implement the same small interface (strings, hashes, lists, counters), so a self-hoster picks either | No joins or ad-hoc queries; listing "all users" is an index hash, not a scan |
@@ -90,10 +90,11 @@ sequenceDiagram
 5. **`AgentRoleMiddleware`** (agent_roles.py): on `/mcp/role/<slug>` it loads that file list from the
    caller's own account and narrows the call to it, and it refuses a connection used at an address it
    was not approved for. On plain `/mcp` it passes the call on.
-6. **`StatelessMCPEndpoint`** runs FastMCP for this one request.
-7. **`policy.require("read_file")`** checks the role and the assistant's [hours](hours.md), writes the audit row whatever happens, and maps
+6. **`StatelessMCPEndpoint`** runs the MCP server for this one request. It answers clients on the 2026-07-28
+   protocol and on every older one the same way.
+7. **`policy.require("read_file")`** checks the role and the assistant's [hours](hours.md), counts the call on its [limit](limits.md), writes the audit row whatever happens, and maps
    errors. Registration refuses any tool that is not wrapped this way for its own name
-   (`ScopedFastMCP.add_tool`), so there is no tool this step does not cover.
+   (`ScopedMCP.add_tool`), so there is no tool this step does not cover.
 8. **`DriveService`** asks **`ScopeGuard`** whether the file is in scope. The guard fetches the file's
    metadata fresh, walks its parents breadth-first (capped in depth and lookups, cycle-safe) and
    allows it only if it or an ancestor is on the allowlist. Out of scope becomes an
@@ -150,11 +151,15 @@ Optional features, each offered only when it is configured
   terminal/     Beta           the server side of the botrbac CLI    docs/terminal.md
   external.py, drops.py, drop_storage.py, peer_requests.py, shared_sources.py
                 Beta           sharing and sending files to people   docs/sharing.md
+  events/       Experimental   MCP Events: the log, polls, webhooks    docs/events.md
+                               and the tick for what falls due
   bridge/       Beta / Experimental
                                pairing (Beta); the mailbox and plans between your own
                                assistants (Experimental)             docs/sharing.md
   twitter/      Experimental   X (Twitter)                           docs/twitter.md
   gmail/        Experimental   Gmail, read-only                      docs/gmail.md
+  google_calendar/ Experimental Google Calendar, reading and adding  docs/google-calendar.md
+  outlook/      Experimental   Outlook email and calendar            docs/outlook.md
   apikeys/      Experimental   Keys: calling APIs with saved keys    docs/keys.md
   item_vault.py Experimental   the Vault: stored items, read by asking docs/vault.md
 ```
@@ -196,8 +201,11 @@ that handles one person's data cannot name another's.
 | Access requests | `req:<id>`, pending index | TTL; deduplicated per app and file |
 | Questions between people | `bridge:ask:*` and `bridge:asks:<email>` lists | **Signed**, words **encrypted**; at most 16 days ([Ask](sharing.md#ask)) |
 | Pairings and mail | `bridge:link:*`, `bridge:msg:*`, inbox lists | **Signed** links; mail expires after 14 days |
+| Events | `events:log` (list, newest first, 1,000 kept, 7 days), `events:seen`, `events:subs`, `events:once:<id>`; `events:people` at the root | Ids and times only. **Signed** subscriptions; webhook secrets encrypted for their address |
 | Activity | `activity` (list, newest first, 500 kept) | Names and ids, never contents |
 | Vault | `items:index` (hash), `items:value:<id>`, `items:log`, `items:log:other` | **Signed** facts; values encrypted with a key derived for the Vault alone. Not the `vault:*` sign-ins above ([vault.md](vault.md#how-a-value-is-stored)) |
+| Organizations | `org:rec:<org>`, `org:of:<email>`, `org:term:<terminal>`, `oauth:org:<connection>` | **Signed.** One record holds a whole tree ([organizations.md](organizations.md)) |
+| Organizations: activity | `org:log:*`, `org:kept:*`, `org:denied:*`, `org:computer:*`, `org:views:*`, `org:exports:*`, `org:seen:<org>`, `org:dropped:<org>`, `org:notes:<email>` | At most 90 days. Item ids as a code, names **encrypted** and only while shown |
 | Terminal | `term:*` | **Signed.** Roles, terminals, tokens, revoked sessions, blocked calls the person is asked about |
 | Rate limits, idempotency marks, upload pieces | `rl:*`, `once:*`, `upload:*` | TTL only |
 

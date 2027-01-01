@@ -262,7 +262,7 @@ async def test_gateway_allow_path_keeps_the_row_and_the_result() -> None:
     gw = Gateway(policy.Enforcer(), AuditQueue())
     gw.add(stub_upstream("github", "create_issue"))
     result = await gw.call("github__create_issue", {"title": SURROGATE})
-    assert not result.isError
+    assert not result.is_error
     (row,) = AuditQueue().pending()
     assert row["decision"] == "allow" and "?" in sealing.open_sealed(
         KEY, row["event_id"], row["command"]

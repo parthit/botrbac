@@ -3,7 +3,7 @@
 {% block title %}Files from Notion{% endblock %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('notion', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
+{{ files_tabs('notion', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used, google_calendar_tab, outlook_tab) }}
 {% if not notion_connected %}
 <div class="card empty" id="notion-connect">
   <h2>Notion isn’t connected</h2>
@@ -19,11 +19,11 @@
 
 
 <h2>What Notion shows Bot RBAC</h2>
-<p class="muted">Only the pages you picked on Notion’s screen, and what is inside them. To add or remove pages there, choose <b>Pick pages in Notion</b>.</p>
+<p class="muted">Only the pages you picked on Notion’s screen, and what is inside them. To add or remove pages there, choose <b>Pick pages in Notion</b>. The same workspace keeps your allowed pages; <b>a different workspace clears them</b>.</p>
 <form method="get" action="/files" class="actions" role="search" data-live-search>
   <input type="hidden" name="tab" value="notion">
-  <label class="sr-only" for="nq">Search Notion</label>
-  <input id="nq" type="search" name="q" value="{{ query }}" placeholder="Search your shared Notion pages" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <label class="field-label" for="nq">Search Notion</label>
+  <input id="nq" type="search" name="q" value="{{ query }}" placeholder="Type part of a page title" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
   <button type="submit">Search</button>
   <span class="live-slot" id="notion-search-clear" data-live-region>{% if query %}<a href="/files?tab=notion">Clear search</a>{% endif %}</span>
 </form>

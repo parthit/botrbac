@@ -6,3 +6,12 @@
   <a class="btn{{ ' primary' if ready }}" href="{{ unfinished.href }}">Finish connecting</a>
 </div>
 {%- endmacro %}
+
+{#- Something is allowed and no assistant is connected: what comes next. ui.js shows it when
+    the first item is allowed in place (setAllowCount). -#}
+{% macro next_assistant(ready) -%}
+<div class="warn action-banner" id="next-assistant"{% if not ready %} hidden{% endif %}>
+  <p><b>Next, connect an assistant.</b> Then it can open what you allowed.</p>
+  <a class="btn primary" href="/connections#mcp-address">Connect an assistant</a>
+</div>
+{%- endmacro %}

@@ -59,6 +59,10 @@ _ANY_PROGRAM = frozenset(
      "LESSOPEN", "LESSCLOSE", "LESSKEY", "LESSKEYIN", "LESSKEY_SYSTEM", "LESSKEYIN_SYSTEM",
      "LESSKEY_CONTENT", "LESSEDIT", "MANOPT", "MANROFFOPT", "MANPATH", "manpath", "NROFF"}
 )  # fmt: skip
+# botrbac's own: the session a `botrbac run --role` narrowed, which everything started in it
+# has to keep, and the names it passes on with it.
+SESSION = "BOTRBAC_SESSION"
+_OWN = frozenset({SESSION, "BOTRBAC_HOME", "BOTRBAC_ROLE"})
 _ANY_PREFIXES = ("LD_", "DYLD_", "_RLD", "XDG_", "BASH_FUNC_")
 # Read only by an interpreter or a build tool, and by programs written for it: harmless
 # where the program run is one that runs anything anyway.
@@ -174,7 +178,8 @@ def _path_kept(value: str) -> bool:
 
 def steering(name: str, value: str | None) -> str:
     """What setting `name` to `value` could steer: "" (nothing: an ordinary variable),
-    "any" (every program) or "family" (an interpreter, or a program written for one).
+    "any" (every program), "family" (an interpreter, or a program written for one) or
+    "session" (the role botrbac checks with: refused whatever program runs).
     `value` None: set to something the command does not show (`read NAME`)."""
     if name == "PATH":
         return "" if value is not None and _path_kept(value) else "any"
@@ -189,7 +194,9 @@ def steering(name: str, value: str | None) -> str:
             return ""
         harmless = _GIT_HARMLESS_VALUES.get(name)
         return "" if value is not None and harmless and harmless.fullmatch(value) else "any"
-    if name in _ANY_PROGRAM or name.startswith(_ANY_PREFIXES):
+    if name == SESSION:
+        return "session"
+    if name in _ANY_PROGRAM or name in _OWN or name.startswith(_ANY_PREFIXES):
         return "any"
     if name in _FAMILY_HARMLESS:
         return ""
@@ -204,6 +211,11 @@ def refusal(name: str) -> str:
             'run in place of an allowed one. PATH may be "$PATH" with system folders '
             "(/usr/local/bin) or the usual ones under your home (~/.local/bin, ~/.cargo/bin). "
             "Leave PATH alone, and run a tool in the project by a listed program (npx, uv run)"
+        )
+    if name in _OWN:
+        return (
+            f"botrbac does not let a command set or clear {name}: what the command starts would "
+            "not be checked with this session's role. Run the command without that"
         )
     if name.startswith("GIT_"):
         return (

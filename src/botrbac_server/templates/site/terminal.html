@@ -76,6 +76,7 @@ claude --botrbac --role reviewer</code></pre>
 <ul class="pts">
   <li><b>Names, not behaviour.</b> Look only allows tools whose names start with read, get, list or search. A server can name a tool anything, so check what its tools do.</li>
   <li><b>Self-protection reads text.</b> Calls that would edit the agent’s own settings or botrbac’s folder are refused, but the check reads the command’s text, so a path built at run time can get past it.</li>
+  <li><b>Secret files.</b> A tool role does not hide <code>.env</code>, <code>*.pem</code> or <code>~/.ssh</code> from an agent that may read files. The experimental sandbox does, without any rule. <a href="{{ site.repo_url }}{% if site.repo_url.startswith("https://github.com/") %}/blob/main/docs/terminal.md#secret-files{% endif %}" rel="noopener">Where it applies</a>.</li>
   <li><b>Unguarded servers.</b> An MCP server the agent reaches directly is not covered. <code>botrbac doctor</code> lists them and prints the fix, usually <code>botrbac wrap claude-code --user</code>.</li>
 </ul>
 {% endblock %}

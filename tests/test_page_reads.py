@@ -342,15 +342,24 @@ def connected(p2_app, memstore):
 # Round trips for one page of a person with one folder allowed and one app connected.
 # Before page_reads: 16, 12, 17, 16, 10 and 15. One of them, on every page, is the
 # account's rate limit, counted beside the others. /files reads whether the Vault holds
-# anything beside the rest, to show its tab or fold it under Extras. The number beside Inbox
-# counts blocked calls that wait for an answer: one read, beside the other counts.
+# anything beside the rest, to show its tab or fold it under Extras, and (two trips, also
+# beside the rest) whether an assistant is connected, to say when connecting one comes next.
+# The number beside Inbox counts blocked calls that wait for an answer: one read, beside the
+# other counts.
+# Every page also looks, beside its other counts, whether the person is in an organization
+# or invited to one; /inbox reads that list and their news from organizations itself.
 PAGE_TRIPS = {
-    "/overview": 17,
-    "/files": 12,
-    "/connections": 14,
-    "/activity": 15,
-    "/sharing": 10,
-    "/inbox": 14,
+    "/overview": 18,
+    "/files": 15,
+    "/connections": 15,
+    "/activity": 16,
+    "/sharing": 11,
+    "/inbox": 16,
+    "/tasks": 12,
+    "/tasks?tab=alarms": 13,
+    "/tasks?tab=events": 12,
+    "/handoffs": 10,
+    "/handoffs/new": 15,
 }
 
 

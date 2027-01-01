@@ -15,7 +15,9 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from ..jsontext import json_object
 from ..store import KeyValueStore
+from ..store.change import change_key
 from ..untrusted import MAX_NAME, safe_label
 from .common import (
     _NOTE_KEY,
@@ -32,6 +34,7 @@ from .common import (
     MAX_STATUS_CHARS,
     MAX_SUBJECT_CHARS,
     MESSAGE_TTL,
+    NOTE_CLAIM_TTL,
     SEARCH_SCAN,
     SEEN_EVERY,
     STATUS_TTL,
@@ -89,7 +92,7 @@ class CollabMixin:
     # The clock, from `Mailbox`.
     _now: Callable[[], float]
     _iso: Callable[..., str]
-    _stamp: Callable[[str], float]
+    _stamp: Callable[[Any], float]
     # From `PairingMixin`.
     _link: Callable[[str], dict[str, Any] | None]
     _status: Callable[[dict[str, Any]], str]
@@ -341,14 +344,10 @@ class CollabMixin:
             )
         if sender not in ("a", "b"):
             raise MailboxError("invalid_input", "Choose one of the two assistants.")
-        with self._lock:
-            link = self._require_party(you, link_id)
-            if not link.get("same_account") or you != link["email_a"]:
-                raise MailboxError("not_found", no_such_pairing())
-            if self._status(link) != "active":
-                raise MailboxError(
-                    "invalid_state", "Approve the pairing first.", link_id=link["link_id"]
-                )
+        sides: set[str] = set()
+
+        def edit(link: dict[str, Any]) -> dict[str, Any]:
+            nonlocal sides
             old = link.get("as_me")
             sides = {side for side in (old if isinstance(old, list) else []) if side in ("a", "b")}
             sides = sides | {sender} if on else sides - {sender}
@@ -362,8 +361,29 @@ class CollabMixin:
             link = self._accept(link, sender, "me", accept if on else None)
             if sides:
                 link["as_me"] = sorted(sides)
-            self.store.set(f"bridge:link:{link['link_id']}", json.dumps(link))
-        return {"link_id": link["link_id"], "as_me": sorted(sides)}
+            return link
+
+        self._change_own_link(you, link_id, edit)
+        return {"link_id": link_id, "as_me": sorted(sides)}
+
+    def _change_own_link(
+        self, you: str, link_id: str, edit: Callable[[dict[str, Any]], dict[str, Any]]
+    ) -> None:
+        """Change the record of an active pairing of this person's own two assistants, as it
+        is at this moment: two switches on one page, or a pairing turned off meanwhile, do
+        not undo each other."""
+
+        def checked(raw: str | None) -> str:
+            link = self._require_party(you, link_id)
+            if not link.get("same_account") or you != link["email_a"]:
+                raise MailboxError("not_found", no_such_pairing())
+            if self._status(link) != "active":
+                raise MailboxError("invalid_state", "Approve the pairing first.", link_id=link_id)
+            # From the read the write is compared with, so no other change is lost.
+            return json.dumps(edit(json_object(raw or "")))
+
+        with self._lock:
+            change_key(self.store, f"bridge:link:{link_id}", checked)
 
     def set_autonomy(
         self, email: str, link_id: str, mode: str, accept: dict[str, str] | None = None
@@ -383,23 +403,17 @@ class CollabMixin:
             )
         if mode not in ("ask", "act"):
             raise MailboxError("invalid_input", "Choose ask or act.")
-        with self._lock:
-            link = self._require_party(you, link_id)
-            if not link.get("same_account") or you != link["email_a"]:
-                raise MailboxError("not_found", no_such_pairing())
-            if self._status(link) != "active":
-                raise MailboxError(
-                    "invalid_state", "Approve the pairing first.", link_id=link["link_id"]
-                )
+
+        def edit(link: dict[str, Any]) -> dict[str, Any]:
             for side in ("a", "b"):
                 token = (accept or {}).get(side) if mode == "act" else None
                 link = self._accept(link, side, "act", token)
             if mode == "act":
-                link = {**link, "autonomy": "act"}
-            else:
-                link = {name: value for name, value in link.items() if name != "autonomy"}
-            self.store.set(f"bridge:link:{link['link_id']}", json.dumps(link))
-        return {"link_id": link["link_id"], "autonomy": mode}
+                return {**link, "autonomy": "act"}
+            return {name: value for name, value in link.items() if name != "autonomy"}
+
+        self._change_own_link(you, link_id, edit)
+        return {"link_id": link_id, "autonomy": mode}
 
     # --- requests and their states -----------------------------------------------------------
 
@@ -799,8 +813,9 @@ class CollabMixin:
 
     # --- the shared board ---------------------------------------------------------------------
 
-    def _note(self, link_id: str, key: str) -> dict[str, Any] | None:
-        raw = self.store.get(f"bridge:note:{link_id}:{key}")
+    def _note(self, link_id: str, key: str, raw: str | None = None) -> dict[str, Any] | None:
+        if raw is None:
+            raw = self.store.get(f"bridge:note:{link_id}:{key}")
         try:
             note = json.loads(raw) if raw else None
         except json.JSONDecodeError:
@@ -939,7 +954,8 @@ class CollabMixin:
             )
         store_key = f"bridge:note:{link_id}:{key}"
         with self._lock:
-            current = self._note(link_id, key)
+            before = self.store.get(store_key) or ""
+            current = self._note(link_id, key, before)
             if current is not None and if_absent:
                 raise MailboxError(
                     "note_exists",
@@ -985,6 +1001,15 @@ class CollabMixin:
                         "Another write got there first. Read the note, then write.",
                     )
             else:
+                # Two servers can both have read this version. One write takes its place.
+                was = hashlib.sha256(before.encode()).hexdigest()[:32]
+                if not self.store.set_if_absent(
+                    f"bridge:noteclaim:{link_id}:{was}", "1", ex=NOTE_CLAIM_TTL
+                ):
+                    raise MailboxError(
+                        "version_conflict",
+                        "Another write got there first. Read the note, then write.",
+                    )
                 self.store.set(store_key, raw, ex=ttl)
             self.store.hset(f"bridge:board:{link_id}", key, "1")
         return {"link_id": link_id, **self._note_view(note)}

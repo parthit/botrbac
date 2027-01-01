@@ -621,6 +621,14 @@ def test_replace_works_on_a_record_that_is_never_signed() -> None:
     assert store.replace("bridge:link:lnk_1", "unsigned", "changed") is False
     assert raw.get("bridge:link:lnk_1") == "unsigned"
 
+    # The same for one field of a hash.
+    store.hset("api_key_notes", "k1", "one")
+    assert store.hreplace("api_key_notes", "k1", "two", "three") is False
+    assert store.hreplace("api_key_notes", "k1", "one", "two") is True
+    assert store.hget("api_key_notes", "k1") == "two" == raw.hget("api_key_notes", "k1")
+    raw.hset("allowlist", "f1", "unsigned")
+    assert store.hreplace("allowlist", "f1", "unsigned", "changed") is False
+
 
 def test_a_sealed_sign_in_opens_only_in_its_own_slot() -> None:
     """Every connection is sealed with the same key. A record copied into another
@@ -630,6 +638,8 @@ def test_a_sealed_sign_in_opens_only_in_its_own_slot() -> None:
         GMAIL_TOKEN_KEY,
         NOTION_TOKEN_KEY,
         ONEDRIVE_TOKEN_KEY,
+        OUTLOOK_CALENDAR_TOKEN_KEY,
+        OUTLOOK_TOKEN_KEY,
         OWNER_TOKEN_KEY,
         TWITTER_TOKEN_KEY,
     )
@@ -648,6 +658,11 @@ def test_a_sealed_sign_in_opens_only_in_its_own_slot() -> None:
     kv.set(NOTION_TOKEN_KEY, kv.get(OWNER_TOKEN_KEY))
     assert vault.twitter() is None
     assert vault.onedrive() is None
+    # Outlook's two connections hold the same kind of token: each opens in its own place.
+    vault.set_outlook("outlook", "o-at", "o-rt", OWNER_EMAIL, 9e9, "ms", "a@b.example", "mail.read")
+    assert vault.outlook("outlook")["t"] == "o-at"
+    kv.set(OUTLOOK_CALENDAR_TOKEN_KEY, kv.get(OUTLOOK_TOKEN_KEY))
+    assert vault.outlook("outlook_calendar") is None
     assert vault.notion() is None
 
 

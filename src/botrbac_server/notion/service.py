@@ -432,7 +432,7 @@ class NotionService:
                 "error": "notion_reconnect",
                 "message": (
                     "Notion no longer accepts this connection. Ask your human to choose "
-                    f"Connect Notion again at {self._settings_url()}."
+                    f"Pick pages in Notion at {self._settings_url()}."
                 ),
             }
         )
@@ -478,6 +478,28 @@ class NotionService:
                 "with an id, or notion_search."
             ),
         }
+
+    def revision(self, page_id: str) -> str:
+        """What changes when this page or database does, for a watch (monitors.py): checked
+        as a read is, and none of its text is fetched."""
+        object_id = normalize_notion_id(page_id)
+        if object_id is None:
+            raise invalid_input("page_id must be a Notion page id or URL.")
+        allowed = set(self.allowlist.entries())
+        if not allowed:
+            raise self._nothing_allowed(object_id)
+
+        def look(api: NotionApi) -> str:
+            access = NotionAccess(api, allowed)
+            for kind in (PAGE, DATABASE):
+                obj = access.fetch(kind, object_id)
+                if obj is not None:
+                    if access.covering(kind, object_id, obj) is None:
+                        break
+                    return str(obj.get("last_edited_time") or "")
+            raise self._not_allowed(object_id)
+
+        return self._run(look)
 
     def read_page(
         self, page_id: str, offset: int = 0, max_chars: int | None = None
@@ -715,8 +737,8 @@ class NotionService:
                     "Notion refused to create a page. Nothing was changed. Tell your human: "
                     "Bot RBAC's Notion connection can read but not add pages. Whoever set up "
                     "the connection in Notion (Developer connections, Capabilities) has to "
-                    "turn on 'Insert content', and then your human chooses Connect Notion "
-                    f"again at {self._settings_url()}. It also happens when your human's own "
+                    "turn on 'Insert content', and then your human chooses Pick pages in "
+                    f"Notion at {self._settings_url()}. It also happens when your human's own "
                     "Notion account can view that page but not edit it."
                 ),
             }

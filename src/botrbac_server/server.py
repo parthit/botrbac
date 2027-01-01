@@ -1,7 +1,7 @@
-"""FastMCP server, tool registration and the ASGI app.
+"""The MCP server, tool registration and the ASGI app.
 
 The MCP endpoint creates a fresh stateless `StreamableHTTPSessionManager` per
-request and runs it inside that request. FastMCP's own `streamable_http_app()`
+request and runs it inside that request. The SDK's own `streamable_http_app()`
 needs its session manager started by the ASGI lifespan; that works under uvicorn,
 but on serverless runtimes the lifespan may be skipped or may not have finished
 before the first request arrives. In stateless JSON mode no state is shared
@@ -16,32 +16,44 @@ import json
 import logging
 import os
 import re
-from collections.abc import Callable, Mapping
-from contextvars import ContextVar
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
+from time import time
 from typing import Any
 
 import anyio.to_thread
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
+from mcp.server.extension import Extension
+from mcp.server.lowlevel import Server
+from mcp.server.lowlevel.helper_types import ReadResourceContents
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, InputRequiredResult, TextContent
+from mcp.types import Resource as MCPResource
 from mcp.types import Tool as MCPTool
-from pydantic import ValidationError
+from pydantic import AnyUrl, ValidationError
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
-from starlette.types import Message, Receive, Scope, Send
+from starlette.types import Receive, Scope, Send
 
 from botrbac_cli import __version__
 
+from . import apps as apps_module
 from . import audit as audit_module
 from . import paging
 from .access import OWNER_INDEX, REQUEST_TTL, AccessRequest, AccessRequests, AccessService
-from .agent_roles import ROLE_PATH_PARAM, AgentRoleMiddleware, AgentRoles, current_agent_role
+from .agent_roles import (
+    ROLE_PATH_PARAM,
+    AgentRoleMiddleware,
+    AgentRoles,
+    current_agent_role,
+    under_role,
+)
 from .apikeys.http import Lookup as KeyLookup
 from .apikeys.http import Sender as KeySender
 from .apikeys.service import KeysService
@@ -58,6 +70,8 @@ from .auth import (
 )
 from .bodylimit import DEFAULT_LIMIT, SMALL_LIMIT, BodyLimitMiddleware
 from .bridge import Mailbox
+from .bridge.plans import StepLeases
+from .clocks import Clocks
 from .config import Settings, setting_name
 from .dashboard import build_dashboard
 from .dashboard_context import DashboardContext
@@ -82,14 +96,26 @@ from .drop_storage import (
     blob_signer_from_env,
 )
 from .drops import DropBox, drop_partition
+from .events.extension import EventsExtension
+from .events.feature import Events
 from .external import ExternalShares, acting_as
 from .gmail.client import GmailApi, GmailOAuth, HttpGmailApi
 from .gmail.service import GmailService
+from .google_calendar.client import CalendarApi, CalendarOAuth, HttpCalendarApi
+from .google_calendar.service import CalendarService
+from .half_characters import replace_halves
+from .handoffs.guard import HandedFiles
+from .handoffs.service import Handoffs
+from .handoffs.shared import Shared as SharedLists
 from .item_vault import ItemVault
 from .key_rotation import KeyRotation
+from .limits import Limits, Subject
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
 from .metrics import Metrics, prometheus_route, usable_metrics_token
+from .monitors import FILE as FILE_CHANGED
+from .monitors import MAIL as MAIL_ARRIVED
+from .monitors import Monitors, Source
 from .notify import MailSettings, RequestNotifier, send_smtp
 from .notify import Sender as MailSender
 from .notion.client import HttpNotionApi, NotionApi, NotionOAuth
@@ -103,7 +129,11 @@ from .observability import (
 )
 from .onedrive.client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
 from .onedrive.service import OneDriveService
-from .ops import READY_PATH, readiness_route, sweep_route, usable_cron_secret
+from .ops import READY_PATH, readiness_route, sweep_route, tick_route, usable_cron_secret
+from .orgs import APP, TERMINAL, Orgs, conn_id
+from .outlook.calendar import OutlookCalendarService
+from .outlook.client import HttpOutlookApi, OutlookApi
+from .outlook.mail import OutlookService
 from .pages.common import DROP_FORM_OVERHEAD, DROP_PIECE_LIMIT, DROP_UPLOAD_LIMIT
 from .policy import (
     ATTACHMENT_PERMISSIONS,
@@ -121,7 +151,7 @@ from .public_site import legal_routes
 from .ratelimit import AuthFailureLimitApp, RateLimitApp
 from .rendering import render_plain
 from .request_memo import RequestMemoMiddleware
-from .scope import FileRef, ScopeGuard
+from .scope import NOT_IN_SCOPE, FileRef, ScopeGuard
 from .security_headers import SecurityHeadersMiddleware, TimingMiddleware
 from .server_card import server_card_routes
 from .service import DriveService
@@ -131,9 +161,12 @@ from .site_notice import SiteNotice
 from .store import (
     EXTERNAL_ALLOWLIST_KEY,
     GMAIL_ALLOWLIST_KEY,
+    GOOGLE_CALENDAR_ALLOWLIST_KEY,
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
     ONEDRIVE_ALLOWLIST_KEY,
+    OUTLOOK_ALLOWLIST_KEY,
+    OUTLOOK_CALENDAR_ALLOWLIST_KEY,
     TWITTER_ACTIONS_KEY,
     TWITTER_ALLOWLIST_KEY,
     ActivityLog,
@@ -150,8 +183,13 @@ from .store import (
     build_store,
     signing_key,
 )
+from .store.change import change_key
+from .store.keys import HANDOFFS_USED_KEY, SHARED_LISTS_KEY
+from .tasks import Tasks
 from .terminal import TerminalFeature
 from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
+from .terminal.handoffs import agent as computer
+from .terminal.sealing_keys import same_person
 from .tool_families import FAMILIES, FOLDED, as_called, asked_as, left_out, merged, route
 from .tool_listing import TeamworkUse, ToolListing, hidden_tools, not_set_up
 from .tools import access as access_tools
@@ -161,22 +199,30 @@ from .tools import discovery as discovery_tools
 from .tools import drive as drive_tools
 from .tools import drops as drop_tools
 from .tools import gmail as gmail_tools
+from .tools import google_calendar as google_calendar_tools
+from .tools import handoffs as handoff_tools
 from .tools import keys as keys_tools
 from .tools import mailbox as mailbox_tools
 from .tools import notion as notion_tools
 from .tools import onedrive as onedrive_tools
+from .tools import outlook as outlook_tools
 from .tools import shared as shared_tools
+from .tools import tasks as task_tools
+from .tools import time as time_tools
 from .tools import twitter as twitter_tools
 from .tools import uploads as upload_tools
 from .tools import vault as vault_tools
 from .tools.instructions import (
     GMAIL_INSTRUCTIONS,
+    GOOGLE_CALENDAR_INSTRUCTIONS,
     INSTRUCTIONS,
     KEYS_INSTRUCTIONS,
     MAILBOX_INSTRUCTIONS,
     NOTION_CREATE_INSTRUCTIONS,
     NOTION_INSTRUCTIONS,
     ONEDRIVE_INSTRUCTIONS,
+    OUTLOOK_CALENDAR_INSTRUCTIONS,
+    OUTLOOK_INSTRUCTIONS,
     PAIRING_INSTRUCTIONS,
     SHARED_INSTRUCTIONS,
     TEAMWORK_INSTRUCTIONS,
@@ -264,15 +310,15 @@ def lean_tool(tool: MCPTool) -> MCPTool:
     Left out: the `title` annotations, `null` defaults and "or null" in the argument schema, and an
     output schema that only says "an object" (what every tool here returns). What a tool
     accepts, requires and returns is unchanged; a tool with a real output schema keeps it."""
-    update: dict[str, Any] = {"inputSchema": _plain_optionals(_without_titles(tool.inputSchema))}
-    output = tool.outputSchema
+    update: dict[str, Any] = {"input_schema": _plain_optionals(_without_titles(tool.input_schema))}
+    output = tool.output_schema
     if (
         output is not None
         and set(output) <= {"type", "title", "additionalProperties"}
         and output.get("type") == "object"
         and output.get("additionalProperties") is True
     ):
-        update["outputSchema"] = None
+        update["output_schema"] = None
     return tool.model_copy(update=update)
 
 
@@ -285,14 +331,13 @@ def _description(fn: Callable[..., Any], given: str | None) -> str | None:
     return "\n\n".join(" ".join(part.split()) for part in inspect.cleandoc(text).split("\n\n"))
 
 
-# What this person has not set up (tool_listing.py), read before an `initialize` is
-# answered: the instructions are put together in synchronous SDK code on the event loop,
-# where a store read would hold up every other request.
-_missing_now: ContextVar[frozenset[str]] = ContextVar("missing_now", default=frozenset())
+# The requests a client may open with: up to 2025-11-25, and from 2026-07-28. The answer to
+# each carries the instructions.
+_OPENINGS = frozenset({"initialize", "server/discover"})
 
 
-class ScopedFastMCP(FastMCP):
-    """FastMCP that only lists the tools the caller's role may use and this person has
+class ScopedMCP(MCPServer[Any]):
+    """An MCPServer that only lists the tools the caller's role may use and this person has
     set up, and only registers tools that check that role.
 
     What is listed is about size, not safety: a tool left out because its service is not
@@ -317,17 +362,30 @@ class ScopedFastMCP(FastMCP):
         self.listing: ToolListing | None = None
         # (email, grant id) -> that app's unread mail, or None (Mailbox.waiting_mail).
         self.waiting_mail: Callable[[str, str], dict[str, Any] | None] | None = None
-        # `initialize` answers with the instructions for the connection that asked.
-        # `create_initialization_options` is the SDK's, called once per request with the
-        # caller already signed in; tests/test_instructions.py fails if that changes.
-        options = self._mcp_server.create_initialization_options
+        self.middleware.append(self._opening_for_caller)
 
-        def for_caller(*args: Any, **kwargs: Any) -> Any:
-            made = options(*args, **kwargs)
-            text = self.instructions_for(current_principal.get(), _missing_now.get())
-            return made if text is None else made.model_copy(update={"instructions": text})
+    @property
+    def lowlevel(self) -> Server[Any]:
+        """The SDK's server underneath. It has no public name there, and a session manager
+        for one request can only be made from it; every `/mcp` test fails if it moves."""
+        return self._lowlevel_server
 
-        self._mcp_server.create_initialization_options = for_caller  # type: ignore[method-assign]
+    async def _opening_for_caller(
+        self, ctx: ServerRequestContext[Any, Any], call_next: CallNext
+    ) -> HandlerResult:
+        """Puts the instructions for the connection that asked into the answer to its first
+        request. The caller is already signed in (BearerAuthMiddleware). What this person
+        has not set up is a store read, so it is made in a thread."""
+        apps_module.shows_apps.set(apps_module.can_show(ctx))
+        answer = await call_next(ctx)
+        if ctx.method not in _OPENINGS or not isinstance(answer, dict):
+            return answer
+        principal = current_principal.get()
+        missing: frozenset[str] = frozenset()
+        if self.listing is not None:
+            missing = await anyio.to_thread.run_sync(self.missing_for, principal)
+        text = self.instructions_for(principal, missing)
+        return answer if text is None else {**answer, "instructions": text}
 
     def instructions_for(
         self, principal: Principal | None, missing: frozenset[str] = frozenset()
@@ -357,7 +415,7 @@ class ScopedFastMCP(FastMCP):
             return []
         return not_set_up(principal, self.missing_for(principal), self._guarded)
 
-    # The rest of FastMCP.add_tool's keywords pass through as they are.
+    # The rest of MCPServer.add_tool's keywords pass through as they are.
     def add_tool(  # type: ignore[override]
         self, fn: Callable[..., Any], name: str | None = None, **kwargs: Any
     ) -> None:
@@ -369,6 +427,10 @@ class ScopedFastMCP(FastMCP):
             )
         kwargs["description"] = _description(fn, kwargs.get("description"))
         super().add_tool(fn, name=name, **kwargs)
+
+    def offers(self, name: str) -> bool:
+        """Whether this server has this tool at all, whoever asks."""
+        return self._guarded(name)
 
     def _guarded(self, name: str) -> bool:
         """Registration through `add_tool` already refuses an unchecked tool. This is
@@ -404,8 +466,23 @@ class ScopedFastMCP(FastMCP):
                 for service, variant in FAMILIES.get(name, {}).items()
                 if variant.tool in shown
             }
-            out.append(self._listed(tool, also, left_out(name, may_use)))
+            out.append(apps_module.with_page(self._listed(tool, also, left_out(name, may_use))))
         return out
+
+    async def list_resources(self) -> list[MCPResource]:
+        """The pages for chat apps (apps.py), for a client that can show them and a caller
+        that may use the tool they belong to."""
+        if not apps_module.shows_apps.get():
+            return []
+        shown = apps_module.pages_for(current_principal.get())
+        return [r for r in await super().list_resources() if str(r.uri) in shown]
+
+    async def read_resource(
+        self, uri: AnyUrl | str, context: Context[Any, Any] | None = None
+    ) -> Iterable[ReadResourceContents] | InputRequiredResult:
+        if str(uri) not in apps_module.pages_for(current_principal.get()):
+            raise ResourceNotFoundError(f"Unknown resource: {uri}")
+        return await super().read_resource(uri, context)
 
     def _listed(
         self,
@@ -417,13 +494,38 @@ class ScopedFastMCP(FastMCP):
         with (tool_families.py), worked out once for each combination."""
         key = (tool.name, frozenset(also or ()), without)
         lean = self._lean.get(key)
-        if lean is None or lean[0] is not tool.inputSchema:
+        if lean is None or lean[0] is not tool.input_schema:
             full = merged(tool, also or {}, without) if also or without else tool
-            lean = (tool.inputSchema, lean_tool(full))
+            lean = (tool.input_schema, lean_tool(full))
             self._lean[key] = lean
         return lean[1]
 
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        """A call from a client comes with a `context`, and a refusal is then an answer with
+        a code. Code that calls a tool directly has none, and gets the exception."""
+        if context is None:
+            return await self._call(name, arguments, None)
+        try:
+            return await self._with_mail_notice(name, await self._call(name, arguments, context))
+        except CodedToolError as exc:
+            return coded_error_result(f"Error executing tool {name}: {exc}", exc)
+        except ToolError as exc:
+            # The SDK wraps what a tool raised in "Error executing tool <name>: ..." and keeps
+            # the original as `exc.__cause__`. Keep that text and add the stable code for
+            # clients that read structuredContent. tests/test_instructions.py fails if an
+            # SDK upgrade changes this.
+            cause = exc.__cause__
+            if not isinstance(cause, CodedToolError):
+                known = self._tool_manager.get_tool(name) is not None
+                code = "tool_error" if known else "unknown_tool"
+                cause = CodedToolError(code, str(exc))
+            return coded_error_result(str(exc), cause)
+
+    async def _call(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None
+    ) -> CallToolResult | InputRequiredResult:
         # Observed only (observability.py): the call's result and errors pass through.
         with tool_call(name, known=self._tool_manager.get_tool(name) is not None) as seen:
             if self._tool_manager.get_tool(name) is not None and not self._guarded(name):
@@ -441,7 +543,7 @@ class ScopedFastMCP(FastMCP):
                 await record_bad_arguments(tool)
                 raise unknown
             try:
-                result: Any = await super().call_tool(tool, arguments)
+                result = await super().call_tool(tool, arguments, context)
             except ToolError as exc:
                 cause = exc.__cause__
                 if isinstance(cause, ValidationError):
@@ -453,9 +555,10 @@ class ScopedFastMCP(FastMCP):
                     said = as_called(str(cause), tool, name)
                     cause = CodedToolError(cause.code, said, retryable=cause.retryable)
                 raise ToolError(as_called(str(exc), tool, name)) from cause
-            if tool != name and isinstance(result, CallToolResult) and result.isError:
+            if tool != name and isinstance(result, CallToolResult) and result.is_error:
                 result = _refused_as(result, tool, name)
-            return seen.done(result)
+            seen.done(result)
+            return result
 
     def _unknown_arguments(
         self, called: str, name: str, arguments: dict[str, Any]
@@ -513,45 +616,9 @@ class ScopedFastMCP(FastMCP):
         known = [asked_as(name, called, arg) for arg in takes]
         return CodedToolError("invalid_input", f"{text} It takes: {', '.join(known)}.")
 
-    def _setup_handlers(self) -> None:
-        super()._setup_handlers()
-        # What an MCP client's tools/call reaches. `call_tool` itself still raises, for
-        # code that calls it directly.
-        # This leans on two FastMCP internals: `_setup_handlers` registering tools/call on
-        # `self._mcp_server` (registered again here, which replaces it), and `Tool.run`
-        # wrapping what a tool raised with `raise ToolError(...) from e`, so the original
-        # is on `exc.__cause__`. If an SDK upgrade changes either, refusals lose their
-        # structuredContent; tests/test_instructions.py fails when that happens.
-        self._mcp_server.call_tool(validate_input=False)(self._call_tool_for_client)
-        # Before each call the SDK looks the tool up in the last list it sent, and builds
-        # a new list when the tool is not in it: store reads on every call of a tool that
-        # is not listed. It wants only the output schema, which `_listed` has at hand.
-        self._mcp_server._get_cached_tool_definition = self._definition  # type: ignore[method-assign]
-
-    async def _definition(self, tool_name: str) -> MCPTool | None:
-        tool = self._tool_manager.get_tool(tool_name)
-        if tool is None:
-            return None
-        return self._listed(
-            MCPTool(name=tool.name, inputSchema=tool.parameters, outputSchema=tool.output_schema)
-        )
-
-    async def _call_tool_for_client(self, name: str, arguments: dict[str, Any]) -> Any:
-        try:
-            return await self._with_mail_notice(name, await self.call_tool(name, arguments))
-        except CodedToolError as exc:
-            return coded_error_result(f"Error executing tool {name}: {exc}", exc)
-        except ToolError as exc:
-            # FastMCP wraps what a tool raised ("Error executing tool <name>: ..."). Keep
-            # that text and add the stable code for clients that read structuredContent.
-            cause = exc.__cause__
-            if not isinstance(cause, CodedToolError):
-                known = self._tool_manager.get_tool(name) is not None
-                code = "tool_error" if known else "unknown_tool"
-                cause = CodedToolError(code, str(exc))
-            return coded_error_result(str(exc), cause)
-
-    async def _with_mail_notice(self, name: str, result: Any) -> Any:
+    async def _with_mail_notice(
+        self, name: str, result: CallToolResult | InputRequiredResult
+    ) -> CallToolResult | InputRequiredResult:
         """`result` with `unread_mail` added when the calling app has mail waiting, so it
         learns of it without a wake-up. Only the number and the senders' names, only to an
         app that may read its mailbox, and never a reason to fail or change the call."""
@@ -563,9 +630,9 @@ class ScopedFastMCP(FastMCP):
             or not principal.email
             or not principal.grant_id
             or not may_call_now(principal, "check_messages")
-            or not isinstance(result, tuple)
-            or len(result) != 2
-            or not isinstance(result[1], dict)
+            or not isinstance(result, CallToolResult)
+            or result.is_error
+            or not isinstance(result.structured_content, dict)
         ):
             return result
         try:
@@ -578,11 +645,15 @@ class ScopedFastMCP(FastMCP):
         if mail is None:
             return result
         notice = {"unread_mail": {**mail, "next": MAIL_NOTICE}}
-        content, data = result
         # In both forms: some clients read only the text, others only structuredContent.
         # The first text stays as it was, for a client that parses it.
         text = TextContent(type="text", text=json.dumps(notice, ensure_ascii=False))
-        return [*content, text], {**data, **notice}
+        return result.model_copy(
+            update={
+                "content": [*result.content, text],
+                "structured_content": {**result.structured_content, **notice},
+            }
+        )
 
 
 # Tools whose own answer is about the mailbox: no notice on top.
@@ -602,10 +673,10 @@ def _refused_as(result: CallToolResult, tool: str, called: str) -> CallToolResul
         else c
         for c in result.content
     ]
-    data = result.structuredContent
+    data = result.structured_content
     if isinstance(data, dict) and isinstance(data.get("message"), str):
         data = {**data, "message": as_called(data["message"], tool, called)}
-    return result.model_copy(update={"content": content, "structuredContent": data})
+    return result.model_copy(update={"content": content, "structured_content": data})
 
 
 # What an argument of the wrong type must be, by the start of Pydantic's error type. Its own
@@ -668,14 +739,25 @@ def create_mcp(
     twitter_post: bool = False,
     twitter_engage: bool = False,
     gmail: GmailService | None = None,
+    outlook: OutlookService | None = None,
+    outlook_calendar: OutlookCalendarService | None = None,
     keys: KeysService | None = None,
     item_vault: ItemVault | None = None,
     listing: ToolListing | None = None,
     asks: Asks | None = None,
     base_url: str = "",
-) -> ScopedFastMCP:
+    google_calendar: CalendarService | None = None,
+    extensions: Sequence[Extension] = (),
+    tasks: Tasks | None = None,
+    clocks: Clocks | None = None,
+    monitors: Monitors | None = None,
+    handoffs: Handoffs | None = None,
+) -> ScopedMCP:
+    """The server with its tools. A tool that comes with an extension passes the same role
+    check at registration (`ScopedMCP.add_tool`). A request method of its own does not: its
+    handler checks `current_principal` itself."""
     # Each optional part of the instructions, with the tools it is about: a connection is
-    # told about a part only when it may call one of them (ScopedFastMCP.instructions_for).
+    # told about a part only when it may call one of them (ScopedMCP.instructions_for).
     parts: list[tuple[frozenset[str], str]] = [
         (frozenset(), INSTRUCTIONS),
         (frozenset({"request_link"}), PAIRING_INSTRUCTIONS),
@@ -695,23 +777,24 @@ def create_mcp(
             parts.append((TWITTER_WRITE_TOOLS, TWITTER_POST_INSTRUCTIONS))
     if gmail is not None:
         parts.append((frozenset({"gmail_list_allowed"}), GMAIL_INSTRUCTIONS))
+    if google_calendar is not None:
+        parts.append((frozenset({"google_calendar_list_allowed"}), GOOGLE_CALENDAR_INSTRUCTIONS))
+    if outlook is not None:
+        parts.append((frozenset({"outlook_list_allowed"}), OUTLOOK_INSTRUCTIONS))
+    if outlook_calendar is not None:
+        parts.append((frozenset({"outlook_calendar_list_allowed"}), OUTLOOK_CALENDAR_INSTRUCTIONS))
     if keys is not None:
         parts.append((frozenset({"keys_list"}), KEYS_INSTRUCTIONS))
-    mcp = ScopedFastMCP(
+    mcp = ScopedMCP(
         "bot-rbac",
         instructions="".join(text for _, text in parts),
-        stateless_http=True,
-        json_response=True,
-        streamable_http_path=MCP_PATH,
+        version=__version__,
+        extensions=extensions,
         log_level="WARNING",
-        # Requests are authenticated with bearer tokens and the server is reached through
-        # a public hostname, so the localhost-only Host check would just reject them.
-        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+        # A stream of changes to the tool list would hold a request open until the hosting
+        # platform's time limit, and nothing here announces a change.
+        subscriptions=False,
     )
-    # FastMCP takes no version, so `initialize` would report the MCP SDK's own: say ours.
-    # `_mcp_server` is the SDK's private attribute; test_app.py's `_initialize` checks
-    # serverInfo.version, so an SDK upgrade that moves it fails there, not silently.
-    mcp._mcp_server.version = __version__
     mcp.instruction_parts = tuple(parts)
     mcp.listing = listing
 
@@ -724,7 +807,9 @@ def create_mcp(
     run_shared = shared_tools.shared_runner(shares)
 
     # Clients see the tools in the order they are registered here.
-    discovery_tools.register(mcp, service, notion, onedrive, twitter, gmail)
+    discovery_tools.register(
+        mcp, service, notion, onedrive, twitter, gmail, google_calendar, outlook, outlook_calendar
+    )
     drive_tools.register(mcp, guarded, service)
     access_tools.register(mcp, access)
     mailbox_tools.register(mcp, guarded, box, sessions)
@@ -738,43 +823,34 @@ def create_mcp(
     onedrive_tools.register(mcp, guarded, onedrive)
     twitter_tools.register(mcp, twitter, twitter_post, twitter_engage)
     gmail_tools.register(mcp, gmail)
+    google_calendar_tools.register(mcp, google_calendar)
+    outlook_tools.register(mcp, outlook, outlook_calendar)
     keys_tools.register(mcp, keys)
     vault_tools.register(mcp, item_vault)
+    if tasks is not None:
+        task_tools.register(mcp, guarded, tasks, handoffs)
+    if clocks is not None and monitors is not None:
+        time_tools.register(mcp, guarded, clocks, monitors)
+    if handoffs is not None:
+        handoff_tools.register(mcp, guarded, handoffs)
 
     return mcp
 
 
-# How far into a request `initialize` is looked for: it comes first in a small body.
-_INITIALIZE_BYTES = 16 * 1024
+# Requests are authenticated with bearer tokens and the server is reached through a public
+# hostname, so the localhost-only Host check would just reject them.
+_ANY_HOST = TransportSecuritySettings(enable_dns_rebinding_protection=False)
 
 
 class StatelessMCPEndpoint:
-    """ASGI endpoint that runs a one-shot stateless session manager per request."""
+    """ASGI endpoint that runs a one-shot stateless session manager per request.
 
-    def __init__(self, mcp: ScopedFastMCP):
+    `max_body` is the largest request the SDK reads. It is the limit BodyLimitMiddleware
+    already applied to this path: the SDK's own default is smaller than an upload may be."""
+
+    def __init__(self, mcp: ScopedMCP, max_body: int):
         self.mcp = mcp
-
-    async def _before_initialize(self, receive: Receive) -> Receive:
-        """Read the body, note what this person has not set up when it is an `initialize`
-        (see `_missing_now`), and hand the same body on. The transport would read the
-        whole of it before answering anyway."""
-        messages = []
-        while True:
-            message = await receive()
-            messages.append(message)
-            if message["type"] != "http.request" or not message.get("more_body"):
-                break
-        head = b"".join(m.get("body", b"") for m in messages[:4])[:_INITIALIZE_BYTES]
-        missing: frozenset[str] = frozenset()
-        if b'"initialize"' in head and self.mcp.listing is not None:
-            missing = await anyio.to_thread.run_sync(self.mcp.missing_for, current_principal.get())
-        _missing_now.set(missing)
-        waiting = iter(messages)
-
-        async def replay() -> Message:
-            return next(waiting, None) or await receive()
-
-        return replay
+        self.max_body = max_body
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         # A stateless server has no stream to resume (GET) or session to end (DELETE); a
@@ -787,13 +863,14 @@ class StatelessMCPEndpoint:
             )
             await response(scope, receive, send)
             return
-        receive = await self._before_initialize(receive)
         manager = StreamableHTTPSessionManager(
-            app=self.mcp._mcp_server,
+            app=self.mcp.lowlevel,
             json_response=True,
             stateless=True,
-            security_settings=self.mcp.settings.transport_security,
+            security_settings=_ANY_HOST,
+            max_request_body_size=self.max_body,
         )
+        receive = await replace_halves(receive)
         async with manager.run():
             await manager.handle_request(scope, receive, send)
 
@@ -1144,6 +1221,77 @@ def _gmail_service(
     )
 
 
+def _google_calendar_service(
+    settings: Settings,
+    vault: TokenVault,
+    actor_kv: KeyValueStore,
+    api_factory: Callable[[str], CalendarApi] | None,
+    oauth: CalendarOAuth | None,
+) -> CalendarService | None:
+    # Offered only when its own OAuth client is configured (or a test injects one).
+    if oauth is None and settings.google_calendar_configured:
+        assert settings.google_calendar_oauth_client_id is not None
+        assert settings.google_calendar_oauth_client_secret is not None
+        oauth = CalendarOAuth(
+            settings.google_calendar_oauth_client_id.get_secret_value().strip(),
+            settings.google_calendar_oauth_client_secret.get_secret_value().strip(),
+            f"{settings.app_base_url}/connect/google_calendar/callback",
+        )
+    if oauth is None:
+        return None
+    return CalendarService(
+        lambda: vault,
+        Allowlist(actor_kv, GOOGLE_CALENDAR_ALLOWLIST_KEY),
+        api_factory or HttpCalendarApi,
+        oauth,
+        base_url=settings.app_base_url,
+        max_chars=settings.max_chars,
+    )
+
+
+def _outlook_services(
+    settings: Settings,
+    vault: TokenVault,
+    actor_kv: KeyValueStore,
+    api_factory: Callable[[str], OutlookApi] | None,
+    oauth: OneDriveOAuth | None,
+) -> tuple[OutlookService, OutlookCalendarService] | tuple[None, None]:
+    # Outlook: both are offered only when their OAuth client is configured (or a test injects
+    # one). One client, and an address for Microsoft to come back to for each.
+    if oauth is None and not settings.outlook_configured:
+        return None, None
+
+    def sign_in(key: str) -> OneDriveOAuth:
+        if oauth is not None:
+            return oauth
+        assert settings.outlook_oauth_client_id is not None
+        assert settings.outlook_oauth_client_secret is not None
+        return OneDriveOAuth(
+            settings.outlook_oauth_client_id.get_secret_value().strip(),
+            settings.outlook_oauth_client_secret.get_secret_value().strip(),
+            f"{settings.app_base_url}/connect/{key}/callback",
+        )
+
+    return (
+        OutlookService(
+            lambda: vault,
+            Allowlist(actor_kv, OUTLOOK_ALLOWLIST_KEY),
+            api_factory or HttpOutlookApi,
+            sign_in("outlook"),
+            base_url=settings.app_base_url,
+            max_chars=settings.max_chars,
+        ),
+        OutlookCalendarService(
+            lambda: vault,
+            Allowlist(actor_kv, OUTLOOK_CALENDAR_ALLOWLIST_KEY),
+            api_factory or HttpOutlookApi,
+            sign_in("outlook_calendar"),
+            base_url=settings.app_base_url,
+            max_chars=settings.max_chars,
+        ),
+    )
+
+
 def _onedrive_service(
     settings: Settings,
     vault: TokenVault,
@@ -1178,13 +1326,14 @@ def _onedrive_service(
 
 
 def _mcp_endpoint(
-    mcp: ScopedFastMCP,
+    mcp: ScopedMCP,
     settings: Settings,
     kv: KeyValueStore,
     agent_roles: AgentRoles,
     mcp_oauth: McpOAuth | None,
     base_url: str | None,
 ) -> AuthFailureLimitApp:
+    endpoint = StatelessMCPEndpoint(mcp, max_body=body_limit_for(settings.max_bytes)(MCP_PATH))
     resource_metadata: str | None = None
     if mcp_oauth is not None:
         assert base_url is not None  # create_app builds McpOAuth only with a base URL
@@ -1196,7 +1345,7 @@ def _mcp_endpoint(
     return AuthFailureLimitApp(
         BearerAuthMiddleware(
             RateLimitApp(
-                AgentRoleMiddleware(StatelessMCPEndpoint(mcp), agent_roles),
+                AgentRoleMiddleware(endpoint, agent_roles),
                 kv,
                 name="mcp",
                 limit=settings.mcp_rate_limit,
@@ -1216,7 +1365,7 @@ def _mcp_endpoint(
     )
 
 
-_DROP_PIECE_PATH = re.compile(r"^/shared/send/[^/]+/piece/[^/]+$")
+_DROP_PIECE_PATH = re.compile(r"^/shared/send/[^/]+/piece/[^/]+\Z")
 # One megabyte of JSON-RPC around a tool call's arguments.
 _MCP_OVERHEAD = 1024 * 1024
 
@@ -1290,6 +1439,41 @@ def _push_notifier(settings: Settings, directory: TenantDirectory) -> PushNotifi
     return PushNotifier(keys, directory.store_for)
 
 
+def _connect_orgs(orgs: Orgs, mcp_oauth: McpOAuth | None, terminal: TerminalFeature) -> None:
+    """What organizations need to know of a person's connections."""
+
+    def connections(email: str) -> list[dict[str, str]]:
+        grants = mcp_oauth.list_grants(email) if mcp_oauth is not None else []
+        held = [(APP, g.id, g.client_name) for g in grants]
+        held += [(TERMINAL, t.id, t.name) for t in terminal.terminals.for_person(email)]
+        return [
+            {"id": conn_id(kind, ref), "kind": kind, "ref": ref, "name": name}
+            for kind, ref, name in held
+        ]
+
+    orgs.connections_of = connections
+    terminal.on_rows = lambda email, tid, rows: orgs.activity.record_terminal(
+        email, tid, conn_id(TERMINAL, tid), rows
+    )
+    if mcp_oauth is not None:
+        orgs.set_app_org = mcp_oauth.set_org
+
+
+def _principal_lookup(mcp_oauth: McpOAuth, roles: AgentRoles) -> Callable[[str], Principal | None]:
+    """What a connected app may do now, cut down by the named role it is bound to, or None
+    when it may do nothing any more."""
+
+    def lookup(grant_id: str) -> Principal | None:
+        principal = mcp_oauth.caller_now(grant_id)
+        if principal is None or principal.bound_role is None:
+            return principal
+        with acting_as(str(principal.email)):
+            role = roles.effective(principal.bound_role)
+        return under_role(principal, role) if role is not None else None
+
+    return lookup
+
+
 def build_app(
     settings: Settings | None = None,
     drive_client: DriveClient | None = None,
@@ -1307,6 +1491,10 @@ def build_app(
     twitter_oauth: TwitterOAuth | None = None,
     gmail_api_factory: Callable[[str], GmailApi] | None = None,
     gmail_oauth: GmailOAuth | None = None,
+    google_calendar_api_factory: Callable[[str], CalendarApi] | None = None,
+    google_calendar_oauth: CalendarOAuth | None = None,
+    outlook_api_factory: Callable[[str], OutlookApi] | None = None,
+    outlook_oauth: OneDriveOAuth | None = None,
     keys_lookup: KeyLookup | None = None,
     keys_sender: KeySender | None = None,
     blob_api: BlobApi | None = None,
@@ -1384,15 +1572,35 @@ def build_app(
             kv.set(f"{OWNER_INDEX}{rid}", who, ex=REQUEST_TTL)
 
     requests = AccessRequests(actor_kv, on_create=note_request_owner)
+    # What happened, for assistants that listen (events/). None with EVENTS_ENABLED=0.
+    events = (
+        Events(
+            kv,
+            directory.store_for,
+            known=directory.is_known_user,
+            key=enc_key
+            or (settings.session_secret.get_secret_value() if settings.session_secret else None),
+        )
+        if settings.events_enabled
+        else None
+    )
+
+    def whose_request() -> str:
+        return current_actor.get() or settings.owner_email or ""
+
+    if events is not None:
+        requests.on_decide = lambda req: events.answered(whose_request(), req)
     notifier = _request_notifier(settings, actor_kv, mail_sender)
     pusher = _push_notifier(settings, directory)
 
     def request_filed(req: AccessRequest) -> None:
-        # The email and the push each never raise; the request is saved either way.
+        # The event, the email and the push each never raise; the request is saved either way.
+        if events is not None:
+            events.asked(whose_request(), req)
         if notifier is not None:
             notifier.request_created(req)
         if pusher is not None:
-            pusher.notify(current_actor.get() or settings.owner_email, f"request:{req.id}")
+            pusher.notify(whose_request(), f"request:{req.id}")
 
     activity = ActivityLog(actor_kv)
     first_reads = FirstReads(actor_kv)
@@ -1400,7 +1608,11 @@ def build_app(
     # A refusal with nobody signed in (an account that may not sign in) has no person of
     # its own: it goes to the admin's list, on purpose and nowhere else.
     nobody_log = ActivityLog(directory.store_for(settings.owner_email))
-    audit_module.set_sinks([lambda rec: (activity if current_actor.get() else nobody_log)(rec)])
+
+    def own_activity(record: dict[str, Any]) -> None:
+        (activity if current_actor.get() else nobody_log)(record)
+
+    audit_module.set_sinks([own_activity])
 
     drive_noted = _drive_noter_for_actor(directory)
 
@@ -1495,10 +1707,21 @@ def build_app(
             return False
         whole_list = current_agent_role.set(None)
         try:
-            return guard.is_in_scope(file_id, ref=ref)
+            return guard.is_in_scope(file_id, ref=ref, fresh=True)
         finally:
             current_agent_role.reset(whole_list)
 
+    # How much an assistant, or a person paired with, may still do (limits.py).
+    limits = Limits(
+        kv,
+        settings.owner_email,
+        on_asked=(
+            (lambda person, period: pusher.notify(person, f"limit:{period}"))
+            if pusher is not None
+            else None
+        ),
+    )
+    limits.marks["peer"] = lambda subject: mailbox.mark_limited(subject.email, subject.id)
     mailbox.can_open = can_open
     service.passed = passed_to_caller
     ext_guard = _guest_read_guard(routed, settings, ext_allowlist)
@@ -1513,6 +1736,8 @@ def build_app(
                 with acting_as(owner):
                     # Nor may either's assistants open the other's files without asking.
                     drop_box.set_trusted(guest, False)
+                    # A new pairing starts with no limit.
+                    limits.forget(Subject(owner, "peer", guest))
                     changed = ext_allowlist.forget_person(guest)
                     if changed:
                         invalidate_ext_guards()
@@ -1544,6 +1769,8 @@ def build_app(
         # Read as the owner: what the owner's own assistants were given (plus the admin's
         # ROOT_FOLDER_ID). A paired person may not rename or overwrite those.
         owner_protected=lambda: set(guard.allowed()),
+        limits=limits,
+        limited_by=mailbox.limited_by,
     )
     # The human side of the same shares: the dashboard's "Shared with me" page. Each
     # source runs through the same guest checks as the MCP tools above.
@@ -1617,7 +1844,7 @@ def build_app(
             limited_sign_in=limited_sign_in,
             max_pending=settings.max_pending_requests,
             onedrive_allowed=onedrive.is_covered if onedrive is not None else None,
-            notify=request_filed if notifier is not None or pusher is not None else None,
+            notify=request_filed if notifier or pusher or events else None,
         )
         if settings.app_base_url
         else None
@@ -1625,6 +1852,12 @@ def build_app(
     notion = _notion_service(settings, vault, actor_kv, notion_api_factory, notion_oauth)
     twitter = _twitter_service(settings, vault, actor_kv, twitter_api_factory, twitter_oauth)
     gmail = _gmail_service(settings, vault, actor_kv, gmail_api_factory, gmail_oauth)
+    google_calendar = _google_calendar_service(
+        settings, vault, actor_kv, google_calendar_api_factory, google_calendar_oauth
+    )
+    outlook, outlook_calendar = _outlook_services(
+        settings, vault, actor_kv, outlook_api_factory, outlook_oauth
+    )
     # The Vault needs a key to encrypt with: without ENCRYPTION_KEY it is not offered.
     item_vault = (
         ItemVault(
@@ -1685,8 +1918,81 @@ def build_app(
         if enc_key
         else None
     )
-    if asks is not None:
-        mailbox.on_link_ended = asks.forget
+    # Work handed to another assistant (handoffs/). Its words are only kept encrypted.
+    handoffs = (
+        Handoffs(
+            kv,
+            enc_key,
+            mailbox=mailbox,
+            limits=limits,
+            files=HandedFiles(routed, settings, allowlist.lists),
+            clock=time,
+            base_url=settings.app_base_url or "",
+            known=directory.is_known_user,
+            has_drive=directory.has_owner_refresh,
+            may_sign_in=settings.sign_in_allowed,
+            drops=drop_box,
+            notify=pusher.notify if pusher is not None else None,
+            charge_write=lambda guest: actor_kv.incr(f"guestwrites:{guest}", 3600),
+        )
+        if enc_key
+        else None
+    )
+    if handoffs is not None:
+        handoffs.files.held_by_others = checkout_tools.write_gate(mailbox, guard.is_in_scope)
+
+        def handoffs_used(email: str) -> None:
+            store = directory.store_for(email)
+            change_key(store, HANDOFFS_USED_KEY, lambda old: None if old == "1" else "1")
+
+        handoffs.used = handoffs_used
+
+    def pairing_ended(link_id: str, people: tuple[str, str]) -> None:
+        """A pairing ended: what was only possible because of it ends too."""
+        try:
+            if asks is not None:
+                asks.forget(link_id, people)
+        finally:
+            if handoffs is not None:
+                handoffs.forget_link(link_id, people)
+
+    mailbox.on_link_ended = pairing_ended
+
+    def access_to_named_file(
+        file_id: str, tool: str, token_name: str | None
+    ) -> dict[str, Any] | None:
+        """For claim_task: None when the caller can open the file, or the refusal it would
+        get for opening it, with the same access request. A task gives no access."""
+        if not may_call_now(current_principal.get(), "read_file"):
+            return {"error": "forbidden", "message": "You cannot open Drive files now."}
+        if guard.is_in_scope(file_id, fresh=True):
+            return None
+        if access is None:
+            return {"error": "forbidden", "message": NOT_IN_SCOPE}
+        return access.handle_denial(file_id, tool, token_name)
+
+    tasks = Tasks(actor_kv, clock=time, encryption_key=enc_key, check_file=access_to_named_file)
+    mailbox.lease_minutes = tasks.lease_minutes
+    if handoffs is not None:
+        handoffs.shared = SharedLists(handoffs, tasks)
+
+        def lists_noted(email: str) -> None:
+            store = directory.store_for(email)
+            change_key(store, SHARED_LISTS_KEY, lambda old: None if old == "1" else "1")
+
+        handoffs.shared.listed = lists_noted
+    clocks = Clocks(actor_kv, clock=time, encryption_key=enc_key)
+    # What can be watched, each through its own service's check (monitors.py).
+    sources = {"drive": Source(FILE_CHANGED, "get_metadata", service.revision)}
+    if onedrive is not None:
+        sources["onedrive"] = Source(FILE_CHANGED, "onedrive_read_file", onedrive.revision)
+    if notion is not None:
+        sources["notion"] = Source(FILE_CHANGED, "notion_read_page", notion.revision)
+    if gmail is not None:
+        sources["gmail"] = Source(MAIL_ARRIVED, "gmail_search", gmail.newest)
+    if outlook is not None:
+        sources["outlook"] = Source(MAIL_ARRIVED, "outlook_search", outlook.newest)
+    monitors = Monitors(actor_kv, clock=time, encryption_key=enc_key, sources=sources)
     mcp = create_mcp(
         service,
         access,
@@ -1701,6 +2007,9 @@ def build_app(
         twitter_post=settings.twitter_allow_post,
         twitter_engage=settings.twitter_allow_engage,
         gmail=gmail,
+        google_calendar=google_calendar,
+        outlook=outlook,
+        outlook_calendar=outlook_calendar,
         keys=keys,
         item_vault=item_vault,
         listing=ToolListing(
@@ -1708,7 +2017,27 @@ def build_app(
         ),
         asks=asks,
         base_url=settings.app_base_url or "",
+        tasks=tasks,
+        clocks=clocks,
+        monitors=monitors,
+        handoffs=handoffs,
+        extensions=[
+            *([EventsExtension(events)] if events is not None else []),
+            apps_module.work_apps(),
+        ],
     )
+    if events is not None:
+        events.offered = mcp.offers
+        for part in (tasks, clocks, monitors, mailbox):
+            part.emit = events.emit
+            part.on_waiting = events.runner.watch
+        for due in (tasks, clocks, monitors, StepLeases(mailbox)):
+            events.runner.register(due)
+        if handoffs is not None:
+            handoffs.emit = events.emit
+            handoffs.on_waiting = events.runner.watch
+            events.runner.register(handoffs)
+            events.runner.daily.append(handoffs.forget_old)
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
         assert settings.google_oauth_client_id is not None
@@ -1744,17 +2073,55 @@ def build_app(
             else None,
             # Agents that connect with their own identity (Workload Authorization Grants).
             wag_keys=IssuerKeys(kv, issuer_hosts(settings.wag_issuer_hosts)),
+            limits=limits,
         )
         if base_url and not settings.dashboard_missing()
         else None
     )
+    orgs = (
+        Orgs(kv, enc_key, notify=pusher.notify if pusher is not None else None) if enc_key else None
+    )
     if mcp_oauth is not None:
         if item_vault is not None:
             item_vault.standing = mcp_oauth.may_read_vault
-        # Disconnecting an app (or its grant being dropped) ends its own-assistant pairings.
-        mcp_oauth.on_revoke = mailbox.end_assistant_links
+        monitors.principal_now = mcp_oauth.principal_now
+        if handoffs is not None:
+            handoffs.connection = mcp_oauth.connection
+            handoffs.grants = mcp_oauth.list_grants
+            handoffs.switch = lambda email, grant, part, on: mcp_oauth.switch_part(
+                grant, email, part, on
+            )
+
+        def assistant_gone(email: str, grant_id: str) -> None:
+            """Disconnecting an app (or its grant being dropped) ends its own-assistant
+            pairings and events, puts its tasks back on the list, ends its alarms and
+            watches, and its part in an organization."""
+            ends = (
+                *([events.forget_app] if events is not None else []),
+                mailbox.end_assistant_links,
+                tasks.forget_assistant,
+                clocks.forget_assistant,
+                monitors.forget_assistant,
+                *([handoffs.forget_assistant] if handoffs is not None else []),
+                *([orgs.app_ended] if orgs is not None else []),
+            )
+            for end in ends:
+                try:
+                    end(email, grant_id)
+                except Exception:  # noqa: BLE001 - the others still have to end
+                    logger.exception("clean-up after an ended connection failed")
+
+        mcp_oauth.on_revoke = assistant_gone
+        if events is not None and enc_key:
+            webhooks = events.use_webhooks(
+                enc_key, mailbox.wake, _principal_lookup(mcp_oauth, agent_roles), base_url or ""
+            )
+            webhooks.note_use = mcp_oauth.note_events
+            events.uses_webhooks = mcp_oauth.uses_events
         # Whether "work without asking" covers a message depends on what each side may do.
         mailbox.access_of = mailbox_tools.access_lookup(mcp_oauth.connection, agent_roles)
+    if events is not None:
+        events.share_wakes(mailbox)
     # A download link checks its reader's attachment rights again when it is opened. With
     # no connected apps there is no reader whose rights can be found, so none opens.
     mailbox.reader_rights = mailbox_tools.reader_rights_lookup(
@@ -1774,6 +2141,31 @@ def build_app(
         item_vault=item_vault,
         notify=pusher.notify if pusher is not None else None,
     )
+    if orgs is not None:
+        _connect_orgs(orgs, mcp_oauth, terminal)
+        audit_module.set_sinks([own_activity, orgs.activity.record_call])
+    if handoffs is not None:
+        handoffs.computer = terminal.terminals.connected
+        handoffs.computers = terminal.terminals.for_person
+        code = handoffs.code
+        terminal.handoffs = code
+        # The two ends of a handoff may have each other's public keys, to seal to them.
+        terminal.sealing_keys.may_read = lambda caller, other: (
+            same_person(caller, other) or code.knows(computer(caller), computer(other))
+        )
+
+    def computer_gone(email: str, terminal_id: str) -> None:
+        ends = (
+            *([handoffs.forget_assistant] if handoffs is not None else []),
+            *([orgs.computer_ended] if orgs is not None else []),
+        )
+        for end in ends:
+            try:
+                end(email, terminal_id)
+            except Exception:  # noqa: BLE001 - the others still have to end
+                logger.exception("clean-up after a disconnected computer failed")
+
+    terminal.terminals.on_revoked = computer_gone
     # Only while ENCRYPTION_KEY_PREVIOUS names an old key.
     rotation = (
         KeyRotation(kv, enc_key)
@@ -1798,6 +2190,9 @@ def build_app(
         drive_router=routed,
         mailbox=mailbox,
         teamwork=teamwork,
+        tasks=tasks,
+        clocks=clocks,
+        monitors=monitors,
         agent_roles=agent_roles,
         ext_allowlist=ext_allowlist,
         on_ext_change=invalidate_ext_guards,
@@ -1810,10 +2205,17 @@ def build_app(
         twitter_post=twitter is not None and settings.twitter_allow_post,
         twitter_engage=twitter is not None and settings.twitter_allow_engage,
         gmail=gmail,
+        google_calendar=google_calendar,
+        outlook=outlook,
+        outlook_calendar=outlook_calendar,
         keys=keys,
         item_vault=item_vault,
         drops=drop_box,
         asks=asks,
+        orgs=orgs,
+        handoffs=handoffs,
+        events=events,
+        limits=limits,
         terminal=terminal,
         notifier=notifier,
         pusher=pusher,
@@ -1859,8 +2261,16 @@ def build_app(
         if mcp_oauth is not None:
             jobs["unused_approvals"] = mcp_oauth.prune
             jobs["unlisted_connections"] = mcp_oauth.relist_grants
+        if orgs is not None:
+            jobs["organizations"] = lambda: orgs.sweep(prefixed.scan_keys("org:"))
         if rotation is not None:
             jobs["old_key_records"] = rotation.job
+        if events is not None:
+            jobs["due"] = events.runner.tick
+            routes.append(tick_route(cron_secret, events.runner.tick))
+        elif handoffs is not None:
+            # With events on, the first tick of a day does this (events/due.py).
+            jobs["old_handoffs"] = handoffs.forget_old
         routes.append(sweep_route(cron_secret, jobs, note=metrics.record_job))
     metrics_token = usable_metrics_token(
         settings.metrics_token.get_secret_value() if settings.metrics_token else None
@@ -1905,6 +2315,9 @@ def build_app(
     app.state.shared_with_me = shared_with_me
     app.state.drops = drop_box
     app.state.asks = asks
+    app.state.orgs = orgs
+    app.state.handoffs = handoffs
+    app.state.events = events
     app.state.pusher = pusher
     app.state.terminal = terminal
     return app

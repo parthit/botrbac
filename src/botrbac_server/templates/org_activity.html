@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_org.html" import org_tabs, status %}
+{% block title %}Activity · {{ org.name }}{% endblock %}
+{% macro pick(name, label, every, options) -%}
+<label>{{ label }}
+  <select name="{{ name }}"><option value="">{{ every }}</option>
+  {% for value, words in options %}<option value="{{ value }}"{% if q.get(name) == value %} selected{% endif %}>{{ words }}</option>{% endfor %}
+  </select></label>
+{%- endmacro %}
+{% block content %}
+<h1>{{ org.name }}</h1>
+{{ org_tabs(org, 'activity') }}
+<p class="muted lead">You and everyone below you. People see when you look at theirs.</p>
+<form class="actions term-filters" method="get" action="/orgs/{{ org.id }}/activity" aria-label="Filter activity">
+  <label>Person
+    <select name="person"><option value="">Everyone</option>
+    {% for words, value in people %}<option value="{{ value }}"{% if q.get("person") == value %} selected{% endif %}>{{ words }}</option>{% endfor %}
+    </select></label>
+  <label>Assistant or computer
+    <select name="agent"><option value="">All</option>
+    {% for words, value in agents %}<option value="{{ value }}"{% if q.get("agent") == value %} selected{% endif %}>{{ words }}</option>{% endfor %}
+    </select></label>
+  {{ pick("action", "Action", "All", actions) }}
+  {{ pick("outcome", "Outcome", "All", outcomes.items()) }}
+  <label>From <input type="date" name="from" value="{{ q.get('from', '') }}"></label>
+  <label>To <input type="date" name="to" value="{{ q.get('to', '') }}"></label>
+  <button type="submit">Filter</button>
+  {% if filtered %}<a class="lone-link" href="/orgs/{{ org.id }}/activity">Clear</a>{% endif %}
+</form>
+{% if dropped %}
+<div class="card" id="dropped">
+  <h2>Some older activity is gone</h2>
+  <p class="muted">There was too much to keep.</p>
+  <ul class="plain-list">
+    {% for d in dropped %}<li><b>{{ d.person }}</b> {{ d.what }} <span class="muted">up to {{ d.upto | when(date_only=True) }}</span></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% if rows %}
+<table class="cards" id="org-feed">
+  <thead><tr><th>Person</th><th>Did</th><th>On</th><th>Outcome</th><th>When</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td data-label="Person"><span><a href="/orgs/{{ org.id }}/activity?person={{ r.member }}">{{ r.person }}</a>{% if r.agent and r.conn %}<br><a class="small" href="/orgs/{{ org.id }}/activity?person={{ r.member }}&amp;agent={{ r.conn }}">{{ r.agent }}</a>{% endif %}</span></td>
+    <td data-label="Did">{{ r.action }}</td>
+    <td data-label="On">{{ r.what or "—" }}</td>
+    <td data-label="Outcome">{{ status(*r.outcome) }}</td>
+    <td data-label="When" class="when muted">{{ r.at | when }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<div class="actions">
+  {% if older %}<a class="btn" href="/orgs/{{ org.id }}/activity?{{ older }}">Older</a>{% endif %}
+  <a class="btn" href="/orgs/{{ org.id }}/activity/export{% if export %}?{{ export }}{% endif %}" download>Export CSV</a>
+</div>
+{% else %}
+<div class="card empty">
+  <h2>Nothing here yet</h2>
+  <p>{% if filtered %}No activity matches.{% else %}Activity shows here once someone assigns an assistant or a computer.{% endif %}</p>
+</div>
+{% endif %}
+<p class="muted small">File names and email subjects are {{ "shown" if names else "hidden" }}. Dates are UTC.</p>
+{% endblock %}

@@ -4,8 +4,8 @@ The full list of rules behind [security.md](security.md), for someone reviewing 
 threat model, what is stored and how to cut access off.
 
 On this page: [Security notes](#security-notes) · [How the restriction works](#how-the-restriction-works) ·
-[Notion](#notion) · [OneDrive](#onedrive) · [Gmail](#gmail) · [X (Twitter)](#x-twitter) · [Keys](#keys) ·
-[Terminal](#terminal)
+[Notion](#notion) · [OneDrive](#onedrive) · [Gmail](#gmail) · [Google Calendar](#google-calendar) · [Outlook](#outlook) · [X (Twitter)](#x-twitter) · [Keys](#keys) ·
+[Terminal](#terminal) · [Organizations](#organizations)
 
 ## Security notes
 
@@ -60,6 +60,8 @@ How the allowlist is applied to folders, parents and shortcuts, and what no tool
 - **Revoking** removes the allowlist entry first (every server instance re-reads the allowlist at least every
   `ALLOWLIST_CACHE_TTL` seconds, default 2). If the entry still has a permission id from an older bot share,
   that permission is deleted in Drive.
+- **Approving** holds on the next call on every instance: a call that a cached list would refuse is checked once more
+  against the list as stored.
 - **Sharing is inherited.** Anything placed inside a shared folder, by you or anyone else with access, becomes
   visible to the assistant. Moving a file *out* removes access: immediately for the file itself, and within
   `SCOPE_CACHE_TTL` seconds (default 60) for files under a moved subfolder.
@@ -154,7 +156,8 @@ How an assistant proves who it is and what its role lets it call.
   approved before the boxes keep the Mailbox, Shared with me and X reading, but not acting on X, which an app
   gets only when its owner ticks it. Where Gmail is set up and offered to the person there is a **Gmail** box
   (every `gmail_` tool) and a **Gmail drafts** box (saving drafts); both always start unticked, for new apps and
-  for apps approved before they existed. A damaged switch record turns every part off rather than on.
+  for apps approved before they existed. **Google Calendar** and **Add calendar events** work the same way, and so do Outlook's
+  four: **Outlook**, **Outlook drafts**, **Outlook Calendar** and **Add Outlook events**. A damaged switch record turns every part off rather than on.
   Revoke it under **Assistants** in Connections. The owner can read mail between their own assistants on
   Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
@@ -275,10 +278,13 @@ Files can hold text written to steer an assistant, or to overload the server.
 
 Who can sign in, and how the web pages are protected.
 
+- **Styles in pages.** The Content-Security-Policy takes scripts and styles only from the site's own files. Pages that
+  open Google's file picker also allow inline styles and the scripts the picker needs.
 - **Dashboard sign-in** is Google OAuth for any verified Google account, or only the addresses in
   `ALLOWED_EMAILS` when that is set (`OWNER_EMAIL` is always allowed). `OWNER_EMAIL` is the admin and the only
   account that can open `/admin`. The session is a signed, httponly, Secure, SameSite=Lax cookie named with the `__Host-` prefix
-  over HTTPS (so a sibling subdomain cannot plant one for this host) that carries a
+  over HTTPS (so a sibling subdomain cannot plant one for this host; Lax, not Strict, because you come back to the
+  site from Google's sign-in and from an app that asks to connect) that carries a
   random id the server also keeps: Sign out deletes the id, and it expires 8 hours after sign-in however
   recently the cookie was used. Signing in again, as the same or another account, ends the browser's
   previous session on the server, so an old copy of the cookie stops working. Every form has a CSRF token
@@ -380,7 +386,7 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   token only carries `drive.file`, a leaked one reaches only the files that person picked, not their Drive.
   The operator is in the same position: they can reach picked files, never the rest of the Drive.
 - **One key, one job.** `ENCRYPTION_KEY` itself encrypts only stored connection sign-ins: Google Drive,
-  Notion, OneDrive, X and Gmail. Each sealed record names the slot it was saved for, so one copied into
+  Notion, OneDrive, X, Gmail, Google Calendar and Outlook. Each sealed record names the slot it was saved for, so one copied into
   another connection's slot (a Gmail sign-in put where X's goes, say) is refused rather than sent to the
   wrong service. A record saved before this names no slot and is read as before until it is next written.
   Mailbox text and the
@@ -397,6 +403,12 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   names the host. Moving it to another address later, also after clearing it, waits for your approval on
   the dashboard, and the old one stays until then. Neither `get_webhook` nor `set_webhook` shows an
   assistant the URL or the key's last characters.
+- **Events carry ids, and every step asks again.** An assistant hears only of events meant for it, of a kind
+  whose reading tool it may use now; a cursor works only for the assistant and event it was made for. Before each webhook
+  the server looks up the assistant's access again, and if that is gone it sends nothing and ends the subscription. A
+  webhook address must be https on a name whose addresses are all public. It is looked up and checked for every post, the
+  connection goes to exactly the address that was checked, and redirects are not followed. Its host is one this server
+  knows, once, or one you approved; until then its name is not even looked up ([how it works](events.md)).
 - **No account, no answer.** Every person's records are read through the account of the request at hand. If
   code ever ran without one, the store refuses instead of falling back to the admin's records.
 - <a id="key-rotation"></a>**`ENCRYPTION_KEY` can be replaced.** `ENCRYPTION_KEY_PREVIOUS` holds the key it
@@ -445,7 +457,9 @@ What is kept in the store, how it is encrypted, and why a copied record does not
     version says they were written down, and a missing choice then counts as off. An access token
     carries its own end time.
     The [hours](hours.md) of an app work like its switches: its signed grant says hours were saved, and a
-    missing or unreadable hours record then closes everything for that app.
+    missing or unreadable hours record then closes everything for that app. A [limit](limits.md) works the same
+    way: the app's grant, or the pairing with the person, says one was set. It is counted in one atomic step
+    before the action, and only a signed-in person can set, raise or remove it.
   - **What signing does not stop.** Someone who copied signed records earlier and can still write to the
     store can put them back: an app you disconnected can be restored that way until its tokens end (an
     hour for access, 30 days from connection for refresh). Someone who can read the store can see open
@@ -596,6 +610,34 @@ Pairing, shared items and files people send each other.
     the meantime, so a sender can put a piece back for up to 15 minutes. Nobody can read it (no record
     points at it), and Blob's expiry and the sweep delete it. A browser without Web Crypto, or one
     that cannot reach Blob, sends through the app, which encrypts with `ENCRYPTION_KEY` as before.
+
+## Organizations
+
+What people see: [organizations.md](organizations.md). The code: `orgs.py`, `org_activity.py`, `org_pages.py`.
+
+- **One check.** `Orgs.access` answers whether this person may see (or change) that person now. Every page, filter, export and
+  change goes through it. An id that never was, one from another organization and one out of sight get the same 404.
+- **Only a signed-in person can ask.** The check refuses any call made for an assistant, and no MCP tool or token route leads
+  to it. Seeing someone's activity gives no access to their lists, files, requests or assistants: nothing in the tool path
+  reads an organization, except to write a row.
+- **One signed record per organization**, changed by compare-and-swap. Permission is checked on the version that is written over,
+  so two moves at once cannot make a loop, and an admin removed a moment ago cannot finish a change. A record without exactly one
+  person at the top, or with a loop, is never saved; one found damaged shows nobody anything.
+- **Joining is a click on terms.** The form carries a digest of what the page said (who sees, what, for how long, names shown or not).
+  If any of it changed, the page is shown again. An invite works only for its address, for 7 days, and only while whoever
+  sent it could still send it. Inviting never says whether an address has an account or is elsewhere in the tree.
+- **Rows are built field by field**, never copied from a call: person, connection, tool, decision, time, kind of item. The item's
+  id is an HMAC over organization, person, id and a value that changes when names are turned on or off, cut to 8 hex digits: a
+  manager who opens a file cannot look up who else did, and a name shown once does not name earlier rows. A row has a name or a code, never both.
+  Names are kept only while the setting is on, encrypted with a key of their own, and only for the person's own files, pages and mail.
+- **Assignment is read from the record at each call.** The pointer beside a connection only says where to look, so an old or
+  copied one records nothing.
+- **Looking is written down first.** If the note cannot be saved, the feed is not shown. A page a browser fetched ahead gets nothing.
+- **Bounded reads.** One page reads at most 20,000 rows, matching or not, an export 250,000, and exports are limited per minute.
+- **Text in rows is untrusted**: cleaned of invisible characters, escaped on pages, and prefixed in CSV where a spreadsheet
+  would run it.
+- **Not covered.** A computer's owner can withhold or alter its rows. A person's oldest rows of one kind go when
+  there are more than 5,000; the feed and the export then say so. Whoever runs the server can read all of it.
 
 ## How the restriction works
 
@@ -770,6 +812,62 @@ are bare addresses (an assistant's are refused otherwise; a header's are dropped
 `EmailMessage` rejects a line break in any header, so no text can add one such as `Bcc`. A draft is never
 sent by Bot RBAC: an assistant steered by mail could put mail text in a draft to any address, so the
 person reads it before sending.
+
+## Google Calendar
+
+Google Calendar is an optional connection ([google-calendar.md](google-calendar.md)). Google's scopes reach every
+calendar the person has, so the person's list of allowed calendars (signed, like the Drive allowlist) is the only
+limit on assistants. A call that names a calendar is checked against the list before Google is asked, and a list
+without one asks only about allowed calendars. Not allowed and not found give the same
+`google_calendar_not_allowed` answer. An event marked private gives its times alone, and is left out of a search,
+so a query cannot be used to guess its title. All text in an event goes inside untrusted-content markers:
+invitations from strangers can land in a calendar unasked.
+
+It has a Google OAuth client of its own (`GOOGLE_CALENDAR_OAUTH_CLIENT_ID`) and connects the way Gmail does: a
+signed, expiring `state` bound to the session and the account, `include_granted_scopes=false`, and a token with
+missing or extra scopes, or for another Google account than the signed-in one, revoked and not stored.
+
+**Adding events** needs `calendar.events.owned`, asked for only by the separate **Let assistants add events** flow, a
+role that may edit, and the app's **Add calendar events** switch (off by default). Google lets that scope change
+and delete events; the client's one write is `events.insert`, it refuses guests, and a guard test fails if
+`HttpCalendarApi` gains another write. An assistant steered by a document could still add a misleading event, at
+most 20 an hour, which people the calendar is shared with can see.
+
+## Outlook
+
+Outlook email and Outlook Calendar are two optional connections ([outlook.md](outlook.md)), each read-only unless the
+person allows its one kind of write. There is no outer gate: `Mail.Read` and `Calendars.Read` reach the whole mailbox and
+every calendar, so the two allowlists (signed, like the Drive allowlist) are the only limit on assistants.
+
+**Email.** The list holds mail folders by id: the Inbox and folders the person made. Outlook's other own folders are
+refused by asking Microsoft for their ids, not by name, and a search folder is refused. Every read fetches the message
+and checks the folder it is in at that moment, and follows that folder's parents up to the top of the mailbox: a folder in
+Deleted Items or Junk Email, or whose parents do not end at the top, is closed. Subfolders are not included. Search puts the
+folder in the address, apart from the query, and checks every result's folder again. A conversation is listed by id and
+folder only, then its allowed messages are fetched one by one.
+
+**Calendar.** The list holds calendars by id. An event named with an allowed calendar is shown only if that calendar lists it
+at its own time, so the address Microsoft was asked is not the proof. A private or confidential event, or one that does not
+say, gives its times only, and a search skips it.
+
+Ids are matched against a fixed set of characters before they go in an address. Not allowed and not found give the same
+answer. What other people wrote is wrapped in untrusted-content markers. A next page is followed only at
+`graph.microsoft.com`, since the token goes with it.
+
+**Connecting** uses an app registration of its own (`OUTLOOK_OAUTH_CLIENT_ID`), apart from OneDrive's, because Microsoft puts
+every permission a person approved for an app on its tokens. For the same reason a token of either Outlook connection may
+carry both sets, and both are accepted; one with anything more (`Mail.Send`, `.Shared`, `.All`, files) is refused and not
+stored. What is stored is only what the person chose for that connection: the wider permission counts only when they had
+just asked for it, and a renewal never adds it. The `state` is signed, expires, names its connection, and is bound to the
+browser session and the signed-in account. The Microsoft account may have another address than the person's; its id is stored,
+and connecting another account clears the list. The tokens are encrypted with `ENCRYPTION_KEY`, name the account they belong
+to, and open only in their own slot. Microsoft has no revoke call for this kind of app.
+
+**Writes.** `Mail.ReadWrite` and `Calendars.ReadWrite` would let the holder change and delete, so what stops that is the
+client: it can make a new draft, a reply draft and a new event, and a guard test fails if `HttpOutlookApi` gains any other
+write. A write needs a role that may edit, the app's own switch (off by default) and the person's grant, and counts toward 20
+an hour. A new event never has guests, so it emails nobody. A draft is never sent by Bot RBAC: an assistant steered by mail
+could put mail text in a draft to any address, so the person reads it before sending.
 
 ## X (Twitter)
 
@@ -997,14 +1095,17 @@ change or remove its program, its code, the virtual environment and Python it ru
 setting that runs a program), or put a program in a folder on PATH under home or the project
 (`~/.local/bin`, `~/bin`), or make a link to any of these or a folder above them, or copy a folder's or an
 archive's contents over them (`cp -rT dir ~`, `rsync -a dir/ ./`, `tar -x`; refused too when botrbac
-cannot list what is copied into a folder that holds them),
+cannot list what is copied into a folder that holds them), or unpack an archive with a link or a name that leads
+to them,
 and reads or searches of a folder that holds the login file and signing key
 (`src/botrbac_cli/protect.py`; text and resolved paths, so a path built at run time gets past it). A missing
 or disabled hook is reported by `botrbac doctor` and shown on the Terminal page.
 A session can only narrow the terminal's role (the check is the intersection of every role in the chain).
-The CLI trusts the computer's user: session files and `BOTRBAC_SESSION` are not signed, so an agent that can
-run shell commands can drop back to the terminal's own role (never above it) by starting a gateway without
-the variable. The hook adapter fails closed on any error (exit 2; for Cursor, a JSON `deny`), and a
+The CLI trusts the computer's user: session files and `BOTRBAC_SESSION` are not signed. An agent's tools may not
+change the session files, and under a `cmd/` role a command may not set or clear the variable, or start an agent
+or `botrbac` without it. An agent whose role lets it run any code can still drop back to the terminal's own role
+(never above it). Signing the files would not change that: the key would have to be on the same computer, where
+that code can read it. A session revoked on the website stays revoked, since that list is in the signed policy. The hook adapter fails closed on any error (exit 2; for Cursor, a JSON `deny`), and a
 payload it cannot place (an unknown Cursor event, a shell event without a command) has no tool name and is
 blocked. An agent that cannot find the `botrbac` program at all usually lets the call through; Gemini CLI
 also lets it through on any exit code but 2, and Cursor unless the entry has `failClosed`, which botrbac
@@ -1070,3 +1171,114 @@ covers `botrbac` itself, not its dependencies, which uv or pipx resolve from PyP
 who controls the site controls the script it serves, as with any `curl … | sh` installer: read it first at
 the same address. With no pin (a deployment that names no version) the installer says so and installs the
 default branch.
+
+### Sealed handoffs
+
+What one computer hands to another can be sealed so that only the other computer opens it: our server passes
+it on and cannot read or change it (`src/botrbac_cli/handoffs/`, [the commands](terminal-reference.md#handing-work-over)).
+
+- **Keys.** `botrbac login` makes an X25519 key beside the signing key, in the same file (`terminal_key.json`,
+  0600). The private half never leaves the computer. A computer that logged in before gets one at its next sync.
+  The public half is registered in a request signed with the computer's own signing key, once, and is never
+  replaced; a new login is a new computer. Disconnecting the computer deletes it, and so does deleting the
+  account. A computer can read the keys of its own person's computers and nobody else's. The keys on the server
+  are signed like other records that decide access.
+- **The box.** X25519 with a one-time key, HKDF-SHA256, AES-256-GCM, signed with the sender's Ed25519 key. The
+  version, the handoff, both addresses, both computers' ids and keys, the turn, the direction and the
+  sequence number are all covered. A box moved to any other place, sent to or from another computer, or with
+  one bit changed does not open. Only version 1 opens; there is no way back to an older one.
+- **Once, in order.** The receiving computer notes what it opened. A box that comes twice, or after a missing one,
+  is refused. Messages are counted apart from the work: one that comes twice or late is refused, and a missing one is said.
+  A number is never used again, also when our server refused the message; the next one says which were refused. If the last
+  message is held back, nobody can notice until a later one comes.
+- **With the same computer to the end.** The first computer keeps who it sealed the work to, and the second who it came from: the
+  address, the computer and both its keys. Every later step uses only that. If the server then names someone
+  else or leaves it out, or if nothing was kept, it stops and nothing is sent or opened.
+- **What our server learns.** Both people and both computers with their public keys; when each thing happened; how many
+  parts and how large; the limits, the end time, the turn and the state; the check code; whether the agent runs in the sandbox; the
+  kind, time and size of each message; and whether the result matched, didn't or couldn't be checked. Not the title, brief,
+  branch, paths, number of files, test command, messages, notes or what the check found. Each request about a sealed
+  handoff has its own short list of fields (`SEALED_FIELDS` in `handoffs/code.py`), and anything else is refused. An older
+  `botrbac` that sends the whole check has it cut to its answer.
+- **The check code** is a short fingerprint of the work. Someone who already has the exact content can confirm with it that
+  this is what was sent.
+- **Record commands** keeps what agents ran where our server can open it, so the words of a handoff are left out. Of a command, prompt
+  or tool input that has `botrbac handoff` in it, only which handoff command it was and the names of the other programs in the same
+  line are recorded, with no size or fingerprint (`src/botrbac_cli/unrecorded.py`). The brief that `accept` starts an agent with is left out
+  too. The commands are recognised as the hook does it: one that a script puts together itself is not seen. An agent can use this to keep
+  another command out of the record, by putting both in one line; the line says that something was left out. What your agent
+  itself does with the work is your record of your own agent, so on a computer with Record commands on it can hold names of files,
+  and text, from a sealed handoff. `accept` says so.
+- **Words to compare.** The server hands out the keys, so it could hand out its own. Both screens show the same
+  twelve words, made from both computers' addresses, ids and keys (`botrbac handoff keys show`). Twelve words
+  from a list of 1024 are 120 bits. A server in the middle can try keys on both sides until two sets of words
+  agree, which takes about 2^60 tries on each side, and each try is a slow one (scrypt, 32 MB). Six words would
+  have been 2^30, which one graphics card does in days. It holds only if people compare all twelve, in
+  person or on a call.
+- **Remembered.** A computer remembers each key it has met. If the server then offers another key, another
+  computer for the same person, or the same computer as someone else's, sending and opening stop and the old and new words are shown.
+  `botrbac handoff keys accept`, by a person at the keyboard, is the only way on. The hook refuses it to
+  agents, as strongly as it refuses `botrbac hooks remove`: it reads the command's text, so an agent whose role lets
+  it run any program can get past it.
+- **With nobody at the keyboard** an agent can accept only what is sealed, from a computer whose words you compared and that you then
+  allowed on this computer (`botrbac handoff keys allow ID`; `keys ask ID` undoes it). Your own other computers need this too.
+  From another person, **Accept by itself** must have taken it on the website as well. Out of tokens, work is sent by itself only to
+  a computer you allowed. A changed key takes the leave away. The hook refuses `keys allow` to agents.
+- **What is still taken from our server's word.** The very first key, until the words are compared. Whether **Accept by itself** took a
+  handoff, and within its limits: a dishonest server could say so of any sealed handoff from a computer you allowed. Whether both of
+  you **run freely**, and where each side may run: it could say so and let your agent's messages, results and notes for changes go without asking, though only to the
+  computer the handoff began with. And when a handoff ends or is stopped.
+- **What it does not do.** Until the words are compared, you trust our server for the first key, and the command
+  says so. Sizes, times, limits, who hands work to whom, and whether what came
+  back matches are visible to the server. File names are not. Someone who later takes a
+  computer's key file can open the boxes sealed to it that they kept.
+
+### Handoffs of code
+
+Work that comes from another computer is read as if an enemy had written it (`handoffs/bundle.py`, `paths.py`, `worktree.py`).
+
+- **The patch** is read line by line before git sees it: ordinary files only, each once, no renames, and packed parts that say
+  truthfully how big they are. Git then applies it in an empty git folder of our own that has no hooks, filters, aliases or config
+  and only borrows the project's objects. The files git changed there must be the ones that were read, and the result must have the id
+  the sender gave. Only then are files written, never through a link.
+- **`apply`** compares your folder with what was sent, which is kept in botrbac's own folder. It keeps a copy of each file it
+  writes and puts them back if anything fails. It runs nothing from the patch.
+- **Text from the other side** is shown with control and invisible characters written out and `  > ` before each line, so
+  that it can't pass for botrbac's own. The diff has its own marks. To an agent the brief is given
+  between two marked lines, as a description and not as orders. An agent can still be talked into things; its role is what holds.
+- **Names that need an OK** (`secretfiles.py`, `paths.py`): files that known tools, editors, CI and agents act on by themselves. Such a list
+  can't be complete. `apply` shows the whole diff.
+- **What it does not do.** It does not judge whether the code is good. Read the diff: code you apply and then run can do
+  anything you can. Outside the sandbox, the same goes for the agent's tests on the other computer.
+
+### Work an agent in the sandbox sends back
+
+An agent in the sandbox has no login. Its `botrbac handoff return` asks the `accept` outside that started it
+(`handoffs/giveback.py`), which packs the folder and sends it for that one handoff.
+
+- **When.** Without a person only while both people run this handoff freely, and this very run counts as isolated if its person
+  chose that. Otherwise nothing leaves the computer and the person there sends it. The website checks again when it arrives, and
+  after **Stop** refuses it.
+- **Which run.** Each run has a random name that only its `accept` knows and sends along. The website lifts the OK for the run
+  that is called isolated and for no other agent on that computer. One started outside the sandbox on the same handoff ends the
+  label of the older run, and while it goes on no run is called isolated. A report that was signed earlier than the last is ignored.
+- **What the agent may say.** A note, the files it says it changed, a test command and its exit code. Not `--allow-file`,
+  `--allow-secret`, `--leave-out`, `--yes`, or which handoff. A file you let through when the work came is looked at again.
+- **What is packed** is a copy, since the agent goes on running: ordinary files only, no link followed at any place in a path.
+  What is checked is what is sent. On a system that cannot read a folder that way, such as Windows, the person sends it.
+- **What stays on.** The checks for secrets and for files that run by themselves, the size limits, the signature, Activity and
+  the proof. The sender still puts it in their folder only with `botrbac handoff apply`.
+- **What it does not do.** What the secrets check misses goes to the other person without you having looked. A program outside
+  the sandbox that runs as you can use botrbac's login or write in its folder, and so pass for the run.
+
+### Secrets in what is handed over
+
+One list, `src/botrbac_cli/secretfiles.py`, names the files that usually hold secrets (`.env`, private keys,
+`.ssh`, …) and finds secrets in text and diffs: private key blocks, tokens of AWS, GitHub, GitLab, Google, Slack,
+Stripe, OpenAI, Anthropic, npm, PyPI and Bot RBAC, JWTs, webhook secrets, passwords in web addresses, and a long
+random string beside a word such as `secret`, `token` or `password`. Files saved as UTF-16 are read too. A finding says the file, the line and the
+kind, never the value. The sandbox uses the same file names.
+
+It is there for a key sent by accident. It does not stop someone who hides one on purpose (encoded, or split
+over two lines), and it does not see a short or guessable password, a random string with no such word beside
+it on the line, or what is inside a binary file.

@@ -471,7 +471,7 @@ def _is_botrbac(command: str, python: bool, mine: bool, folders: list[Path]) -> 
 def _beside(path: str) -> tuple[str, str]:
     """(the folder a program is really in, its name; `python3` is `python`)."""
     name = os.path.basename(path)
-    return os.path.realpath(os.path.dirname(path)), re.sub(r"^python[0-9.]*$", "python", name)
+    return os.path.realpath(os.path.dirname(path)), re.sub(r"^python[0-9.]*\Z", "python", name)
 
 
 def _is_own_program(path: str, folders: list[Path]) -> bool:

@@ -12,9 +12,11 @@ import logging
 import secrets
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from ..jsontext import json_object, record_of
+from ..store.change import change_key
 from .roles import DEFAULT_ROLE, TerminalRoles
 
 logger = logging.getLogger(__name__)
@@ -25,6 +27,8 @@ ACCESS_TTL = 3600
 REFRESH_TTL = 90 * 24 * 3600
 # A terminal's signing key lasts as long as the terminal (the store needs some expiry).
 KEY_TTL = 10 * 365 * 24 * 3600
+# A terminal's public sealing key (terminal/sealing_keys.py). Deleted with the terminal.
+SEALING_KEY = "handoff:key:{terminal_id}"
 MAX_TERMINALS = 50
 # A reused refresh token is written to the owner's Activity at most this often per terminal.
 REUSE_NOTE_EVERY = 3600
@@ -88,6 +92,8 @@ class Terminals:
     # Whether this email may still use the app (ALLOWED_EMAILS, account not deleted).
     signed_in: Callable[[str], bool] = lambda _email: True
     clock: Callable[[], float] = field(default=time.time)
+    # Told of each computer that was disconnected, once it is: (its person, its id).
+    on_revoked: Callable[[str, str], None] = lambda _email, _terminal: None
 
     # ---- device flow -----------------------------------------------------------
 
@@ -122,7 +128,10 @@ class Terminals:
         raw = self.store.get(f"term:device:{digest}")
         if not raw:
             return None
-        record = json.loads(raw)
+        try:
+            record = json_object(raw)
+        except ValueError:
+            return None
         if record.get("user_code") != code or self.store.get(f"term:device:{digest}:decision"):
             return None
         return digest, record
@@ -186,9 +195,12 @@ class Terminals:
         raw = self.store.get(key) if key else None
         if not raw:
             raise DeviceError("expired_token")
-        record = json.loads(raw)
         decided = self.store.get(f"{key}:decision")
-        decision = json.loads(decided) if decided else {}
+        try:
+            record = json_object(raw)
+            decision = json_object(decided) if decided else {}
+        except ValueError:
+            raise DeviceError("expired_token") from None
         if decision.get("status") == "denied":
             self.store.delete(key)
             raise DeviceError("access_denied")
@@ -324,7 +336,7 @@ class Terminals:
         if not raw:
             return None
         try:
-            terminal = self.get(str(json.loads(raw).get("terminal_id")))
+            terminal = self.get(str(json_object(raw).get("terminal_id")))
         except ValueError:
             return None
         if terminal is None or not self._live(terminal) or not self.signed_in(terminal.email):
@@ -347,6 +359,10 @@ class Terminals:
     @staticmethod
     def _pk_key(terminal_id: str) -> str:
         return f"term:terminal:{terminal_id}:pubkey"
+
+    def signing_key_name(self, terminal_id: str) -> str:
+        """Where `public_key` is kept, to read it together with something else."""
+        return self._pk_key(terminal_id)
 
     def register_key(self, terminal_id: str, public_key: Any) -> bool:
         """The terminal's Ed25519 public key (botrbac_cli.identity), kept once: at login,
@@ -389,7 +405,10 @@ class Terminals:
         if self.store.get(f"term:terminal:{terminal_id}") is None:
             return  # disconnected meanwhile: write nothing
         raw = self.store.get(f"term:terminal:{terminal_id}:seen")
-        current = json.loads(raw) if raw else {}
+        try:
+            current = json_object(raw or "{}")
+        except ValueError:
+            current = {}
         current.update(allowed)
         # Expires on its own, so a check-in racing a disconnect leaves nothing behind.
         self.store.set(f"term:terminal:{terminal_id}:seen", json.dumps(current), ex=REFRESH_TTL)
@@ -401,13 +420,18 @@ class Terminals:
         if not raw:
             return None
         try:
-            data = json.loads(raw)
+            data = json_object(raw)
             seen = self.store.get(f"term:terminal:{terminal_id}:seen")
             if seen:
-                data.update(json.loads(seen))
-            return Terminal(**{k: v for k, v in data.items() if k in Terminal.__dataclass_fields__})
-        except (ValueError, TypeError):
+                data.update(json_object(seen))
+            return record_of(Terminal, data)
+        except ValueError:
             return None
+
+    def connected(self, terminal_id: str) -> Terminal | None:
+        """The terminal, if it is still on its person's list (see _live)."""
+        terminal = self.get(terminal_id)
+        return terminal if terminal is not None and self._live(terminal) else None
 
     def owned(self, email: str, terminal_id: str) -> Terminal | None:
         terminal = self.get(terminal_id)
@@ -426,20 +450,15 @@ class Terminals:
         terminal = self.owned(email, terminal_id)
         if terminal is None:
             return None
-        # Saved without what the terminal reports about itself (touch keeps that apart).
-        updated = replace(terminal, **changes)
-        self._save(
-            replace(
-                updated,
-                last_seen=0.0,
-                queued=0,
-                unguarded=[],
-                hook_missing=[],
-                coverage={},
-                refresh_reuse={},
-            )
+        # Changed as the record is at this moment: a rename in one tab must not undo a role
+        # chosen in another. What the terminal reports about itself is kept apart (touch).
+        saved = change_key(
+            self.store,
+            f"term:terminal:{terminal_id}",
+            lambda raw: json.dumps({**json_object(raw), **changes}) if raw else None,
         )
-        if not self._live(updated):
+        updated = self.get(terminal_id) if saved is not None else None
+        if updated is None or not self._live(updated):
             # Disconnected while this edit was in flight: don't leave the record behind.
             self.store.delete(f"term:terminal:{terminal_id}")
             return None
@@ -456,6 +475,8 @@ class Terminals:
             self.store.delete(f"term:rt:{live}")
         self.store.delete(self._rt_key(terminal_id))
         self.store.delete(self._pk_key(terminal_id))
+        self.store.delete(SEALING_KEY.format(terminal_id=terminal_id))
         self.store.delete(f"term:terminal:{terminal_id}:seen")
         self.store.delete(f"term:terminal:{terminal_id}")
+        self.on_revoked(email, terminal_id)
         return True

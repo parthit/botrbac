@@ -17,6 +17,7 @@ It guards against the agent, not the person who owns the computer.
 """
 
 import fnmatch
+import functools
 import glob
 import importlib.util
 import itertools
@@ -24,17 +25,19 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import sys
 import sysconfig
 import tarfile
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from . import envvars, state
 from .gitcmd import git_command, git_config_writes, is_git_folder
-from .shellcmd import given_commands, names_shell, runs_command
+from .shellcmd import OPERATOR, given_commands, names_shell, runs_command
 
 # Codex's, Gemini CLI's and Cursor's files that hold botrbac's hook or gateway.
 OTHER_AGENT_FILES = (
@@ -206,6 +209,8 @@ _VALUE_OPTIONS = frozenset(
 # here: only the person does that. `botrbac [global options] login`, any spelling.
 # Words may be split by spaces, quotes or commas (`pty.spawn(['botrbac','login'])`).
 _LOGIN_COMMAND = (r"\bbotrbac(?:_cli)?\b", r"\b(?:login|logout)\b")
+_ACCEPT_KEYS_COMMAND = (r"\bbotrbac(?:_cli)?\b", r"\bhandoff\b", r"\bkeys\b", r"\baccept\b")
+_ALLOW_KEYS_COMMAND = (*_ACCEPT_KEYS_COMMAND[:3], r"\ballow\b")
 _SEARCH_TOOLS = frozenset({"Grep", "search_file_content", "grep", "grep_search"})
 # Read tools that only give names back (`Glob`, `LS`, `list_directory`): they may look
 # at a folder that holds the login. Every other read tool gives file contents back, and
@@ -251,6 +256,11 @@ _REINSTALL_ANY = (
 # with the cube of the command's length, and a hook that runs out of time lets a call through.
 _COMMANDS: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...] = (
     ("botrbac login", (_LOGIN_COMMAND,)),
+    # The person compares the words with the other person. An agent cannot, and the website
+    # in the middle is exactly what the words are there to find (handoffs/known.py).
+    ("botrbac handoff keys accept", (_ACCEPT_KEYS_COMMAND,)),
+    # Lets agents take a computer's handoffs with nobody here: not for an agent to say.
+    ("botrbac handoff keys allow", (_ALLOW_KEYS_COMMAND,)),
     ("uninstall botrbac", (_UNINSTALL_COMMAND, _UNINSTALL_ALL, _UNINSTALL_EACH)),
     ("reinstall botrbac", (_REINSTALL_COMMAND,)),
     # Named for what it is: the command may have nothing to do with botrbac.
@@ -280,6 +290,80 @@ def _says(text: str) -> str | None:
 
 
 _COMMAND_END = re.compile(r"[;&|\n]")
+# `botrbac handoff …` moves work between people. What an agent may not type there: a yes in
+# the person's place, or a file let through that they did not look at.
+_HANDOFF = re.compile(r"\bbotrbac(?:_cli)?\b.*?\bhandoff\b\W+(.*)", re.DOTALL)
+_HANDOFF_PERSON = re.compile(
+    r"\A(?:apply|stop|decline|again)\b"
+    r"|--(?:yes|allow-secret|allow-file|include-prompts|auto)\b"
+)
+# The one form of `again` that an agent may type, as the whole command line: the id and a note,
+# in quotes or one plain word. In double quotes a variable is fine, a command is not. The website
+# lets it through only while the two people run freely.
+# Each text can be read in one way only (`$` takes one letter), or a long one never ends.
+_HANDOFF_AGAIN = re.compile(
+    r"""\s*botrbac[ \t]+handoff[ \t]+again[ \t]+[a-z0-9][\w-]*[ \t]+--note(?:=|[ \t]+)(?:"""
+    r"""\w[\w.,-]*|'[^']*'|"(?:[^"\\$`]|\\.|\$\w|\$\{\w+\})*")\s*""",
+    re.ASCII | re.DOTALL | re.IGNORECASE,
+)
+_HANDOFF_ACCEPT = re.compile(r"\Aaccept\b(?:[\s'\",\\]+([A-Za-z0-9_-]+))?")
+
+
+def _handoff_refusal(text: str) -> str | None:
+    """Why an agent may not run the `botrbac handoff` command in `text`, or None.
+
+    It reads the command as text (one that the shell fills in is refused, see _unreadable).
+    An alias, a script written in one call and run in the next, or a program that puts the
+    words together itself, is not seen here. What stands behind it:
+    these commands ask at a terminal and stop where there is none, a handoff to another person
+    waits for them on the website, and nothing that comes back is run by applying it."""
+    if "handoff" not in text:
+        return None
+    for command in _COMMAND_END.split(text):
+        match = _HANDOFF.search(command)
+        if match is None:
+            continue
+        said = match[1]
+        person = _HANDOFF_PERSON.search(said)
+        if person and person[0] == "again":
+            return (
+                "an agent sends work back only as botrbac handoff again ID --note 'TEXT', with the "
+                "id written out, no other option and nothing else in the command. It goes only "
+                "while both people run it freely. Otherwise the person sends it back, in their "
+                "own terminal or on the website"
+            )
+        if person:
+            return (
+                f"botrbac handoff with {person[0]} is for the person: they look at what leaves "
+                "or comes in and say yes, in their own terminal. Tell them the command"
+            )
+        accept = _HANDOFF_ACCEPT.search(said)
+        if accept and "--help" not in said:
+            from .handoffs.carry import agent_may_accept
+
+            if not accept[1] or not agent_may_accept(accept[1]):
+                return (
+                    "an agent accepts only a sealed handoff from a computer that the person "
+                    "allowed (botrbac handoff keys allow, in their own terminal): their own, or "
+                    "one that accept by itself took. If this is one, run botrbac handoff show ID "
+                    "first, then botrbac handoff accept ID, with the id written out right after "
+                    "accept. Otherwise the person accepts it, in their own terminal"
+                )
+    return None
+
+
+def _without_again(raw: list[str], lines: list[str], texts: list[str]) -> list[str]:
+    """`texts` (of `raw` and `lines`) without a whole command that only sends work back: what is
+    in its note is text."""
+    if not any(_HANDOFF_AGAIN.fullmatch(text) for text in (*raw, *lines)):
+        return texts
+    rest = [text for text in raw if not _HANDOFF_AGAIN.fullmatch(text)]
+    for line in lines:
+        if not _HANDOFF_AGAIN.fullmatch(line):
+            rest += _readings(line)
+    return _normalised(list(dict.fromkeys(rest)))
+
+
 _REMOVE_COMMANDS = frozenset({"rm", "rmdir", "mv", "unlink", "shred", "trash", "trash-put"})
 _COPY_COMMANDS = frozenset({"cp", "rsync", "scp", "ln", "link", "install"})
 # Commands that make a link to their sources: a link to a protected folder (made earlier
@@ -857,7 +941,37 @@ def _changes_anything(args: list[str]) -> bool:
     `mkdir` and `touch` not counted), or a `>` redirect."""
     name = os.path.basename(args[0]) if args else ""
     looks = name in _LOOK_COMMANDS and name not in ("mkdir", "touch")
-    return bool(args) and (not looks or any(t in (">", ">>") for t in args))
+    return bool(args) and (not looks or _writes_out(args))
+
+
+def _writes_out(args: list[str]) -> bool:
+    """Whether a redirect in the command writes to a file (`>`, `&>`, `>|`, `<>`), not only
+    to another output (`2>&1`)."""
+    return any(
+        ">" in t and set(t) <= set("<>&|") and not (t == ">&" and re.fullmatch(r"\d+-?|-", to))
+        for t, to in itertools.zip_longest(args, args[1:], fillvalue="")
+    )
+
+
+def _operators_apart(tokens: list[str]) -> list[str]:
+    """`;<` as `;` and `<`: a redirect stuck to a separator must not hide that a new command
+    starts there."""
+    out: list[str] = []
+    for tok in tokens:
+        out += OPERATOR.findall(tok) if tok and set(tok) <= set(";&|()<>") else [tok]
+    return out
+
+
+def _handed_on(command: list[str]) -> bool:
+    """Whether the command may write to the files a pipe names: `… | xargs rm`, or a shell,
+    whose script can do anything with them (`… | xargs sh -c 'rm "$0"'`, `… | sh`)."""
+    names = [os.path.basename(a) for a in command]
+    if names and names[0] in _SHELLS:
+        return True
+    return ("xargs" in names or "parallel" in names) and (
+        any(n in _WRITE_COMMANDS or n in _SHELLS for n in names)
+        or (any(n in ("sed", "perl") for n in names) and _flag(command, "i"))
+    )
 
 
 def _shell_words(
@@ -872,19 +986,25 @@ def _shell_words(
     or an archive's contents somewhere go in `copies` (_copy). `alone`: no other command
     in the line could change what they copy before they run."""
     segments: list[list[str]] = [[]]
+    piped: list[bool] = []  # whether each command's output goes to the next one
     # Twice: once to see which variables the command sets, then with those filled in.
     text, many = _expanded(command, _assigned(_lex(_expanded(command, _NOTHING_KNOWN)[0])))
-    tokens = _lex(text)
+    tokens = _operators_apart(_lex(text))
     if len(tokens) > _MAX_SHELL_WORDS * 2:
         return [("", base, "long")]
     for tok in tokens:
         if tok and set(tok) <= set(";&|()"):
             segments.append([])
+            piped.append(tok in ("|", "|&"))
         else:
             segments[-1].append(tok)
     # A brace expansion too large to write out: nothing below can say what it names.
     out: list[Word] = [("", base, "names")] if many else []
     changes = [_changes_anything(_command_args(seg)) for seg in segments]
+    piped.append(False)
+    for at in reversed(range(len(segments) - 1)):
+        # Handed on through any number of pipes (`echo a | sort | xargs rm`).
+        piped[at] = piped[at] and (piped[at + 1] or _handed_on(segments[at + 1]))
     # Commands after a copy run after it, unless a pipe or `&` runs them alongside it.
     together = any(t in ("|", "&", "|&") for t in tokens)
     for index, seg in enumerate(segments):
@@ -925,8 +1045,11 @@ def _shell_words(
             out.append((".", base, "sweep"))  # `rg token`: searches the working folder
         if name in _REMOVE_COMMANDS:
             kind = "remove"
-        elif name in _LOOK_COMMANDS and not any(
-            t in (">", ">>") or t.startswith(_FIND_ACTIONS) for t in args
+        elif (
+            name in _LOOK_COMMANDS
+            and not piped[index]
+            and not _writes_out(args)
+            and not any(t.startswith(_FIND_ACTIONS) for t in args)
         ):
             kind = "look"
         else:
@@ -969,7 +1092,14 @@ def _shell_words(
             writes = name in _WRITE_COMMANDS or (
                 name in ("sed", "perl") and any(re.match(r"-[a-zA-Z]*i", a) for a in rest)
             )
-            if nameless and (redirected or (writes and i > 0 and what in ("change", "remove"))):
+            # `~/.$X` handed to any command that may write, a link to it included. For the
+            # programs that are not known to write, `$X` alone is everyday use.
+            homely = what in ("link", "change", "remove") and re.match(
+                r"['\"]?[~.]", word.lstrip(_UNPLACED)
+            )
+            if nameless and (
+                redirected or homely or (writes and i > 0 and what in ("change", "remove"))
+            ):
                 out.append((word.lstrip(_UNPLACED).replace(_ANY, "$…"), base, "unplaced"))
             if not nameless or not value:
                 out.append((word, base, what))
@@ -994,7 +1124,7 @@ def _attached(word: str) -> list[str]:
 
 
 _HEREDOC = re.compile(
-    r"<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|\"([A-Za-z_]\w*)\"|([A-Za-z_]\w*))(?=[\s;|&>)]|$)"
+    r"<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|\"([A-Za-z_]\w*)\"|([A-Za-z_]\w*))(?=[\s;|&>)]|\Z)"
 )
 # Quoting and arithmetic where `<<` may not start a heredoc, or that _without_heredocs would
 # have to follow to know: then nothing is left out.
@@ -1007,6 +1137,64 @@ _STARTS_A_SHELL = re.compile(
 
 
 _QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+
+
+def _commands_only(command: str) -> str:
+    """The command without what is not one: comments, the text of heredocs, and line breaks
+    after a backslash. A quote in the first two (`# it's`) opens nothing, but reads as if it
+    did, and would hide the commands after it; `~/.bash\\` and `rc` on the next line are one
+    name. Read as well as the command as written, never instead: a heredoc's text can be
+    commands too (`bash <<EOF`)."""
+    out: list[str] = []
+    waiting: list[tuple[str, bool]] = []  # heredocs whose text starts at the next line
+    quote = ""
+    at, size = 0, len(command)
+    while at < size:
+        char = command[at]
+        if quote != "'" and char == "\\" and at + 1 < size:
+            if command[at + 1] != "\n":
+                out.append(command[at : at + 2])
+            at += 2
+        elif quote:
+            quote = "" if char == quote else quote
+            out.append(char)
+            at += 1
+        elif char == "$" and command[at + 1 : at + 2] == "'":
+            end = at + 2
+            while end < size and command[end] != "'":
+                end += 2 if command[end] == "\\" else 1
+            out.append(command[at : end + 1])
+            at = end + 1
+        elif char == "#" and (at == 0 or command[at - 1] in " \t\n;&|()<>"):
+            end = command.find("\n", at)
+            at = size if end < 0 else end
+        elif command.startswith("<<<", at):
+            out.append("<<<")
+            at += 3
+        elif char == "<" and (start := _HEREDOC.match(command, at)):
+            waiting.append((start[2] or start[3] or start[4], bool(start[1])))
+            out.append(start[0])
+            at = start.end()
+        elif char == "\n" and waiting:
+            for marker, tabs in waiting:
+                while at < size:
+                    end = command.find("\n", at + 1)
+                    end = size if end < 0 else end
+                    line, at = command[at + 1 : end], end
+                    if (line.lstrip("\t") if tabs else line) == marker:
+                        break
+            waiting = []
+            out.append("\n")
+            at += 1
+        else:
+            quote = char if char in "'\"" else ""
+            out.append(char)
+            at += 1
+    return "".join(out)
+
+
+def _readings(command: str) -> list[str]:
+    return list(dict.fromkeys([command, _commands_only(command)]))
 
 
 def _without_heredocs(command: str) -> str:
@@ -1053,12 +1241,152 @@ def _without_heredocs(command: str) -> str:
 # ---- copies that spill a folder's or an archive's contents somewhere ------------------
 
 
+# Text in a word that only the shell can fill in: a variable, a command, a file name pattern.
+_IN_QUOTES = "\ue002"  # _ANY inside double quotes: it stays one word
+_FILLED_IN = re.compile(rf"[$`*?\[{_ANY}{_UNPLACED}{_IN_QUOTES}]")
+_BOTRBAC = re.compile(r"botrbac(?:_cli)?(?:\.exe)?")
+# Programs that run the one named after them (`uv run botrbac`, `python -m botrbac_cli`).
+_RUNNERS = re.compile(r"-.*|uvx?|pipx|poetry|xargs|timeout|setsid|stdbuf|ionice|python[\d.]*|py")
+# These send work to somebody, and take `--yes`.
+_HANDOFF_SENDS = frozenset({"create", "return"})
+# Their options that take no value: the word after one stands by itself.
+_HANDOFF_FLAGS = frozenset({"--read-only", "--sealed", "--not-sealed", "--follow", "--help", "-h"})
+
+
+def _unreadable(command: str, depth: int = 0) -> bool:
+    """Whether a `botrbac` command in a command line hides what it does: its subcommand, the
+    handoff action or an option among them is filled in by the shell (`botrbac handoff $A`).
+    A variable that stands for text, like a message, is fine. Aliases, functions and scripts
+    written earlier are not seen."""
+    if not _FILLED_IN.search(command):
+        return False
+    # Every variable counts as unknown, also one that botrbac's own environment has.
+    known = _Known({}, {}, frozenset(re.findall(r"\$\{?(\w+)", command)))
+    segments: list[list[str]] = [[]]
+    for tok in _operators_apart(_lex(_quotes_marked(_expanded(command, known)[0]))):
+        if tok and set(tok) <= set(";&|()"):
+            segments.append([])
+        else:
+            segments[-1].append(tok)
+    for seg in segments:
+        args = _command_args(seg)
+        if not args:
+            continue
+        name = os.path.basename(args[0])
+        script = None
+        if name in _SHELLS:
+            # Also `bash -lc`, as Codex runs its commands.
+            at = next((i for i, a in enumerate(args) if re.fullmatch(r"-[a-z]*c", a)), len(args))
+            script = next(iter(args[at + 1 :]), None)
+        elif name == "eval":
+            script = " ".join(args[1:])
+        if script and depth < _MAX_DEPTH and _unreadable(script, depth + 1):
+            return True
+        said = _botrbac_words(args)
+        if said is not None and _hides_what(said):
+            return True
+    return False
+
+
+def _quotes_marked(text: str) -> str:
+    """What the shell fills in inside double quotes as _IN_QUOTES, outside any as _ANY."""
+    out: list[str] = []
+    quote, at = "", 0
+    while at < len(text):
+        char = text[at]
+        if char == "\\" and quote != "'" and at + 1 < len(text):
+            out.append(text[at : at + 2])
+            at += 2
+            continue
+        if char == quote:
+            quote = ""
+        elif not quote and char in "'\"":
+            quote = char
+        elif not quote and char in f"$`*?[{_IN_QUOTES}":
+            char = _ANY
+        elif quote == '"' and char == _ANY:
+            char = _IN_QUOTES
+        out.append(char)
+        at += 1
+    return "".join(out)
+
+
+def _splits(word: str) -> bool:
+    """Whether the shell can make several words of it, so an option can come out of it."""
+    if not word.startswith(_UNPLACED):
+        return _ANY in word
+    # As it was written, with its quotes (_expanded).
+    quoted, at = False, 1
+    while at < len(word):
+        if word[at] == '"':
+            quoted = not quoted
+        elif word[at] in "$`":
+            end, _ = _runtime(word, at)
+            if not quoted:
+                return True
+            at = max(end, at + 1)
+            continue
+        at += 1
+    return False
+
+
+def _botrbac_words(args: list[str]) -> list[str] | None:
+    """What a command gives to botrbac, or None when it does not run it."""
+    program = os.path.basename(args[0]).lower()
+    if _BOTRBAC.fullmatch(program):
+        return args[1:]
+    if match := re.match(rf"botrbac(?=[{_ANY}*?\[])", program):  # `botrbac${IFS}handoff`
+        return [program[match.end() :], *args[1:]]
+    if _FILLED_IN.search(program):  # `B=botrbac; $B handoff …`
+        return [program, *args[1:]] if "handoff" in args[1:2] else None
+    if not _RUNNERS.fullmatch(program) or (
+        program in ("uv", "pipx", "poetry") and "run" not in args
+    ):
+        return None
+    for at, word in enumerate(args):
+        path = word.lower().removesuffix("/__main__.py")
+        if at and _BOTRBAC.fullmatch(os.path.basename(path)):
+            return args[at + 1 :]
+    return None
+
+
+def _hides_what(words: list[str]) -> bool:
+    """Whether the shell fills in one of the words that say what botrbac does."""
+    said: list[str] = []  # the subcommand, then the handoff action
+    skip = False  # the word before takes this one: `--note TEXT`, `> FILE`
+    after_redirect = False
+    for word in words:
+        redirect = bool(word) and set(word) <= set("<>")
+        action = said[1] if len(said) > 1 else ""
+        if len(said) < (3 if action == "keys" else 2 if said[:1] == ["handoff"] else 1):
+            if _FILLED_IN.search(word) and not (skip and said):
+                return True
+            if not skip and not redirect and not word.startswith("-"):
+                said.append(word.lower())
+            skip = redirect or (not said and word.startswith("--h") and word in "--home")
+            continue
+        if said[0] != "handoff" or word == "--":
+            return False
+        option = word.startswith("-")
+        # A bare one could be an option too (`handoff create --to maya $MORE`).
+        may_be_option = not skip and (option or action in _HANDOFF_SENDS)
+        if may_be_option and _FILLED_IN.search(word.partition("=")[0]):
+            return True
+        if action in _HANDOFF_SENDS and not after_redirect and _splits(word):
+            return True  # `--note $X` can become `--note a --yes`; `--note "$X"` cannot
+        after_redirect = redirect
+        skip = redirect or (option and "=" not in word and word not in _HANDOFF_FLAGS)
+    return False
+
+
 class Copy(NamedTuple):
     """One copy: where it writes (`dest`), what (`sources`: words, or the archive's path),
     and how. `contents`: what is inside each source lands in `dest` (`cp -rT`, `cp -r
     src/.`, `rsync src/`, an archive); otherwise each source lands as `dest/<its name>`.
     `archive`: the sources are archives (`""` in sources: stdin, or one botrbac cannot
-    list). `strip`: tar's --strip-components. `deletes`: rsync --delete."""
+    list). `strip`: tar's --strip-components. `deletes`: rsync --delete. `renamed`: the
+    archive when `sources` leaves it out because tar changes its names (--transform, -P).
+    `absolute`: names in it may point anywhere (tar -P)."""
 
     dest: Path
     base: Path
@@ -1068,6 +1396,8 @@ class Copy(NamedTuple):
     strip: int = 0
     deletes: bool = False
     alone: bool = True
+    renamed: str = ""
+    absolute: bool = False
 
 
 # Copy commands' options that take the next word as their value (so it is not a path).
@@ -1115,15 +1445,17 @@ def _copy(name: str, args: list[str], base: Path, alone: bool) -> list[Copy]:
         return found if found is not None and found.is_dir() else None
 
     makes_folders = name == "install" and _flag(args, "d", "--directory")  # `install -d DIR`
-    if name in ("cp", "install") and not _links(name, args) and not makes_folders:
+    if name in ("cp", "install", "ln") and not makes_folders:
         dest_index, inline = _target_dir(args)
         plain = _plain_words(args, _CP_VALUES if name == "cp" else frozenset({"-m", "-o", "-g"}))
-        no_target = name == "cp" and _flag(args, "T", "--no-target-directory")
+        no_target = name in ("cp", "ln") and _flag(args, "T", "--no-target-directory")
         if dest_index is not None or inline:
             dest_text = inline[-1] if inline else args[dest_index or 0]
             sources = [w for w in plain if w != dest_text]
         elif len(plain) >= 2:
             dest_text, sources = plain[-1], plain[:-1]
+        elif name == "ln" and plain:
+            dest_text, sources = ".", plain  # `ln -s x/.bashrc`: here, under its own name
         else:
             return []
         dest = _resolved(dest_text, base) if no_target else into(dest_text)
@@ -1192,7 +1524,7 @@ def _remote(word: str) -> bool:
 def _tar(args: list[str], base: Path, alone: bool, into: Any) -> list[Copy]:
     """`tar -x`: the archive, and the folders it extracts into (-C, or the working folder)."""
     extract, archive, folders, strip = False, None, [], 0
-    renames = False
+    renames = absolute = False
     words = args[1:]
     i = 0
     # Old style: the first word is a run of letters without a dash (`tar xzf a.tgz`).
@@ -1216,6 +1548,7 @@ def _tar(args: list[str], base: Path, alone: bool, into: Any) -> list[Copy]:
                 strip = int(value) if value.isdigit() else 99
             elif option in ("transform", "xform", "absolute-names"):
                 renames = True
+                absolute = absolute or option == "absolute-names"
             continue
         if not word.startswith("-") or word == "-":
             continue
@@ -1225,6 +1558,7 @@ def _tar(args: list[str], base: Path, alone: bool, into: Any) -> list[Copy]:
                 extract = True
             elif letter == "P" or letter == "s":
                 renames = True
+                absolute = absolute or letter == "P"
             if letter in _TAR_VALUES:
                 value = letters[k + 1 :]
                 if not value:
@@ -1237,10 +1571,22 @@ def _tar(args: list[str], base: Path, alone: bool, into: Any) -> list[Copy]:
                 break
     if not extract:
         return []
-    source = "" if renames or archive in (None, "-") or _remote(archive or "") else archive
+    listed = "" if archive in (None, "-") or _remote(archive or "") else archive or ""
+    source = "" if renames else listed
+    renamed = listed if renames else ""
     dests = [into(f) for f in folders] if folders else [base]
     return [
-        Copy(d, base, [source or ""], True, archive=True, strip=strip, alone=alone)
+        Copy(
+            d,
+            base,
+            [source],
+            True,
+            archive=True,
+            strip=strip,
+            alone=alone,
+            renamed=renamed,
+            absolute=absolute,
+        )
         for d in dests
         if d is not None
     ]
@@ -1311,33 +1657,156 @@ def _raise(error: OSError) -> None:
     raise error
 
 
-def _archive_names(path: Path, strip: int) -> list[str] | None:
-    """The names an archive extracts to (after --strip-components, or flattened for
-    `unzip -j`), or None when botrbac cannot list it or a name could leave the folder."""
+class _Member(NamedTuple):
+    """One entry of an archive. `link`: what a link in it points to, as the archive says,
+    None for anything else, "" when that cannot be read. `hard`: a hard link."""
+
+    name: str
+    link: str | None = None
+    hard: bool = False
+
+
+def _archive_members(path: Path) -> list[_Member] | None:
+    """What a tar or zip file holds, or None when botrbac cannot list it."""
+    try:
+        found = path.stat()
+    except OSError:
+        return None
+    return _members_of(str(path), found.st_mtime_ns, found.st_size)
+
+
+@functools.lru_cache(maxsize=8)
+def _members_of(path: str, _changed: int, _size: int) -> list[_Member] | None:
+    out: list[_Member] = []
     try:
         if zipfile.is_zipfile(path):
             with zipfile.ZipFile(path) as archive:
-                raw = archive.namelist()[: _MAX_NAMES + 1]
+                for info in archive.infolist()[: _MAX_NAMES + 1]:
+                    out.append(_Member(info.filename, _zip_link(archive, info)))
         else:
             with tarfile.open(path) as archive:
-                raw = []
                 for member in archive:
-                    raw.append(member.name)
-                    if len(raw) > _MAX_NAMES:
+                    linked = member.issym() or member.islnk()
+                    out.append(
+                        _Member(member.name, member.linkname if linked else None, member.islnk())
+                    )
+                    if len(out) > _MAX_NAMES:
                         break
     except (OSError, tarfile.TarError, zipfile.BadZipFile, EOFError, ValueError):
         return None
-    if len(raw) > _MAX_NAMES:
+    return None if len(out) > _MAX_NAMES else out
+
+
+def _zip_link(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> str | None:
+    """What a symlink in a zip points to (a zip keeps it as the entry's content)."""
+    if not stat.S_ISLNK(info.external_attr >> 16):
         return None
+    if info.file_size > 4096:
+        return ""
+    try:
+        return os.fsdecode(archive.read(info))
+    except (OSError, zipfile.BadZipFile, zlib.error, EOFError, ValueError, RuntimeError):
+        return ""  # damaged, encrypted, or packed in a way this Python cannot read
+
+
+def _member_parts(name: str, strip: int) -> list[str] | None:
+    """Where an entry lands under the folder (after --strip-components, or flattened for
+    `unzip -j`), empty when it is left out; None when its name leads out of the folder."""
+    parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".")]
+    if name.startswith("/") or ".." in parts:
+        return None
+    return parts[-1:] if strip < 0 else parts[strip:]
+
+
+def _archive_names(path: Path, strip: int) -> list[str] | None:
+    """The names an archive extracts to, or None when botrbac cannot list it or a name
+    could leave the folder."""
     out = []
-    for name in raw:
-        parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".")]
-        if name.startswith("/") or ".." in parts:
+    members = _archive_members(path)
+    for member in members or []:
+        parts = _member_parts(member.name, strip)
+        if parts is None:
             return None
-        parts = parts[-1:] if strip < 0 else parts[strip:]
         if parts:
             out.append("/".join(parts))
-    return out
+    return None if members is None else out
+
+
+def _through(path: str, links: dict[str, str]) -> str | None:
+    """Where an absolute path leads once `links` (each link's place and target) are there
+    too, one part at a time as the system reads it. None for a loop."""
+    todo = path.split("/")[::-1]
+    at, followed = "/", 0
+    while todo:
+        part = todo.pop()
+        if part in ("", "."):
+            continue
+        if part == "..":
+            at = os.path.dirname(at)
+            continue
+        step = os.path.join(at, part)
+        target = links.get(step)
+        if target is None:
+            try:
+                target = os.readlink(step)
+            except (OSError, ValueError):
+                at = step
+                continue
+        followed += 1
+        if followed > 64:
+            return None
+        if target.startswith("/"):
+            at = "/"
+        todo += target.split("/")[::-1]
+    return at
+
+
+def _archive_words(copies: list[Copy]) -> list[Word]:
+    """What extracting reaches outside the names _copy_refusal reads: where each link in an
+    archive points (checked as `ln` would be), what is written through one, and an entry
+    whose own name leads out of the folder."""
+    out: dict[Word, None] = {}
+    for copy in copies:
+        for word in [copy.renamed] if copy.renamed else copy.sources if copy.archive else []:
+            found = _resolved(word, copy.base) if word else None
+            members = _archive_members(found) if found and found.is_file() else None
+            if members is None:
+                if copy.absolute:
+                    out[word or "this archive", copy.base, "archive"] = None
+                continue
+            dest = str(copy.dest)
+            links: dict[str, str] = {}
+            places: list[str] = []
+            for member in members:
+                parts = _member_parts(member.name, copy.strip)
+                if parts is None:
+                    place = os.path.join(dest, member.name)
+                elif parts:
+                    place = os.path.join(dest, *parts)
+                else:
+                    continue
+                if parts is None:
+                    out[_through(place, {}) or place, copy.base, "change"] = None
+                places.append(place)
+                if member.link is None:
+                    continue
+                target = member.link
+                if member.hard:
+                    # Named from the top of the archive, and stripped like the names in it.
+                    inside = _member_parts(target, copy.strip)
+                    target = os.path.join(dest, *(inside if inside is not None else [target]))
+                if not target or links.setdefault(place, target) != target:
+                    out[word, copy.base, "archive"] = None  # unreadable, or two in one place
+            for place in links:
+                if (real := _through(place, links)) is not None:
+                    out[real, copy.base, "link"] = None
+            for place in places if links else []:
+                above = os.path.dirname(place)
+                while len(above) > len(dest) and above not in links:
+                    above = os.path.dirname(above)
+                if above in links and (real := _through(place, links)) is not None:
+                    out[real, copy.base, "change"] = None
+    return list(out)
 
 
 def _git_lands(path: Path, dest: Path) -> bool:
@@ -1800,7 +2269,7 @@ def _words(
     for text in _command_lines(tool, arguments, raw):
         if len(text) > _MAX_SHELL_TEXT:
             return [("", cwd, "long")]
-        found = _shell_words(text, cwd, copies=copies)
+        found = [w for t in _readings(text) for w in _shell_words(t, cwd, copies=copies)]
         if any(kind == "long" for _, _, kind in found):
             shorter = _without_heredocs(text)
             if shorter != text:
@@ -1852,6 +2321,30 @@ def _patched_files(text: str) -> list[str]:
     if _PATCH_START.search(text) is None:
         return []
     return [path.strip() for path in _PATCH_FILE.findall(text)]
+
+
+# Programs whose words are read as a command where a tool takes them as a list.
+_OF_BOTRBAC = re.compile(rf"{_BOTRBAC.pattern}|{_INSTALLERS}|{_RUNNERS.pattern}")
+
+
+def _worded(value: Any, depth: int = 0) -> list[str]:
+    """The command lines in a tool's input that are given as lists of words (`["botrbac",
+    "handoff", …]`, or a program and `args` beside it). Another list of strings is none."""
+    if depth > 6 or not isinstance(value, dict | list):
+        return []
+    inner = list(value.values()) if isinstance(value, dict) else value
+    lists = [[v for v in one if isinstance(v, str)] for one in inner if isinstance(one, list)]
+    if isinstance(value, dict):
+        names = [one for one in inner if isinstance(one, str) and not re.search(r"\s", one)]
+        lists += [[name, *words] for name in names for words in lists]
+    elif depth == 0:
+        lists.append([v for v in value if isinstance(v, str)])
+    found = []
+    for words in lists:
+        args = _command_args(words)
+        if args and _OF_BOTRBAC.fullmatch(os.path.basename(args[0]).lower()):
+            found.append(shlex.join(args))
+    return found + [line for one in inner for line in _worded(one, depth + 1)]
 
 
 def _normalised(raw: list[str]) -> list[str]:
@@ -1937,7 +2430,8 @@ def refusal(
     raw = _strings(arguments)
     if not raw:
         return None
-    texts = _normalised(raw)
+    commands = [t for line in _command_lines(tool, arguments, raw) for t in _readings(line)]
+    texts = _normalised(list(dict.fromkeys([*raw, *commands])))
     protected, login = markers(more)
     targets, secrets = _targets(base_dir, more)
     folders, broad = _folders(base_dir)
@@ -1955,7 +2449,8 @@ def refusal(
     globs = 0
     named: dict[tuple[str, Path], tuple[list[Path], list[str] | None]] = {}
     lines = _command_lines(tool, arguments, raw)
-    for word, base, kind in _words(tool, raw, arguments, base_dir, copies):
+    words = _words(tool, raw, arguments, base_dir, copies)
+    for word, base, kind in [*words, *_archive_words(copies)]:
         if kind == "names":
             return (
                 "it uses a brace expansion ({a,b} or {1..9}) that makes more names than "
@@ -1964,6 +2459,12 @@ def refusal(
             )
         if kind == "long":
             return _TOO_LONG
+        if kind == "archive":
+            return (
+                f"botrbac cannot tell where {word[:80]} would write: it may hold links or names "
+                "that lead outside the folder it is unpacked into. Unpack an archive that is "
+                "already there, without -P, or ask the person"
+            )
         if kind == "unplaced":
             return (
                 f"it writes to {word[:80]}, a name only known when the command runs, so "
@@ -2069,6 +2570,9 @@ def refusal(
         return "it names botrbac's login file or key, which hold its tokens"
     if read_only:
         return None
+    if worded := _worded(arguments):
+        lines = list(dict.fromkeys([*lines, *worded]))
+        texts = list(dict.fromkeys([*texts, *_normalised(worded)]))
     found = next((m for t in texts for m in sorted(protected) if m in t), None) or found
     if found is None:
         what = next((said for t in texts if (said := _says(t))), None)
@@ -2076,6 +2580,17 @@ def refusal(
             return (
                 f"it looks like {what}. That can change botrbac's own login or "
                 "program, so only the person can do it, in their own terminal"
+            )
+        for text in _without_again(raw, lines, texts):
+            if why := _handoff_refusal(text):
+                return why
+        read = [text for t in lines for text in (_commands_only(t), _without_heredocs(t))]
+        if any(_unreadable(text) for text in read):
+            return (
+                "the shell fills in a part of what this botrbac command does (a variable, $(…) "
+                "or a pattern where the command, the handoff action or an option goes), so "
+                "botrbac cannot read it. Write the command out. Text such as a message or a "
+                "note may be a variable, in quotes"
             )
     if found is not None:
         return (

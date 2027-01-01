@@ -29,6 +29,7 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 
 from ..httppool import SharedTransport
+from ..jsontext import json_object
 
 API_BASE = "https://api.x.com/2"
 AUTHORIZE_URL = "https://x.com/i/oauth2/authorize"
@@ -282,7 +283,7 @@ class TwitterOAuth:
         if resp.status_code != 200:
             raise TwitterOAuthError("X rejected the connection code")
         try:
-            data = resp.json()
+            data = json_object(resp.content)
             token = data["access_token"]
             if not isinstance(token, str) or not token:
                 raise ValueError
@@ -327,7 +328,7 @@ class TwitterOAuth:
         if resp.status_code != 200:
             return False
         with contextlib.suppress(ValueError, AttributeError):
-            return resp.json().get("revoked") is not False
+            return json_object(resp.content).get("revoked") is not False
         return True
 
 

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 # Inbox rows are msg_id|link_id|created_epoch|expires_epoch|unread. Anything else is dropped.
-_INBOX_TOKEN = re.compile(r"^([^|]+)\|([^|]+)\|([0-9]+)\|([0-9]+)\|([01])$")
+_INBOX_TOKEN = re.compile(r"^([^|]+)\|([^|]+)\|([0-9]+)\|([0-9]+)\|([01])\Z")
 
 # (key, hash field) for `read_many`; the field is None for a plain string.
 Read = tuple[str, str | None]
@@ -55,14 +55,20 @@ class KeyValueStore(Protocol):
     def lrem(self, key: str, value: str) -> int: ...
     def lreplace(self, key: str, old: str, new: str) -> int: ...
     def ldrop_expired(self, key: str, now: int) -> int: ...
-    def incr(self, key: str, ex: int) -> int: ...
+    def incr(self, key: str, ex: int, by: int = 1) -> int:
+        """Add `by` to a counter in one step and return the new value, never below zero.
+        A counter that was not there starts at zero, with lifetime `ex`; later calls keep
+        that lifetime. A negative `by` gives back what was taken."""
+        ...
+
     def set_if_absent(self, key: str, value: str, ex: int) -> bool: ...
     def getdel(self, key: str) -> str | None:
         """Read a string and delete it in one step, so only one caller gets it."""
         ...
 
-    def swap(self, key: str, old: str, new: str) -> bool:
-        """Replace a string with `new` only if it still says `old`. Keeps its expiry."""
+    def swap(self, key: str, old: str | None, new: str) -> bool:
+        """Replace a string with `new` only if it still says `old`. Keeps its expiry.
+        `old` None: only if there is none, and the new one does not expire."""
         ...
 
     def replace_list(self, key: str, items: list[str]) -> None:

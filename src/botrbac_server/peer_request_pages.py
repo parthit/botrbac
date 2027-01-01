@@ -138,7 +138,7 @@ def page_routes(service: PeerRequestService, kit: Kit) -> list[Route]:
             return missing(request)
         try:
             await _run(service.deny, me, rid, expect=form.get("requester"))
-            kit.flash(request, "ok", "Request declined.")
+            kit.flash(request, "ok", "Request denied.")
         except GrantError as exc:
             kit.flash(request, "error", str(exc))
         return RedirectResponse(f"/requests/peer/{quote(rid)}", status_code=303)

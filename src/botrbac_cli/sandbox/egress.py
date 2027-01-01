@@ -79,8 +79,8 @@ MAX_HEAD = 64 * 1024
 CONNECT_TIMEOUT = 30.0
 HEAD_TIMEOUT = 60.0
 SELF_CHECK_TARGET = ("1.1.1.1", 443)
-_SECRET_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_TOKEN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+_SECRET_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
+_TOKEN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+\Z")
 _METHOD = re.compile(r"[A-Z]+")
 # What a path limit may be written with: no `%`, `;`, `\`, `?`, `#`, `*`, comma or space, so a
 # limit reads one way only (and nobody takes `*` for a wildcard: there are none).
@@ -311,6 +311,8 @@ def request_path(target: str) -> str | None:
 
 def load_secrets(path: str | Path) -> tuple[Secret, ...]:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, list):
+        raise ValueError("the secrets file does not hold a list")
     out = []
     for item in data:
         name, value, placeholder = item["name"], item["value"], item["placeholder"]
@@ -989,7 +991,7 @@ class EgressProxy:
         finally:
             self._conns.pop(writer, None)
             writer.close()
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(Exception):  # noqa: BLE001 - closing
                 await writer.wait_closed()
 
     async def _connect(
@@ -1410,7 +1412,7 @@ async def _send_error(writer: asyncio.StreamWriter, status: int, text: str) -> N
         f"HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\n"
         f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n"
     )
-    with contextlib.suppress(Exception):
+    with contextlib.suppress(Exception):  # noqa: BLE001 - the other side may be gone
         writer.write(head.encode("latin-1") + body)
         await writer.drain()
 

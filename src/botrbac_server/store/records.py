@@ -8,11 +8,13 @@ import logging
 import secrets
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
-from typing import Any
+from typing import Any, ClassVar
 
 from ..auth import current_actor
+from ..jsontext import json_object
 from ..request_memo import DRIVE_SIGN_IN, forget
 from . import page_reads
+from .change import change_field
 from .keys import (
     ACCESS_EDIT,
     ACCESS_READ,
@@ -23,11 +25,17 @@ from .keys import (
     BOT_TOKEN_KEY,
     GMAIL_EPOCH_KEY,
     GMAIL_TOKEN_KEY,
+    GOOGLE_CALENDAR_EPOCH_KEY,
+    GOOGLE_CALENDAR_TOKEN_KEY,
     GUEST_ROW_EVERY,
     NOTION_EPOCH_KEY,
     NOTION_TOKEN_KEY,
     ONEDRIVE_EPOCH_KEY,
     ONEDRIVE_TOKEN_KEY,
+    OUTLOOK_CALENDAR_EPOCH_KEY,
+    OUTLOOK_CALENDAR_TOKEN_KEY,
+    OUTLOOK_EPOCH_KEY,
+    OUTLOOK_TOKEN_KEY,
     OWNER_ENDED_KEY,
     OWNER_TOKEN_KEY,
     TWITTER_EPOCH_KEY,
@@ -93,7 +101,7 @@ class AllowEntry:
 
     @classmethod
     def from_json(cls, raw: str) -> "AllowEntry":
-        data = json.loads(raw)
+        data = json_object(raw)
         return cls(
             id=str(data["id"]),
             name=str(data.get("name", "")),
@@ -136,7 +144,7 @@ class KeptOutEntry:
     @classmethod
     def from_json(cls, file_id: str, raw: str) -> "KeptOutEntry":
         try:
-            data = json.loads(raw)
+            data = json_object(raw)
             return cls(
                 id=file_id,
                 name=str(data.get("name", "")),
@@ -241,6 +249,19 @@ class Allowlist:
 
     def add(self, entry: AllowEntry) -> None:
         self.store.hset(self.key, entry.id, entry.to_json())
+
+    def change(self, file_id: str, edit: Callable[[AllowEntry], AllowEntry]) -> AllowEntry | None:
+        """Change an entry as it is at this moment. None when it is not on the list, also
+        when it was taken off just now: a plain `add` would put it back."""
+        saved: AllowEntry | None = None
+
+        def edited(raw: str | None) -> str | None:
+            nonlocal saved
+            saved = edit(AllowEntry.from_json(raw)) if raw else None
+            return saved.to_json() if saved is not None else None
+
+        change_field(self.store, self.key, file_id, edited)
+        return saved
 
     def remove(self, file_id: str) -> None:
         self.store.hdel(self.key, file_id)
@@ -671,6 +692,126 @@ class TokenVault:
         # A refresh still running sees the new epoch and does not write back.
         self._change(GMAIL_EPOCH_KEY, lambda: self.store.delete(GMAIL_TOKEN_KEY))
 
+    def set_google_calendar(
+        self,
+        access_token: str,
+        refresh_token: str | None,
+        email: str,
+        expires_at: float,
+        scopes: str,
+        *,
+        epoch: str | None = None,
+    ) -> bool:
+        """This person's Google Calendar connection: as set_gmail, with the signed-in
+        address it was checked to belong to."""
+        if self._fernet is None:
+            raise RuntimeError("ENCRYPTION_KEY is not set")
+        payload = {
+            "t": access_token,
+            "email": email,
+            "at": utc_now(),
+            "exp": str(int(expires_at)),
+            "scp": scopes,
+        }
+        if refresh_token:
+            payload["r"] = refresh_token
+        blob = self._seal(GOOGLE_CALENDAR_TOKEN_KEY, payload)
+        if epoch is not None:
+            return self._put_refreshed(
+                GOOGLE_CALENDAR_TOKEN_KEY, GOOGLE_CALENDAR_EPOCH_KEY, epoch, access_token, blob
+            )
+        self._change(
+            GOOGLE_CALENDAR_EPOCH_KEY, lambda: self.store.set(GOOGLE_CALENDAR_TOKEN_KEY, blob)
+        )
+        return True
+
+    def google_calendar(self) -> dict[str, str] | None:
+        """The stored Google Calendar connection for the current person, or None."""
+        record = self._take(GOOGLE_CALENDAR_TOKEN_KEY)
+        if not record or not record.get("t"):
+            return None
+        want = self.expected() if self.expected is not None else None
+        have = record.get("email")
+        if want and (not have or str(have).strip().lower() != want.strip().lower()):
+            logger.warning(
+                "stored Google Calendar connection belongs to a different account; ignored"
+            )
+            return None
+        return record
+
+    def clear_google_calendar(self) -> None:
+        # A refresh still running sees the new epoch and does not write back.
+        self._change(
+            GOOGLE_CALENDAR_EPOCH_KEY, lambda: self.store.delete(GOOGLE_CALENDAR_TOKEN_KEY)
+        )
+
+    # Outlook email and Outlook Calendar are two connections, each with its own sign-in.
+    # `service` is "outlook" or "outlook_calendar".
+    _OUTLOOK_KEYS: ClassVar[dict[str, tuple[str, str]]] = {
+        "outlook": (OUTLOOK_TOKEN_KEY, OUTLOOK_EPOCH_KEY),
+        "outlook_calendar": (OUTLOOK_CALENDAR_TOKEN_KEY, OUTLOOK_CALENDAR_EPOCH_KEY),
+    }
+
+    def set_outlook(
+        self,
+        service: str,
+        access_token: str,
+        refresh_token: str | None,
+        email: str,
+        expires_at: float,
+        account_id: str,
+        account: str,
+        scopes: str,
+        *,
+        epoch: str | None = None,
+    ) -> bool:
+        """This person's Outlook email or calendar connection. Encrypted like the Drive token,
+        and naming the person it belongs to, so a record copied into another person's slot is
+        refused. `account_id` and `account` say which Microsoft account it is; `scopes` is what
+        the person chose of what Microsoft granted. `epoch` works as for set_onedrive."""
+        if self._fernet is None:
+            raise RuntimeError("ENCRYPTION_KEY is not set")
+        payload = {
+            "t": access_token,
+            "email": email,
+            "at": utc_now(),
+            "exp": str(int(expires_at)),
+            "account_id": account_id,
+            "account": account,
+            "scp": scopes,
+        }
+        if refresh_token:
+            payload["r"] = refresh_token
+        token_key, epoch_key = self._OUTLOOK_KEYS[service]
+        blob = self._seal(token_key, payload)
+        if epoch is not None:
+            return self._put_refreshed(token_key, epoch_key, epoch, access_token, blob)
+        self._change(epoch_key, lambda: self.store.set(token_key, blob))
+        return True
+
+    def outlook(self, service: str = "outlook") -> dict[str, str] | None:
+        """The stored Outlook email or calendar connection for the current person, or None."""
+        record = self._take(self._OUTLOOK_KEYS[service][0])
+        if not record or not record.get("t"):
+            return None
+        want = self.expected() if self.expected is not None else None
+        have = record.get("email")
+        if want and (not have or str(have).strip().lower() != want.strip().lower()):
+            logger.warning("stored Outlook connection belongs to a different account; ignored")
+            return None
+        return record
+
+    def outlook_calendar(self) -> dict[str, str] | None:
+        return self.outlook("outlook_calendar")
+
+    def outlook_epoch(self, service: str) -> str:
+        return self.connection_epoch(self._OUTLOOK_KEYS[service][1])
+
+    def clear_outlook(self, service: str = "outlook") -> None:
+        # A refresh still running sees the new epoch and does not write back.
+        token_key, epoch_key = self._OUTLOOK_KEYS[service]
+        self._change(epoch_key, lambda: self.store.delete(token_key))
+
     def bot(self) -> dict[str, str] | None:
         """A bot-account token from before sign-in became per person. Nothing writes
         one any more; this only reads what an old store may still hold."""
@@ -850,7 +991,7 @@ class ActivityLog:
         out: list[dict[str, Any]] = []
         for raw in self.store.lrange(key, 0, limit - 1):
             try:
-                out.append(json.loads(raw))
+                out.append(json_object(raw))
             except ValueError:
                 continue
         return out

@@ -42,6 +42,14 @@ it checks that the site, its storage and the sign-in address answer, that `/mcp`
 token, and that the dashboard asks a stranger to sign in. For botrbac.com, GitHub Actions runs it after each
 production deploy and every 3 hours (`.github/workflows/site-check.yml`); GitHub emails the maintainer when it fails. GitHub turns scheduled runs off after 60 days without activity in the repository, so after a quiet spell check that it is still on under **Actions**.
 
+### Calling the tick
+
+Some things fall due when nobody calls the server: an alarm, a watched file, an event webhook to try again, a wake-up that was held back.
+`GET /internal/tick` with `Authorization: Bearer <CRON_SECRET>` does what is due. `botrbac serve` does it every minute by
+itself, and the daily clean-up does it too. On Vercel's free plan a cron runs once a day, so point any scheduler that can
+send a header at it, once a minute. Two calls at once are safe. It answers 401 without the secret, and
+`{"status":"ok"}` with nothing about anyone. What fails in it is logged as `"where":"due:`.
+
 ### Request ids
 
 Every answer carries an `X-Request-Id` header, and every log line written while handling that request
@@ -79,7 +87,7 @@ know.
 | `outcome` | `ok` (under 400), `client_error` (4xx), `unauthenticated` (401), `rate_limited` (429), `error` (5xx), `exception` (raised before answering) |
 | `duration_ms` | whole milliseconds, start to end of the answer |
 | `store_ops` | store round-trips the request made |
-| `upstream`, `upstream_ms`, `upstream_calls` | only when the request called out: `drive`, `notion`, `onedrive`, `twitter`, `gmail`, `other` or `mixed`; the time of those calls added up (parallel calls add up to more than the wall-clock time); how many |
+| `upstream`, `upstream_ms`, `upstream_calls` | only when the request called out: `drive`, `notion`, `onedrive`, `twitter`, `gmail`, `google_calendar`, `outlook`, `other` or `mixed`; the time of those calls added up (parallel calls add up to more than the wall-clock time); how many |
 | `error_class` | only when the request raised: the exception's class name |
 
 `event: "tool_metric"`, one per MCP tool call (a tool call also writes its `http_request` line, with
@@ -93,7 +101,7 @@ the same `request_id`):
 | `role` | the connection's role (`viewer`, `editor`, `admin`), or `none` |
 | `outcome` | `ok`, `refused_role` (the role may not call this tool), `refused_allowlist` (outside what the person allowed), `refused_other`, `invalid_input`, `not_connected` (the person has not connected the service, or must reconnect), `rate_limited`, `upstream_error` (Google, Notion, Microsoft or X failed), `tool_error` (the tool's own refusal with no code, or arguments that do not fit it), `error` (a bug or an outage here) |
 | `duration_ms`, `store_ops` | for this call alone |
-| `upstream` | which service the tool works against: `drive`, `notion`, `onedrive`, `twitter`, `gmail`, or `none` |
+| `upstream` | which service the tool works against: `drive`, `notion`, `onedrive`, `twitter`, `gmail`, `google_calendar`, `outlook`, or `none` |
 | `upstream_ms`, `upstream_calls` | when the call went out. Drive calls made through the batch and download paths are not timed |
 | `error_class` | only with `outcome: "error"`: the exception's class name |
 
@@ -248,13 +256,13 @@ give a scraper the new one).
 ## Upgrade and roll back
 
 **Which version to run.** `main` gets every change as it lands (botrbac.com runs it). For a team, run a
-release instead: releases are tags (`v0.5.0`, …) listed on the repository's **Releases** page, each with
+release instead: releases are tags (`v0.6.0`, …) listed on the repository's **Releases** page, each with
 its notes from [CHANGELOG.md](../CHANGELOG.md). To hear about new ones, choose **Watch → Custom →
 Releases** on GitHub. To move your fork to a release rather than to the latest `main`:
 
 ```bash
 git fetch https://github.com/parthit/botrbac --tags
-git merge v0.5.0        # the release you chose
+git merge v0.6.0        # the release you chose
 git push                # Vercel deploys it
 ```
 
@@ -276,6 +284,11 @@ Below 1.0 a release can change things you rely on; such changes are called out u
   back to a version from before records were signed ([security.md](security.md)), and do not expect a
   rollback to undo the tie between an address and its Google account
   ([self-hosting.md](self-hosting.md#upgrade-note-addresses-are-tied-to-google-accounts)).
+- **To a version without handoffs** (0.5.0 or older): it does not know [limits](limits.md), so they no longer stop
+  anyone, and what an assistant's limit was may be forgotten when you come back. Take away access that rested on a limit
+  first. Stop open handoffs and shared task lists too: nobody can reach their files there, and they go on where they were
+  if you come back in time. A Terminal role with `event/` lines still works for tools, but can't be saved until those
+  lines are gone.
 - Off Vercel: `git pull && uv sync --no-dev`, then restart the server process.
 
 ## Tell people about a problem
@@ -324,10 +337,10 @@ nobody else can pick up the address people connected their assistants to.
 - **If the site shuts down** or stops answering, you do not need it to cut it off. Remove its access at each service, which
   makes every token it holds for you useless (the services rename these menus now and then; look
   for "connected apps" or "third-party access"):
-  - **Google** (Drive and Gmail): [myaccount.google.com/permissions](https://myaccount.google.com/permissions) →
+  - **Google** (Drive, Gmail and Google Calendar): [myaccount.google.com/permissions](https://myaccount.google.com/permissions) →
     Bot RBAC → **Delete all connections**.
   - **Notion:** Settings → **Connections** → Bot RBAC → **Disconnect**.
-  - **Microsoft:** personal accounts at
+  - **Microsoft** (OneDrive and Outlook)**:** personal accounts at
     [account.live.com/consent/Manage](https://account.live.com/consent/Manage); work or school
     accounts at [myapps.microsoft.com](https://myapps.microsoft.com) → the app → **Remove**.
   - **X:** Settings → Security and account access → **Apps and sessions** → Connected apps →

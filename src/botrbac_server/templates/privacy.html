@@ -8,7 +8,7 @@
   <p>This is the privacy policy for Bot RBAC, linked from the Google sign-in screen
      and from the <a href="/">home page</a>.</p>
   <p>Bot RBAC is an access-control gateway between AI assistants and services you
-     connect: Google Drive, and optionally Notion, OneDrive, Gmail and X, where this
+     connect: Google Drive, and optionally Notion, OneDrive, Gmail, Google Calendar, Outlook and X, where this
      deployment has set them up. The
      <a href="/docs/terminal">Terminal</a> part checks coding agents on a computer you add. Signing in only identifies you.
      If you then connect a service, you choose the files, folders or pages an assistant
@@ -38,7 +38,7 @@
         closed to this app. This server further limits an assistant to the items you
         have allowed. Files the assistant creates inside an allowed folder are included.</li>
   </ul>
-  <p>Neither sign-in nor Google Drive asks for your name, contacts, email messages, or other Google products. Gmail is a separate, optional connection, described <a href="#gmail-data">below</a>; nothing in your mail is reachable unless this site offers it and you connect it.</p>
+  <p>Neither sign-in nor Google Drive asks for your name, contacts, email messages, or other Google products. Gmail and <a href="#outlook-data">Outlook</a> are separate, optional connections, described <a href="#gmail-data">below</a>; nothing in your mail is reachable unless this site offers one and you connect it. The same goes for <a href="#google-calendar-data">Google Calendar</a>.</p>
   <p>What an assistant can do depends on the access level you gave it: search,
      reading text, creating files and folders, editing, renaming, and moving an item to
      Drive’s trash. This app has no tool to permanently delete a file, to change who a
@@ -95,6 +95,34 @@
      tokens and ask Google to revoke them, or remove Bot RBAC at
      myaccount.google.com/connections.</p>
 
+  <h2 id="google-calendar-data">Google Calendar data we access</h2>
+  <p>When you connect Google Calendar, Google asks you to let Bot RBAC see your email address, the list of
+     your calendars and the events in them. Google can’t limit that to some calendars, so this app lets an
+     assistant read only the calendars you allow on Files, and only the assistants you turn Google Calendar
+     on for. Events you marked private are given only as busy times. If you choose to let assistants add
+     events, Google asks again, and the assistants you turn that on for can add events to calendars you own.
+     This app never invites anyone, answers an invitation, or changes or deletes an event. Your email address
+     is used only to check that the account is your own. The tokens are stored encrypted, like the Google
+     refresh token. Events are read only to answer an assistant’s request and are not stored; humans don’t
+     read them. Disconnect Google Calendar in Connections to delete the tokens and ask Google to revoke them,
+     or remove Bot RBAC at myaccount.google.com/connections.</p>
+
+  <h2 id="outlook-data">Outlook data we access</h2>
+  <p>Outlook email and Outlook Calendar are two connections; you can make one, both or neither.
+     Microsoft asks you to let Bot RBAC read your email, or your calendars. Microsoft can’t limit
+     that to some folders or calendars, so this app lets an assistant read only mail in the
+     folders, and events in the calendars, you allow on Files, and only for the assistants you
+     turn it on for. Of an event marked private, an assistant sees only the times. If you choose
+     to let assistants write drafts or add events, Microsoft asks again, for permission to change
+     your mail or calendars. This app uses it only to save drafts, which you send yourself, and
+     to add events without guests. It never sends, changes, moves or deletes mail, and never
+     changes or deletes events. The name of your Microsoft account is stored to show you which
+     one is connected. The Outlook tokens are stored encrypted, like the Google refresh token.
+     Messages and events are read only to answer an assistant’s request and are not stored;
+     humans don’t read them. Disconnect Outlook in Connections to delete the tokens. Microsoft
+     has no way for an app to give the permission back, so remove Bot RBAC there too, at
+     account.live.com/consent/Manage or, for a work or school account, myapps.microsoft.com.</p>
+
   <h2>How we use it</h2>
   <p>Google user data is used only to provide the features on the home page and in the
      dashboard:</p>
@@ -121,8 +149,8 @@
     <li>The Google refresh token from connecting Google Drive, encrypted at rest, so the server can keep calling Drive
         after you close the browser. It is stored in Redis (Upstash) or Postgres, whichever
         this deployment uses.</li>
-    <li>The sign-in for each other service you connect (Notion, OneDrive, Gmail, X), encrypted the same way.</li>
-    <li>Your Allowed list: the id, name and type of each file, folder, page, label or account.
+    <li>The sign-in for each other service you connect (Notion, OneDrive, Gmail, Google Calendar, Outlook, X), encrypted the same way.</li>
+    <li>Your Allowed list: the id, name and type of each file, folder, page, label, mail folder, calendar or account.
         These are not encrypted by us.</li>
     <li>Access requests, kept for 7 days: a request id, the file id, a short description,
         the tool name, the connection name, your decision, and the file name only when your
@@ -138,10 +166,14 @@
         everywhere. It does not contain your files, and signing out does not delete the
         stored refresh token or your Allowed list.</li>
     <li>For each assistant you connect: the name it registered and any name you gave it, the
-        access level, options and hours you set, and a hash of its tokens, until you disconnect
+        access level, options, hours and limit you set, and a hash of its tokens, until you disconnect
         it. For an agent platform you trust, its address as well.</li>
+    <li>For each person you set a limit for: their address, the limit and how much of it is used,
+        until you are no longer paired.</li>
   </ul>
-  <p>Only if you use that part. Each is encrypted before it is stored, unless it says otherwise:</p>
+  <p>Only if you use that part. Each is encrypted before it is stored, unless it says otherwise.
+     Encryption protects a stolen database: the server has the key and can read all of it, except sealed handoffs.
+     <a href="/docs/what-we-can-read">Exactly what we can read</a>.</p>
   <ul>
     <li><b>Sharing.</b> The id, name and type of each item on your Sharing list, and the email
         addresses of the people who may use it, until you stop sharing it. Who you are paired with,
@@ -162,25 +194,53 @@
         file being uploaded in parts waits in private storage, not encrypted by us, until the upload
         is finished or cancelled, or for 15 minutes. File names and sizes are
         not encrypted. Your activity log keeps the name and size of a file your assistant sent.</li>
-    <li><b>Terminal.</b> Each computer you add: its name, system and coding agents. What those agents
-        did: time, tool name, whether it was allowed, how it ended, the working folder, and the git
+    <li><b>Terminal.</b> Each computer you add: its name, system and coding agents, and the public
+        keys it signs with and that others seal handoffs to. What those agents did: time, tool name,
+        whether it was allowed, how it ended, the working folder, and the git
         repository, branch and commit. None of this is encrypted by us. Commands and prompts are
         kept only if you turn on <b>Record commands</b>; they can hold secrets and file text, and are
         encrypted. Kept for {{ terminal_days }} days or {{ "{:,}".format(terminal_rows) }} rows, whichever comes first.</li>
     <li><b>Tab Guard.</b> The sites you listed, and the site name (never the full address) when
         something was blocked. Kept with the Terminal rows, not encrypted by us.</li>
+    <li><b>Organizations.</b> The name, and each person’s email address, place and title. For the assistants and
+        computers you assign: time, action, kind of item, and whether it was allowed; file names and email
+        subjects only while the organization shows them, and those are encrypted. Who looked at your
+        activity. Kept for 90 days, and for 30 after you leave. The rest is not encrypted by us.</li>
     <li><b>Notifications.</b> The address and keys your browser gives for push messages, until you turn them
         off or the browser ends them. Not encrypted by us. A push message carries no file name. An email about a request says which app is
         asking and for which service, and never names the file.</li>
     <li><b>Wake-ups.</b> The address and key an assistant gave for being told about new mail,
         until it is cleared. The key is encrypted, the address is not. It is sent message ids and the time, never the text.</li>
+    <li><b>Events.</b> What happened that an assistant may hear of, such as an approval: which kind, an id and the time,
+        for 7 days. If an assistant asks for events at a web address, that address and an encrypted
+        secret, for up to a day after it last asked, and the hosts you allowed or denied until you disconnect it. The address is sent the same three things, a
+        subscription id, an encrypted marker of the place in the list, a one-time check before the first event, and a notice when
+        events were missed. Never a name or text.</li>
     <li>Mailbox text between two of your own assistants, kept for 14 days. The text is
         encrypted with the same key as the refresh token; the subject, the assistants’ names and the ids
         of files it names are not. Another person’s assistant can’t
         send text to yours.</li>
     <li>Shared notes and plans between your own assistants. A note is kept for 14 days unless
-        the assistant sets another time, at most 30; a plan for 30 days after its last
-        change. Encrypted the same way, except a note’s name.</li>
+        the assistant sets another time, at most 30; a plan for 30 days after it was
+        started. Encrypted the same way, except a note’s name.</li>
+    <li>Tasks your assistants share: the title, text, notes and result, encrypted the same way, and
+        who added, holds or finished each. Finished or not, a task is deleted when nobody has changed it
+        for 30 days, unless an unfinished task still needs it, and when you delete your account.</li>
+    <li><b>Handoffs</b> (Experimental between people). Work handed to another assistant or person: the title, brief, file names and
+        ids, messages, questions and result, encrypted the same way, and who it is from and to, by
+        address. The other person sees what you or your assistant send them. An invite link is kept as a
+        hash, for up to 7 days. All we keep of a handoff goes 60 days after it was written, its
+        messages with the next daily clean-up; the code and new files that came with it go as soon as it is over, except code you accepted
+        on the page: that stays until your computer has it, at most 7 days. Code handed over from a computer is kept the same way. If it is
+        labelled <b>Sealed: only their computer can open it</b>, we can’t read the title, text, code
+        or file names. We see both people, both computers and their public keys, when each thing happened, how many parts and how
+        large, the limits, the end, how far it is, a check code, whether the agent runs in the sandbox, the kind, time and size of each message, and whether it matched.</li>
+    <li><b>A task list you share with another person</b> (Experimental). The folder, assistants and limits each of you chose, and
+        the tasks with their text, notes and result, encrypted the same way, and which files each task opened. Both of
+        you see the tasks. Deleted when you end the pairing, when a new list starts, or 30 days after it ended. What you chose stays until you end the pairing.</li>
+    <li>Alarms and watches (Experimental) an assistant set: its note, encrypted the same way, the time or the id
+        of the item, and when that last changed. Kept until deleted, or until you disconnect the
+        assistant. An alarm that rings once goes 7 days after it rang.</li>
     <li>What an assistant says it is for and doing now, kept for 90 days after it last said so, and
         the files it checked out, with its note. Not encrypted by us.</li>
     <li>Requests a person you are paired with sends you from their dashboard, and yours
@@ -204,6 +264,9 @@
      send them. If you let an assistant use a saved API key, the service that key is for
      receives the key and what the assistant sends it. If you send Terminal activity to another
      system, the address you gave receives each new row, with commands only if you include them.</p>
+  <p>If you join an organization, the people above you in it see the activity of the assistants and
+     computers you assign to it, never the content of your files or mail. You join only by accepting an
+     invite that names those people.</p>
   <p>If you turn on push notifications, your browser’s maker (Google, Apple, Mozilla or Microsoft)
      delivers them. If this server sends email, its mail provider delivers it.</p>
   <p>Vercel also measures how fast pages load and how many times each page is viewed
@@ -252,7 +315,7 @@
         for that connection.</li>
     <li>Disconnect Google Drive in Connections. That deletes the stored refresh
         token and asks Google to revoke it.</li>
-    <li>Disconnect Notion, OneDrive, Gmail or X in Connections. That deletes the stored sign-in
+    <li>Disconnect Notion, OneDrive, Gmail, Google Calendar, Outlook or X in Connections. That deletes the stored sign-in
         for that service.</li>
     <li>Delete a saved password, key or other value in Vault.</li>
     <li>Remove Bot RBAC at
@@ -266,6 +329,6 @@
   <p>Bot RBAC is not directed at children under 13 and does not knowingly collect
      their information.</p>
   <p>See also the <a href="/terms">terms of service</a>.</p>
-  <p class="muted">Last updated December 26, 2026.</p>
+  <p class="muted">Last updated December 31, 2026.</p>
 </div>
 {% endblock %}

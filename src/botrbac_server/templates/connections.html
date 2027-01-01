@@ -57,12 +57,13 @@
 {% else %}No wake sent yet.{% endif %}</span>
 {%- endmacro %}
 {% macro role_fields(role=None) -%}
+  {% set box = role.slug if role else "new" %}
   <label>Access level
     <select name="level">
       {% for key, label in role_labels.items() %}<option value="{{ key }}"{% if (role.level if role else 'viewer') == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
   </label>
-  <fieldset>
+  <fieldset id="role-items-{{ box }}">
     <legend>Files and folders on this list</legend>
     {% for e in allowed_items %}
     <label class="check"><input type="checkbox" name="item" value="{{ e.id }}"{% if role and e.id in role.items %} checked{% endif %}> <span>{{ e.name or e.id }} <span class="muted hint">{{ describe_mime(e.mime_type) }}</span></span></label>
@@ -97,10 +98,12 @@
 {% from "_connect_assistant.html" import connect_assistant %}
 {% block content %}
 <h1>Connections</h1>
+{% if task_back %}<p><a class="btn" href="{{ task_back }}">Back to the task</a></p>{% endif %}
 <nav class="tabs" aria-label="Connections sections" data-hash-tabs-nav>
   <a href="#services">Services</a>
   <a href="#assistants">Assistants</a>
   <a href="#hours">Hours</a>
+  {% if limits_on %}<a href="#limits">Limits</a>{% endif %}
   {% if roles_on %}<a href="#roles">File lists</a>{% endif %}
   {% if wake_on and account_hook and account_hook.configured %}<a href="#other-people">Old wake-up</a>{% endif %}
 </nav>
@@ -108,6 +111,7 @@
 <div class="hash-tabs" data-hash-tabs>
 <section id="services">
 <h2 class="sr-only">Services</h2>
+<p class="muted lead">Where your files and messages are. Connecting a service opens nothing to assistants until you allow it on <a href="/files">Files</a>.</p>
 {% set mine = rows | selectattr("connected") | list %}
 {% set drive = rows | selectattr("connection.key", "equalto", "google_drive") | list %}
 {% set main = drive + (mine | rejectattr("connection.key", "equalto", "google_drive") | list) %}
@@ -140,6 +144,7 @@
 
 <section id="assistants">
 <h2 class="sr-only">Assistants</h2>
+<p class="muted lead">The assistants you connected, and what each may do.</p>
 {{ connect_assistant(mcp_url, assistants) }}
 
 {% if missing_wakeups %}
@@ -153,9 +158,9 @@
 
 {% if assistants %}<p class="small muted autosave-note" hidden>Changes save automatically.</p>{% endif %}
 {% for a in assistants %}
-<article class="card" id="app-{{ a.id }}">
+<article class="card" id="app-{{ a.id }}" aria-labelledby="app-name-{{ a.id }}">
   <div class="card-head">
-    <h3>{{ assistant_name(a) }}</h3>
+    <h3 id="app-name-{{ a.id }}">{{ assistant_name(a) }}</h3>
   </div>
   <p class="muted">{% if a.renamed %}registered as {{ a.app_name }} · {% endif %}added {{ a.created_at | when(date_only=True) }} · last used {{ a.last_used | when("never") }}{% if a.ends_at %} · <span class="conn-ends">ends on {{ a.ends_at | epoch | when(date_only=True) }}</span>{% endif %}</p>
   {% if a.wag_issuer %}
@@ -168,8 +173,8 @@
     <dd>{% if a.wag_agents %}{% for agent in a.wag_agents %}<code>{{ agent }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}Every agent of this issuer{% endif %}</dd>
   </dl>
   {% endif %}
-  <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %} on its file list <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View</a>{% else %} · <a href="/files?tab=allowed">View</a>{% endif %}</p>
-  {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature or vault_feature or keys_feature) %}
+  <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %} on its file list <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View<span class="sr-only"> what {{ a.name }} can open</span></a>{% else %} · <a href="/files?tab=allowed">View<span class="sr-only"> what {{ a.name }} can open</span></a>{% endif %}</p>
+  {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature or google_calendar_feature or outlook_feature or vault_feature or keys_feature or tasks_feature or alarms_feature or handoffs_feature) %}
   {#- One form, one Save: the level ("Can") and the extras go together. The features
       endpoint checks the role the same way /oauth/grants/role does. -#}
   <form class="role-form" method="post" action="{{ '/oauth/grants/features' if with_features else '/oauth/grants/role' }}" id="role-{{ a.id }}">
@@ -196,15 +201,28 @@
       {% if x_write_feature %}<label class="check"><input type="checkbox" name="feature_x_write" value="on"{% if a.features.x and a.features.x_write %} checked{% endif %}> <span>Act on X for you{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
       {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail" value="on"{% if a.features.gmail %} checked{% endif %}> <span>Gmail</span></label>{% endif %}
       {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail_drafts" value="on"{% if a.features.gmail and a.features.gmail_drafts %} checked{% endif %}> <span>Gmail drafts{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
-      {% if keys_feature %}<label class="check"><input type="checkbox" name="feature_keys" value="on"{% if a.features.keys %} checked{% endif %}> <span>Keys</span></label>{% endif %}
+      {% if google_calendar_feature %}<label class="check"><input type="checkbox" name="feature_google_calendar" value="on"{% if a.features.google_calendar %} checked{% endif %}> <span>Google Calendar</span></label>{% endif %}
+      {% if google_calendar_feature %}<label class="check"><input type="checkbox" name="feature_google_calendar_events" value="on"{% if a.features.google_calendar and a.features.google_calendar_events %} checked{% endif %}> <span>Add calendar events{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if outlook_feature %}<label class="check"><input type="checkbox" name="feature_outlook" value="on"{% if a.features.outlook %} checked{% endif %}> <span>Outlook</span></label>{% endif %}
+      {% if outlook_feature %}<label class="check"><input type="checkbox" name="feature_outlook_drafts" value="on"{% if a.features.outlook and a.features.outlook_drafts %} checked{% endif %}> <span>Outlook drafts{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if outlook_feature %}<label class="check"><input type="checkbox" name="feature_outlook_calendar" value="on"{% if a.features.outlook_calendar %} checked{% endif %}> <span>Outlook Calendar</span></label>{% endif %}
+      {% if outlook_feature %}<label class="check"><input type="checkbox" name="feature_outlook_calendar_events" value="on"{% if a.features.outlook_calendar and a.features.outlook_calendar_events %} checked{% endif %}> <span>Add Outlook events{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if keys_feature %}<label class="check"><input type="checkbox" name="feature_keys" value="on"{% if a.features["keys"] %} checked{% endif %}> <span>Keys</span></label>{% endif %}
       {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault" value="on"{% if a.features.vault %} checked{% endif %}> <span>Vault</span></label>{% endif %}
       {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault_save" value="on"{% if a.features.vault_save %} checked{% endif %}> <span>Save to Vault{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if tasks_feature %}<label class="check"><input type="checkbox" name="feature_tasks" value="on"{% if a.features.tasks %} checked{% endif %}> <span>Shared tasks</span></label>{% endif %}
+      {% if tasks_feature %}<label class="check"><input type="checkbox" name="feature_tasks_create" value="on"{% if a.features.tasks and a.features.tasks_create %} checked{% endif %}> <span>Add tasks</span></label>{% endif %}
+      {% if tasks_feature %}<label class="check"><input type="checkbox" name="feature_tasks_claim" value="on"{% if a.features.tasks and a.features.tasks_claim %} checked{% endif %}> <span>Work on tasks without asking you at each step</span></label>{% endif %}
+      {% if alarms_feature %}<label class="check"><input type="checkbox" name="feature_alarms" value="on"{% if a.features.alarms %} checked{% endif %}> <span>Alarms and watches</span></label>{% endif %}
+      {% if handoffs_feature %}<label class="check"><input type="checkbox" name="feature_handoffs" value="on"{% if a.features.handoffs %} checked{% endif %}> <span>Handoffs</span></label>{% endif %}
+      {% if handoffs_feature %}<label class="check"><input type="checkbox" name="feature_handoffs_send" value="on"{% if a.features.handoffs and a.features.handoffs_send %} checked{% endif %}> <span>Hand work over</span></label>{% endif %}
     </fieldset>
     {% endif %}
     <div class="actions"><button class="soft" type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>
   </form>
   {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Works only at the address of <b>{{ a.agent_role }}</b>.</p>{% endif %}
   {% if a.hours.windows or a.hours.unreadable %}<p class="muted small" id="hours-of-{{ a.id }}"><a href="#hours">Only at set hours</a></p>{% endif %}
+  {% if limits_on %}{% set lim = limit_of.get("app:" ~ a.id) %}<p class="muted small" id="limit-of-{{ a.id }}"><a href="#limits">{% if lim %}{{ lim.text or "Its limit can’t be read" }}{% else %}Set a limit{% endif %}</a></p>{% endif %}
   {% if a.legacy_full %}<p class="muted small">{{ a.name }} has Full access because it was connected before you could choose. Lower it if it only needs to read.</p>{% endif %}
   {% if wake_on %}
   <dl class="talks-to">
@@ -256,6 +274,18 @@
   </details>
   {% endif %}
   {% endif %}
+  {% if a.events %}
+  <h4>Events</h4>
+  {% for e in a.events %}
+  <form class="inline" method="post" action="/events/action" data-async data-refresh>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="end">
+    <input type="hidden" name="id" value="{{ e.id }}">
+    <span>{{ e.title }}, sent to {{ e.host }}{% if not e.working %} <span class="muted">(not getting through)</span>{% endif %}</span>
+    <button type="submit">End<span class="sr-only"> {{ e.title }} for {{ a.name }}</span></button>
+  </form>
+  {% endfor %}
+  {% endif %}
   <div class="actions card-foot">
     <form class="inline" method="post" action="/oauth/grants/revoke" data-async data-refresh data-confirm="Disconnect {{ a.name }} (id …{{ a.short_id }})? It loses access immediately{% if a.paired_with %}, its pairing with {{ a.paired_with }} ends{% endif %}{% if a.hook and a.hook.configured %}, and its wake-up is deleted{% endif %}." data-confirm-action="Disconnect">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -290,7 +320,7 @@
 {% if wag_on %}
 <div class="card" id="agent-identity">
   <h3>Agents that run without you</h3>
-  <p class="muted">For platforms such as Claude Managed Agents. Trust the platform’s issuer once, then set the <b>aud_tenant</b> its new card shows on the platform’s credential.</p>
+  <p class="muted">For developers: agents on a platform such as Claude Managed Agents, which sign in without you there. The issuer is the web address that vouches for them. Trust it once, then copy the <b>aud_tenant</b> code from its new card to the platform.</p>
   <details class="disclosure-form"><summary class="btn">Trust an issuer</summary>
     <form class="stack" method="post" action="/oauth/wag/trust">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -323,7 +353,7 @@
 
 <section id="hours">
 <h2 class="sr-only">Hours</h2>
-<p class="muted lead">Let an assistant use something only at set times.</p>
+<p class="muted lead">Let an assistant use something only at set times. Without hours it can use it at any time.</p>
 {% for a in hours_unreadable %}
 <div class="warn" role="status" id="hours-unreadable-{{ a.id }}">
   <p>The hours of <b>{{ assistant_name(a) }}</b> can’t be read, so it can use nothing.</p>
@@ -374,10 +404,10 @@
       </select>
     </label>
     <label>From
-      <input type="time" name="start" required>
+      <input type="time" name="start" id="hours-start" required>
     </label>
     <label>Until
-      <input type="time" name="end" required>
+      <input type="time" name="end" id="hours-end" required>
     </label>
     <label>Repeat
       <select name="repeat">
@@ -385,30 +415,106 @@
       </select>
     </label>
     <label class="once-only">Date
-      <input type="date" name="date">
+      <input type="date" name="date" id="hours-date" data-needs="repeat=once">
     </label>
     <label>Time zone
-      <input type="text" name="tz" required maxlength="64" value="{{ hours_tz }}"{% if not hours_rows %} data-local-zone{% endif %} autocapitalize="off" autocomplete="off" spellcheck="false">
+      <input type="text" name="tz" id="hours-tz" required maxlength="64" value="{{ hours_tz }}"{% if not hours_rows %} data-local-zone{% endif %} autocapitalize="off" autocomplete="off" spellcheck="false">
     </label>
     <div class="actions"><button class="primary" type="submit">Add hours</button></div>
   </form>
   {% else %}
-  <p class="muted"><a href="#assistants">Connect an assistant</a> first.</p>
+  <p class="muted">Hours are for a connected assistant, and you have none yet.</p>
+  <p><a class="btn primary" href="#assistants">Connect an assistant</a></p>
   {% endif %}
 </article>
 </section>
 
+{% if limits_on %}
+<section id="limits">
+<h2 class="sr-only">Limits</h2>
+<p class="muted lead">Let an assistant or a person use only so much, then ask you.</p>
+{% if limit_rows %}
+<table class="cards" id="limits-list">
+  <thead><tr><th>Who</th><th>Limit</th><th>Used</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for r in limit_rows %}
+  <tr>
+    <td data-label="Who"><b>{{ r.who }}</b></td>
+    <td data-label="Limit">{% if r.limit %}{{ r.text }}{% if r.limit.ends_at %}<div class="muted small">until {{ r.limit.ends_at | epoch | when }}</div>{% endif %}{% else %}Can’t be read, so {{ r.who }} can use nothing.{% endif %}</td>
+    <td data-label="Used">{{ r.used or "–" }}{% if r.out %} <span class="pill{{ ' pending' if r.limit.waiting }}">{{ "Waiting for you" if r.limit.waiting else "Stopped" }}</span>{% endif %}</td>
+    <td data-label="Action">
+      <div class="actions">
+      {% if r.out %}
+      <form class="inline" method="post" action="/limits/more">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="subject" value="{{ r.subject }}">
+        <input type="hidden" name="period" value="{{ r.limit.period }}">
+        <button class="soft" type="submit">{{ r.more }}<span class="sr-only"> for {{ r.who }}</span></button>
+      </form>
+      {% if r.limit.waiting %}
+      <form class="inline" method="post" action="/limits/stop">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="subject" value="{{ r.subject }}">
+        <input type="hidden" name="period" value="{{ r.limit.period }}">
+        <button type="submit">Stop here<span class="sr-only"> for {{ r.who }}</span></button>
+      </form>
+      {% endif %}
+      {% endif %}
+      <form class="inline" method="post" action="/limits/clear" data-confirm="Remove the limit of {{ r.who }}? Nothing is counted then." data-confirm-action="Remove">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="subject" value="{{ r.subject }}">
+        <button class="danger" type="submit">Remove<span class="sr-only"> the limit of {{ r.who }}</span></button>
+      </form>
+      </div>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+<article class="card" id="new-limit">
+  <h3>Set a limit</h3>
+  {% if assistants or limit_people %}
+  <form class="stack" method="post" action="/limits/set">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Who
+      <select name="subject" id="limit-subject">
+        {% if limit_apps %}<optgroup label="Assistants">{% for subject, name in limit_apps.items() %}<option value="{{ subject }}">{{ name }}</option>{% endfor %}</optgroup>{% endif %}
+        {% if limit_people %}<optgroup label="People you share with">{% for subject, person in limit_people.items() %}<option value="{{ subject }}">{{ person }}</option>{% endfor %}</optgroup>{% endif %}
+      </select>
+    </label>
+    {% for kind, label in limit_fields.items() %}
+    <label>{{ label }}
+      <input type="number" name="{{ kind }}" id="limit-{{ kind }}" min="1" max="1000000" step="1" inputmode="numeric" placeholder="No limit">
+    </label>
+    {% endfor %}
+    <label>Ends
+      <select name="ends" id="limit-ends">{% for key, label in limit_ends %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label>Then
+      <select name="at_limit" id="limit-at_limit">{% for key, label in limit_at.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+    </label>
+    <div class="actions"><button class="primary" type="submit">Save limit</button></div>
+  </form>
+  {% else %}
+  <p class="muted">Limits are for a connected assistant or a person you share with, and you have neither yet.</p>
+  <p><a class="btn primary" href="#assistants">Connect an assistant</a></p>
+  {% endif %}
+</article>
+</section>
+{% endif %}
+
 {% if roles_on %}
 <section id="roles">
 <h2 class="sr-only">File lists</h2>
-<p class="muted lead">Give one assistant only some of your allowed files. Each list has its own address.{% if terminal_tab %} <span id="roles-other">For tools and shell commands, see <a href="/terminal/roles">Tool roles</a>.</span>{% endif %}</p>
+<p class="muted lead">A file list is a smaller set of your allowed files, with its own link. An assistant connected with that link can open only what is on the list.{% if terminal_tab %} <span id="roles-other">For tools and shell commands, see <a href="/terminal/roles">Tool roles</a>.</span>{% endif %}</p>
 {% for r in roles %}
 {% set role = r.role %}
 <article class="card" id="role-card-{{ role.slug }}">
   <div class="card-head"><h3>{{ role.name }}</h3><span class="pill">{{ role_labels[role.level] }}</span></div>
   <p class="muted">{{ r.live | length }} of your allowed items{% if r.live | length != role.items | length %} · {{ role.items | length - r.live | length }} no longer allowed{% endif %}{% if shared_count %} · <span id="role-shared-{{ role.slug }}">plus {{ shared_count }} on <a href="/files?tab=allowed">all file lists</a></span>{% endif %}{% if mailbox_feature %} · <span id="role-mail-{{ role.slug }}">{{ "Can message your other assistants" if role.mailbox else "No mailbox" }}</span>{% if role.mailbox and (role.attachments_send or role.attachments_read) %} · <span id="role-att-{{ role.slug }}">{{ "Sends and opens" if role.attachments_send and role.attachments_read else ("Sends" if role.attachments_send else "Opens") }} attachments</span>{% endif %}{% endif %}</p>
   <div class="copy-row">
-    <label class="sr-only" for="role-url-{{ role.slug }}">Address for {{ role.name }}</label>
+    <label class="field-label" for="role-url-{{ role.slug }}">Link for this file list</label>
     <input id="role-url-{{ role.slug }}" type="text" readonly value="{{ role_url_base }}{{ role.slug }}">
     <button type="button" data-copy="{{ role_url_base }}{{ role.slug }}">Copy link</button>
   </div>
@@ -420,7 +526,7 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="slug" value="{{ role.slug }}">
       <label>Name
-        <input name="name" type="text" required maxlength="40" autocomplete="off" value="{{ role.name }}">
+        <input name="name" id="role-name-{{ role.slug }}" type="text" required maxlength="40" autocomplete="off" value="{{ role.name }}">
       </label>
             {{ role_fields(role) }}
       <div class="actions"><button class="primary" type="submit">Save<span class="sr-only"> {{ role.name }}</span></button></div>
@@ -442,13 +548,14 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="new" value="1">
     <label>Name
-      <input name="name" type="text" required maxlength="40" autocomplete="off" placeholder="Researcher">
+      <input name="name" id="role-name-new" type="text" required maxlength="40" autocomplete="off" placeholder="Researcher">
     </label>
     {{ role_fields() }}
     <div class="actions"><button class="primary" type="submit">Create file list</button></div>
   </form>
   {% else %}
-  <p class="muted"><a href="/files">Allow a file or folder</a> first.</p>
+  <p class="muted">A file list is made from what you allowed, and nothing is allowed yet.</p>
+  <p><a class="btn primary" href="/files">Allow a file or folder</a></p>
   {% endif %}
 </article>
 </section>

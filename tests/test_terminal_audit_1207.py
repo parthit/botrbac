@@ -218,7 +218,7 @@ async def test_gateway_survives_a_web_server_it_cannot_reach(capfd) -> None:
         assert set(gateway.failed) == {"web", "broken"}
         assert [t.name for t in gateway.visible_tools()] == ["github__get_issue"]
         ok = await gateway.call("github__get_issue", {"number": 7})
-        assert not ok.isError and "issue 7" in ok.content[0].text
+        assert not ok.is_error and "issue 7" in ok.content[0].text
     assert "could not start web" in capfd.readouterr().err
 
 

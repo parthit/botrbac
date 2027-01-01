@@ -13,8 +13,12 @@ from typing import Any
 
 import pytest
 from cryptography.fernet import Fernet
-from mcp.server.fastmcp.tools import base as _tool_base
-from mcp.server.fastmcp.utilities.func_metadata import ArgModelBase, FuncMetadata
+from mcp.server.mcpserver.tools import base as _tool_base
+from mcp.server.mcpserver.utilities.func_metadata import (
+    ArgModelBase,
+    FuncMetadata,
+    UntitledJsonSchema,
+)
 
 from botrbac_server import auth as _auth
 from botrbac_server import ratelimit as _ratelimit
@@ -27,11 +31,15 @@ from botrbac_server.service import DOC_MIME, SHEET_MIME, DriveService
 from botrbac_server.store import MemoryStore, PrefixedStore
 from botrbac_server.tool_families import DRIVE, FAMILIES
 from botrbac_server.tool_listing import ToolListing
+from tests import watch
 from tests.fake_drive import FakeDrive
+from tests.watch import nothing_beside_the_test_went_wrong  # noqa: F401 - on for every test
 
 # Tests look into a built app (`app.state.dashboard...`) from outside any request, as its
 # admin. Inside a request the app still raises when nobody said whose data it is after.
 _auth.unset_actor_outside_requests = True
+# What must hold in every test (tests/watch.py). A test it fails says what it noticed.
+watch.install()
 
 
 def _remember_tool_schemas() -> None:
@@ -64,14 +72,14 @@ def _remember_tool_schemas() -> None:
     _tool_base.func_metadata = func_metadata
 
     write_schema = ArgModelBase.model_json_schema.__func__
-    written: dict[tuple[Any, ...], dict[str, Any]] = {}
+    written: dict[type[ArgModelBase], dict[str, Any]] = {}
 
     def model_json_schema(cls: type[ArgModelBase], by_alias: bool = True, **options: Any) -> Any:
-        if options:
+        if not by_alias or options != {"schema_generator": UntitledJsonSchema}:
             return write_schema(cls, by_alias=by_alias, **options)
-        if (cls, by_alias) not in written:
-            written[cls, by_alias] = write_schema(cls, by_alias=by_alias)
-        return copy.deepcopy(written[cls, by_alias])
+        if cls not in written:
+            written[cls] = write_schema(cls, by_alias=True, **options)
+        return copy.deepcopy(written[cls])
 
     ArgModelBase.model_json_schema = classmethod(model_json_schema)
 

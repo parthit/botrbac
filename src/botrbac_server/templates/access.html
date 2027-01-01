@@ -1,15 +1,17 @@
 {% extends "base.html" %}
 {% from "_tabs.html" import files_tabs %}
+{% from "_waiting.html" import next_assistant %}
 {% from "_batch.html" import batch_bar, batch_check, batch_all with context %}
 {% block title %}Allowed files{% endblock %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
+{{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used, google_calendar_tab, outlook_tab) }}
 {% if roles %}
 <p class="muted lead" id="audience-lead">Assistants can use everything here, unless you connected them through a <a href="/connections#roles">file list</a>. A file list opens only the items marked with its name or with <b>All file lists</b>.{% if roles | selectattr("mailbox") | list %} <span id="audience-mail-note">An assistant on a file list that may message your other assistants can tell them what its files say and pass them files to read, including the ones marked for all file lists.</span>{% endif %}</p>
 {% else %}
-<p class="muted lead">Every assistant you connected can use these. A folder includes everything in it.</p>
+<p class="muted lead">What your assistants can use. A folder includes everything in it.</p>
 {% endif %}
+{% if needs_assistant and rows and not filtered %}{{ next_assistant(True) }}{% endif %}
 {#- A service nobody uses here has no empty section of its own. -#}
 {% set onedrive_shown = onedrive_allowed or (onedrive_allowed is not none and "onedrive" in tabs_used) %}
 {% set notion_shown = notion_allowed or (notion_allowed is not none and "notion" in tabs_used) %}
@@ -27,8 +29,8 @@
 {% if total > 8 or filtered %}
 <form class="allowed-filter" method="get" action="/files" role="search" aria-label="Find allowed items" id="allowed-filter" data-live-search>
   <input type="hidden" name="tab" value="allowed">
-  <label class="sr-only" for="aq">Name</label>
-  <input id="aq" type="search" name="q" value="{{ q }}" maxlength="200" placeholder="Search allowed items by name" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <label class="field-label" for="aq">Search allowed items</label>
+  <input id="aq" type="search" name="q" value="{{ q }}" maxlength="200" placeholder="Type part of a name" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
   <label class="sr-only" for="akind">Type</label>
   <select id="akind" name="kind">
     {% for value, label in (("", "All types"), ("folder", "Folders"), ("doc", "Docs"), ("sheet", "Sheets"), ("slides", "Slides"), ("pdf", "PDFs"), ("other", "Other files")) %}<option value="{{ value }}"{% if kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -48,7 +50,7 @@
 </form>
 {% endif %}
 <div id="allowed-results" data-live-region>
-{% if filtered and not rows %}<p class="muted" id="allowed-no-match">Nothing on your allowed list matches. <a href="/files?tab=allowed">Show everything</a>.</p>{% endif %}
+{% if filtered and not rows %}<p class="muted" id="allowed-no-match">Nothing on your Allowed list matches. <a href="/files?tab=allowed">Show everything</a>.</p>{% endif %}
 {% if rows %}
 {% call batch_bar("batch-allowed", here, "Change several") %}
   {% if roles %}
@@ -114,7 +116,8 @@
   {% if multi %}<h3>Nothing from Google Drive is allowed</h3>{% else %}<h2>Nothing is allowed</h2>{% endif %}
   {% if drive_connected %}<p>Choose <b>Add from Google Drive</b> on Files and pick a file or folder. Your assistants can’t open anything until you do.</p>
   <p><a class="btn primary" href="/files">Go to Files</a></p>
-  {% else %}<p>Once Google Drive is connected, pick the files and folders your assistants may open.</p>{% endif %}
+  {% else %}<p>Connect Google Drive, then pick the files and folders your assistants may open.</p>
+  <p><a class="btn primary" href="/connect">Connect Google Drive</a></p>{% endif %}
 </div>
 </div>
 {% if kept_out %}

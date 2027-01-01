@@ -51,7 +51,7 @@ _WRITERS = frozenset(
     {"dd", "truncate", "sponge", "patch", "ed", "ex", "tee", "cp", "mv", "install", "ln",
      "link", "rsync", "scp", "ditto"}
 )  # fmt: skip
-_OUTPUT_OPTION = re.compile(r"(?:-[A-Za-z]*[oO]|--out(?:put)?(?:-file|-document)?)(?:=|$)")
+_OUTPUT_OPTION = re.compile(r"(?:-[A-Za-z]*[oO]|--out(?:put)?(?:-file|-document)?)(?:=|\Z)")
 # Options of the copying programs whose next word is a value, not a file.
 _VALUES = {
     "install": frozenset({"-m", "-o", "-g", "-S", "--mode", "--owner", "--group", "--suffix"}),
@@ -755,6 +755,9 @@ class Command:
                 for inside in names or []:
                     if is_name(os.path.basename(inside)):
                         raise unclear(copy.dest / inside, "it comes out of an archive")
+        for text, _, _ in protect._archive_words(protect._copy(name, args, self.base, True)):
+            if is_name(os.path.basename(text)):
+                raise unclear(text, "a link in an archive leads to it")
         for text in protect._decompressed(name, args):
             if (env := self.env(_Word(text, False))) is not None:
                 raise unclear(env, "it comes out of an archive")

@@ -31,8 +31,9 @@ from email.utils import getaddresses
 from itertools import islice
 from typing import Any
 
+from ..auth import current_principal
 from ..paging import part_length, read_reach, read_window, window
-from ..policy import PayloadToolError, invalid_input
+from ..policy import PayloadToolError, invalid_input, may_call
 from ..scope import InvalidInputError
 from ..store import GMAIL_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
 from ..untrusted import register, wrap
@@ -215,7 +216,7 @@ class GmailService:
                 "error": "gmail_reconnect",
                 "message": (
                     "Google no longer accepts this Gmail connection. Ask your human to "
-                    f"choose Connect Gmail again at {self._settings_url()}."
+                    f"choose Reconnect Gmail at {self._files_url()}."
                 ),
             }
         )
@@ -453,22 +454,56 @@ class GmailService:
             for e in sorted(self.allowlist.entries().values(), key=lambda e: e.name.lower())
             if e.mime_type == LABEL_MIME
         ]
+        # Drafts can be allowed at Google and switched off for this app: then it has no such
+        # tools, and is not told to use them.
+        principal = current_principal.get()
+        granted = self.drafts_granted()
+        if not granted:
+            drafts = "Your human hasn't allowed drafts. "
+        elif principal is None or may_call(principal, "gmail_create_draft"):
+            drafts = (
+                "gmail_create_draft and gmail_draft_reply save drafts your human sends themselves. "
+            )
+        else:
+            drafts = ""
         return {
             "items": items,
-            "drafts": self.drafts_granted(),
+            "drafts": granted,
             "note": (
                 "Only messages under these labels can be read. Use gmail_search to find "
                 "them, gmail_read_message for one, and gmail_read_thread for a "
-                "conversation. "
-                + (
-                    "gmail_create_draft and gmail_draft_reply save drafts your human sends "
-                    "themselves. "
-                    if self.drafts_granted()
-                    else "Your human hasn't allowed drafts. "
-                )
-                + "Nothing here can send, label or delete mail."
+                "conversation. " + drafts + "Nothing here can send, label or delete mail."
             ),
         }
+
+    def newest(self, label: str) -> str:
+        """When the newest message under one allowed label came, and its id, for a watch
+        (monitors.py), or "" when there is none. Its labels are checked as for a read, and
+        nothing else of it is kept."""
+        text = label.strip()
+        wanted = valid_id(text[6:] if text.startswith("label:") else text)
+        allowed = self._start(text)
+        if wanted is None or wanted not in allowed:
+            raise self._not_allowed(text)
+        only = {wanted: allowed[wanted]}
+
+        def look(api: GmailApi) -> str:
+            try:
+                rows = api.list_messages("", wanted, 1).get("messages")
+            except GmailNotFoundError:
+                raise self._not_allowed(text) from None  # the label was deleted
+            first = rows[0] if isinstance(rows, list) and rows else None
+            if not isinstance(first, dict) or not first.get("id"):
+                return ""
+            try:
+                message = api.message(str(first["id"]), metadata_only=True)
+            except GmailNotFoundError:
+                return ""  # deleted since it was listed
+            if not self._readable(message, only):
+                return ""
+            return f"{message.get('internalDate') or ''} {message.get('id') or ''}"
+
+        return self._run(look)
 
     def search(
         self, query: str = "", max_results: int = 10, label: str | None = None

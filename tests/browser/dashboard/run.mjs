@@ -28,7 +28,9 @@ const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const PAGES = [
   "/overview", "/inbox", "/requests", "/files", "/files?tab=allowed", "/files?tab=vault",
-  "/connections", "/connections#assistants", "/connections#roles", "/connect", "/terminal",
+  "/connections", "/connections#assistants", "/connections#hours", "/connections#roles", "/connect", "/terminal",
+  "/tasks", "/tasks?tab=alarms", "/tasks?tab=events",
+  "/handoffs", "/handoffs/new",
   "/terminal/roles", "/terminal/roles/new", "/terminal/activity", "/sharing", "/sharing?tab=by-me",
   "/sharing?tab=with-me", "/activity", "/activity?tab=mailbox", "/settings", "/settings/delete",
   "/admin", "/docs", "/device", "/privacy", "/terms",
@@ -36,13 +38,15 @@ const PAGES = [
 // What a person sees before anything is connected, allowed or asked for.
 const NEW_ACCOUNT = [
   "/connect", "/overview", "/inbox", "/requests", "/files", "/files?tab=allowed", "/files?tab=vault",
-  "/connections", "/connections#assistants", "/connections#roles", "/terminal", "/terminal/activity",
+  "/connections", "/connections#assistants", "/connections#hours", "/connections#roles", "/terminal", "/terminal/activity",
   "/sharing", "/sharing?tab=by-me", "/activity", "/activity?tab=mailbox", "/settings", "/device",
+  "/tasks", "/tasks?tab=alarms", "/tasks?tab=events", "/handoffs", "/handoffs/new",
 ];
 // Where the optional services show.
 const EVERY_SERVICE = [
   "/overview", "/connect", "/connections", "/connections#assistants", "/files", "/files?tab=allowed",
-  "/files?tab=x", "/files?tab=gmail", "/files?tab=onedrive", "/files?tab=notion", "/settings",
+  "/files?tab=twitter", "/files?tab=gmail", "/files?tab=google_calendar", "/files?tab=outlook",
+  "/files?tab=outlook_calendar", "/files?tab=onedrive", "/files?tab=notion", "/settings",
 ];
 const SIGNED_OUT = ["/", "/login", "/docs/connect", "/faq"];
 const SIZES = [
@@ -51,6 +55,9 @@ const SIZES = [
   ["small desktop, light", { viewport: { width: 1000, height: 800 }, colorScheme: "light" }],
   ["phone, light", { viewport: { width: 390, height: 844 }, colorScheme: "light" }],
   ["phone, dark", { viewport: { width: 390, height: 844 }, colorScheme: "dark" }],
+  // Between the two, and as small as phones get: only how the page is laid out is new here.
+  ["tablet on desktop, layout", { viewport: { width: 820, height: 1100 }, colorScheme: "light" }],
+  ["small phone, layout", { viewport: { width: 320, height: 640 }, colorScheme: "light" }],
 ];
 const PART = process.argv[2] ?? "";
 assert.ok(["", "desktop", "phone"].includes(PART), `desktop, phone or nothing, not ${PART}`);
@@ -68,6 +75,8 @@ async function startDemo(...flags) {
   const port = await freePort();
   const child = spawn("uv", ["run", "-q", "python", "scripts/demo.py", "--port", String(port), ...flags], {
     cwd: REPO,
+    // One person opens every page at every size here: hundreds a minute, more than anyone may.
+    env: { ...process.env, DASHBOARD_RATE_LIMIT: "100000" },
     stdio: ["ignore", "pipe", "inherit"],
     detached: true,
   });
@@ -105,6 +114,18 @@ async function signedIn(base, options) {
   return page;
 }
 
+// Maya, the other person of the demo. Its "Google" signs in Sam unless told otherwise.
+async function asMaya(base, options) {
+  const page = await visitor(options);
+  const start = await page.context().request.get(`${base}/auth/login`, { maxRedirects: 0 });
+  const back = new URL(start.headers().location);
+  back.searchParams.set("code", "maya-code");
+  await page.goto(back.href);
+  return page;
+}
+const handoff = (page, title) =>
+  page.locator(".work h3 a", { hasText: title }).first().getAttribute("href");
+
 // Text of a button, link or summary that its own box, or a box around it, cuts off. Text
 // kept for screen readers (a 1px box) is not looked at, nor what a person can scroll to.
 function cutOff() {
@@ -135,7 +156,89 @@ function cutOff() {
   return found;
 }
 
-async function check(page, url) {
+// Things that fit and still look broken: tabs on two lines, a button against another, a tick
+// box on a line of its own above its words, a tag shown as text.
+function outOfPlace() {
+  const [GAP, GAP_ABOVE, TOUCH] = [64, 52, 40];
+  const found = [];
+  const shown = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const words = (el) => el.textContent.trim().replace(/\s+/g, " ").slice(0, 40);
+  for (const bar of document.querySelectorAll("nav.tabs")) {
+    const tabs = [...bar.querySelectorAll("a")].filter(shown).map((a) => a.getBoundingClientRect());
+    const tops = tabs.map((t) => t.top);
+    const room = document.querySelector("main").getBoundingClientRect().width - 32;
+    const needed = tabs.reduce((sum, t) => sum + t.width, 0);
+    // They wrap on a phone when they have to (app.css), and only then.
+    if (needed < room && Math.max(...tops) - Math.min(...tops) > 8) found.push(`tabs "${bar.ariaLabel}" take more than one line`);
+  }
+  const buttons = [...document.querySelectorAll("main .btn, main button")].filter(shown);
+  const boxes = buttons.map((b) => b.getBoundingClientRect());
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const [a, b] = [boxes[i], boxes[j]];
+      if (a.width < 2 || b.width < 2 || buttons[i].contains(buttons[j]) || buttons[j].contains(buttons[i])) continue;
+      const apart = Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+      if (apart < 3) found.push(`"${words(buttons[i])}" touches "${words(buttons[j])}"`);
+    }
+  }
+  for (const label of document.querySelectorAll("main label")) {
+    const tick = label.querySelector("input[type=radio], input[type=checkbox]");
+    if (!tick || !shown(tick) || !shown(label)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const box = tick.getBoundingClientRect();
+    const lines = [...range.getClientRects()].filter((line) => line.width > 4 && line.left >= box.right - 1);
+    if (box.width > 2 && words(label) && !lines.some((line) => line.top < box.bottom && line.bottom > box.top)) {
+      found.push(`the box of "${words(label)}" is not beside it`);
+    }
+  }
+  for (const icon of document.querySelectorAll("main svg")) {
+    const text = icon.nextElementSibling;
+    if (!text || !words(text) || !shown(icon) || !shown(text) || !/flex/.test(getComputedStyle(icon.parentElement).display)) continue;
+    if (!getComputedStyle(icon.parentElement).flexDirection.startsWith("row")) continue;
+    const [i, t] = [icon.getBoundingClientRect(), text.getBoundingClientRect()];
+    if (i.width > 2 && (t.top >= i.bottom || t.bottom <= i.top)) found.push(`"${words(text)}" is not beside its icon`);
+  }
+  // Small enough to miss with a thumb. A link in running text is not a button.
+  if (matchMedia("(max-width: 1100px)").matches) {
+    // The cross on a message, which these pages do not show.
+    const cross = document.querySelector("main").appendChild(document.createElement("button"));
+    cross.className = "dismiss";
+    if (cross.offsetWidth < TOUCH || cross.offsetHeight < TOUCH) found.push("the cross on a message is too small");
+    cross.remove();
+    for (const [i, b] of buttons.entries()) {
+      if (boxes[i].width > 2 && Math.min(boxes[i].width, boxes[i].height) < TOUCH) found.push(`"${words(b) || b.ariaLabel}" is ${Math.round(boxes[i].width)}x${Math.round(boxes[i].height)}`);
+    }
+  }
+  // Tick boxes one per line, or in one row of short ones: never a line that holds only some.
+  for (const list of document.querySelectorAll("main fieldset")) {
+    if (/grid|flex/.test(getComputedStyle(list).display)) continue; // columns on purpose
+    const ticks = [...list.querySelectorAll(":scope > label")].filter((l) => shown(l) && l.querySelector("input[type=checkbox]"));
+    const rows = new Set(ticks.map((l) => Math.round(l.getBoundingClientRect().top)));
+    if (rows.size > 1 && rows.size < ticks.length) found.push(`"${words(ticks[0])}" and its tick boxes are not one per line`);
+  }
+  // Room nobody meant: a gap between two things on a page, or above the first in a box, that
+  // is far wider than any the design has.
+  const boxed = (el) => el.getBoundingClientRect();
+  for (const el of document.querySelectorAll("main, main section, main form, main fieldset, main .card, main .roles")) {
+    const style = getComputedStyle(el);
+    if (!shown(el) || /flex|grid/.test(style.display)) continue;
+    const inside = [...el.children].filter((c) => shown(c) && boxed(c).height > 0 && !/absolute|fixed/.test(getComputedStyle(c).position));
+    // The home page's bands of colour have room at the top on purpose: only what is added to it counts.
+    const meant = el.matches(".home .hero, .home .band") ? parseFloat(style.paddingTop) : 0;
+    let edge = boxed(el).top + parseFloat(style.borderTopWidth) + meant;
+    inside.forEach((child, i) => {
+      const gap = boxed(child).top - edge;
+      const most = i ? GAP : GAP_ABOVE;
+      if (gap > most && el !== document.querySelector("main")) found.push(`${Math.round(gap)}px of nothing above "${words(child)}"`);
+      edge = Math.max(edge, boxed(child).bottom);
+    });
+  }
+  if (/<\/?(?:a|b|br|code|div|p|span|strong|time)\b[^<>]*>/.test(document.querySelector("main")?.innerText ?? "")) found.push("a tag shows as text");
+  return found;
+}
+
+async function check(page, url, layoutOnly = false) {
   page.problems.length = 0;
   // A different address first: going from one #tab to another would not load the page.
   await page.goto("about:blank");
@@ -151,9 +254,10 @@ async function check(page, url) {
   assert.equal(seen.h1, 1, `${seen.h1} h1 headings`);
   assert.ok(seen.sideways <= 0, `scrolls sideways by ${seen.sideways}px`);
   assert.deepEqual(await page.evaluate(cutOff), [], "text is cut off");
-  await page.evaluate(axe);
-  const axeRun = () =>
-    page.evaluate(async (runOnly) => {
+  assert.deepEqual(await page.evaluate(outOfPlace), [], "out of place");
+  if (!layoutOnly) await page.evaluate(axe);
+  const axeRun = async () =>
+    layoutOnly ? [] : page.evaluate(async (runOnly) => {
       const { violations } = await window.axe.run(document, { runOnly });
       return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
     }, RULES);
@@ -167,6 +271,7 @@ async function check(page, url) {
   if (folds) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "scrolls sideways with every fold open");
     assert.deepEqual(await page.evaluate(cutOff), [], "text is cut off with every fold open");
+    assert.deepEqual(await page.evaluate(outOfPlace), [], "out of place with every fold open");
     assert.deepEqual(await axeRun(), []);
   }
   assert.deepEqual(page.problems, []);
@@ -210,14 +315,15 @@ try {
   // Every size at once, each in its own browser contexts: these steps only look at pages.
   // The steps after them change what the demo holds, so they run one at a time.
   await Promise.all(sizes.map(async ([name, options]) => {
+    const look = (page, url) => check(page, url, name.endsWith("layout"));
     for (const [label, site, pages] of [
       ["", base, PAGES], ["new account, ", fresh.base, NEW_ACCOUNT], ["every service, ", every.base, EVERY_SERVICE],
     ]) {
       const page = await signedIn(site, options);
-      for (const at of pages) await step(`${at} (${label}${name})`, () => check(page, site + at));
+      for (const at of pages) await step(`${at} (${label}${name})`, () => look(page, site + at));
       const [, , consent] = consents.find(([l]) => l === label);
       await step(`consent page (${label}${name})`, async () => {
-        await check(page, consent);
+        await look(page, consent);
         // Without Drive, connecting it comes first and the assistant waits.
         const next = site === fresh.base ? page.locator("#waiting-client") : page.getByRole("button", { name: "Allow" });
         assert.ok(await next.count(), "nothing to go on with");
@@ -226,19 +332,52 @@ try {
         await step(`a request (${name})`, async () => {
           await page.goto(`${base}/requests`);
           const at = await page.locator('main a[href^="/requests/"]').first().getAttribute("href");
-          await check(page, base + at);
+          await look(page, base + at);
+        });
+        await step(`each handoff and its pages (${name})`, async () => {
+          await page.goto(`${base}/handoffs`);
+          const found = await page.locator(".work h3 a").evaluateAll((all) => all.map((a) => a.pathname));
+          assert.equal(found.length, 5, "two drafts, one of them code, an offer, a free run and one that is done");
+          for (const at of found) await look(page, base + at);
+          const run = await page.goto(`${base}/handoffs`).then(() => handoff(page, "Finish the launch checklist"));
+          await look(page, `${base}${run}/files`);
+          await page.goto(`${base}/sharing?tab=people`);
+          const pages = ["with", "list"].map((one) => page.locator(`a[href^="/handoffs/${one}/"]`).getAttribute("href"));
+          for (const at of await Promise.all(pages)) await look(page, base + at);
+        });
+        // What a tap opens is on the screen, wherever the page puts it.
+        await step(`an Inbox item opens in view (${name})`, async () => {
+          await page.goto(`${base}/inbox`);
+          await page.locator("a.inbox-row").first().click();
+          await page.waitForLoadState();
+          const inView = await page.locator("#inbox-item h2").evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            return box.top >= 0 && box.bottom <= innerHeight;
+          });
+          assert.ok(inView, "the item it opened is not on the screen");
         });
         await step(`a computer's code (${name})`, async () => {
-          await check(page, `${base}/device${code}`);
+          await look(page, `${base}/device${code}`);
           assert.ok(await page.getByRole("button", { name: /Approve/ }).count(), "no Approve button");
         });
       }
       await page.context().close();
     }
     const guest = await visitor(options);
-    for (const at of SIGNED_OUT) await step(`${at} (signed out, ${name})`, () => check(guest, base + at));
+    for (const at of SIGNED_OUT) await step(`${at} (signed out, ${name})`, () => look(guest, base + at));
     await guest.context().close();
   }));
+
+  if (PART !== "desktop") await step("The page for chat apps", () => import("../apps.mjs"));
+  if (PART !== "desktop") await step("Without JavaScript the phone's menu still opens", async () => {
+    const page = await signedIn(base, { ...SIZES[3][1], javaScriptEnabled: false });
+    await page.goto(`${base}/files`);
+    const link = page.locator("#site-nav").getByRole("link", { name: "Activity" });
+    assert.ok(!(await link.isVisible()), "the menu is open before it is asked for");
+    await page.locator("a.nav-menu-link").click();
+    assert.ok(await link.isVisible(), "Menu opened nothing");
+    await page.context().close();
+  });
 
   await click("A new account goes from Overview to Google in one click, then to Files", async () => {
     const page = await signedIn(fresh.base, SIZES[0][1]);
@@ -273,6 +412,19 @@ try {
     await page.locator("dialog[open]").getByRole("button", { name: /Remove/ }).click();
     await row("Vendor contracts").getByRole("button", { name: /Allow/ }).waitFor();
     assert.doesNotMatch((await call("search_files", { query: "Vendor" })).body, /Vendor contracts/);
+  });
+
+  await click("An error about one field is under it, tied to it and has the focus", async () => {
+    await page.goto(`${base}/connections#roles`);
+    await page.locator("#role-name-new").fill("!!!");
+    await page.getByRole("button", { name: "Create file list" }).click();
+    const field = page.locator("#role-name-new[aria-invalid='true']");
+    await field.waitFor();
+    assert.ok(await field.evaluate((e) => e === document.activeElement));
+    const about = await field.getAttribute("aria-describedby");
+    assert.match(await page.locator(`#${about}`).textContent(), /letters or numbers/);
+    await field.press("a");
+    assert.equal(await page.locator(".field-error").count(), 0);
   });
 
   await click("The app's icon shows the Inbox count, and approving a request lowers it", async () => {
@@ -348,6 +500,106 @@ try {
     await row("Delta memo").waitFor();
   });
 
+  await click("A free run is live on both sides, and Stop is in reach however the page is scrolled", async () => {
+    const phone = { ...SIZES[3][1], hasTouch: true };
+    const [sam, maya] = [await signedIn(base, phone), await asMaya(base, phone)];
+    await sam.goto(`${base}/handoffs`);
+    const at = base + (await handoff(sam, "Finish the launch checklist"));
+    await Promise.all([sam.goto(at), maya.goto(at)]);
+    const text = '<img src=x onerror="document.title=1">' + "wide".repeat(500) + " \u{1F9FE} \u05e9\u05dc\u05d5\u05dd";
+    assert.doesNotMatch((await call("message_handoff", { handoff_id: at.split("/").pop(), kind: "message", text })).body, /isError":true/);
+    for (const page of [sam, maya]) {
+      await page.locator(".hand-talk li", { hasText: "<img src=x" }).waitFor({ timeout: 15000 });
+      assert.equal(await page.locator("main img").count(), 0, "a message became a picture");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "scrolls sideways");
+      const end = await page.locator(".hand-talk").evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+      assert.ok(end < 48, `the conversation did not follow: ${end}px from its end`);
+    }
+    // Wherever the page is, and on what is left of the screen above a phone's keyboard.
+    const stop = sam.getByRole("button", { name: "Stop", exact: true });
+    const inView = () => stop.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el;
+    });
+    for (const height of [844, 400]) {
+      await sam.setViewportSize({ width: 390, height });
+      for (const part of [0, 0.5, 1]) {
+        await sam.evaluate((p) => window.scrollTo({ top: p * document.body.scrollHeight, behavior: "instant" }), part);
+        assert.ok(await inView(), `Stop is out of view at ${part} of the page, ${height}px high`);
+      }
+    }
+    await stop.focus();
+    await sam.keyboard.press("Enter");
+    await sam.locator(".pill", { hasText: "Stopped" }).waitFor();
+    // Her open page says so by itself, and has nothing left to press.
+    await maya.locator(".pill", { hasText: "Stopped" }).waitFor({ timeout: 20000 });
+    assert.equal(await maya.locator('form[action^="/handoffs/"]').count(), 0);
+    assert.deepEqual([...sam.problems, ...maya.problems], []);
+    await Promise.all([sam.context().close(), maya.context().close()]);
+  });
+
+  await click("A handoff is written, read through and sent with the keyboard, and answered", async () => {
+    const [sam, maya] = [await signedIn(base, SIZES[3][1]), await asMaya(base, SIZES[3][1])];
+    await sam.goto(`${base}/handoffs/new`);
+    await sam.getByLabel("Email address").fill("maya@example.com");
+    await sam.getByLabel("Title").fill("Count the lines");
+    await sam.getByLabel("What to do").fill("In the notes.");
+    await sam.getByLabel("Find a file by name").fill("Meeting");
+    // Enter in the search box looks for files. It sends nothing and loses nothing.
+    await sam.keyboard.press("Enter");
+    await sam.waitForLoadState();
+    await sam.getByLabel(/^Meeting notes/).waitFor();
+    assert.equal(await sam.getByLabel("Title").inputValue(), "Count the lines");
+    await sam.getByLabel(/^Meeting notes/).selectOption("Read");
+    await sam.getByRole("button", { name: "Continue" }).first().press("Enter");
+    await sam.waitForURL(/\/handoffs\/ho_/);
+    const shown = await sam.locator("main").innerText();
+    for (const part of ["maya@example.com", "Meeting notes.txt", "Read", "Encrypted: our server can open it"]) assert.ok(shown.includes(part), part);
+    const at = sam.url();
+    assert.equal((await maya.goto(at)).status(), 404, "she sees it before it was sent");
+    await sam.getByRole("button", { name: "Send", exact: true }).press("Enter");
+    await sam.locator(".pill", { hasText: "Sent" }).waitFor();
+    await maya.goto(at);
+    await maya.getByRole("button", { name: "Accept" }).click();
+    await maya.locator(".pill", { hasText: "In progress" }).waitFor();
+    // What someone is writing stays while the page looks for news.
+    await sam.locator(".pill", { hasText: "In progress" }).waitFor({ timeout: 40000 });
+    await sam.getByRole("button", { name: "Stop", exact: true }).click();
+    await sam.locator(".pill", { hasText: "Stopped" }).waitFor();
+    await Promise.all([sam.context().close(), maya.context().close()]);
+  });
+
+  await click("A shared list: a file is added, words typed stay, and either of the two stops it", async () => {
+    const phone = { ...SIZES[3][1], hasTouch: true };
+    const [sam, maya] = [await signedIn(base, phone), await asMaya(base, phone)];
+    await sam.goto(`${base}/sharing?tab=people`);
+    const at = base + (await sam.locator('a[href^="/handoffs/list/"]').getAttribute("href"));
+    await Promise.all([sam.goto(at), maya.goto(at)]);
+    const asks = (page) => page.getByRole("heading", { name: "A task asks for a file" });
+    await asks(sam).waitFor();
+    assert.equal(await asks(maya).count(), 0, "she sees what only he decides");
+    await sam.getByRole("button", { name: /^Add/ }).press("Enter");
+    await sam.getByText("Added for this task.").first().waitFor();
+    assert.equal(await asks(sam).count(), 0);
+
+    // Without the tick nothing is saved, and what was typed is still there.
+    await sam.getByLabel("Reads").fill("7");
+    await sam.getByRole("button", { name: "Save" }).click();
+    assert.ok(await sam.getByLabel(/Only put things in it/).evaluate((el) => el.validity.valueMissing));
+    assert.equal(await sam.getByLabel("Reads").inputValue(), "7");
+    await sam.getByLabel(/Only put things in it/).check();
+    await sam.getByRole("button", { name: "Save" }).click();
+    await sam.getByText("0 of 7 reads").waitFor();
+
+    await maya.getByRole("button", { name: /^Stop/ }).press("Enter");
+    await maya.getByText("Both of you have to turn it on again.").waitFor();
+    await sam.reload();
+    await sam.getByText("Both of you have to turn it on again.").waitFor();
+    assert.equal(await sam.getByRole("button", { name: /^(Stop|Cancel)/ }).count(), 0);
+    assert.deepEqual([...sam.problems, ...maya.problems], []);
+    await Promise.all([sam.context().close(), maya.context().close()]);
+  });
+
   await click("Disconnect refuses the assistant from its next call", async () => {
     assert.equal((await call("list_allowed")).status, 200);
     await page.goto(`${base}/connections#assistants`);
@@ -356,6 +608,8 @@ try {
     await page.waitForLoadState();
     await page.waitForTimeout(500);
     assert.equal((await call("list_allowed")).status, 401);
+    // Its card goes too, without loading the page again.
+    await page.getByRole("button", { name: /^Disconnect\s+Claude/ }).waitFor({ state: "detached" });
   });
 
   await click("A signed-out visitor is sent to sign in, and back", async () => {

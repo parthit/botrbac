@@ -14,10 +14,10 @@ activity) and `tenancy` (each person's store and sessions). Choosing the store a
 one-off Redis-to-Postgres copy live here. Import from `store`, not from the parts.
 """
 
-import json
 import logging
 from typing import Any
 
+from ..jsontext import json_object
 from .backends import PostgresStore
 from .keys import (
     ACCESS_EDIT,
@@ -33,6 +33,9 @@ from .keys import (
     GMAIL_ALLOWLIST_KEY,
     GMAIL_EPOCH_KEY,
     GMAIL_TOKEN_KEY,
+    GOOGLE_CALENDAR_ALLOWLIST_KEY,
+    GOOGLE_CALENDAR_EPOCH_KEY,
+    GOOGLE_CALENDAR_TOKEN_KEY,
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
     NOTION_EPOCH_KEY,
@@ -40,6 +43,10 @@ from .keys import (
     ONEDRIVE_ALLOWLIST_KEY,
     ONEDRIVE_EPOCH_KEY,
     ONEDRIVE_TOKEN_KEY,
+    OUTLOOK_ALLOWLIST_KEY,
+    OUTLOOK_CALENDAR_ALLOWLIST_KEY,
+    OUTLOOK_CALENDAR_TOKEN_KEY,
+    OUTLOOK_TOKEN_KEY,
     OWNER_ENDED_KEY,
     OWNER_TOKEN_KEY,
     REDIS_IMPORT_FLAG,
@@ -123,6 +130,13 @@ __all__ = [
     "GMAIL_ALLOWLIST_KEY",
     "GMAIL_EPOCH_KEY",
     "GMAIL_TOKEN_KEY",
+    "GOOGLE_CALENDAR_ALLOWLIST_KEY",
+    "GOOGLE_CALENDAR_EPOCH_KEY",
+    "GOOGLE_CALENDAR_TOKEN_KEY",
+    "OUTLOOK_ALLOWLIST_KEY",
+    "OUTLOOK_CALENDAR_ALLOWLIST_KEY",
+    "OUTLOOK_CALENDAR_TOKEN_KEY",
+    "OUTLOOK_TOKEN_KEY",
     "HiddenFiles",
     "KEPT_OUT_FIELD",
     "KEY_PREFIX",
@@ -290,7 +304,7 @@ def import_admin_keys(source: KeyValueStore, dest: KeyValueStore) -> None:
                 continue
             dest.set(f"{KEY_PREFIX}req:{rid}", raw)
             try:
-                file_id = json.loads(raw).get("file_id")
+                file_id = json_object(raw).get("file_id")
             except ValueError:
                 file_id = None
             if isinstance(file_id, str) and file_id:

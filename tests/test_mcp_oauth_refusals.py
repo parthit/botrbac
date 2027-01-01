@@ -886,6 +886,12 @@ def test_switches_that_are_missing_or_unreadable_turn_every_part_off() -> None:
         "x_write": True,
         "gmail": False,
         "gmail_drafts": False,
+        "google_calendar": False,
+        "google_calendar_events": False,
+        "outlook": False,
+        "outlook_drafts": False,
+        "outlook_calendar": False,
+        "outlook_calendar_events": False,
         "keys": False,
         "vault": False,
         "vault_save": False,
@@ -893,6 +899,12 @@ def test_switches_that_are_missing_or_unreadable_turn_every_part_off() -> None:
         "attachments_read": False,
         "teamwork": True,
         "teamwork_ticked": False,
+        "tasks": False,
+        "tasks_create": False,
+        "tasks_claim": False,
+        "alarms": False,
+        "handoffs": False,
+        "handoffs_send": False,
     }
     everything = None
     for record in ("{not json", "[]", None):
@@ -915,6 +927,12 @@ def test_switches_that_are_missing_or_unreadable_turn_every_part_off() -> None:
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "google_calendar": False,
+        "google_calendar_events": False,
+        "outlook": False,
+        "outlook_drafts": False,
+        "outlook_calendar": False,
+        "outlook_calendar_events": False,
         "keys": False,
         "vault": False,
         "vault_save": False,
@@ -922,6 +940,12 @@ def test_switches_that_are_missing_or_unreadable_turn_every_part_off() -> None:
         "attachments_read": False,
         "teamwork": True,
         "teamwork_ticked": False,
+        "tasks": False,
+        "tasks_create": False,
+        "tasks_claim": False,
+        "alarms": False,
+        "handoffs": False,
+        "handoffs_send": False,
     }
     assert not any(o.features_of("no-such-grant-id").values())
     assert not any(o.features_of("../etc").values())
@@ -940,6 +964,12 @@ def test_an_app_from_before_the_switches_has_them_all_as_they_were() -> None:
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "google_calendar": False,
+        "google_calendar_events": False,
+        "outlook": False,
+        "outlook_drafts": False,
+        "outlook_calendar": False,
+        "outlook_calendar_events": False,
         "keys": False,
         "vault": False,
         "vault_save": False,
@@ -947,6 +977,12 @@ def test_an_app_from_before_the_switches_has_them_all_as_they_were() -> None:
         "attachments_read": False,
         "teamwork": True,
         "teamwork_ticked": False,
+        "tasks": False,
+        "tasks_create": False,
+        "tasks_claim": False,
+        "alarms": False,
+        "handoffs": False,
+        "handoffs_send": False,
     }
 
 

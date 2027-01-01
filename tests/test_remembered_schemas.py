@@ -4,8 +4,9 @@ what the MCP SDK would have made, or the rest of the suite tests something peopl
 from typing import Annotated, Any
 
 import pytest
-from mcp.server.fastmcp.tools import base
-from mcp.server.fastmcp.tools.base import Tool
+from mcp.server.mcpserver.tools import base
+from mcp.server.mcpserver.tools.base import Tool
+from mcp.server.mcpserver.utilities.func_metadata import UntitledJsonSchema
 from pydantic import BaseModel, Field
 
 from tests.test_tool_surface import full_app  # noqa: F401 (a fixture)
@@ -26,7 +27,10 @@ def test_every_tools_schemas_are_the_ones_the_sdk_makes(full_app) -> None:  # no
         skip = [tool.context_kwarg] if tool.context_kwarg else []
         fresh = base.func_metadata.__wrapped__(tool.fn, skip_names=skip)
         assert fresh.arg_model is not tool.fn_metadata.arg_model
-        schema = BaseModel.model_json_schema.__func__(fresh.arg_model, by_alias=True)
+        schema = BaseModel.model_json_schema.__func__(
+            fresh.arg_model, by_alias=True, schema_generator=UntitledJsonSchema
+        )
+        schema.pop("title", None)
         assert tool.parameters == schema, tool.name
         assert tool.output_schema == fresh.output_schema, tool.name
 
