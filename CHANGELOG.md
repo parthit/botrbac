@@ -11,6 +11,17 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Security
+
+- Terminal: a command told to work in another folder (git, `env`, `tar`, `make`, `patch` and others) is checked there too, and
+  so are the files a patch names. In your home folder, git commands that change files without naming them are now
+  refused: run those yourself.
+- Terminal: agents can no longer change Gemini CLI's extensions, or the subagents, skills and commands of Gemini CLI, Cursor
+  and Codex. **Update botrbac on each computer** to get both.
+- Keys: **New value** checks that what you paste looks like a key, as adding one does. Blocking `GET` on an endpoint blocks
+  `HEAD` too.
+- Google Calendar: a search no longer tells whether a private event holds a word. Bot RBAC looks for the words itself.
+
 ## [0.6.0] - 2027-01-01
 
 ### Highlights

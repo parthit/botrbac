@@ -560,6 +560,16 @@ def test_a_new_value_keeps_the_endpoints_and_is_what_goes_out(c, api) -> None:
     assert call_tool(c, reader, "vault_read", item_id=key_id, reason="x")["isError"] is True
 
 
+@pytest.mark.parametrize("value", ["two words", "a\nb", "ключ", "x" * 4097, "tab\there"])
+def test_a_new_value_must_look_like_a_key_too(c, api, value) -> None:
+    key_id = add_key(c)
+    c.post(f"/vault/{key_id}/replace", data={"csrf": csrf(c, VAULT), "value": value})
+    page = c.get(VAULT).text
+    assert "one line of letters, digits and symbols" in page and value not in page
+    ok(call(c, "keys_call", key_id=key_id, method="GET", path="/a"))  # the old one still works
+    assert api.requests[-1].headers["authorization"] == f"Bearer {SECRET}"
+
+
 def test_a_key_whose_time_ran_out_takes_no_calls(service, api) -> None:
     key = service.add("K", "", BASE, SECRET, expires_at="2020-01-01T00:00:00+00:00")
     assert service.list_keys()["keys"] == []
@@ -791,7 +801,16 @@ def test_a_blocked_endpoint_is_refused_however_the_path_is_written(c, api) -> No
         ]
         == "keys_endpoint_blocked"
     )
-    # Another endpoint, and another method on the same path, are not blocked by it.
+    # HEAD asks for the same thing, so the block covers it too.
+    for args in ({"path": "/customers/cus_2"}, {"path": "/Customers/cus_2"}):
+        out = refused(call(c, "keys_call", key_id=key_id, method="HEAD", **args))
+        assert out["error"] == "keys_endpoint_blocked", args
+    head = call(c, "keys_save_endpoint", key_id=key_id, method="HEAD", path="/customers/{id}")
+    assert refused(head)["error"] == "keys_endpoint_blocked"
+    assert len(api.requests) == 1
+    # Another endpoint, and a method that does something else, are not blocked by it.
+    assert shape.blocks("GET", "HEAD") and not shape.blocks("HEAD", "GET")
+    assert not shape.blocks("GET", "POST") and not shape.blocks("POST", "HEAD")
     ok(call(c, "keys_call", key_id=key_id, method="GET", path="/customers"))
     post(c, f"/keys/{key_id}/endpoint", endpoint=shape.endpoint_id("GET", "/customers/{id}"),
          action="forget")  # fmt: skip

@@ -69,7 +69,6 @@ BLOCKED = "blocked"
 
 MAX_KEYS = 20
 MAX_NAME = 60
-MAX_SECRET = 4096
 MAX_ENDPOINTS = 200
 MAX_PENDING = 20
 MAX_NOTES = 50
@@ -328,12 +327,7 @@ class KeysService:
         or item_vault.VaultError, each with words for the person, when something is off."""
         base = shape.parse_base_url(base_url)
         how = shape.clean_auth(auth)
-        value = (secret or "").strip()
-        if not value or len(value) > MAX_SECRET or any(not 0x21 <= ord(ch) <= 0x7E for ch in value):
-            raise shape.ShapeError(
-                "Paste the key itself: one line of letters, digits and symbols, no spaces.",
-                "vault-value",
-            )
+        value = shape.clean_secret(secret)
         if len(self.saved()) >= MAX_KEYS:
             raise shape.ShapeError(
                 f"You can keep at most {MAX_KEYS} API keys for calls. Delete one first."
@@ -677,7 +671,7 @@ class KeysService:
         for endpoint in self.endpoints(key.id):
             if (
                 endpoint.status == BLOCKED
-                and endpoint.method == method
+                and shape.blocks(endpoint.method, method)
                 and shape.matches(endpoint.path, rendered)
             ):
                 return endpoint
@@ -763,8 +757,10 @@ class KeysService:
             " ".join(description.split())[:MAX_DESCRIPTION] if isinstance(description, str) else ""
         )
         existing = self._endpoint_of(key, verb, template)
-        if existing is not None and existing.status == BLOCKED:
-            raise self._blocked(key, existing)
+        for method_of in shape.METHODS:
+            row = self._endpoint(key.id, method_of, template)
+            if row is not None and row.status == BLOCKED and shape.blocks(method_of, verb):
+                raise self._blocked(key, row)
         if existing is not None and existing.status == PENDING:
             raise self._ask(key, verb, template, declared, words)
         if existing is None and (not key.allows(verb) or key.closed(self.clock())):

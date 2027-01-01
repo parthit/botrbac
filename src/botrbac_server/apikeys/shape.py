@@ -31,6 +31,7 @@ KEY_HEADERS: tuple[str, ...] = (
 )
 AUTH_CHOICES: tuple[str, ...] = (BEARER, *KEY_HEADERS)
 
+MAX_SECRET = 4096
 MAX_PATH = 1024
 MAX_SEGMENTS = 24
 MAX_VALUE = 200
@@ -161,6 +162,22 @@ def clean_auth(raw: object) -> str:
     if text not in AUTH_CHOICES:
         raise ShapeError("Choose how the key is sent from the list.")
     return text
+
+
+def clean_secret(raw: str | None) -> str:
+    """The key itself, as it goes out in a header: one line, nothing a header cannot hold."""
+    text = (raw or "").strip()
+    if not text or len(text) > MAX_SECRET or any(not 0x21 <= ord(ch) <= 0x7E for ch in text):
+        raise ShapeError(
+            "Paste the key itself: one line of letters, digits and symbols, no spaces.",
+            "vault-value",
+        )
+    return text
+
+
+def blocks(blocked: str, method: str) -> bool:
+    """Whether a block on one method covers another: HEAD asks for what GET would answer."""
+    return method == blocked or (blocked == "GET" and method == "HEAD")
 
 
 def clean_template(raw: object) -> str:

@@ -1079,7 +1079,8 @@ token refresh (at most an hour, when online) brings the new one. Whatever the ro
 `~/.claude.json`, `.mcp.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, in Gemini CLI's calls
 `.gemini/.env` and the variables in other `.env` files that decide what botrbac or Gemini runs or reads
 ([the list](terminal-reference.md#env-files), `src/botrbac_cli/envfile.py`), an agent's skills,
-subagents, commands, hooks and plugins (`.claude/skills` and the rest, `.codex/skills`, `.gemini/commands`),
+subagents, commands, hooks, plugins and extensions (`.claude/skills` and the rest, `.codex/skills`,
+`.codex/agents`, and `commands`, `agents` and `skills` in `.gemini` and `.cursor`, with `.gemini/extensions`),
 or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`, or that uninstall or reinstall botrbac,
 change or remove its program, its code, the virtual environment and Python it runs from, or a `.pth` or
 `sitecustomize.py` on its import path, or change shell startup files (`~/.bashrc`, `~/.zshrc`,
@@ -1087,7 +1088,10 @@ change or remove its program, its code, the virtual environment and Python it ru
 setting that runs a program), or put a program in a folder on PATH under home or the project
 (`~/.local/bin`, `~/bin`), or make a link to any of these or a folder above them, or copy a folder's or an
 archive's contents over them (`cp -rT dir ~`, `rsync -a dir/ ./`, `tar -x`; refused too when botrbac
-cannot list what is copied into a folder that holds them), or unpack an archive with a link or a name that leads
+cannot list what is copied into a folder that holds them), or have git or `patch` write files that the
+command does not name into your home folder, or into a folder that holds these when the command is pointed
+there (names are read where the command works, as `-C`, `--work-tree` and the like say, and from a patch file
+that is already there; a patch that comes through a pipe is not read in the project's own folder), or unpack an archive with a link or a name that leads
 to them,
 and reads or searches of a folder that holds the login file and signing key
 (`src/botrbac_cli/protect.py`; text and resolved paths, so a path built at run time gets past it). A missing

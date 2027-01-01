@@ -41,6 +41,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .apikeys import shape
 from .hours import ANY_TIME, Closed, Hours
 from .hours import item as hours_item
 from .jsontext import record_of
@@ -663,6 +664,11 @@ class ItemVault:
                 "invalid_input",
                 "An API key is typed as text, and has no number of reads: it is never read.",
             )
+        if current.api is not None:
+            try:
+                text = shape.clean_secret(text)
+            except shape.ShapeError as exc:
+                raise VaultError("invalid_input", str(exc), exc.field) from None
         kind, value, size, filename, mime = self._value(text, data, filename, mime)
         now = self._now()
         # The facts first: between the two writes the old value no longer matches the
