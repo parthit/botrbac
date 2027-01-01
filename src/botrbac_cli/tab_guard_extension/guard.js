@@ -17,8 +17,8 @@
     const root = host.attachShadow({ mode: "closed" });
     root.innerHTML = `<style>
       .bar{position:fixed;z-index:2147483647;top:0;left:0;right:0;font:13px/1.4 system-ui,sans-serif;
-        background:#1e1915;color:#fffaf0;padding:6px 12px;display:flex;gap:8px;align-items:center}
-      .dot{width:8px;height:8px;border-radius:50%;background:#e2562a;flex:none}
+        background:#111a57;color:#fff;padding:6px 12px;display:flex;gap:8px;align-items:center}
+      .dot{width:8px;height:8px;border-radius:50%;background:#f5b700;flex:none}
       b{font-weight:600}</style>
       <div class="bar" role="status"><span class="dot"></span><span><b>Bot RBAC</b> · An assistant is using this tab · <b>Look only</b>: nothing is sent or changed here</span></div>`;
     document.documentElement.append(host);
