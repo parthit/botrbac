@@ -11,6 +11,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Changed
+
+- After you pick one folder in Google's window, Files opens that folder. Google does not open the files that were already in
+  it, and that page says so and lets you pick them. Before, the folder looked ready and the assistant found it empty.
+
 ## [0.6.0] - 2027-01-01
 
 ### Highlights

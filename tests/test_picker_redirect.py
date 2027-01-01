@@ -73,8 +73,27 @@ def test_one_picked_item_is_named(owner_c) -> None:
     back = owner_c.get(
         "/auth/callback", params={"code": "owner-code", "state": state, "picked_file_ids": "proj"}
     )
-    assert back.headers["location"] == "/files"
+    assert back.headers["location"] == "/files?folder=proj#folder"
     assert "Allowed “" in owner_c.get("/files").text
+
+
+def test_one_picked_folder_opens_that_folder(owner_c) -> None:
+    """Google leaves the files already in a picked folder closed: the folder's own page says so."""
+    state = start_pick(owner_c, next="/files?tab=allowed")
+    back = owner_c.get(
+        "/auth/callback", params={"code": "owner-code", "state": state, "picked_file_ids": "proj"}
+    )
+    assert back.headers["location"] == "/files?folder=proj#folder"
+    assert "Allowed “" in owner_c.get("/files?folder=proj").text
+
+
+def test_one_picked_file_returns_to_the_page(owner_c) -> None:
+    state = start_pick(owner_c, next="/files?tab=allowed")
+    back = owner_c.get(
+        "/auth/callback",
+        params={"code": "owner-code", "state": state, "picked_file_ids": "proj-notes"},
+    )
+    assert back.headers["location"] == "/files?tab=allowed"
 
 
 def test_a_pick_with_another_google_account_adds_nothing(owner_c, oauth) -> None:
