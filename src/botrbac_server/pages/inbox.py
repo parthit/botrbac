@@ -20,6 +20,7 @@ from ..inbox import (
     handoff_items,
     limit_items,
     mail_items,
+    org_items,
     pairing_items,
     peer_items,
     request_items,
@@ -62,6 +63,8 @@ def inbox_pages(kit: Kit) -> InboxPages:
             groups.append(peer_items(*peer_requests.inbox(email)))
         if ctx.asks is not None:
             groups.append(ask_items(ctx.asks.views(email)))
+        if ctx.orgs is not None:
+            groups.append(org_items(ctx.orgs.mine(email)[1], ctx.orgs.notes(email)))
         mine = ctx.limits_of(email)
         if ctx.handoffs is not None:
             rows = [handoff_row(view, mine) for view in ctx.handoffs_of(email)]

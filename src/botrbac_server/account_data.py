@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from .limits import text as limit_text
+from .org_activity import Filter
+from .orgs import chain, node
 from .store import utc_now
 
 if TYPE_CHECKING:
@@ -170,6 +172,50 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
             for t in ctx.terminal.terminals.for_person(email)
         ]
 
+    def organizations() -> list[dict[str, Any]]:
+        places = [(a.org, a.me) for a in ctx.orgs.mine(email)[0]]
+        places += [(org, mid) for org, mids in ctx.orgs.left(email) for mid in mids]
+        # Someone who left and came back has more than one place in it.
+        for org, _ in list(places):
+            places += [(org, m) for m, f in org["former"].items() if f["email"] == email]
+        out, seen = [], set()
+        for org, mid in places:
+            if (org["id"], mid) in seen:
+                continue
+            seen.add((org["id"], mid))
+            me = node(org, mid) or {}
+            log = ctx.orgs.activity
+            out.append(
+                {
+                    "name": org["name"],
+                    "left_at": _day(me["left"]) if "left" in me else None,
+                    "title": me["title"],
+                    "joined_at": _day(me["joined"]),
+                    "who_can_see_you": [org["members"][m]["email"] for m in chain(org, mid)],
+                    "assigned": [c["name"] for c in me["conns"].values() if not c["ended"]],
+                    "looked_at_by": [
+                        {
+                            "who": (node(org, v["by"]) or {}).get("email"),
+                            "what": v["what"],
+                            "at": _day(v["received"]),
+                        }
+                        for v in log.views(org["id"], mid, limit=2000)
+                    ],
+                    "activity": [
+                        {
+                            "at": _day(r["ts"]),
+                            "connection": me["conns"].get(r["c"], {}).get("name"),
+                            "action": r["a"],
+                            "outcome": r["d"],
+                            "item": r["name"] or r.get("k"),
+                        }
+                        for r in log.find(org, Filter(frozenset({mid})))
+                        if "stopped" not in r
+                    ],
+                }
+            )
+        return out
+
     part("first_signed_in", lambda: ctx.directory.created_at(email) if ctx.directory else None)
     part("services", services)
     part("allowed", allowed)
@@ -211,6 +257,8 @@ def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:
                 *("id", "person", "asked_you", "status", "at", "question", "answer"),
             ),
         )
+    if ctx.orgs is not None:
+        part("organizations", organizations)
     if ctx.item_vault is not None:
         part(
             "vault_items",

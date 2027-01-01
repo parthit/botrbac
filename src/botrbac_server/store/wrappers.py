@@ -244,6 +244,11 @@ _SIGNED_PREFIXES = (
     "bridge:attdl:",
     # A file one assistant passed another (bridge/passing.py): it opens that file.
     "bridge:passed:",
+    # Organizations (orgs.py): who is above whom, who joined, and which computers count.
+    # They decide who may see whose activity. Never read unsigned.
+    "org:rec:",
+    "org:of:",
+    "org:term:",
     # Which Google account an address belongs to (tenancy.py): it decides who may sign in.
     "acct:sub:",
     # Tasks: who holds one, and which files it names.
@@ -292,6 +297,8 @@ _NEVER_UNSIGNED_PREFIXES = (
     "bridge:passed:",
     "bridge:ask:",
     "items:",
+    "org:",
+    "oauth:org:",
     "events:subs",
     "clocks",
     "monitors",

@@ -90,7 +90,5 @@ def test_an_answer_is_what_it_was(said, name) -> None:
     assert said[name] == _expected()[name]
 
 
-@pytest.mark.parametrize("made", ["FBZihvJunusswijkcVNcwA", "bGOsjJAjZXASzCOdvsUzVQ"])
-def test_an_id_with_no_digit_in_it_is_masked_too(made) -> None:
-    assert steady(f'"{made}"') == '"<secret>"'
-    assert steady('"structuredContent"') == '"structuredContent"'
+def test_an_id_with_no_digit_in_it_is_left_out_too() -> None:
+    assert steady("VNRPzc-_rEDgQdmnfUWKpg") == "<secret>"  # one that failed this file

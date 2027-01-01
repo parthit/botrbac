@@ -130,6 +130,7 @@ from .observability import (
 from .onedrive.client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
 from .onedrive.service import OneDriveService
 from .ops import READY_PATH, readiness_route, sweep_route, tick_route, usable_cron_secret
+from .orgs import APP, TERMINAL, Orgs, conn_id
 from .outlook.calendar import OutlookCalendarService
 from .outlook.client import HttpOutlookApi, OutlookApi
 from .outlook.mail import OutlookService
@@ -1438,6 +1439,26 @@ def _push_notifier(settings: Settings, directory: TenantDirectory) -> PushNotifi
     return PushNotifier(keys, directory.store_for)
 
 
+def _connect_orgs(orgs: Orgs, mcp_oauth: McpOAuth | None, terminal: TerminalFeature) -> None:
+    """What organizations need to know of a person's connections."""
+
+    def connections(email: str) -> list[dict[str, str]]:
+        grants = mcp_oauth.list_grants(email) if mcp_oauth is not None else []
+        held = [(APP, g.id, g.client_name) for g in grants]
+        held += [(TERMINAL, t.id, t.name) for t in terminal.terminals.for_person(email)]
+        return [
+            {"id": conn_id(kind, ref), "kind": kind, "ref": ref, "name": name}
+            for kind, ref, name in held
+        ]
+
+    orgs.connections_of = connections
+    terminal.on_rows = lambda email, tid, rows: orgs.activity.record_terminal(
+        email, tid, conn_id(TERMINAL, tid), rows
+    )
+    if mcp_oauth is not None:
+        orgs.set_app_org = mcp_oauth.set_org
+
+
 def _principal_lookup(mcp_oauth: McpOAuth, roles: AgentRoles) -> Callable[[str], Principal | None]:
     """What a connected app may do now, cut down by the named role it is bound to, or None
     when it may do nothing any more."""
@@ -1587,7 +1608,11 @@ def build_app(
     # A refusal with nobody signed in (an account that may not sign in) has no person of
     # its own: it goes to the admin's list, on purpose and nowhere else.
     nobody_log = ActivityLog(directory.store_for(settings.owner_email))
-    audit_module.set_sinks([lambda rec: (activity if current_actor.get() else nobody_log)(rec)])
+
+    def own_activity(record: dict[str, Any]) -> None:
+        (activity if current_actor.get() else nobody_log)(record)
+
+    audit_module.set_sinks([own_activity])
 
     drive_noted = _drive_noter_for_actor(directory)
 
@@ -2053,6 +2078,9 @@ def build_app(
         if base_url and not settings.dashboard_missing()
         else None
     )
+    orgs = (
+        Orgs(kv, enc_key, notify=pusher.notify if pusher is not None else None) if enc_key else None
+    )
     if mcp_oauth is not None:
         if item_vault is not None:
             item_vault.standing = mcp_oauth.may_read_vault
@@ -2066,8 +2094,8 @@ def build_app(
 
         def assistant_gone(email: str, grant_id: str) -> None:
             """Disconnecting an app (or its grant being dropped) ends its own-assistant
-            pairings and events, puts its tasks back on the list, and ends its alarms and
-            watches."""
+            pairings and events, puts its tasks back on the list, ends its alarms and
+            watches, and its part in an organization."""
             ends = (
                 *([events.forget_app] if events is not None else []),
                 mailbox.end_assistant_links,
@@ -2075,6 +2103,7 @@ def build_app(
                 clocks.forget_assistant,
                 monitors.forget_assistant,
                 *([handoffs.forget_assistant] if handoffs is not None else []),
+                *([orgs.app_ended] if orgs is not None else []),
             )
             for end in ends:
                 try:
@@ -2111,16 +2140,31 @@ def build_app(
         install_from_pypi=settings.terminal_install_from_pypi,
         item_vault=item_vault,
     )
+    if orgs is not None:
+        _connect_orgs(orgs, mcp_oauth, terminal)
+        audit_module.set_sinks([own_activity, orgs.activity.record_call])
     if handoffs is not None:
         handoffs.computer = terminal.terminals.connected
         handoffs.computers = terminal.terminals.for_person
         code = handoffs.code
         terminal.handoffs = code
-        terminal.terminals.on_revoked = handoffs.forget_assistant
         # The two ends of a handoff may have each other's public keys, to seal to them.
         terminal.sealing_keys.may_read = lambda caller, other: (
             same_person(caller, other) or code.knows(computer(caller), computer(other))
         )
+
+    def computer_gone(email: str, terminal_id: str) -> None:
+        ends = (
+            *([handoffs.forget_assistant] if handoffs is not None else []),
+            *([orgs.computer_ended] if orgs is not None else []),
+        )
+        for end in ends:
+            try:
+                end(email, terminal_id)
+            except Exception:  # noqa: BLE001 - the others still have to end
+                logger.exception("clean-up after a disconnected computer failed")
+
+    terminal.terminals.on_revoked = computer_gone
     # Only while ENCRYPTION_KEY_PREVIOUS names an old key.
     rotation = (
         KeyRotation(kv, enc_key)
@@ -2167,6 +2211,7 @@ def build_app(
         item_vault=item_vault,
         drops=drop_box,
         asks=asks,
+        orgs=orgs,
         handoffs=handoffs,
         events=events,
         limits=limits,
@@ -2215,6 +2260,8 @@ def build_app(
         if mcp_oauth is not None:
             jobs["unused_approvals"] = mcp_oauth.prune
             jobs["unlisted_connections"] = mcp_oauth.relist_grants
+        if orgs is not None:
+            jobs["organizations"] = lambda: orgs.sweep(prefixed.scan_keys("org:"))
         if rotation is not None:
             jobs["old_key_records"] = rotation.job
         if events is not None:
@@ -2267,6 +2314,7 @@ def build_app(
     app.state.shared_with_me = shared_with_me
     app.state.drops = drop_box
     app.state.asks = asks
+    app.state.orgs = orgs
     app.state.handoffs = handoffs
     app.state.events = events
     app.state.pusher = pusher

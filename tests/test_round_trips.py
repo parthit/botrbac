@@ -110,6 +110,10 @@ def connected(p2_app, memstore):
     assert login(c).status_code == 303
     post(c, "/grant", file_id="proj")
     _, tokens = connect(c)
+    # The last use is noted, and the request counter has a new key, once a minute: everything
+    # a test compares has to fall in the same one, its first request included.
+    if (left := 60 - time.time() % 60) < 3:
+        time.sleep(left + 0.1)
     return c, tokens["access_token"]
 
 
