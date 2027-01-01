@@ -105,9 +105,9 @@ def test_a_run_outside_that_died_counts_for_two_minutes(w) -> None:
     handoff_id, out, one = _isolated_there(w), _new(), _new()
     _report(w, handoff_id, out, False)
     assert _report(w, handoff_id, one).json()["where"] == "not isolated"
-    w.later(119)
+    w.later(110)  # not 119: the real second before this call counts too
     assert _report(w, handoff_id, one).json()["where"] == "not isolated"
-    w.later(2)
+    w.later(10)
     assert _report(w, handoff_id, one).json()["where"] == "isolated"
     w.later(120)
     assert _said(w, handoff_id, one) == "permission_denied"

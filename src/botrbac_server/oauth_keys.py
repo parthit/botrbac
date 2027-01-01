@@ -157,7 +157,8 @@ def _revoked_key(grant_id: str) -> str:
 
 
 def _ended_all_key(email: str) -> str:
-    """Changes each time a person presses Disconnect all (McpOAuth.before_allow)."""
+    """Changes each time a person presses Disconnect all (McpOAuth.before_allow).
+    Kept for REFRESH_TTL, far longer than the session an open Allow page needs."""
     return f"oauth:endedall:{email}"
 
 

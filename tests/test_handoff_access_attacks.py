@@ -277,9 +277,9 @@ def test_only_the_computer_that_took_it_says_where_it_runs(pcs: Shared) -> None:
         assert w.eves.no("where", **{**said, "isolated": isolated}) == "invalid_input"
     assert w.eves.ask("where", **said)["where"] == "isolated"
     assert _pc_says(w.eves, one) == "sent"
-    w.later(119)
+    w.later(110)
     assert _pc_says(w.eves, one) == "sent"
-    w.later(1)
+    w.later(10)
     assert _pc_says(w.eves, one) == "permission_denied"
 
 
