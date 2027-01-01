@@ -29,6 +29,9 @@ Rows also carry the agent's own ids, the cwd and its git checkout (provenance.py
 A result also counts how many times in a row the same call has now failed (repeats.py);
 with "Stop repeats" on, a call that has already failed that often is blocked here.
 
+A call the computer's role blocks leaves a request the person can answer (approvals.py). One
+they approved "just this time" is allowed here, once.
+
 A check that takes too long is a block, too (deadline.py): most agents let a call through
 when its hook runs out of the time they give it.
 """
@@ -39,7 +42,18 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import agents, deadline, envfile, genuine, handoff, policy, provenance, repeats, state
+from . import (
+    agents,
+    approvals,
+    deadline,
+    envfile,
+    genuine,
+    handoff,
+    policy,
+    provenance,
+    repeats,
+    state,
+)
 from .coverage import GATEWAY_NAME, UnreadableConfig
 from .handoffs import offer
 from .patterns import RESERVED_SERVERS, normalize_server, safe_tool
@@ -219,6 +233,14 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
     by_command = decision.allowed and runs and not bypass and enforcer.limits_commands()
     if by_command:
         decision = _decide_command(enforcer, payload, decision.role, _folder(tool_input, cwd))
+    request = None
+    if not decision.allowed and not tool.startswith(GATEWAY_PREFIX):
+        # The call as it would run: another input, or another folder, is another call.
+        where = Path(folders[-1])
+        shell = runs and not bypass
+        request = _request(enforcer, decision, tool_id, payload, where, shell, row)
+        if request is not None and approvals.use(request["digest"]):
+            decision = policy.Decision(True, approvals.ONCE, decision.role)
     if decision.allowed:
         stuck = _stuck(tool_id, row)
         if stuck:
@@ -236,10 +258,39 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
     )
     if decision.allowed:
         return True, "ok"
-    text = policy.blocked_text(tool_id, decision, _wanted(decision))
+    if approvals.EXPOSED not in (state.routes() or ()):
+        request = None  # no gateway here to ask through
+    text = policy.blocked_text(tool_id, decision, _wanted(decision), request)
     if tool.startswith(GATEWAY_PREFIX) and (why := impostor(tool, *place)):
         text += f" It was not left to the gateway: {why}."
     return False, text
+
+
+def _request(
+    enforcer: policy.Enforcer,
+    decision: policy.Decision,
+    tool_id: str,
+    payload: Any,
+    folder: Path,
+    shell: bool,
+    row: dict[str, Any],
+) -> dict[str, Any] | None:
+    """What the person can be asked about this block (approvals.note). Never raises: the
+    call stays blocked, and the agent is told to ask for the role to be changed."""
+    given = payload.get("tool_input") if isinstance(payload, dict) else None
+    text = row.get("command") or ""
+    if shell and isinstance(given, dict):
+        # The rest of a shell call's input changes how it runs (no sandbox, in the
+        # background), so the person sees it too.
+        rest = {k: v for k, v in given.items() if k not in ("command", "cmd", "description")}
+        text += f"\nwith {describe(rest)}" if rest else ""
+    try:
+        return approvals.note(
+            enforcer, decision, tool_id, payload, folder, shell=shell, text=text, agent=row["agent"]
+        )
+    except Exception as exc:  # noqa: BLE001 - said below, and the call stays blocked
+        print(f"botrbac: could not keep this request: {type(exc).__name__}", file=sys.stderr)
+        return None
 
 
 def _stuck(tool_id: str, row: dict[str, Any]) -> str:

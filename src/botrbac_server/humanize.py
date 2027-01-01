@@ -1000,6 +1000,8 @@ def _owner_row(
     vault_name = str(record.get("name") or "an item")
     # Records from before syncs existed have no `removed`: those only allowed accounts.
     x_synced = record.get("which") == "following" and "removed" in record
+    computer = str(record.get("computer") or "one of your computers")
+    answered_there = ", in the terminal" if record.get("via") == "terminal" else ""
     person = str(record.get("person") or "Someone you are paired with")
     # A limit (limits.py): on an assistant, or on what a paired person may use.
     limited = (
@@ -1269,6 +1271,19 @@ def _owner_row(
         "gmail_remove": (
             f"You removed the Gmail label {notion_name} from your assistants’ list.",
             Badge("", "Removed", "–"),
+        ),
+        "command_once": (
+            f"You allowed one blocked call on {computer}{answered_there}.",
+            Badge("ok", "Allowed once", "✓"),
+        ),
+        "command_role": (
+            f"You added {record.get('added') or 'a tool'} to the role "
+            f"“{record.get('role') or 'a role'}” for an agent on {computer}.",
+            _DONE,
+        ),
+        "command_no": (
+            f"You said no to a blocked call on {computer}{answered_there}.",
+            Badge("", "Denied", "–"),
         ),
         "google_calendar_connect": (
             "You connected Google Calendar.",

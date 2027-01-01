@@ -163,6 +163,8 @@ Say this, in your own words, with their real links:
    press **Change**. **No limits** also works, but blocks nothing.
 3. Restart the agent (or open a new session) so it loads the `botrbac` MCP server and the hook.
 4. When something is blocked, {{ server }}/terminal/activity shows the exact tool name to add to the role.
+   If the block gave you a `request_id`, call the botrbac server's `ask_permission` tool with it instead: the
+   person chooses in the terminal, or by a link you show them.
 
 ## 6. Add the hook (last)
 

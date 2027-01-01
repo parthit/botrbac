@@ -1012,6 +1012,14 @@ public log (Rekor), so they do not protect against the site's operator. Rows are
 rows in a separate list under the same limits. Each terminal may add `TERMINAL_ACTIVITY_ROWS_PER_DAY`
 (10,000) rows per UTC day; past that, uploads get 429 and the rows wait on the computer.
 
+**Blocked calls.** A computer can tell the site about a call its role blocked, signed with its own key
+(`src/botrbac_server/terminal/approvals.py`): the tool, the programs and a digest of the call, and the call's
+text only sealed, with Record commands on. Each request has one answer, written once. "Just this time" gives
+the computer an approval signed with the policy key for that digest and that terminal, good for 10 minutes from
+when it is collected. "Add to role" sent by a computer changes nothing: only the request's page, signed in and
+with a CSRF token, changes a role, and only as that page showed it. Requests expire after a day, at most 20
+wait at a time, and the records (`term:requests:`, `term:answered:`) are signed and never read unsigned.
+
 **Terminal keys.** Each terminal has its own Ed25519 key, made at `botrbac login`
 (`src/botrbac_cli/identity.py`). The private half stays on the computer in `terminal_key.json` (0600) and
 never leaves it; the public half is registered with the token exchange, or at the first refresh of a

@@ -1,6 +1,7 @@
 # Bot RBAC Terminal
 
-On this page: [In one minute](#in-one-minute) · [Set up](#set-up) · [Roles](#roles) ·
+On this page: [In one minute](#in-one-minute) · [Set up](#set-up) ·
+[Asking you when something is blocked](#asking-you-when-something-is-blocked) · [Roles](#roles) ·
 [Narrower roles for one run](#narrower-roles-for-one-run---role) · [The limits](#the-limits) · [Secret files](#secret-files) ·
 [Troubleshooting](#when-something-isnt-working) · [Uninstall](#uninstall) · [Commands](#commands). How commands,
 edits and browser extensions are checked: [terminal-reference.md](terminal-reference.md).
@@ -115,7 +116,7 @@ asks you for the right thing:
 
 | The message says | Why | What helps |
 | --- | --- | --- |
-| `github/create_issue is not in role 'Dev'` … "add github/create_issue to this computer's role" | The computer's role does not list the tool. | Add the pattern, or use the "To allow it" link on **Activity**. |
+| `github/create_issue is not in role 'Dev'` … "add github/create_issue to this computer's role" | The computer's role does not list the tool. | Answer when the agent [asks you](#asking-you-when-something-is-blocked), add the pattern, or use the "To allow it" link on **Activity**. |
 | `… is not in role 'Reviewer', a role this run was narrowed to with botrbac run --role` | The computer's role allows it; a `--role` does not. The message names the role that refused, not just the innermost one. | Start the run with a wider `--role`, or add the pattern to that role. |
 | `running cmd/head is not in role …` "The shell here runs only: git, ls." | A role with `cmd/` patterns does not list that program. | Add `cmd/head`, or the agent runs only listed programs. |
 | `botrbac does not check …` / `could not read this command` … "no role change is needed" | The command uses `$(…)` outside single quotes, a loop, a heredoc or similar, which a role with `cmd/` patterns cannot check. | Nothing on the site: the agent runs it again as plain commands. |
@@ -124,6 +125,36 @@ asks you for the right thing:
 | `a server called botrbac here does not run the botrbac gateway` | A file defines a server called `botrbac` that is not [the real one](terminal-reference.md#which-server-is-the-real-gateway). If you did not write it, it may be trying to get past your role. | Look at the file it names, then do what the message says. |
 
 The audit row's reason, which **Activity** reads, is unchanged.
+
+### Asking you when something is blocked
+
+When the computer's role blocks a call, the agent can ask you about it with the gateway's `ask_permission`
+tool. In an agent that can show a form from an MCP server, the question appears in the terminal, with the
+exact call, the folder, the programs it runs and the role:
+
+| You choose | What happens |
+| --- | --- |
+| **Just this time** | That exact call may run once, within 10 minutes. The same tool with any other input, or in another folder, is still blocked. The role does not change |
+| **Add to role** | You confirm with one click on the website, and the tool or the programs are allowed from then on |
+| **No** | It stays blocked, and the agent is told not to ask about that call again (for a day) |
+
+**Add to role** depends on the role. A built-in role is never changed: the computer moves to a new role copied
+from it, such as "Look only (MacBook)", and your other computers stay as they are. One of your own roles is
+changed in place, and the page names the other computers that use it. When a role has no shell, the shell is
+added together with the programs in the command, so allowing `curl` does not allow every command.
+
+The click on the website is there because a program on the computer could answer the question in the terminal
+itself. For one call that is a limited risk; a role change lasts and can reach your other computers.
+
+An agent that cannot show the question gives you a link instead, and the request waits in your **Inbox** (with
+a notification, if you turned those on) for a day. After you answer, tell the agent to go on. The website shows
+the call itself only with [Record commands](terminal-reference.md#record-commands) on; otherwise it shows the
+tool and the programs.
+
+Some blocks never ask, because no answer should lift them: a protected file, a command botrbac cannot read, a
+computer on **No tools**, a `--role` the run was narrowed to, and an unguarded server blocked by the hook. A tool
+the gateway hides because the role does not list it is not asked about either. It needs both the hook and the gateway, a
+connection to the website, and botrbac and the website on a version that has it.
 
 ## Roles
 
@@ -294,7 +325,7 @@ Start with `botrbac doctor`. Each `✗` line is followed by a `fix:` line with t
 | "The code expired before it was approved" | The code is good for 10 minutes. Run `botrbac login` again and approve straight away |
 | `✗ no policy cached`, or `offline for more than N days` | `botrbac sync` while online. The role's offline grace sets N ([Offline](terminal-reference.md#offline)) |
 | The agent can read but not edit or run commands | New computers start as **Look only**. Pick a wider role for the computer on **Terminal → Terminals** |
-| One tool you want is blocked | Open **Terminal → Agent activity** and use the call's "To allow it" link ([what a blocked agent is told](#what-a-blocked-agent-is-told)) |
+| One tool you want is blocked | Tell the agent to [ask you](#asking-you-when-something-is-blocked), or open **Terminal → Agent activity** and use the call's "To allow it" link ([what a blocked agent is told](#what-a-blocked-agent-is-told)) |
 | `✗ … is not behind botrbac` | Run the `botrbac wrap …` command doctor prints, then restart the agent |
 | `✗ <agent> hook is missing` | `botrbac hooks install <agent> --user --allow-unguarded` (`--allow-unguarded` checks MCP tools outside the gateway against the role rather than blocking them; it turns no check off). In Codex, also run `/hooks` once to trust it |
 | Hooks stopped working after reinstalling or moving botrbac | The hook holds botrbac's full path. Run `botrbac hooks install <agent> --user --allow-unguarded` again (leave out the last part only if you did before), then `botrbac doctor` |
@@ -346,7 +377,7 @@ missing program.
 | `botrbac status` | Account, role, policy age, rows waiting, current session. Without a saved role it says that every tool is blocked. `--json` prints one JSON object (`"policy_age_seconds": null` without a saved role; `"fix"` names the command to run when there is one); exit code 1 when not logged in or disconnected on the website (`"disconnected": true`) |
 | `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns. `--json` prints `{"role", "narrowed_to", "roles": [{"id", "name", "patterns", "this_computer"}]}` with every pattern of every role, or `{"error": "not_logged_in"\|"no_policy"\|"no_such_role", …}` with exit code 1 |
 | `botrbac servers add/remove/list [--url U] [--template croncierge]` | The MCP servers the gateway sits in front of. `add` does not replace a server that is already there. `--template` also has agents act there only [under their own name](terminal-reference.md#sender-names). `list --json` prints `{"servers": [{"name", "url"}, {"name", "command", "args"}]}` |
-| `botrbac gateway [--agent NAME]` | The MCP server your agent starts. Besides your servers' tools it offers `botrbac__vault_list` and `botrbac__vault_read` when the role allows `botrbac/vault_*` ([Vault](vault.md#from-a-computer-bot-rbac-terminal)) |
+| `botrbac gateway [--agent NAME]` | The MCP server your agent starts. Besides your servers' tools it offers `botrbac__vault_list` and `botrbac__vault_read` when the role allows `botrbac/vault_*` ([Vault](vault.md#from-a-computer-bot-rbac-terminal)), and always `botrbac__ask_permission` ([asking you](#asking-you-when-something-is-blocked)) |
 | `botrbac listen [--server S] [--event E] [--arguments JSON] [--agent NAME]` | Print the [events](terminal-reference.md#events-eventservername) your servers send and the role allows, one JSON line each, until Ctrl-C |
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
 | `botrbac doctor` | Login (it asks the website, so a disconnected terminal shows as one), policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
@@ -380,4 +411,5 @@ Files live in `$BOTRBAC_HOME`, by default `~/.config/botrbac`: `credentials.json
 `terminal_key.json` (the terminal's signing and sealing keys, mode 0600), `handoff_keys.json` (other computers' keys it has met), `handoffs/` (the work you handed over or accepted), `policy.json`, `config.json`, `audit.db`,
 `handoff.db` (the hook's ids for gateway calls, mode 0600, kept two minutes), `sessions/`, `state.json`,
 `git-cache.json` and `repeats.json` (a digest of each agent session's last call and how often it failed
-in a row, mode 0600).
+in a row, mode 0600) and `approvals.json` (blocked calls you can be asked about, with their text, for up to a
+day, and approvals not used yet, mode 0600).

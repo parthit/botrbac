@@ -2139,6 +2139,7 @@ def build_app(
         install_ref=settings.install_ref,
         install_from_pypi=settings.terminal_install_from_pypi,
         item_vault=item_vault,
+        notify=pusher.notify if pusher is not None else None,
     )
     if orgs is not None:
         _connect_orgs(orgs, mcp_oauth, terminal)

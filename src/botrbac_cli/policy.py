@@ -92,10 +92,31 @@ def _built_in(name: str) -> bool:
     return any(isinstance(r, dict) and r.get("builtin") and r.get("name") == name for r in roles)
 
 
-def blocked_text(what: str, decision: Decision, pattern: str | None = None) -> str:
+def _ask_hint(request: dict[str, Any]) -> str:
+    """The way to ask the person here, for a block that left a request (approvals.py)."""
+    if request.get("refused"):
+        return (
+            "The person was asked about this very call and said no. Do not ask again or "
+            "look for a way around it."
+        )
+    return (
+        "This is the person's rule, not a fault to work around. If it is needed, ask them: "
+        f"call the botrbac server's ask_permission tool with request_id {request['id']}. "
+        "They can allow it just this time or add it to the role. Only if they allow it, "
+        "make exactly the same call again."
+    )
+
+
+def blocked_text(
+    what: str,
+    decision: Decision,
+    pattern: str | None = None,
+    request: dict[str, Any] | None = None,
+) -> str:
     """The whole message a blocked agent reads. `what` is the tool id; `pattern` is what
-    a role would need to gain (the tool id unless given). Each kind of block gets the
-    fix that would work for it, and only that one."""
+    a role would need to gain (the tool id unless given); `request` is there when the
+    person can be asked through the gateway. Each kind of block gets the fix that would
+    work for it, and only that one."""
     reason = decision.reason
     head = "Blocked by Bot RBAC: "
     if decision.blocker == "state":
@@ -128,7 +149,8 @@ def blocked_text(what: str, decision: Decision, pattern: str | None = None) -> s
             "work around. If it is needed, ask them to start the run again with a wider "
             f"--role{change}."
         )
-    return f"{head}{said}. {_shell_runs(decision.programs)}{fix_hint(pattern)}"
+    fix = _ask_hint(request) if request else fix_hint(pattern)
+    return f"{head}{said}. {_shell_runs(decision.programs)}{fix}"
 
 
 def load_cached() -> dict[str, Any] | None:
@@ -162,6 +184,17 @@ def _issued(policy: dict[str, Any]) -> float:
         return float(policy.get("issued_at") or 0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def genuine(body: dict[str, Any], creds: dict[str, Any]) -> bool:
+    """Whether the website this computer logged in to signed `body` (a policy, or an
+    approval: approvals.py). A self-hosted server without a signing key, never seen with
+    one, is taken at its word."""
+    keys = identity.pinned_keys(creds)
+    if not (keys or body.get("signature") or _default_server(creds)):
+        return True
+    # Signed with no key to check it against means the key was removed.
+    return bool(keys) and all(signing.verify(k, body) for k in keys)
 
 
 def check_policy(policy: Any, creds: Any = None) -> str:

@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Blocked call{% endblock %}
+{% block content %}
+<section class="card consent">
+<h1>{{ agent }} asks to {% if asked.shell %}run a command{% else %}use a tool{% endif %}</h1>
+<p class="status">
+  {% if asked.answer == "once" %}<span class="pill ok"><span aria-hidden="true">✓</span> Allowed once</span>
+  {% elif asked.answer == "role" %}<span class="pill ok"><span aria-hidden="true">✓</span> Added to the role</span>
+  {% elif asked.answer == "no" %}<span class="pill bad"><span aria-hidden="true">!</span> Denied</span>
+  {% elif open %}<span class="pill pending"><span aria-hidden="true">●</span> Waiting for you</span>
+  {% else %}<span class="pill">Expired</span>{% endif %}
+</p>
+{% if open and asked.wants_role %}
+<p id="request-confirm"><b>“Add to role” was chosen in the terminal.</b> Confirm it below if that was you.</p>
+{% endif %}
+{% if command %}
+<pre id="request-command"><code>{{ command }}</code></pre>
+{% elif open %}
+<p class="muted" id="request-unrecorded">The full call is shown in the terminal only. To see it here too, turn on Record commands on <a href="/terminal/activity">Agent activity</a>.</p>
+{% endif %}
+<dl>
+  <dt>Computer</dt><dd>{{ asked.terminal }}</dd>
+  <dt>Tool</dt><dd><code>{{ asked.tool }}</code></dd>
+  {% if asked.programs %}<dt>Programs it runs</dt><dd>{% for p in asked.programs %}<code>{{ p }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+  {% if plan %}<dt>Role</dt><dd>{{ plan.role.name }}</dd>{% endif %}
+  <dt>Asked</dt><dd>{{ asked.created_at | epoch | when }}</dd>
+  {% if asked.answer %}<dt>Answered</dt><dd>{{ asked.answered_at | epoch | when }}, {{ "in the terminal" if asked.answered_in == "terminal" else "on this site" }}</dd>{% endif %}
+  {% if asked.added %}<dt>Added</dt><dd>{% for p in asked.added %}<code>{{ p }}</code>{% if not loop.last %}, {% endif %}{% endfor %} to <a href="/terminal/roles/{{ asked.role_id }}">{{ asked.role_name }}</a></dd>{% endif %}
+</dl>
+{% if open and not plan %}
+<p id="request-gone">This computer is no longer connected, so there is nothing to allow.</p>
+{% elif open and plan.paused %}
+<p id="request-paused">This computer is paused: its role is No tools. <a href="/terminal">Give it another role</a> first.</p>
+{% elif open %}
+{% if plan.refused %}
+<p class="muted" id="request-refused">This call cannot be added to a role. {{ plan.refused }}</p>
+{% elif not plan.allowed %}
+<h2>If you add it to the role</h2>
+<ul id="request-effect">
+  <li>{% for p in plan.add %}<code>{{ p }}</code>{% if not loop.last %}, {% endif %}{% endfor %} {{ "is" if plan.add | length == 1 else "are" }} allowed from now on, for any call that uses {{ "it" if plan.add | length == 1 else "them" }}, not only this one.</li>
+  {% if plan.copies %}<li>{{ plan.role.name }} is built in and stays as it is. {{ asked.terminal }} moves to a new role copied from it; your other computers do not change.</li>
+  {% elif plan.others %}<li>{{ plan.role.name }} is also used by <b>{{ plan.others | join(", ") }}</b>, so this applies there too.</li>
+  {% else %}<li>Only {{ asked.terminal }} uses {{ plan.role.name }}.</li>{% endif %}
+</ul>
+{% for name, why in plan.open_ended %}
+<p class="warn"><b>{{ name }}</b> {{ why }}. Allowing it lets an agent run almost anything.</p>
+{% endfor %}
+{% if plan.narrows %}
+<p class="warn">This role lets {{ plan.narrows | join(", ") }} run every program. Once the role names a program, those are held to the programs it names too.</p>
+{% endif %}
+{% endif %}
+<form class="stack" method="post" action="/terminal/requests/{{ asked.id }}/once">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="mark" value="{{ plan.mark }}">
+  <div class="actions">
+    {% if not plan.refused %}<button {% if asked.wants_role %}class="primary" {% endif %}type="submit" formaction="/terminal/requests/{{ asked.id }}/role">{% if plan.allowed %}The role allows it now{% else %}Add to role{% endif %}</button>{% endif %}
+    <button {% if not asked.wants_role %}class="primary" {% endif %}type="submit">Just this time</button>
+    <button type="submit" formaction="/terminal/requests/{{ asked.id }}/no">Deny</button>
+  </div>
+</form>
+{% endif %}
+<p><a href="/inbox">Inbox</a></p>
+</section>
+{% endblock %}

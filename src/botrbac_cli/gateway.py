@@ -28,12 +28,12 @@ from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from . import __version__, envfile, events, handoff, policy, senders, state
+from . import __version__, approvals, envfile, events, handoff, policy, senders, state
 from .events import EventType, Inbox
 from .patterns import RESERVED_SERVERS, normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
-from .sealing import describe
+from .sealing import describe, seal
 
 logger = logging.getLogger("botrbac.gateway")
 SEPARATOR = "__"
@@ -117,6 +117,88 @@ _VAULT_TOOLS = (
     ),
 )
 
+# Asks the person about a call the hook blocked (approvals.py). Not checked against the
+# role: it runs nothing, and it is what an agent is told to call when the role says no.
+_ASK_TOOL = types.Tool(
+    name=approvals.TOOL,
+    description=(
+        "Ask your human to allow a call that Bot RBAC blocked, when the block gave you a "
+        "request_id. They see the exact call and choose: just this time, add it to the role, "
+        "or no. If they allow it, make exactly the same call again. If they say no, do not "
+        "ask again or work around it."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "request_id": {"type": "string", "description": "The id from the blocked call."}
+        },
+        "required": ["request_id"],
+        "additionalProperties": False,
+    },
+)
+# How long the question stays open in the terminal, and how long the gateway then watches for
+# the click on the website, before the agent is told to come back to it.
+ANSWER_WAIT = 600.0
+CONFIRM_WAIT = 120.0
+CONFIRM_EVERY = 5.0
+
+
+class Asker:
+    """The agent's program, as far as it can put a question to the person (MCP elicitation)."""
+
+    def __init__(self, ctx: ServerRequestContext[Any] | None = None):
+        self.session: Any = None
+        self.request_id: Any = None
+        self.form = self.link = False
+        client = ctx.session.client_params if ctx is not None else None
+        can = client.capabilities.elicitation if client is not None else None
+        # An agent that names its protocol in every request (from 2026-07-28) cannot be sent a
+        # question while its call runs: it gets the link, and the website tells the person.
+        if ctx is None or can is None or not ctx.session.can_send_request:
+            return
+        self.session, self.request_id = ctx.session, ctx.request_id
+        self.link = can.url is not None
+        # A client from before the two kinds were told apart says neither: it has forms.
+        self.form = can.form is not None or not self.link
+
+    async def choose(self, message: str, choices: list[tuple[str, str]]) -> str:
+        """The value chosen, "no" when the person declined, "" when nobody answered."""
+        if not self.form:
+            return ""
+        schema = {
+            "type": "object",
+            "properties": {
+                "answer": {
+                    "type": "string",
+                    "title": "Allow it?",
+                    "oneOf": [{"const": value, "title": title} for value, title in choices],
+                }
+            },
+            "required": ["answer"],
+        }
+        try:
+            async with asyncio.timeout(ANSWER_WAIT):
+                result = await self.session.elicit_form(message, schema, self.request_id)
+        except Exception as exc:  # noqa: BLE001 - it can still be answered on the website
+            print(f"botrbac: could not ask in the terminal: {_reason(exc)}", file=sys.stderr)
+            return ""
+        if result.action == "decline":
+            return "no"
+        answer = (result.content or {}).get("answer") if result.action == "accept" else None
+        return answer if answer in [value for value, _title in choices] else ""
+
+    async def open(self, message: str, url: str, request_id: str) -> bool:
+        """Offer to open the website. False when it cannot, or the person did not want to."""
+        if not self.link:
+            return False
+        try:
+            async with asyncio.timeout(ANSWER_WAIT):
+                result = await self.session.elicit_url(message, url, request_id, self.request_id)
+        except Exception as exc:  # noqa: BLE001 - the agent shows the link instead
+            print(f"botrbac: could not offer the website: {_reason(exc)}", file=sys.stderr)
+            return False
+        return bool(result.action == "accept")
+
 
 class Gateway:
     def __init__(
@@ -141,7 +223,7 @@ class Gateway:
             for tool in _VAULT_TOOLS:
                 self.own[f"{OWN}{SEPARATOR}{tool.name}"] = tool
             state.note_seen(tools=[f"{OWN}/{t.name}" for t in _VAULT_TOOLS])
-            state.note_routes(list(self.own))
+            state.note_routes(self._offered())
 
     # ---- upstream servers ------------------------------------------------------
 
@@ -172,7 +254,7 @@ class Gateway:
         for tool in upstream.tools:
             exposed = f"{upstream.name}{SEPARATOR}{safe_tool(tool.name)}"[:128]
             tool_id = f"{upstream.name}/{safe_tool(tool.name)}"
-            if exposed in self.routes or exposed in self.own:
+            if exposed in self.routes or exposed in self.own or exposed == approvals.EXPOSED:
                 # Two names that clean up the same ("a b" and "a_b"): keep the first, so
                 # a role written for one never quietly applies to the other.
                 print(
@@ -183,7 +265,11 @@ class Gateway:
                 continue
             self.routes[exposed] = Route(upstream, tool, tool_id)
         state.note_seen(tools=[*(r.tool_id for r in self.routes.values()), *seen])
-        state.note_routes([*self.routes, *self.own])
+        state.note_routes(self._offered())
+
+    def _offered(self) -> list[str]:
+        asks = [approvals.EXPOSED] if self.api is not None else []
+        return [*self.routes, *self.own, *asks]
 
     # ---- MCP handlers ----------------------------------------------------------
 
@@ -197,6 +283,15 @@ class Gateway:
             for exposed, tool in sorted(self.own.items())
             if self.enforcer.decide(f"{OWN}/{tool.name}").allowed
         ]
+        if self.api is not None:
+            out.append(
+                _ASK_TOOL.model_copy(
+                    update={
+                        "name": approvals.EXPOSED,
+                        "description": f"[{OWN}] {_ASK_TOOL.description}",
+                    }
+                )
+            )
         for exposed, route in sorted(self.routes.items()):
             if not self.enforcer.decide(route.tool_id).allowed:
                 continue
@@ -215,11 +310,17 @@ class Gateway:
         return out
 
     async def call(
-        self, exposed: str, arguments: dict[str, Any], tool_use_id: str | None = None
+        self,
+        exposed: str,
+        arguments: dict[str, Any],
+        tool_use_id: str | None = None,
+        asker: Asker | None = None,
     ) -> types.CallToolResult:
         # The agent's ids (session, prompt, call, subagent), left by its PreToolUse hook.
         # Provenance only: they never change the decision below.
         ids: dict[str, Any] = await asyncio.to_thread(handoff.take, exposed, arguments, tool_use_id)
+        if exposed == approvals.EXPOSED and self.api is not None:
+            return await self._ask(arguments, ids, asker or Asker())
         if exposed in self.own:
             return await self._call_own(self.own[exposed], arguments, ids)
         route = self.routes.get(exposed)
@@ -326,6 +427,108 @@ class Gateway:
             is_error=refused,
         )
 
+    # ---- asking the person about a blocked call ----------------------------------
+
+    async def _ask(
+        self, arguments: dict[str, Any], ids: dict[str, Any], asker: Asker
+    ) -> types.CallToolResult:
+        """ask_permission: the question in the terminal, the record on the website. Every
+        answer goes through the website, which alone can sign an approval or change a role."""
+        request_id = str(arguments.get("request_id") or "")
+        row = {
+            "tool": f"{OWN}/{approvals.TOOL}",
+            "agent": self.agent or "mcp-client",
+            "via": "gateway",
+            "command": describe(arguments),
+            **policy.session_fields(),
+            **ids,
+        }
+        request = await asyncio.to_thread(approvals.get, request_id)
+        if request is None:
+            self._record(decision="allow", reason="error", **row)
+            return _error(
+                "There is no open request with this id: it was used, or it is more than a day "
+                "old. Make the blocked call again to get a new one."
+            )
+        if request.get("refused"):
+            self._record(decision="allow", reason="ok", **row)
+            return _said_no()
+        try:
+            result = await self._settle(request, asker)
+        except Exception as exc:  # noqa: BLE001 - report to the agent, keep the gateway up
+            self._record(decision="error", reason=type(exc).__name__, **row)
+            return _error(
+                f"The person could not be asked: {_ask_trouble(exc)} The call stays blocked."
+            )
+        self._record(decision="allow", reason="ok", **row)
+        return result
+
+    async def _settle(self, request: dict[str, Any], asker: Asker) -> types.CallToolResult:
+        site = await asyncio.to_thread(self.api.request_permission, _for_site(request, asker))
+        if site.get("status") == "pending" and not site.get("wants_role"):
+            message, choices = _question(request, site)
+            answer = await asker.choose(message, choices)
+            if answer:
+                site = await asyncio.to_thread(self.api.answer_permission, request["id"], answer)
+        if site.get("status") == "pending" and site.get("wants_role"):
+            site = await self._confirmed(request, site, asker)
+        return await asyncio.to_thread(self._outcome, request, site)
+
+    async def _confirmed(
+        self, request: dict[str, Any], site: dict[str, Any], asker: Asker
+    ) -> dict[str, Any]:
+        """The person chose "add to role": that takes a click on the website, where only
+        they are signed in. Watch for it a while, so the agent can go straight on."""
+        opened = await asker.open(
+            "Confirm on the Bot RBAC site to add this to the role.",
+            str(site.get("url") or ""),
+            request["id"],
+        )
+        if not opened:
+            return site
+        loop = asyncio.get_running_loop()
+        until = loop.time() + CONFIRM_WAIT
+        while site.get("status") == "pending" and loop.time() < until:
+            await asyncio.sleep(CONFIRM_EVERY)
+            site = await asyncio.to_thread(self.api.request_permission, _for_site(request, asker))
+        return site
+
+    def _outcome(self, request: dict[str, Any], site: dict[str, Any]) -> types.CallToolResult:
+        """Put the website's answer into force here, and tell the agent what to do next."""
+        status = site.get("status")
+        if status == "once":
+            why = approvals.accept(request, site.get("grant"))
+            if not why:
+                return _text(
+                    "Allowed, just this time. Make exactly the same call again within "
+                    f"{int(site.get('minutes') or 10)} minutes; it works once."
+                )
+            approvals.forget(request["id"])
+            return _error(
+                f"The approval cannot be used here: {why}. Make the blocked call again to get "
+                "a new request."
+            )
+        if status == "role":
+            policy.refresh(self.api)
+            approvals.forget(request["id"])
+            return _text(f"Added to the role {site.get('role_name')!r}. Make the call again.")
+        if status == "denied":
+            approvals.refuse(request["id"])
+            return _said_no()
+        if status == "pending":
+            confirm = (
+                "The person chose to add this to the role, which they confirm on the website"
+                if site.get("wants_role")
+                else "Nobody has answered yet. The person can answer on the website"
+            )
+            return _text(
+                f"{confirm}. Show them this link: {site.get('url')} The call stays blocked until "
+                "then. Once they say it is done, call ask_permission again with the same "
+                "request_id."
+            )
+        approvals.forget(request["id"])
+        return _error("The request has expired. Make the blocked call again to get a new one.")
+
     # ---- background sync -------------------------------------------------------
 
     async def keep_synced(self) -> None:
@@ -351,7 +554,9 @@ class Gateway:
             ctx: ServerRequestContext[Any], params: types.CallToolRequestParams
         ) -> types.CallToolResult:
             self._note_agent(ctx)
-            return await self.call(params.name, params.arguments or {}, _tool_use_id(params.meta))
+            return await self.call(
+                params.name, params.arguments or {}, _tool_use_id(params.meta), Asker(ctx)
+            )
 
         app: Server[Any] = Server(
             OWN, version=__version__, on_list_tools=list_tools, on_call_tool=call_tool
@@ -388,6 +593,69 @@ def _vault_trouble(exc: BaseException) -> str:
     if code == "signature_required":
         return "this computer has no signing key yet. Run: botrbac login"
     return code or type(exc).__name__
+
+
+def _for_site(request: dict[str, Any], asker: Asker) -> dict[str, Any]:
+    """What the website is told about a blocked call: the tool, the programs and the digest.
+    What the call says goes only with Record commands on, sealed to the website's key."""
+    body = {k: request[k] for k in ("id", "tool", "agent", "shell", "programs", "digest")}
+    body["terminal"] = asker.form  # else the website notifies the person
+    key = policy.command_key()
+    if key and request.get("text"):
+        body["command"] = seal(key, request["id"], str(request["text"]))
+    return body
+
+
+def _question(request: dict[str, Any], site: dict[str, Any]) -> tuple[str, list[tuple[str, str]]]:
+    """The question as the person reads it, and what they can choose."""
+    agent = str(request.get("agent") or "An agent")
+    shared = [str(name) for name in site.get("others") or []]
+    role = str(site.get("role_name") or "")
+    used = f" (also used by {', '.join(shared)})" if shared else ""
+    what = "run a command" if request.get("shell") else f"use {request['tool']}"
+    lines = [
+        f"{agent} wants to {what} that the role {role!r}{used} does not allow:",
+        "",
+        approvals.shown(request),
+        "",
+        f"In {request.get('folder')}",
+    ]
+    if request.get("programs"):
+        lines.append(f"Programs it runs: {', '.join(request['programs'])}")
+    choices = [("once", "Just this time")]
+    add = ", ".join(str(p) for p in site.get("add") or [])
+    if add:
+        to = f"a copy of {role}, for this computer" if site.get("copies") else role
+        lines.append(f"Add to role would add: {add}")
+        choices.append(("role", f"Add to {to} (confirm on the site)"))
+    choices.append(("no", "No"))
+    return "\n".join(lines), choices
+
+
+def _ask_trouble(exc: BaseException) -> str:
+    code = str(getattr(exc, "code", "") or "")
+    if code == "signature_required":
+        return "this computer has no signing key yet. They can run: botrbac login."
+    if code == "too_many_requests":
+        return "too many requests are waiting. They can answer those first, in the Inbox."
+    if code == "paused":
+        return "this computer is paused: its role is No tools."
+    if code in ("answered", "expired"):
+        return "the request was answered or has expired. Call ask_permission again to see."
+    if code == "Not Found":
+        return "this Bot RBAC site is older than botrbac here and cannot take requests."
+    return f"the Bot RBAC site could not be reached ({code or type(exc).__name__})."
+
+
+def _said_no() -> types.CallToolResult:
+    return _error(
+        "The person said no. Do not ask again or look for a way around it; carry on without "
+        "this call, or tell them what you cannot do."
+    )
+
+
+def _text(message: str) -> types.CallToolResult:
+    return types.CallToolResult(content=[types.TextContent(type="text", text=message)])
 
 
 def _error(message: str) -> types.CallToolResult:

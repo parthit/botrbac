@@ -268,6 +268,56 @@ def ask_items(asks: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
     return out
 
 
+# What a blocked call's request came to (terminal/approvals.py): the pill's words and look.
+_COMMAND_STATUS = {
+    "": ("Waiting for you", "pending"),
+    "once": ("Allowed once", "ok"),
+    "role": ("Added to the role", "ok"),
+    "no": ("Denied", "bad"),
+}
+
+
+def command_items(waiting: Iterable[Any], answered: Iterable[Any]) -> list[InboxItem]:
+    """Calls an agent on this person's computer asked for after its role blocked them."""
+    from .terminal.present import agent_name  # the terminal package imports the dashboard's
+
+    out: list[InboxItem] = []
+    for r in [*waiting, *list(answered)[:HISTORY]]:
+        status, css = _COMMAND_STATUS.get(r.answer, ("Answered", "ok"))
+        who = agent_name(r.agent)
+        what = f"run {', '.join(r.programs[:5])}" if r.shell and r.programs else f"use {r.tool}"
+        at = datetime.fromtimestamp(r.created_at, UTC).isoformat()
+        facts: list[tuple[str, Any]] = [
+            ("Agent", who),
+            ("Computer", r.terminal),
+            ("Tool", r.tool),
+            ("Asked", when(at)),
+        ]
+        if r.added:
+            facts.append(("Added", f"{', '.join(r.added)} to {r.role_name}"))
+        out.append(
+            InboxItem(
+                key=f"command:{r.id}",
+                kind="command",
+                title=f"{who} on {r.terminal} {'asks' if not r.answer else 'asked'} to {what}",
+                kind_label="Blocked call · Terminal",
+                at=at,
+                href=f"/terminal/requests/{r.id}",
+                href_label="Review" if not r.answer else "Open",
+                waiting=not r.answer,
+                version=r.answer or "pending",
+                status=status,
+                status_class=css,
+                summary="The computer’s role blocked this call. Allow it just this time, add it "
+                "to the role, or say no."
+                if not r.answer
+                else "You answered this request.",
+                facts=facts,
+            )
+        )
+    return out
+
+
 def org_items(
     invites: Iterable[Mapping[str, Any]], notes: Iterable[Mapping[str, Any]]
 ) -> list[InboxItem]:
