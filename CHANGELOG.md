@@ -16,6 +16,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - The consent page lists only the extras that can do something today: Mailbox once you have another assistant, Gmail once Gmail is
   connected. The rest stay off and are under **Connections**. The first approval on a phone is much shorter.
 
+### Fixed
+
+- **Send** and **Change** in the example on the home page work. They change only the example: nothing is sent.
+  The example now follows one task from start to end.
+
 ## [0.6.0] - 2027-01-01
 
 ### Highlights

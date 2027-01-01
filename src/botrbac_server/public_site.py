@@ -145,7 +145,7 @@ AI_CRAWLERS = (
 )
 # lastmod in the sitemap for the pages not in SITE_PAGES. Move each when that page's text
 # changes: HOME_UPDATED for home.html, LEGAL_UPDATED for privacy.html and terms.html.
-HOME_UPDATED = dt.date(2026, 12, 31)
+HOME_UPDATED = dt.date(2027, 1, 1)
 LEGAL_UPDATED = dt.date(2026, 12, 31)
 
 
