@@ -114,7 +114,7 @@ left out with the ones after it, and the answer says `"truncated": true`.
 
 ## Which assistants
 
-Each connected app has a **Gmail** switch under **Connections → Assistants** (also on its consent page). It
+Each connected app has a **Gmail** switch under **Connections → Assistants** (also on its consent page, once Gmail is connected). It
 **starts off for every app**, including apps connected before Gmail existed: an app reads mail only once the
 person ticks it for that app. An app without it has no `gmail_` tools. Pre-shared `API_TOKENS` have no
 switches: only their role and the label list apply.
