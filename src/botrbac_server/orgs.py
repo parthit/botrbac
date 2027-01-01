@@ -46,7 +46,7 @@ from .bridge.common import _id, counted_as
 from .jsontext import json_object
 from .org_activity import FORMER_DAYS, LISTS, RETENTION_DAYS, OrgActivity
 from .store import usable_email
-from .store.change import KeepsChangingError, change_key
+from .store.change import KeepsChangingError, change_field, change_key
 from .untrusted import safe_label, visible_text
 
 logger = logging.getLogger(__name__)
@@ -634,9 +634,25 @@ class Orgs:
             org["members"][mid] = {**member, "invite": invite_id}
 
         # The hint first: a record nobody can find would leave them seen and not knowing.
-        self.store.hset(f"org:of:{email}", org_id, self._ahead("in"))
-        org = self._edit(org_id, change)
-        self.store.hset(f"org:of:{email}", org_id, "in")
+        ahead, before = self._ahead("in"), listed.get(org_id)
+        change_field(
+            self.store, f"org:of:{email}", org_id, lambda old: None if old == "in" else ahead
+        )
+        try:
+            org = self._edit(org_id, change)
+        except OrgError:
+            if before == "left":  # still out, and still to be shown who looked
+                change_field(
+                    self.store,
+                    f"org:of:{email}",
+                    org_id,
+                    lambda now: "left" if now == ahead else None,
+                )
+            raise
+        # Unless they were removed again in between.
+        change_field(
+            self.store, f"org:of:{email}", org_id, lambda now: None if now == "left" else "in"
+        )
         self.store.hdel(f"org:of:{email}", str(invite_id))
         self.activity.person(org, mid, "org_join")
         manager = org["members"][org["members"][mid]["manager"]]["email"]

@@ -793,3 +793,46 @@ def test_the_daily_clean_up_says_what_it_dropped_too(two, monkeypatch) -> None:
     scope = frozenset({two.mid["dev"]})
     found = two.orgs.activity.dropped(two.org["Acme"], Filter(scope))
     assert [kind for _, kind, _ in found] == ["log"]
+
+
+def test_a_refused_accept_can_be_tried_again_and_loses_nothing(two, clock) -> None:
+    """tests/watch.py fails this too if the second try writes over the first."""
+    org, who = two.org["Acme"], mail("dev")
+    listed = lambda: two.store.hget(f"org:of:{who}", org)  # noqa: E731
+    two.orgs.remove(mail("root"), org, two.mid["dev"])
+    invite = two.orgs.send_invite(mail("root"), org, who, two.mid["lead"], "Dev", False)
+    for _ in range(2):
+        clock.advance(2)
+        refused("terms_changed", two.orgs.accept, who, invite, "old")
+        assert listed() == "left"
+        assert [o["id"] for o, _ in two.orgs.left(who)] == [org]  # who looked is still there
+    two.orgs.accept(who, invite, two.orgs.invite(who, invite)["terms"])
+    assert listed() == "in" and two.orgs.left(who) == []
+
+    late = mail("late")
+    invite = two.orgs.send_invite(mail("root"), org, late, two.mid["lead"], "", False)
+    for _ in range(2):
+        clock.advance(2)
+        refused("terms_changed", two.orgs.accept, late, invite, "old")
+    clock.advance(2)
+    two.orgs.accept(late, invite, two.orgs.invite(late, invite)["terms"])
+    assert two.store.hget(f"org:of:{late}", org) == "in"
+
+
+def test_removed_while_still_joining_stays_removed(two, monkeypatch) -> None:
+    org, late = two.org["Acme"], mail("late")
+    invite = two.orgs.send_invite(mail("root"), org, late, two.mid["lead"], "", False)
+    edit = two.orgs._edit
+
+    def then_removed(org_id, change):
+        monkeypatch.setattr(two.orgs, "_edit", edit)
+        saved = edit(org_id, change)
+        mid = next(m for m, row in saved["members"].items() if row["email"] == late)
+        two.orgs.remove(mail("root"), org, mid)
+        return saved
+
+    terms = two.orgs.invite(late, invite)["terms"]
+    monkeypatch.setattr(two.orgs, "_edit", then_removed)
+    two.orgs.accept(late, invite, terms)
+    assert two.store.hget(f"org:of:{late}", org) == "left"
+    assert two.orgs.left(late)
