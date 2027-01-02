@@ -67,7 +67,9 @@ from .protocol import (
     utc_now,
 )
 from .records import (
+    ALL_ASSISTANTS,
     KEPT_OUT_FIELD,
+    NEVER_ENDS,
     ActivityLog,
     AllowEntry,
     Allowlist,
@@ -122,6 +124,8 @@ __all__ = [
     "AUDIENCE_LINKED",
     "ActivityLog",
     "ActorStore",
+    "ALL_ASSISTANTS",
+    "NEVER_ENDS",
     "AllowEntry",
     "Allowlist",
     "BOT_TOKEN_KEY",

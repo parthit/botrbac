@@ -39,12 +39,14 @@ from ..humanize import (
 from ..onedrive.client import OneDriveApiError, normalize_item_id
 from ..policy import PayloadToolError
 from ..scope import InvalidInputError, validate_drive_id
-from ..store import EXTERNAL_ALLOWLIST_KEY, Allowlist
+from ..store import EXTERNAL_ALLOWLIST_KEY, NEVER_ENDS, Allowlist
 from .common import (
     ACTIVITY_LOOKUPS,
     ACTIVITY_PAGE,
+    APPROVE_FOR,
     ROLE_LABELS,
     OwnerNotConnectedError,
+    approval_end,
     approved_text,
     describe_mime,
 )
@@ -221,13 +223,16 @@ def request_pages(kit: Kit) -> RequestPages:
             onedrive_connected=connected,
             onedrive_error=error,
             open_through=await blocking(already_open, req) if options else None,
+            approve_for=APPROVE_FOR,
             reaches=await blocking(reaches) if options else [],
             asker_listed=await blocking(asker_listed, req) if options else False,
             apps=await blocking(my_app_names),
             describe_mime=describe_mime,
         )
 
-    def approve_onedrive(req: Any, target: str, everyone: bool) -> str:
+    def approve_onedrive(
+        req: Any, target: str, everyone: bool, end: str | None = None, how_long: str = ""
+    ) -> str:
         """Allow `target` for a OneDrive request. Returns the message to show."""
         if ctx.onedrive is None:
             raise GrantError("OneDrive is not set up on this server.")
@@ -247,19 +252,19 @@ def request_pages(kit: Kit) -> RequestPages:
         # would rewrite an existing entry, or add a second one under its folder.
         only = GrantService.only_for(req, everyone)
         who = who_gets_it(req, everyone)
-        covered = ctx.onedrive.covered_item(clean, only)
+        covered = ctx.onedrive.covered_item(clean, only, end or NEVER_ENDS)
         if covered is not None:
             granted_id, granted_name = covered["id"], covered["name"]
             done = f"Approved: “{granted_name}” is already allowed for {who}."
         else:
-            entry = ctx.onedrive.allow(clean, only)
+            entry = ctx.onedrive.allow(clean, only, end)
             if entry is None:
                 raise GrantError(
                     "That item can’t be allowed. It may have been deleted, be the top of your "
                     "OneDrive, or be a shortcut to someone else’s file."
                 )
             granted_id, granted_name = entry.id, entry.name
-            done = f"Approved: allowed “{granted_name}” in your OneDrive for {who}."
+            done = f"Approved: allowed “{granted_name}” in your OneDrive for {who}{how_long}."
         ctx.requests.decide(req, APPROVED, granted_id=granted_id, granted_name=granted_name)
         if only is None:
             # Open to one assistant, a no to another still stands.
@@ -343,6 +348,7 @@ def request_pages(kit: Kit) -> RequestPages:
             kept_out=kept_out,
             denied_inside=inside,
             open_through=await blocking(already_open, req) if options else None,
+            approve_for=APPROVE_FOR,
             reaches=await blocking(reaches) if options else [],
             asker_listed=await blocking(asker_listed, req) if options else False,
             apps=await blocking(my_app_names),
@@ -366,6 +372,7 @@ def request_pages(kit: Kit) -> RequestPages:
         target = form.get("target_id") or req.file_id
         # Only the assistant that asked, unless the page's other choice was made.
         everyone = form.get("who") == "all"
+        end, how_long = approval_end(form)
         if req.is_onedrive:
             if not target:
                 flash(request, "error", "Pick an item to allow first.")
@@ -373,7 +380,8 @@ def request_pages(kit: Kit) -> RequestPages:
                     f"/files?tab=onedrive&request={quote(req.id)}", status_code=303
                 )
             try:
-                flash(request, "ok", await blocking(approve_onedrive, req, target, everyone))
+                done = await blocking(approve_onedrive, req, target, everyone, end, how_long)
+                flash(request, "ok", done)
             except GrantError as exc:
                 flash(request, "error", str(exc))
             except (PayloadToolError, OneDriveApiError):
@@ -384,10 +392,10 @@ def request_pages(kit: Kit) -> RequestPages:
             return RedirectResponse(f"/files?request={quote(req.id)}", status_code=303)
         try:
             grants = ctx.grants()
-            approve = partial(grants.approve, everyone=everyone)
+            approve = partial(grants.approve, everyone=everyone, expires_at=end)
             entry = await blocking(approve, req, validate_drive_id(target))
             who = await blocking(who_gets_it, req, everyone)
-            said = approved_text(entry.name, who)
+            said = approved_text(entry.name, who, how_long)
             still_out = await blocking(grants.kept_out_item, req)
             if still_out is not None:
                 said += (

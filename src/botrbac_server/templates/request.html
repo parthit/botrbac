@@ -73,7 +73,15 @@
       {% else %}
       <p id="approve-who">All your assistants get it. This older request does not say which one asked.</p>
       {% endif %}
-      <p class="muted" id="approve-until">Until you remove it on <a href="/files?tab=allowed">Allowed files</a>.</p>
+      <fieldset class="choices" id="approve-until">
+        <legend>How long?</legend>
+        <label class="choice"><input type="radio" name="for" value="" checked>
+          <span>Until you remove it on <a href="/files?tab=allowed">Allowed files</a></span></label>
+        {% for value, (_days, words) in approve_for.items() %}
+        <label class="choice"><input type="radio" name="for" value="{{ value }}">
+          <span>{{ words }}</span></label>
+        {% endfor %}
+      </fieldset>
     </form>
     {% elif owner_meta %}
     <p>Your whole My Drive can’t be allowed from this request. Deny it, or <a href="/files?request={{ req.id }}">pick a different item</a>.</p>

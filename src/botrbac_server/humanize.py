@@ -15,6 +15,7 @@ from markupsafe import Markup
 from .audit import app_tag, caller_agent, caller_country, token_tag
 from .events.log import EVENTS
 from .mcp_oauth import principal_name
+from .store import ALL_ASSISTANTS, utc_now
 from .untrusted import quoted
 
 # ---- time ------------------------------------------------------------------------
@@ -115,6 +116,35 @@ def only_label(only: Iterable[str] | None, names: Mapping[str, str]) -> str:
     if len(known) > 2:
         return f"Only {known[0]} and {len(known) - 1} more"
     return f"Only {' and '.join(known)}"
+
+
+def _until_text(end: Any) -> str:
+    moment = parse_ts(end)
+    return f" until {readable_utc(moment)}" if moment is not None else ""
+
+
+def who_has(entry: Any, names: Mapping[str, str]) -> str | Markup:
+    """Who an item on the Allowed list (AllowEntry) is open to, and until when. "" when all
+    assistants have it until the person removes it."""
+    if entry is None or entry.only is None:
+        return ""
+    now = utc_now()
+    ends = {tag: end for tag, end in entry.until if end > now and tag not in entry.only}
+    everyone = ends.pop(ALL_ASSISTANTS, "")
+    longer = [(end, tag) for tag, end in ends.items() if end > everyone]
+    parts: list[str | Markup] = [only_label(entry.only, names)] if entry.only else []
+    parts += [
+        Markup("{} until {}").format(names.get(tag) or "an assistant you disconnected", when(end))
+        for end, tag in sorted(longer)
+    ]
+    if everyone:
+        parts.insert(0, Markup("All until {}").format(when(everyone)))
+    elif parts and not entry.only:
+        parts[0] = Markup("Only {}").format(parts[0])
+    if not parts:
+        last = max((end for _tag, end in entry.until), default="")
+        return Markup("Ended {}").format(when(last)) if last else "Nobody"
+    return Markup(", ").join(parts)
 
 
 def requester_label(req: Any, apps: Mapping[str, str] | None = None) -> str:
@@ -1056,7 +1086,8 @@ def _owner_row(
         "disconnect": ("You disconnected Google Drive.", Badge("", "Disconnected", "–")),
         "grant": (
             f"You allowed {item} for "
-            f"{'the assistant that asked' if record.get('only') else 'your assistants'}.",
+            f"{'the assistant that asked' if record.get('only') else 'your assistants'}"
+            f"{_until_text(record.get('until'))}.",
             _ALLOWED,
         ),
         "revoke": (

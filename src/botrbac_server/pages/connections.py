@@ -18,7 +18,7 @@ from ..access import PENDING, SOURCE_ONEDRIVE
 from ..audit import audit_owner
 from ..auth import current_actor
 from ..connections import get_connection
-from ..humanize import only_label
+from ..humanize import who_has as who_has_it
 from ..mcp_oauth import AuthorizeError, QueryMapping
 from ..notion.client import NotionApiError, NotionOAuthError
 from ..onedrive.client import READ_SCOPES as ONEDRIVE_READ_SCOPES
@@ -665,7 +665,7 @@ def connection_pages(
         names = await blocking(ctx.assistant_names)
 
         def who_has(item: dict[str, Any]) -> str:
-            return only_label(item.get("only"), names)
+            return who_has_it(item.get("entry"), names)
 
         here = "/files?" + urlencode(
             {

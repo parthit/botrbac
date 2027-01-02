@@ -59,6 +59,7 @@ else on your Allowed list stays as it is.
 | "This account can't sign in here" | The server only lets listed addresses in. Ask whoever runs it to add yours ([teams.md](teams.md#add-a-person)) |
 | You approved a request but the assistant still says no | Ask it to try the same file again. If you approved only one file, a different file in the same folder still needs its own approval |
 | Another assistant can't open a file I approved | An approval is for the assistant that asked. Choose **Allow for all** on the file under **Files → Allowed**, or approve the other one's request too |
+| An assistant could open a file and now can't | If you approved it for **1 day** or **7 days**, that time is over: **Files → Allowed** says **Ended**. Ask the assistant to try again and approve the new request |
 | The assistant was removed from **Connections** but its chat still shows the connector | The connector stays in the assistant's own settings, but every call is refused. Remove it there too |
 
 ### The Terminal and Tab Guard

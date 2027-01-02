@@ -22,7 +22,7 @@
 {% else %}
 <p class="muted lead">What your assistants can use. A folder includes everything in it.</p>
 {% endif %}
-{% if (rows + (onedrive_allowed or [])) | rejectattr("only", "none") | list %}<p class="muted" id="only-note">An item marked <b>Only</b> is for that assistant.</p>{% endif %}
+{% if only_note %}<p class="muted" id="only-note">An item marked <b>Only</b> is for that assistant.</p>{% endif %}
 {% if needs_assistant and rows and not filtered %}{{ next_assistant(True) }}{% endif %}
 {#- A service nobody uses here has no empty section of its own. -#}
 {% set onedrive_shown = onedrive_allowed or (onedrive_allowed is not none and "onedrive" in tabs_used) %}
