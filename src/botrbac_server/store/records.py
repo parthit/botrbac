@@ -251,9 +251,12 @@ class Allowlist:
 
     def lists_open_to(self, assistant: str | None) -> tuple[dict[str, str], frozenset[str]]:
         """`lists`, with only the entries this assistant (auth.assistant_tag) may use. What is
-        kept out is kept out for all of them."""
+        kept out of a folder is kept out for all of them, except for the ones its own entry
+        names: that way it can be opened to one without the folder opening it to the rest."""
         entries, kept = self.read()
-        return {fid: e.mime_type for fid, e in entries.items() if e.open_to(assistant)}, kept
+        mine = {fid: e for fid, e in entries.items() if e.open_to(assistant)}
+        named = {fid for fid, e in mine.items() if e.only is not None}
+        return {fid: e.mime_type for fid, e in mine.items()}, kept - named
 
     def lists_for(
         self, guest: str | None, *, edit: bool = False

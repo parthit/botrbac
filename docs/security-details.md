@@ -73,8 +73,9 @@ How the allowlist is applied to folders, parents and shortcuts, and what no tool
   allowed on its own inside a kept-out folder is in scope. It holds for every assistant and under every
   [file list](#named-roles), and for every paired person on the Sharing list; the two lists are
   separate, so keeping an item from your assistants does not stop sharing it, or the reverse. Allowing
-  the item again (on its row, by picking it, or by approving a request with the item itself as the
-  choice) ends it. Approving a request through the item's folder does not: the request page says so,
+  the item again (on its row, by picking it, or by approving a request for all your assistants with the
+  item itself as the choice) ends it. Approving the item for the assistant that asked opens it to that
+  one and keeps it out for the rest. Approving a request through the item's folder does not: the request page says so,
   and the item stays kept out. Removing the
   folder does not: if the folder is allowed again later, the item is still kept out, and **Files →
   Allowed** lists it. The records sit in the list's own record, are read with it in one step and are

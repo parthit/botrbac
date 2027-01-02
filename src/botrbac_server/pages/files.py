@@ -263,7 +263,8 @@ def file_pages(kit: Kit) -> FilePages:
             # One read per list. An id on a list and kept out gives no access (the
             # guard's rule), so it is not shown as allowed either.
             listed, kept = ctx.allowlist.read()
-            entries = {fid: e for fid, e in listed.items() if fid not in kept}
+            # Except when its entry names the assistants that have it all the same.
+            entries = {fid: e for fid, e in listed.items() if fid not in kept or e.only is not None}
             # Open to everyone this page is about: all assistants, or while an item is
             # picked for a request, the one that asked. The rest shows who has it.
             for_all = {fid: e for fid, e in entries.items() if e.covers(only)}
@@ -305,6 +306,7 @@ def file_pages(kit: Kit) -> FilePages:
                 gap: str | None = None
                 # The nearest folder open to some assistants, if none is open to all.
                 partly: tuple[str, str] | None = None
+                walked = False
                 while node is not None:
                     if len(crumbs) >= MAX_BREADCRUMBS:
                         gap = "More folders above"
@@ -318,9 +320,13 @@ def file_pages(kit: Kit) -> FilePages:
                         "My Drive" if nid == root_id or nid == "root" else str(node.get("name", ""))
                     )
                     crumbs.insert(0, {"id": "root" if nid == root_id else nid, "name": name})
-                    if covered_by is None and not own_cut:
+                    if covered_by is None and not walked:
                         if nid in kept:
-                            own_cut = True
+                            # Nothing above it reaches this folder.
+                            walked = True
+                            if nid in entries and partly is None:
+                                partly = (nid, name)
+                            own_cut = partly is None
                         elif nid in for_all:
                             covered_by, covered_id = name, nid
                         elif nid in entries and partly is None:
@@ -481,7 +487,7 @@ def file_pages(kit: Kit) -> FilePages:
         ) -> tuple[str, str] | None:
             """A folder open to all of them first, else one that is open to some."""
             wide = nearest(chain, for_all, kept, None)
-            return wide or nearest(chain, entries, kept, fallback)
+            return wide or nearest(chain, entries, kept - set(entries), fallback)
 
         @cache
         def names_by_tag() -> dict[str, str]:
@@ -1048,7 +1054,8 @@ def file_pages(kit: Kit) -> FilePages:
             name it goes by when a folder on the list then includes it again, else None
             and it gets an entry of its own like any other item."""
             kept = grants.allowlist.kept_out.get(fid)
-            if kept is None or not grants.put_back(fid):
+            # For one assistant only it gets an entry of its own, and stays kept out for the rest.
+            if kept is None or only is not None or not grants.put_back(fid):
                 return None
             return (kept.name or fid) if grants.covering_entry(fid, extra, only) else None
 
@@ -1225,6 +1232,8 @@ def file_pages(kit: Kit) -> FilePages:
         turned into an error, and the message does not claim the item is unreachable.
         """
         try:
+            if await blocking(grants.allowlist.kept_out.get, file_id) is not None:
+                return None
             found = await blocking(grants.covering_entry, file_id, extra)
         except Exception as exc:
             report_exception(exc, where="covering_entry")
@@ -1260,7 +1269,9 @@ def file_pages(kit: Kit) -> FilePages:
                 data["rows"] = rows
                 side["names"] = beside(ctx.assistant_names)
                 data["status"] = entry_status(rows, entries, data["drive_connected"])
-                data["kept_out"] = by_name(ctx.allowlist.kept_out.entries())
+                # One that an entry opens to some assistants is shown with that entry.
+                kept_out = ctx.allowlist.kept_out.entries()
+                data["kept_out"] = by_name({i: k for i, k in kept_out.items() if i not in entries})
             finally:
                 wait_for(side.values())
             data["roles"] = side["roles"].result() if "roles" in side else []

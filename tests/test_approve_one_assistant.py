@@ -7,6 +7,7 @@ import pytest
 
 from botrbac_server.audit import app_tag
 from botrbac_server.auth import Principal, assistant_tag
+from botrbac_server.drive_client import FOLDER_MIME
 from botrbac_server.store import AllowEntry, MemoryStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import BASE_URL, client, login, mcp_call, post
@@ -234,3 +235,45 @@ def test_onedrive_goes_by_it_too(onedrive_app, memstore) -> None:  # noqa: F811
     assert "Only Ada" in two.page.get("/files?tab=allowed").text
     onedrive_allow(two.page, ESSAY)
     assert not _mcp(two.page, two.bob, "read_file", file_id=ESSAY, **where).get("isError")
+
+
+@pytest.mark.parametrize("how", ["approve", "pick"])
+def test_an_item_kept_out_of_an_open_folder_opens_to_the_one_that_asked_only(two, how) -> None:
+    post(two.page, "/grant", file_id="priv")
+    post(two.page, "/revoke", file_id=SECRET, keep_out="1")
+    assert not two.read(two.ada) and not two.read(two.bob)
+    url = two.ask(two.ada)
+    if how == "pick":
+        rid = url.rsplit("/", 1)[1]
+        post(two.page, "/files/batch", action="allow", file_id=SECRET, request=rid, next="/files")
+    two.approve(url)
+    assert two.read(two.ada) and not two.read(two.bob)
+    # The folder and what else is in it stay as they were.
+    assert two.read(two.bob, "priv-other")
+    page = two.page.get(url.removeprefix(BASE_URL)).text
+    assert "still kept out" not in page
+    assert "Only Ada" in two.page.get("/files?folder=priv").text
+    allowed = two.page.get("/files?tab=allowed").text
+    assert "Only Ada" in allowed and 'id="kept-out"' not in allowed
+    # Taken back, it is closed again to both, whatever the folder opens, and the page says so.
+    post(two.page, "/revoke", file_id=SECRET, next="/files?tab=allowed")
+    assert "still" not in two.page.get("/files?tab=allowed").text.split('class="flash', 1)[1][:300]
+    assert not two.read(two.ada) and not two.read(two.bob)
+
+
+def test_allow_for_all_opens_a_kept_out_item_to_all(two) -> None:
+    post(two.page, "/grant", file_id="priv")
+    post(two.page, "/revoke", file_id=SECRET, keep_out="1")
+    two.approve(two.ask(two.ada))
+    post(two.page, "/grant", file_id=SECRET)
+    assert two.read(two.ada) and two.read(two.bob)
+
+
+def test_a_kept_out_folder_opens_to_the_one_that_asked_with_what_is_in_it(two, world) -> None:
+    world.add("inner", "Inner", FOLDER_MIME, ["priv"], owner=OWNER_EMAIL)
+    world.add("inner-doc", "deep.txt", "text/plain", ["inner"], b"deep", owner=OWNER_EMAIL)
+    post(two.page, "/grant", file_id="priv")
+    post(two.page, "/revoke", file_id="inner", keep_out="1")
+    two.approve(two.ask(two.ada, "inner-doc"), target_id="inner")
+    assert two.read(two.ada, "inner-doc") and not two.read(two.bob, "inner-doc")
+    assert "Only Ada" in two.page.get("/files?folder=inner").text

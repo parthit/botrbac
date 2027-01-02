@@ -159,7 +159,9 @@ class GrantService:
             file_id, request_id=request_id, audience=audience, expires_at=expires_at, only=only
         )
         # After the entry is safely on the list, never before: a refused grant changes nothing.
-        if self._drop_kept_out(entry.id):
+        # Opened to some only, it stays kept out for the rest (Allowlist.lists_open_to): its
+        # folder may be open to all of them.
+        if entry.only is None and self._drop_kept_out(entry.id):
             self._on_change()
         return entry
 
@@ -376,6 +378,9 @@ class GrantService:
         item_id = str(meta["id"])
         if meta.get("mimeType") == SHORTCUT_MIME:
             item_id = str((meta.get("shortcutDetails") or {}).get("targetId") or item_id)
+        own = self.allowlist.entries().get(item_id)
+        if own is not None and own.only is not None and own.covers(self.only_for(req)):
+            return None
         return self.allowlist.kept_out.get(item_id)
 
     def put_back(self, file_id: str) -> bool:
@@ -429,7 +434,7 @@ class GrantService:
                     if pid in seen:
                         continue
                     seen.add(pid)
-                    if pid in kept_out:
+                    if pid in kept_out and not (pid in entries and entries[pid].only is not None):
                         continue
                     if pid in entries:
                         return pid, entries[pid].name or pid
@@ -494,7 +499,12 @@ class GrantService:
                         if pid in seen:
                             continue
                         seen.add(pid)
-                        if pid in kept_out:
+                        if pid in kept_out and not (
+                            pid in entries
+                            and entries[pid].only is not None
+                            and fid in entries
+                            and entries[pid].covers(entries[fid].only)
+                        ):
                             continue
                         # A folder for fewer assistants does not make the entry redundant.
                         if pid in entries and (
@@ -603,12 +613,15 @@ class GrantService:
         """The allowed item through which the assistant that asked can use what this request
         names: the item itself, or a folder above it. None when it is closed. An item kept
         out of its folder is closed."""
-        if not req.file_id or req.file_id in self.allowlist.kept_out.ids():
+        if not req.file_id:
             return None
+        kept = req.file_id in self.allowlist.kept_out.ids()
         own = self.allowlist.entries().get(req.file_id)
         only = self.only_for(req)
-        if own is not None and _live(own) and own.covers(only):
+        if own is not None and _live(own) and own.covers(only) and not (kept and own.only is None):
             return own.name or own.id
+        if kept:
+            return None
         found = self.covering_entry(req.file_id, extra, only)
         return found[1] if found else None
 

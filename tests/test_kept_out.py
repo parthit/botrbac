@@ -336,10 +336,25 @@ def test_approving_the_item_itself_opens_it(grants: GrantService) -> None:
     grants.grant("proj")
     grants.keep_out("proj-notes")
     req = _ask_for_notes(grants)
-    grants.approve(req, "proj-notes")
+    grants.approve(req, "proj-notes", everyone=True)
     assert grants.allowlist.kept_out.ids() == frozenset()
     assert grants.allowlist.get("proj-notes") is not None
     assert grants.kept_out_item(req) is None
+
+
+def test_approving_it_for_the_one_that_asked_keeps_it_out_for_the_rest(
+    grants: GrantService,
+) -> None:
+    grants.grant("proj")
+    grants.keep_out("proj-notes")
+    req = _ask_for_notes(grants)
+    grants.approve(req, "proj-notes")
+    assert grants.kept_out_item(req) is None
+    allowed, kept = grants.allowlist.lists_open_to(req.asker)
+    assert "proj-notes" in allowed and "proj-notes" not in kept
+    for other in ("someone-else", None):
+        allowed, kept = grants.allowlist.lists_open_to(other)
+        assert "proj-notes" not in allowed and "proj-notes" in kept
 
 
 # ---- the dashboard and the tools together ------------------------------------------
