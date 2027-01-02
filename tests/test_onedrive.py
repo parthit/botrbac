@@ -529,15 +529,139 @@ def test_files_tab_browses_and_allows_a_folder(c, memstore) -> None:
     assert set(stored_allowlist(memstore)) == {SCHOOL}
     inside = c.get(f"/files?tab=onedrive&folder={SCHOOL}").text
     assert 'id="onedrive-folder-allowed"' in inside
-    assert inside.count("Allowed through “School”") >= 3  # essay, Biology, report, photo
+    assert inside.count("Allowed via folder “School”") >= 3  # essay, Biology, report, photo
 
 
-def test_allowed_items_are_listed_on_the_allowed_tab_not_the_onedrive_tab(c, memstore) -> None:
+def _row(page: str, name: str) -> str:
+    """The list row of the item called `name` on Files, OneDrive."""
+    rows = [r for r in page.split('<li class="file"')[1:] if name in r.split("</li>")[0]]
+    assert len(rows) == 1, name
+    return rows[0].split("</li>")[0]
+
+
+def _shown(row: str, action: str) -> bool:
+    """Whether the row's Allow or Remove form is there and not hidden."""
+    forms = [f for f in row.split("<form")[1:] if f'action="/onedrive/{action}"' in f]
+    return bool(forms) and " hidden>" not in forms[0].split(">")[0] + ">"
+
+
+def test_an_allowed_item_can_be_removed_where_it_is_browsed(c, memstore) -> None:
+    connect(c)
+    top = c.get("/files?tab=onedrive").text
+    assert _shown(_row(top, "School"), "allow") and not _shown(_row(top, "School"), "remove")
+    allow(c, SCHOOL)
+    allow(c, ESSAY)
+    top = c.get("/files?tab=onedrive").text
+    assert _shown(_row(top, "School"), "remove") and not _shown(_row(top, "School"), "allow")
+    assert _shown(_row(top, "diary.txt"), "allow")
+    inside = c.get(f"/files?tab=onedrive&folder={SCHOOL}").text
+    # The folder itself, and the essay allowed by itself. What is only allowed through
+    # the folder has no button of its own.
+    assert 'id="onedrive-folder-remove"' in inside
+    assert _shown(_row(inside, "essay.txt"), "remove")
+    assert "/onedrive/" not in _row(inside, "report.docx")
+    assert "Allowed via folder “School”" in _row(inside, "report.docx")
+    # One level down, the folder that allows it can be removed from here.
+    deeper = c.get(f"/files?tab=onedrive&folder={SUB}").text
+    cover = deeper.split('id="onedrive-cover-remove"')[1].split("</form>")[0]
+    assert f'name="file_id" value="{SCHOOL}"' in cover
+
+    token = csrf(c, f"/files?tab=onedrive&folder={SCHOOL}")
+    r = c.post("/onedrive/remove", data={"csrf": token, "file_id": ESSAY, "folder": SCHOOL})
+    assert r.status_code == 303
+    assert r.headers["location"] == "/files?tab=onedrive&folder=D00D%21102"
+    assert set(stored_allowlist(memstore)) == {SCHOOL}
+    r = c.post("/onedrive/remove", data={"csrf": token, "file_id": SCHOOL, "folder": SCHOOL})
+    assert r.status_code == 303
+    assert stored_allowlist(memstore) == {}
+    inside = c.get(f"/files?tab=onedrive&folder={SCHOOL}").text
+    assert 'id="onedrive-folder-allowed"' not in inside
+    assert _shown(_row(inside, "essay.txt"), "allow")
+
+
+def test_a_file_row_changes_in_place_but_not_under_an_allowed_folder(c) -> None:
+    connect(c)
+    top = c.get("/files?tab=onedrive").text
+    assert "data-async" in _row(top, "diary.txt")
+    assert "data-async" not in _row(top, "School")  # a folder changes the rows inside it
+    token = csrf(c, "/files?tab=onedrive")
+    r = c.post(
+        "/onedrive/allow",
+        data={"csrf": token, "file_id": DIARY},
+        headers={"Accept": "application/json"},
+    )
+    assert r.status_code == 200 and r.json()["changed"] is True
+    r = c.post(
+        "/onedrive/remove",
+        data={"csrf": token, "file_id": DIARY},
+        headers={"Accept": "application/json"},
+    )
+    assert r.status_code == 200 and r.json()["changed"] is True
+    allow(c, SCHOOL)
+    allow(c, ESSAY)
+    # Removed here, the essay is still allowed through School: the list is drawn again.
+    inside = c.get(f"/files?tab=onedrive&folder={SCHOOL}").text
+    assert "data-async" not in _row(inside, "essay.txt")
+
+
+def _batch(c, action: str, ids: list[str], **more: str):
+    token = csrf(c, "/files?tab=onedrive")
+    return c.post("/onedrive/batch", data={"csrf": token, "action": action, "file_id": ids, **more})
+
+
+def test_several_items_are_allowed_and_removed_together(c, memstore) -> None:
+    connect(c)
+    top = c.get("/files?tab=onedrive").text
+    assert 'id="batch-onedrive"' in top and 'action="/onedrive/batch"' in top
+    assert top.count('form="batch-onedrive"') >= 2  # a box on each row
+
+    r = _batch(c, "allow", [SCHOOL, DIARY], next="/files?tab=onedrive")
+    assert r.status_code == 303 and r.headers["location"] == "/files?tab=onedrive"
+    assert set(stored_allowlist(memstore)) == {SCHOOL, DIARY}
+    assert "Allowed 2 items" in c.get("/files?tab=onedrive").text
+
+    # Allow again changes nothing; Remove skips what is not on the list.
+    _batch(c, "allow", [SCHOOL, DIARY])
+    assert set(stored_allowlist(memstore)) == {SCHOOL, DIARY}
+    r = _batch(c, "remove", [SCHOOL, DIARY, ESSAY], next="/files?tab=allowed")
+    assert r.headers["location"] == "/files?tab=allowed"
+    assert stored_allowlist(memstore) == {}
+    assert "Removed 2 items" in c.get("/files?tab=allowed").text
+
+
+def test_a_batch_refuses_what_a_row_button_refuses(c, memstore) -> None:
+    connect(c)
+    # The top of the drive and a shortcut can't be allowed, ticked or not.
+    r = _batch(c, "allow", ["root", DIARY])
+    assert r.status_code == 303
+    assert set(stored_allowlist(memstore)) == {DIARY}
+    # One id that is not a OneDrive id refuses the whole batch.
+    _batch(c, "remove", [DIARY, "../../etc/passwd"])
+    assert set(stored_allowlist(memstore)) == {DIARY}
+    # No action, nothing ticked, too many, and nowhere else to go.
+    _batch(c, "forget", [DIARY])
+    _batch(c, "remove", [])
+    _batch(c, "remove", [f"D00D!{n}" for n in range(900, 951)])
+    assert set(stored_allowlist(memstore)) == {DIARY}
+    r = _batch(c, "remove", [DIARY], next="https://evil.example/")
+    assert r.headers["location"] == "/files?tab=onedrive"
+    assert stored_allowlist(memstore) == {}
+
+
+def test_the_allowed_tab_removes_several_onedrive_items(c, memstore) -> None:
+    connect(c)
+    allow(c, SCHOOL)
+    assert 'id="batch-allowed-onedrive"' not in c.get("/files?tab=allowed").text  # one item
+    allow(c, DIARY)
+    page = c.get("/files?tab=allowed").text
+    assert 'id="batch-allowed-onedrive"' in page
+    assert page.count('form="batch-allowed-onedrive"') == 2
+
+
+def test_allowed_items_are_listed_on_the_allowed_tab(c, memstore) -> None:
     connect(c)
     allow(c, SCHOOL)
     tab = c.get("/files?tab=onedrive").text
-    # The OneDrive tab is for adding: browsing comes first, the list lives on Allowed.
-    assert 'action="/onedrive/remove"' not in tab
     assert 'href="/files?tab=allowed"' in tab
     page = c.get("/files?tab=allowed").text
     section = page.split('id="allowed-onedrive"')[1]

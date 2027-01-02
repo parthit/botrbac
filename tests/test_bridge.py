@@ -884,8 +884,9 @@ def test_consent_names_the_account_mailbox_and_return_host(p2_app) -> None:
     text = page.text
     assert f"Signed in as <b>{OWNER_EMAIL}</b>" in text
     assert "Use a different account" in text
-    assert "Mailbox" in text and "paired" in text
-    assert "Shared with me" in text
+    # Extras that could do nothing yet are not listed (tests/test_consent_short.py).
+    assert "Mailbox" not in text and "Shared with me" not in text
+    assert "Anything not listed is off" in text
     assert "Allowed list" in text
     assert "files you have shared" not in text
     assert "go back to <b>anysphere.cursor-mcp</b>" in text

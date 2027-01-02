@@ -43,20 +43,23 @@ compromised account): [incident-response.md](incident-response.md).
 
 Each assistant connection ends 30 days after you approved it, however often it is used. The date is on
 its card under **Connections → Assistants**. When it ends, the assistant opens the sign-in page again
-and you choose **Allow** once more.
+and you choose **Allow** once more. Files you approved for that assistant only are asked for again; everything
+else on your Allowed list stays as it is.
 
 ## When something doesn't work
 
 | What you see | Why, and what to do |
 | --- | --- |
 | The assistant can read your whole Drive, or files you never allowed | Its own built-in Google Drive connector is still connected, and it went around Bot RBAC. Disconnect that connector in the assistant's settings |
-| The assistant can't find a file inside an allowed folder | Google opens a file to Bot RBAC only once it is picked, and picking a folder may not open the files already in it. Pick that file too (**Add from Google Drive**) |
+| The assistant can't find a file inside an allowed folder | Google opens a file to Bot RBAC only once it is picked, and picking a folder may not open the files already in it. Open the folder on **Files** and choose **Pick files in this folder** |
 | **Reconnect Google Drive** on Files, or every request fails with `not_connected` | Google ended the connection. Reconnect under **Connections → Services**. If it happens every 7 days, the server's Google app is in Testing: the admin publishes it ([self-hosting step 1.7](self-hosting.md#1-google-cloud-oauth-client-and-file-picker)) |
 | An approval link says the request expired or is not found | Requests last 7 days, and only the person they belong to can open them. Sign in with the right account, or ask the assistant to try again for a new link |
 | **Add from Google Drive** is missing | The server has no file picker settings. The admin sets `GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER` |
 | Google's picker opens but shows "Can't access your Google Account" | Your browser blocks Google's cookies in the picker's frame. Use **Open Google's picker as a full page** under the button |
 | "This account can't sign in here" | The server only lets listed addresses in. Ask whoever runs it to add yours ([teams.md](teams.md#add-a-person)) |
 | You approved a request but the assistant still says no | Ask it to try the same file again. If you approved only one file, a different file in the same folder still needs its own approval |
+| Another assistant can't open a file I approved | An approval is for the assistant that asked. Choose **Allow for all** on the file under **Files → Allowed**, or approve the other one's request too |
+| An assistant could open a file and now can't | If you approved it for **1 day** or **7 days**, that time is over: **Files → Allowed** says **Ended**. Ask the assistant to try again and approve the new request |
 | The assistant was removed from **Connections** but its chat still shows the connector | The connector stays in the assistant's own settings, but every call is refused. Remove it there too |
 
 ### The Terminal and Tab Guard

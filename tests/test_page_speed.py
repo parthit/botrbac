@@ -428,7 +428,8 @@ def test_the_picker_allows_everything_picked_in_one_request() -> None:
     from pathlib import Path
 
     script = (Path(__file__).parents[1] / "src/botrbac_server/templates/ui.js").read_text()
-    assert 'postForm("/files/batch", { action: "allow", file_id: group, next: next })' in script
+    assert 'action: "allow", file_id: group, next: next' in script
+    assert 'postForm("/files/batch", fields)' in script
     # Not one request per picked item, one after another.
     assert 'postForm("/grant"' not in script
 

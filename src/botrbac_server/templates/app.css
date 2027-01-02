@@ -1073,8 +1073,8 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
   .ctas .gsi-button:hover { background: #f8f9fa; color: #1f1f1f; }
   .ctas .gsi-icon { background: transparent; padding: 0; width: 18px; height: 18px; }
 }
-/* The dashboard picture: markup and CSS only, mirroring Activity and a waiting request. */
-.mock { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) 350px; background: var(--card); color: var(--ink); border-radius: 6px; overflow: hidden; font-size: 15px; }
+/* The dashboard example, mirroring Activity and a handoff. ui.js makes its buttons work. */
+.mock { margin: 0; display: grid; grid-template-columns: 350px minmax(0, 1fr); background: var(--card); color: var(--ink); border-radius: 6px; overflow: hidden; font-size: 15px; }
 .mock p { margin: 0; }
 .mock .mock-title { font-size: 17px; font-weight: 600; }
 .mock-log { padding: 20px 12px 8px; }
@@ -1089,16 +1089,17 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 .mock-state.blocked { color: var(--bad); }
 .mock-state.blocked::before { border-radius: 0; }
 .mock-state.asked::before { background: var(--asked); }
-.mock-request { display: flex; flex-direction: column; gap: 18px; padding: 20px 24px 28px; background: var(--wash); border-left: 1px solid var(--line); }
+.mock-request { display: flex; flex-direction: column; gap: 18px; padding: 20px 24px 28px; background: var(--wash); border-right: 1px solid var(--line); }
 .mock-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
 .mock-meta .mock-state { color: var(--ink2); }
 .mock-head { font-size: 24px; font-weight: 500; line-height: 1.25; letter-spacing: -0.02em; }
 .mock-request dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 20px; margin: 0; }
 .mock-request dt { font: inherit; color: var(--ink2); }
 .mock-request dd { margin: 0; color: var(--ink); }
-.mock-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto !important; }
-.mock-btn { font: 500 15px/1 var(--font); border-radius: 4px; padding: 14px 20px; border: 1px solid var(--line2); }
-.mock-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.mock-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+html:not(.js) .mock-actions { visibility: hidden; }
+.mock-request select { width: auto; margin: 2px 0; }
+.hero .mock :focus-visible { outline-color: var(--accent); }
 
 .band { padding: 88px 0; }
 .band.ruled { border-top: 1px solid var(--line); }
@@ -1140,7 +1141,7 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 @media (max-width: 1000px) {
   .hero-text, .split { grid-template-columns: minmax(0, 1fr); }
   .mock { grid-template-columns: minmax(0, 1fr); }
-  .mock-request { border-left: 0; border-top: 1px solid var(--line); }
+  .mock-request { border-right: 0; border-bottom: 1px solid var(--line); }
 }
 @media (max-width: 720px) {
   .hero { padding: 48px 0 56px; }
@@ -2121,6 +2122,9 @@ button.chip { background: transparent; cursor: pointer; }
   .file-actions .act-line button, .file-actions button { min-width: 0; height: 40px; padding: 0 14px; font-size: 14px; }
   .file-actions:has(.act-line) { align-items: flex-end; }
   .file-actions .act-who { display: none; }
+  /* Allow for all is a third button: the row's buttons go under the name, which needs the width. */
+  .file:has(.for-all) { grid-template-columns: minmax(0, 1fr); }
+  .file:has(.for-all) .file-actions { grid-column: 1; grid-row: auto; align-self: start; align-items: flex-start; }
 }
 .safari-note summary { list-style: none; }
 .safari-note summary::-webkit-details-marker { display: none; }
@@ -2188,6 +2192,10 @@ dl.grant { display: block; margin: 12px 0 16px; }
 dl.grant dt { padding-top: 0; font: 600 13px/1.3 var(--font); color: var(--ink3); margin: 12px 0 0; }
 dl.grant dt:first-child { margin-top: 0; }
 dl.grant dd { margin: 2px 0 0; font-size: 15px; line-height: 1.45; color: var(--ink2); }
+/* An allowed item that is open to one assistant only: which one, and Allow for all. */
+.only-one { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.only-one .pill { white-space: normal; }
+
 dl.outcome {
   display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; align-items: baseline;
   margin: 12px 0 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 15px;

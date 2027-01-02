@@ -9,7 +9,7 @@ import uuid
 import psycopg
 import pytest
 
-from botrbac_server.audit import app_tag
+from botrbac_server.audit import app_tag, token_tag
 from botrbac_server.events import EVERYONE
 from botrbac_server.events.log import (
     ASKED,
@@ -20,7 +20,6 @@ from botrbac_server.events.log import (
     BadCursorError,
     EventLog,
     Place,
-    token_tag,
 )
 from botrbac_server.store import MemoryStore, PostgresStore, PrefixedStore, RedisStore
 from tests.conftest import ENCRYPTION_KEY, EVE, OWNER_EMAIL, FakeClock

@@ -548,6 +548,16 @@ def test_a_wrong_span_is_said_plainly(allowed, args) -> None:
     assert sc(allowed, "list_events", **args)["error"] == "invalid_input"
 
 
+def test_a_search_does_not_tell_that_private_events_match(allowed, cal) -> None:
+    for i in range(52):
+        cal.add(MAIN, f"p{i}", "Oncology appointment", visibility="private", day=i)
+    found, none = (
+        sc(allowed, "list_events", query=word, max_results=1) for word in ("oncology", "zebra")
+    )
+    assert found["events"] == [] and found["truncated"] is False
+    assert found["note"] == none["note"] and "more events" not in found["note"]
+
+
 def test_pages_calendars_and_limits(allowed, cal) -> None:
     allow(allowed, WORK)
     cal.page_size = 1  # Google may answer with short pages

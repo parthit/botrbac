@@ -11,9 +11,47 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Upgrading
+
+- Nothing to do. If you go back to 0.6.0 later, first remove the items that **Files → Allowed** marks **Only**, **until** or
+  **Ended**: 0.6.0 does not know those limits and opens the items to all your assistants, for good.
+
+### Security
+
+- Searching Google Calendar or Notion no longer hints that private events or pages you didn't allow match the words.
+- Blocking `GET` on a saved API key's endpoint also refuses `HEAD`.
+- A manager no longer sees the name of a file that someone uploads in pieces into another person's shared folder.
+- An Allow page that was open when you deleted its file list, or when you pressed **Disconnect all assistants**, no longer
+  connects anything. Start the connection again from the assistant.
+
 ### Added
 
 - A [multi-agent demo](examples/multi-agent-demo/README.md): a reviewer, a fixer and a deployer share one sample project, each under its own Terminal role. Over-permission attempts are refused by `botrbac check`, a subagent can only narrow its parent's role, and Drive is connected once. `uv run python examples/multi-agent-demo/run.py`.
+- An access request can be approved for **1 day** or **7 days**. It then ends by itself, and **Files → Allowed** says
+  when. Approvals still last until you remove the item unless you choose otherwise.
+- **Files → OneDrive** looks and works like the Google Drive tab: **Remove** next to each item you allowed and
+  on an allowed folder's page, and ticking several items allows or removes them together. **Files → Allowed**
+  removes several OneDrive items at once too. Before, Remove was only there, one at a time.
+
+### Changed
+
+- The consent page lists only the extras that can do something today: Mailbox once you have another assistant, Gmail once Gmail is
+  connected. The rest stay off and are under **Connections**. The first approval on a phone is much shorter.
+- **Disconnect** is at the top of each assistant's card on Connections, next to its name, instead of under every switch.
+- On Allowed files, an item that is on no file list says "No file list" (it said "Not on one").
+- After you pick one folder in Google's window, Files opens that folder. Google does not open the files that were already in
+  it, and that page says so and lets you pick them. Before, the folder looked ready and the assistant found it empty.
+- Approving an access request opens the item to the assistant that asked, and no longer to every assistant you connected.
+  The request's page has **All your assistants** as the other choice. Files you pick for a request follow the same rule.
+  Items already on your Allowed list stay open to all of them. On **Files → Allowed**, an item that is open to one assistant
+  says which, with **Allow for all**. Disconnecting that assistant, or connecting it again, ends its access to the item.
+- An access request's page names the assistants an approval can reach, with their access levels, and says how long it lasts.
+  Approve and Deny come before the technical details, so they are closer on a phone.
+
+### Fixed
+
+- **Send** and **Change** in the example on the home page work. They change only the example: nothing is sent.
+  The example now follows one task from start to end.
 
 ## [0.6.0] - 2027-01-01
 

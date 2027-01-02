@@ -5,12 +5,12 @@ import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from ..audit import app_tag
+from ..audit import app_tag, token_tag
 from ..auth import Principal
 from ..store import KeyValueStore
 from ..wake import WakeSettings
 from .due import HeldWakes, Runner
-from .log import ASKED, EVENTS, EventLog, may_receive, token_tag
+from .log import ASKED, EVENTS, EventLog, may_receive
 from .webhooks import Webhooks
 
 # How long after its last question an app still counts as listening, on its person's page.

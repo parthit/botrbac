@@ -526,7 +526,10 @@ class CalendarService:
             if missing:
                 notes.append(f"Google no longer has {len(missing)} of the allowed calendars.")
             if query:
-                notes.append("Events marked private are not searched.")
+                notes.append(
+                    "Events marked private are not searched. If one you expect is missing, "
+                    "use a shorter span."
+                )
             if truncated:
                 notes.append(
                     "There are more events than shown, and no next page: use a shorter span, "
@@ -548,7 +551,9 @@ class CalendarService:
     def _events_of(
         api: CalendarApi, calendar_id: str, begins: datetime, ends: datetime, query: str, limit: int
     ) -> tuple[list[tuple[float, dict[str, Any], dict[str, Any]]], bool]:
-        """One calendar's events, up to one past `limit`, and whether Google has more."""
+        """One calendar's events, up to one past `limit`, and whether Google has more.
+        With a query, more pages that gave nothing to show are not "more": that they exist
+        would tell that private events match it."""
         out: list[tuple[float, dict[str, Any], dict[str, Any]]] = []
         token = ""
         for _ in range(MAX_PAGES):
@@ -568,7 +573,7 @@ class CalendarService:
             token = str(page.get("nextPageToken") or "")
             if not token or len(out) > limit:
                 break
-        return out, bool(token)
+        return out, bool(token) and (not query or len(out) > limit)
 
     def read_event(self, calendar_id: str, event_id: str, offset: int = 0) -> dict[str, Any]:
         """One event of an allowed calendar. `offset` continues a long one."""

@@ -8,6 +8,7 @@ import logging
 import secrets
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 from ..auth import current_actor
@@ -53,6 +54,11 @@ logger = logging.getLogger("botrbac_server.store")
 # AllowEntry.source: added by syncing who the person follows on X.
 SOURCE_FOLLOWS = "follows"
 
+# AllowEntry.until: every assistant. A tag is hex, so no assistant can be called this.
+ALL_ASSISTANTS = "*"
+# AllowEntry.end_for: sorts after every ISO time.
+NEVER_ENDS = "~"
+
 
 @dataclass(frozen=True)
 class AllowEntry:
@@ -75,9 +81,16 @@ class AllowEntry:
     # Only on X accounts: SOURCE_FOLLOWS when syncing who the person follows added it, so a
     # later sync may take it off again. None is one the person chose, which a sync keeps.
     source: str | None = None
+    # Only on the person's own lists: the assistants that may use it, by tag
+    # (auth.assistant_tag). None, as in every row from before this was kept, is all of them.
+    only: tuple[str, ...] | None = None
+    # Only on the person's own lists: who else may use it, and when that stops, as pairs of a
+    # tag (or ALL_ASSISTANTS) and an ISO UTC time. An item that has only these has `only` ().
+    until: tuple[tuple[str, str], ...] = ()
 
     def to_json(self) -> str:
         data = asdict(self)
+        data["until"] = dict(self.until)
         if isinstance(self.audience, tuple):
             data["audience"] = list(self.audience)
         return json.dumps(data, separators=(",", ":"))
@@ -99,6 +112,57 @@ class AllowEntry:
             return False
         return self.for_everyone or guest.strip().lower() in self.audience  # type: ignore[operator]
 
+    def open_to(self, assistant: str | None) -> bool:
+        """Whether this assistant may use this entry. No assistant named means only what is
+        open to all of them: a caller that forgot to say who is asking gets no more."""
+        return self.end_for(assistant or ALL_ASSISTANTS) > utc_now()
+
+    def end_for(self, assistant: str) -> str:
+        """When this assistant's use of the entry stops (ISO UTC): NEVER_ENDS when it goes on
+        until the person removes the item, "" when it has none."""
+        if self.only is None or assistant in self.only:
+            return NEVER_ENDS
+        ends = dict(self.until)
+        return max(ends.get(ALL_ASSISTANTS, ""), ends.get(assistant, ""))
+
+    def covers(self, only: tuple[str, ...] | None, end: str | None = None) -> bool:
+        """Whether everyone `only` names may use this entry (None: every assistant): now, or
+        with `end` for at least as long as that."""
+        who = (ALL_ASSISTANTS,) if only is None else only
+        if end is not None:
+            return all(self.end_for(tag) >= end for tag in who)
+        now = utc_now()
+        return all(self.end_for(tag) > now for tag in who)
+
+    def covers_all_of(self, other: "AllowEntry") -> bool:
+        """Whether everyone who may use `other` may use this one too, for at least as long."""
+        return self.covers(other.only, NEVER_ENDS) and all(
+            self.end_for(tag) >= end for tag, end in other.until
+        )
+
+    def in_use(self) -> bool:
+        """False when nobody is left who may use it: every end has passed."""
+        now = utc_now()
+        return self.only is None or bool(self.only) or any(end > now for _tag, end in self.until)
+
+    def opened_to(self, only: tuple[str, ...] | None, end: str | None = None) -> "AllowEntry":
+        """This entry with the assistants in `only` (None: all of them) let in too, until
+        `end` or for good. Nobody who has it gets less."""
+        if self.covers(only, end or NEVER_ENDS):
+            return self
+        if end is not None:
+            now = utc_now()
+            ends = {tag: old for tag, old in self.until if old > now}
+            for tag in (ALL_ASSISTANTS,) if only is None else only:
+                ends[tag] = max(end, ends.get(tag, ""))
+            return replace(self, until=tuple(sorted(ends.items())))
+        if only is None:
+            return replace(self, only=None, until=())
+        both = tuple(sorted({*(self.only or ()), *only}))
+        return replace(
+            self, only=both, until=tuple((tag, old) for tag, old in self.until if tag not in both)
+        )
+
     @classmethod
     def from_json(cls, raw: str) -> "AllowEntry":
         data = json_object(raw)
@@ -114,7 +178,32 @@ class AllowEntry:
             expires_at=data.get("expires_at") or None,
             access=ACCESS_EDIT if data.get("access") == ACCESS_EDIT else ACCESS_READ,
             source=SOURCE_FOLLOWS if data.get("source") == SOURCE_FOLLOWS else None,
+            only=_only(data.get("only")),
+            until=_until(data.get("until")),
         )
+
+
+def _only(value: Any) -> tuple[str, ...] | None:
+    """Unreadable names nobody, never everybody."""
+    if value is None:
+        return None
+    if not isinstance(value, list | tuple):
+        return ()
+    return tuple(sorted({v for v in value if isinstance(v, str) and v}))
+
+
+def _until(value: Any) -> tuple[tuple[str, str], ...]:
+    """What does not read as a time lets nobody in."""
+    if not isinstance(value, dict):
+        return ()
+    found = []
+    for tag, end in value.items():
+        try:
+            when = datetime.fromisoformat(end).astimezone(UTC)
+        except (ValueError, TypeError, OverflowError):
+            continue
+        found.append((str(tag), when.isoformat(timespec="seconds")))
+    return tuple(sorted(found))
 
 
 def _audience(value: Any) -> str | tuple[str, ...] | None:
@@ -223,9 +312,19 @@ class Allowlist:
         return entries, frozenset(kept)
 
     def lists(self) -> tuple[dict[str, str], frozenset[str]]:
-        """For a scope guard: id -> mime type of every entry, and the kept-out ids."""
+        """For a scope guard: id -> mime type of every entry that someone may still use, and
+        the kept-out ids."""
         entries, kept = self.read()
-        return {fid: e.mime_type for fid, e in entries.items()}, kept
+        return {fid: e.mime_type for fid, e in entries.items() if e.in_use()}, kept
+
+    def lists_open_to(self, assistant: str | None) -> tuple[dict[str, str], frozenset[str]]:
+        """`lists`, with only the entries this assistant (auth.assistant_tag) may use. What is
+        kept out of a folder is kept out for all of them, except for the ones its own entry
+        names: that way it can be opened to one without the folder opening it to the rest."""
+        entries, kept = self.read()
+        mine = {fid: e for fid, e in entries.items() if e.open_to(assistant)}
+        named = {fid for fid, e in mine.items() if e.only is not None}
+        return {fid: e.mime_type for fid, e in mine.items()}, kept - named
 
     def lists_for(
         self, guest: str | None, *, edit: bool = False
@@ -262,6 +361,23 @@ class Allowlist:
 
         change_field(self.store, self.key, file_id, edited)
         return saved
+
+    def open_more(
+        self,
+        file_id: str,
+        only: tuple[str, ...] | None,
+        end: str | None = None,
+        *,
+        shut: bool = False,
+    ) -> AllowEntry | None:
+        """AllowEntry.opened_to, on the list. `shut`: nobody can use the item now, so only
+        these get it. None when the item is not on it."""
+        return self.change(
+            file_id,
+            lambda entry: (replace(entry, only=(), until=()) if shut else entry).opened_to(
+                only, end
+            ),
+        )
 
     def remove(self, file_id: str) -> None:
         self.store.hdel(self.key, file_id)

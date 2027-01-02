@@ -6,6 +6,7 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -23,7 +24,7 @@ from ..audit import app_tag, audit_owner
 from ..auth import current_actor
 from ..drive_client import FOLDER_MIME, DriveNotFoundError, is_connection_ended
 from ..errors import report_exception
-from ..grants import GrantError
+from ..grants import GrantError, GrantService
 from ..humanize import (
     ACTIVITY_FILTERS,
     FILES_FIX_HREF,
@@ -33,12 +34,22 @@ from ..humanize import (
     item_id,
     item_ids,
     matches,
+    requester_label,
 )
 from ..onedrive.client import OneDriveApiError, normalize_item_id
 from ..policy import PayloadToolError
 from ..scope import InvalidInputError, validate_drive_id
-from ..store import EXTERNAL_ALLOWLIST_KEY, Allowlist
-from .common import ACTIVITY_LOOKUPS, ACTIVITY_PAGE, OwnerNotConnectedError, describe_mime
+from ..store import ALL_ASSISTANTS, EXTERNAL_ALLOWLIST_KEY, NEVER_ENDS, Allowlist
+from .common import (
+    ACTIVITY_LOOKUPS,
+    ACTIVITY_PAGE,
+    APPROVE_FOR,
+    ROLE_LABELS,
+    OwnerNotConnectedError,
+    approval_end,
+    approved_text,
+    describe_mime,
+)
 from .kit import FormHandler, Handler, Kit
 
 # A connection tag on an Activity row (audit.app_tag).
@@ -75,6 +86,30 @@ def request_pages(kit: Kit) -> RequestPages:
         if ctx.mcp_oauth is None:
             return {}
         return app_names(ctx.mcp_oauth.list_grants(current_actor.get()))
+
+    def reaches() -> list[tuple[str, str]]:
+        """Each assistant an approval reaches at once, with its access level. One limited to
+        a file list is left out: it gets an item only when the owner adds it there."""
+        if ctx.mcp_oauth is None:
+            return []
+        return [
+            (grant.client_name, ROLE_LABELS.get(grant.role, grant.role))
+            for grant in ctx.mcp_oauth.list_grants(current_actor.get())
+            if not grant.agent_role
+        ]
+
+    def asker_listed(req: Any) -> bool:
+        """Whether the assistant that asked is limited to a file list, so that it gets an
+        item only once the owner adds it there too."""
+        if ctx.mcp_oauth is None or not req.app:
+            return False
+        grants = ctx.mcp_oauth.list_grants(current_actor.get())
+        return any(grant.agent_role and app_tag(grant.id) == req.app for grant in grants)
+
+    def who_gets_it(req: Any, everyone: bool) -> str:
+        if everyone or req.asker is None:
+            return "all your assistants"
+        return requester_label(req, my_app_names())
 
     async def requests_page(request: Request) -> Response:
         reqs = await blocking(ctx.requests.recent, 100)
@@ -188,11 +223,16 @@ def request_pages(kit: Kit) -> RequestPages:
             onedrive_connected=connected,
             onedrive_error=error,
             open_through=await blocking(already_open, req) if options else None,
+            approve_for=APPROVE_FOR,
+            reaches=await blocking(reaches) if options else [],
+            asker_listed=await blocking(asker_listed, req) if options else False,
             apps=await blocking(my_app_names),
             describe_mime=describe_mime,
         )
 
-    def approve_onedrive(req: Any, target: str) -> str:
+    def approve_onedrive(
+        req: Any, target: str, everyone: bool, end: str | None = None, how_long: str = ""
+    ) -> str:
         """Allow `target` for a OneDrive request. Returns the message to show."""
         if ctx.onedrive is None:
             raise GrantError("OneDrive is not set up on this server.")
@@ -210,21 +250,25 @@ def request_pages(kit: Kit) -> RequestPages:
             req.file_name = options[0]["name"]
         # Already allowed, or inside an allowed folder: approve with it as it is. allow()
         # would rewrite an existing entry, or add a second one under its folder.
-        covered = ctx.onedrive.covered_item(clean)
+        only = GrantService.only_for(req, everyone)
+        who = who_gets_it(req, everyone)
+        covered = ctx.onedrive.covered_item(clean, only, end or NEVER_ENDS)
         if covered is not None:
             granted_id, granted_name = covered["id"], covered["name"]
-            done = f"Approved: “{granted_name}” is already allowed for your assistants."
+            done = f"Approved: “{granted_name}” is already allowed for {who}."
         else:
-            entry = ctx.onedrive.allow(clean)
+            entry = ctx.onedrive.allow(clean, only, end)
             if entry is None:
                 raise GrantError(
                     "That item can’t be allowed. It may have been deleted, be the top of your "
                     "OneDrive, or be a shortcut to someone else’s file."
                 )
             granted_id, granted_name = entry.id, entry.name
-            done = f"Approved: allowed “{granted_name}” in your OneDrive for your assistants."
+            done = f"Approved: allowed “{granted_name}” in your OneDrive for {who}{how_long}."
         ctx.requests.decide(req, APPROVED, granted_id=granted_id, granted_name=granted_name)
-        ctx.requests.clear_denials(granted_id, SOURCE_ONEDRIVE)
+        if only is None:
+            # Open to one assistant, a no to another still stands.
+            ctx.requests.clear_denials(granted_id, SOURCE_ONEDRIVE)
         audit_owner("approve_request", request_id=req.id, file_id=granted_id, connection="onedrive")
         return done
 
@@ -251,7 +295,7 @@ def request_pages(kit: Kit) -> RequestPages:
             if req.is_onedrive:
                 if ctx.onedrive is None or not req.file_id:
                     return None
-                covered = ctx.onedrive.covered_item(req.file_id)
+                covered = ctx.onedrive.covered_item(req.file_id, GrantService.only_for(req))
                 return str(covered["name"]) if covered else None
             root = ctx.visible_root_folder_id()
             extra = {root: "the folder set on the server"} if root else None
@@ -304,6 +348,9 @@ def request_pages(kit: Kit) -> RequestPages:
             kept_out=kept_out,
             denied_inside=inside,
             open_through=await blocking(already_open, req) if options else None,
+            approve_for=APPROVE_FOR,
+            reaches=await blocking(reaches) if options else [],
+            asker_listed=await blocking(asker_listed, req) if options else False,
             apps=await blocking(my_app_names),
             picker_ready=settings.picker_configured,
             describe_mime=describe_mime,
@@ -323,6 +370,16 @@ def request_pages(kit: Kit) -> RequestPages:
         if req is None:
             return await missing_request(request, rid)
         target = form.get("target_id") or req.file_id
+        # Only the assistant that asked, unless the page's other choice was made.
+        who_gets = form.get("who") or "asker"
+        if who_gets not in ("asker", "all"):
+            flash(request, "error", "Choose who gets it.")
+            return after_decision(form, req, ok=False)
+        everyone = who_gets == "all"
+        if form.get("for") and form["for"] not in APPROVE_FOR:
+            flash(request, "error", "Choose how long.")
+            return after_decision(form, req, ok=False)
+        end, how_long = approval_end(form)
         if req.is_onedrive:
             if not target:
                 flash(request, "error", "Pick an item to allow first.")
@@ -330,7 +387,8 @@ def request_pages(kit: Kit) -> RequestPages:
                     f"/files?tab=onedrive&request={quote(req.id)}", status_code=303
                 )
             try:
-                flash(request, "ok", await blocking(approve_onedrive, req, target))
+                done = await blocking(approve_onedrive, req, target, everyone, end, how_long)
+                flash(request, "ok", done)
             except GrantError as exc:
                 flash(request, "error", str(exc))
             except (PayloadToolError, OneDriveApiError):
@@ -341,11 +399,13 @@ def request_pages(kit: Kit) -> RequestPages:
             return RedirectResponse(f"/files?request={quote(req.id)}", status_code=303)
         try:
             grants = ctx.grants()
-            entry = await blocking(grants.approve, req, validate_drive_id(target))
-            said = (
-                f"Approved: \u201c{entry.name}\u201d is on your Allowed list. Ask the "
-                "assistant to try again. To take it back: Files, Allowed."
-            )
+            approve = partial(grants.approve, everyone=everyone, expires_at=end)
+            entry = await blocking(approve, req, validate_drive_id(target))
+            who = await blocking(who_gets_it, req, everyone)
+            tags = grants.only_for(req, everyone) or (ALL_ASSISTANTS,)
+            if end and any(entry.end_for(tag) != end for tag in tags):
+                how_long = ""  # they already had it for longer, and keep that
+            said = approved_text(entry.name, who, how_long)
             still_out = await blocking(grants.kept_out_item, req)
             if still_out is not None:
                 said += (
@@ -370,7 +430,7 @@ def request_pages(kit: Kit) -> RequestPages:
                 flash(
                     request,
                     "error",
-                    f"Request denied, but assistants can still open this: “{through}” is on "
+                    f"Request denied, but the assistant can still open this: “{through}” is on "
                     "your Allowed list. To close it, choose Remove on the item in Files.",
                 )
             else:

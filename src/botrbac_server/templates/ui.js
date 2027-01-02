@@ -1005,7 +1005,10 @@
     for (var start = 0; start < ids.length; start += 50) {
       (function (group) {
         chain = chain.then(function () {
-          return postForm("/files/batch", { action: "allow", file_id: group, next: next })
+          var fields = { action: "allow", file_id: group, next: next };
+          // Picked for a request: they go to the assistant that asked, not to all of them.
+          if (requestId) fields.request = requestId;
+          return postForm("/files/batch", fields)
             .then(function (response) {
               if (httpError(response)) {
                 return showServerPage(response).then(function () { throw new Error("shown"); });
@@ -1026,8 +1029,13 @@
       });
     }
     return chain.then(function () {
-      // `next` is this page's own address, so showing the result is a reload.
+      // `next` is this page's own address, so showing the result is a reload. One picked
+      // folder shows itself: Google opened it without the files already in it, and its page
+      // says so and offers to pick them (pages/files.py picked() does the same).
+      var folder = docs.length === 1 && next.split("?")[0] === "/files" && next.indexOf("request=") === -1 &&
+        docs[0].mimeType === "application/vnd.google-apps.folder";
       if (requestId) window.location.assign("/requests/" + encodeURIComponent(requestId));
+      else if (folder) window.location.assign("/files?folder=" + encodeURIComponent(docs[0].id) + "#folder");
       else window.location.reload();
     }).catch(function (err) {
       if (err && err.message === "shown") return;
@@ -2459,4 +2467,63 @@
   seen.addEventListener("resize", follow);
   seen.addEventListener("scroll", follow);
   window.addEventListener("scroll", follow, { passive: true });
+})();
+
+// The example handoff on the home page: Send and Change work on what the page shows, and
+// nothing leaves the browser.
+(function () {
+  var box = document.getElementById("example-handoff");
+  if (!box) return;
+  var part = function (name) { return document.querySelector('[data-example="' + name + '"]'); };
+  var main = part("main"), other = part("other"), state = part("state"), note = part("note");
+  var values = Array.prototype.slice.call(box.querySelectorAll('[data-example="value"]'));
+  var later = document.querySelectorAll('[data-example="later"]'); // what happens once it is sent
+  var first = values.map(function (value) { return value.textContent; });
+  var editing = false;
+
+  // Each value shares its line with the one select that changes it.
+  function choice(value) { return value.parentNode.querySelector("select"); }
+
+  function edit(on) {
+    editing = on;
+    values.forEach(function (value) {
+      value.hidden = on;
+      choice(value).hidden = !on;
+    });
+    main.textContent = on ? "Continue" : "Send";
+    other.textContent = on ? "Cancel" : "Change";
+  }
+
+  function show(sent) {
+    state.textContent = sent ? "In progress" : "Not sent yet";
+    part("unsent").hidden = sent;
+    later.forEach(function (row) { row.hidden = !sent; });
+    note.hidden = !sent;
+    main.hidden = sent;
+    other.textContent = sent ? "Start again" : "Change";
+  }
+
+  // Back to what the page came with.
+  function reset() {
+    values.forEach(function (value, i) { value.textContent = first[i]; });
+    show(false);
+  }
+
+  main.addEventListener("click", function () {
+    if (!editing) {
+      show(true);
+      other.focus(); // Send is gone
+      if (window.__announce) window.__announce("ok", note.textContent);
+      return;
+    }
+    values.forEach(function (value) { value.textContent = choice(value).value; });
+    edit(false);
+  });
+  other.addEventListener("click", function () {
+    if (main.hidden) return reset();
+    if (editing) return edit(false);
+    values.forEach(function (value) { choice(value).value = value.textContent; });
+    edit(true);
+    choice(values[0]).focus();
+  });
 })();

@@ -103,6 +103,7 @@ def test_a_run_outside_against_the_one_inside(w) -> None:
 
 def test_a_run_outside_that_died_counts_for_two_minutes(w) -> None:
     handoff_id, out, one = _isolated_there(w), _new(), _new()
+    w.later(0)  # the clock stands still from here
     _report(w, handoff_id, out, False)
     assert _report(w, handoff_id, one).json()["where"] == "not isolated"
     w.later(119)

@@ -222,9 +222,12 @@ def test_one_click_approve_by_the_type_the_request_recorded() -> None:
     )
     assert folder.request is None and ("Type", "Folder") in folder.facts
     assert shortcut.request is None
-    assert file.request is not None and "only this one item" in file.approve_confirm
-    assert older.request is not None and "only this one item" not in older.approve_confirm
-    assert "If it is a folder, everything in it is allowed too" in older.approve_confirm
+    assert file.request is not None and "only this one item" in file.request.one_click_confirm(
+        file.who
+    )
+    asked = older.request.one_click_confirm(older.who) if older.request else ""
+    assert older.request is not None and "only this one item" not in asked
+    assert "If it is a folder, everything in it is allowed too" in asked
     assert not any(label == "Type" for label, _ in older.facts)
 
 

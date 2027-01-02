@@ -19,10 +19,12 @@ from .drive_client import (
     LazyBotDriveClient,
     OwnerDriveClient,
 )
+from .errors import report_exception
 from .gmail.client import can_draft
 from .gmail.client import normalize_scopes as normalize_gmail_scopes
 from .google_calendar.client import can_add_events
 from .grants import GrantError, GrantService
+from .humanize import assistant_names
 from .limits import ANY_KEY, Limit, Limits
 from .mcp_oauth import McpOAuth
 from .oauth import OAuthClient
@@ -332,12 +334,53 @@ class DashboardContext:
             total += len(self.notion.allowlist.entries())
         return total
 
+    def assistant_names(self) -> dict[str, str]:
+        """This person's assistants by tag, to say who an allowed item is open to."""
+        grants = self.mcp_oauth.list_grants(current_actor.get()) if self.mcp_oauth else []
+        return assistant_names(grants, [token.name for token in self.settings.api_tokens])
+
     def allowed_names(self) -> tuple[int, list[str]]:
         """How many items an assistant would get, and the names of the newest two."""
         drive = sorted(
             self.allowlist.entries().values(), key=lambda e: e.granted_at or "", reverse=True
         )
         return self.allowed_total(len(drive)), [e.name for e in drive if e.name][:2]
+
+    def ready_extras(self, email: str) -> frozenset[str]:
+        """The extras on the consent page that could do something today: a connected
+        service, a saved key or Vault item, someone paired, another assistant. The page
+        leaves out the rest (they stay off; Connections lists them all), so a person who
+        wants one Drive folder is not asked about mail they never connected. A lookup
+        that fails counts as ready: the page then asks, as it would have."""
+
+        def others() -> bool:
+            return self.mcp_oauth is not None and bool(self.mcp_oauth.list_grants(email))
+
+        def paired() -> bool:
+            return self.mailbox is not None and bool(self.mailbox.active_peers(email))
+
+        checks: dict[str, Callable[[], bool]] = {
+            "mailbox": others,
+            "shared": paired,
+            "x": lambda: self.twitter_record() is not None,
+            "gmail": lambda: self.gmail_record() is not None,
+            "google_calendar": lambda: self.google_calendar_record() is not None,
+            "outlook": lambda: self.outlook_record() is not None,
+            "outlook_calendar": lambda: self.outlook_record("outlook_calendar") is not None,
+            "keys": lambda: self.keys is not None and bool(self.keys.saved()),
+            "vault": lambda: self.item_vault is not None and bool(self.item_vault.items()),
+            "tasks": others,
+            "handoffs": lambda: others() or paired(),
+        }
+        ready = set()
+        for name, check in checks.items():
+            try:
+                if check():
+                    ready.add(name)
+            except Exception as exc:  # noqa: BLE001 - see above
+                report_exception(exc, where="consent extras")
+                ready.add(name)
+        return frozenset(ready)
 
     def nothing_allowed(self) -> bool:
         """Whether this person's assistants can open nothing at all yet."""

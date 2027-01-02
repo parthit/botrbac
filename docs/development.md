@@ -62,6 +62,8 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
 - An assistant card on Connections saves itself: `ui.js` hides its **Save changes**, posts the form as
   JSON on each change and shows the answer as a toast; a refused change puts the card back. Without
   JavaScript the button stays. `/oauth/grants/features` logs only a real change.
+- The handoff on the home page is an example that works: `ui.js` makes its **Send** and **Change** act on the page
+  alone, with no request to the server. Without JavaScript the two buttons are hidden.
 
 ### What the dashboard looks like and says
 

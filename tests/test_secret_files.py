@@ -9,6 +9,7 @@ import shutil
 import string
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -36,8 +37,21 @@ def rand(n: int, chars: str = LETTERS) -> str:
             return out
 
 
+def not_made_up(make: Callable[[], str]) -> str:
+    """A random value that does not by chance read as a made-up one (a run of one
+    character, "fake"), which the scan leaves alone on purpose."""
+    while True:
+        out = make()
+        if not secretfiles._MADE_UP.search(out.encode()):
+            return out
+
+
 def digits(n: int) -> str:
-    return "".join(secrets.choice("13579") for _ in range(n))
+    return not_made_up(lambda: "".join(secrets.choice("13579") for _ in range(n)))
+
+
+def urlsafe(n: int) -> str:
+    return not_made_up(lambda: secrets.token_urlsafe(n))
 
 
 # ---- names ---------------------------------------------------------------------------
@@ -112,16 +126,24 @@ SHAPES = {
         "https://hooks." + "slack.com/services/T0" + "ABCDEFG/B0" + "HIJKLMN/" + rand(24)
     ),
     "Stripe key": lambda: "sk" + "_live_" + rand(24),
-    "webhook secret": lambda: "wh" + "sec_" + secrets.token_urlsafe(32),
+    "webhook secret": lambda: "wh" + "sec_" + urlsafe(32),
     "Anthropic key": lambda: "sk-" + "ant-api03-" + rand(90) + "AA",
     "OpenAI key": lambda: "sk-" + "proj-" + rand(60),
     "OpenAI key ": lambda: "sk" + "-" + rand(20) + "T3Blbk" + "FJ" + rand(20),
     "OpenAI key  ": lambda: "sk" + "-" + rand(48),
     "npm token": lambda: "np" + "m_" + rand(36),
     "PyPI token": lambda: "py" + "pi-AgE" + "IcHlwaS5vcmc" + rand(80),
-    "Bot RBAC token": lambda: "brt" + "_rt_" + secrets.token_urlsafe(32),
+    "Bot RBAC token": lambda: "brt" + "_rt_" + urlsafe(32),
     "JWT": lambda: "ey" + "J" + rand(30) + ".ey" + "J" + rand(60) + "." + rand(43),
 }
+
+
+def made(kind: str) -> str:
+    """A random one that does not look made up by chance: `find_secrets` skips those."""
+    while True:
+        token = SHAPES[kind]()
+        if not secretfiles._MADE_UP.search(token.encode()):
+            return token
 
 
 @pytest.mark.parametrize("kind", SHAPES)
@@ -130,7 +152,7 @@ SHAPES = {
     ["{}", "x = '{}'", '{{"a": "{}"}}', "see {}.", "a\\n{}\\n", "?next=1&k={}", "%3D{}", "\t{}\r"],
 )
 def test_known_shapes_are_found_wherever_they_stand(kind, around):
-    text = "first line\n" + around.format(SHAPES[kind]()) + "\nlast"
+    text = "first line\n" + around.format(made(kind)) + "\nlast"
     assert find_secrets(text, "a.txt") == [Finding("a.txt", 2, kind.strip())]
 
 
@@ -236,7 +258,7 @@ def test_this_repository_and_its_lock_files_stay_quiet():
 
 
 def test_a_finding_never_holds_the_value():
-    token = SHAPES["GitHub token"]()
+    token = made("GitHub token")
     (found,) = find_secrets(f"a = {token}", "a\x1b[2J.txt")
     for text in (repr(found), str(found), json.dumps(vars(found))):
         assert token[4:] not in text and token[:12] not in text
@@ -255,7 +277,7 @@ def _git(folder: Path, *args: str) -> str:
 
 
 def test_a_diff_names_the_file_and_line_in_the_new_file(tmp_path):
-    kept, gone, new, other = (SHAPES["GitHub token"]() for _ in range(4))
+    kept, gone, new, other = (made("GitHub token") for _ in range(4))
     _git(tmp_path, "init", "-q")
     odd = 'dir/na"me é.py'
     (tmp_path / "dir").mkdir()

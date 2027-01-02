@@ -209,7 +209,7 @@ def test_a_request_says_when_an_allowed_folder_already_opens_its_file(c, p2_app)
     assert 'id="request-open"' in c.get(path).text
     # Denying closes nothing that a folder opens, and says so.
     post(c, f"{path}/deny")
-    assert "assistants can still open this" in c.get(path).text
+    assert "the assistant can still open this" in c.get(path).text
     assert not mcp_call(c, "read_file", file_id="priv-secret").get("isError")
 
 

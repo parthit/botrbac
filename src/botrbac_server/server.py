@@ -63,6 +63,7 @@ from .audit import audit_owner
 from .auth import (
     BearerAuthMiddleware,
     Principal,
+    caller_tag,
     current_actor,
     current_guest,
     current_principal,
@@ -104,7 +105,7 @@ from .gmail.service import GmailService
 from .google_calendar.client import CalendarApi, CalendarOAuth, HttpCalendarApi
 from .google_calendar.service import CalendarService
 from .half_characters import replace_halves
-from .handoffs.guard import HandedFiles
+from .handoffs.guard import HandedFiles, current_opening
 from .handoffs.service import Handoffs
 from .handoffs.shared import Shared as SharedLists
 from .item_vault import ItemVault
@@ -1540,9 +1541,10 @@ def build_app(
     agent_roles = AgentRoles(actor_kv)
 
     def own_lists() -> tuple[dict[str, str], frozenset[str]]:
-        """The allowlist, or under a named role only the entries that role lists; and
-        what the owner took out of an allowed folder, which is closed under every role."""
-        items, kept_out = allowlist.lists()
+        """What the calling assistant may use of the allowlist, or under a named role only
+        what that role lists of it; and what the owner took out of an allowed folder, which
+        is closed under every role. A call from no assistant gets what all of them may use."""
+        items, kept_out = allowlist.lists_open_to(caller_tag())
         role = current_agent_role.get()
         if role is None:
             return items, kept_out
@@ -1553,13 +1555,26 @@ def build_app(
 
     def own_partition() -> str:
         actor = current_actor.get() or ""
-        role = current_agent_role.get()
-        return actor if role is None else guest_partition(actor, f"r:{role.slug}")
+        role, tag = current_agent_role.get(), caller_tag()
+        parts = [f"r:{role.slug}"] if role is not None else []
+        if tag is not None:
+            parts.append(f"a:{tag}")
+        return guest_partition(actor, " ".join(parts)) if parts else actor
 
     def own_protected() -> frozenset[str]:
-        # Under a role, items the owner allowed one by one keep their protection even
-        # when the role reaches them through a folder it lists.
-        return frozenset(allowlist.mime_map()) if current_agent_role.get() else frozenset()
+        # Items the owner allowed one by one keep their protection even when a role reaches
+        # them through a folder it lists, or they are on the list for another assistant.
+        return frozenset(allowlist.mime_map())
+
+    def handed_lists() -> tuple[dict[str, str], frozenset[str]]:
+        """The sender's list for a handoff. To another person it is all of it, since the
+        sender sent it themselves. Between the person's own assistants nobody was asked, so a
+        file is handed on only to one that may use it anyway."""
+        one = current_opening.get()
+        if one is not None and one.guest is not None:
+            return allowlist.lists()
+        receiver = one.receiver if one is not None else None
+        return allowlist.lists_open_to(receiver or caller_tag())
 
     ext_allowlist = Allowlist(actor_kv, EXTERNAL_ALLOWLIST_KEY)
     vault = TokenVault(
@@ -1659,7 +1674,11 @@ def build_app(
     # One read for the list and what is kept out of it (also for a guard a test built).
     guard.lists_source = own_lists
     # A role sees part of the list, so it must not share the whole list's cache.
-    guard.partition_by(own_partition, protected=own_protected)
+    guard.partition_by(
+        own_partition,
+        protected=own_protected,
+        with_root=lambda: current_agent_role.get() is None,
+    )
     service = DriveService(routed, guard, settings)
     webhook_hosts = (
         tuple(
@@ -1768,7 +1787,7 @@ def build_app(
         charge_write=lambda guest: actor_kv.incr(f"guestwrites:{guest}", 3600),
         # Read as the owner: what the owner's own assistants were given (plus the admin's
         # ROOT_FOLDER_ID). A paired person may not rename or overwrite those.
-        owner_protected=lambda: set(guard.allowed()),
+        owner_protected=lambda: {*allowlist.mime_map(), *filter(None, [guard.root_to_protect()])},
         limits=limits,
         limited_by=mailbox.limited_by,
     )
@@ -1925,7 +1944,7 @@ def build_app(
             enc_key,
             mailbox=mailbox,
             limits=limits,
-            files=HandedFiles(routed, settings, allowlist.lists),
+            files=HandedFiles(routed, settings, handed_lists),
             clock=time,
             base_url=settings.app_base_url or "",
             known=directory.is_known_user,
@@ -2112,6 +2131,7 @@ def build_app(
                     logger.exception("clean-up after an ended connection failed")
 
         mcp_oauth.on_revoke = assistant_gone
+        mcp_oauth.file_list_made = agent_roles.made_at
         if events is not None and enc_key:
             webhooks = events.use_webhooks(
                 enc_key, mailbox.wake, _principal_lookup(mcp_oauth, agent_roles), base_url or ""

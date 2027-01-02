@@ -40,8 +40,6 @@ def test_a_request_says_who_gets_the_item_and_how_to_take_it_back() -> None:
     import botrbac_server
 
     page = (Path(botrbac_server.__file__).parent / "templates" / "request.html").read_text()
-    block = page[
-        page.index('id="approve-outcome"') : page.index("</dl>", page.index("approve-outcome"))
-    ]
-    assert "Every assistant you connected" in block and "file list" in block
+    block = page[page.index('id="approve-who"') : page.index("</form>", page.index("approve-who"))]
+    assert "All your assistants" in block and "file list" in block
     assert 'href="/files?tab=allowed"' in block

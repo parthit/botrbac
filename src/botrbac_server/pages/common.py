@@ -10,10 +10,10 @@ import re
 import threading
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import copy_context
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -404,6 +404,31 @@ def attachment_disposition(filename: str) -> str:
     )
     ascii_name = cleaned.encode("ascii", "ignore").decode("ascii").strip() or "download"
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(cleaned, safe='')}"
+
+
+# A pick for a request that somebody answered, or that ended, meanwhile.
+REQUEST_OVER = "That request was already decided, or has expired. Nothing was allowed."
+
+
+# The request page's "How long?": form value -> (days, words). Anything else: until removed.
+APPROVE_FOR = {"1": (1, "1 day"), "7": (7, "7 days")}
+
+
+def approval_end(form: Mapping[str, str]) -> tuple[str | None, str]:
+    """When an approval ends (ISO UTC, None: when the person removes it), and " for 1 day"."""
+    chosen = APPROVE_FOR.get(form.get("for") or "")
+    if chosen is None:
+        return None, ""
+    days, words = chosen
+    end = datetime.now(UTC) + timedelta(days=days)
+    return end.isoformat(timespec="seconds"), f" for {words}"
+
+
+def approved_text(name: str, who: str, how_long: str = "") -> str:
+    return (
+        f"Approved: “{name}” is on your Allowed list for {who}{how_long}. Ask the assistant to try "
+        "again. To take it back: Files, Allowed."
+    )
 
 
 def describe_mime(mime: str) -> str:

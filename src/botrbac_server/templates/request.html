@@ -28,17 +28,6 @@
   {% if owner_meta and owner_meta.webViewLink %}
   <p><a class="lone-link" href="{{ owner_meta.webViewLink }}" target="_blank" rel="noopener noreferrer">Open in Drive</a></p>
   {% endif %}
-  <div class="tech-facts">
-    <h2>Technical details</h2>
-    <dl>
-      {% if req.is_onedrive %}<dt>Service</dt><dd>OneDrive</dd>{% endif %}
-      {% if req.file_id %}<dt>{{ "OneDrive item id" if req.is_onedrive else "File id" }}</dt><dd><code>{{ req.file_id }}</code></dd>{% endif %}
-      {% if req.reason and req.tool != "request_access" %}<dt>Reason recorded</dt><dd>{{ req.reason }}</dd>{% endif %}
-      {% if req.token_name %}<dt>Connection name</dt><dd>{{ req.token_name }}</dd>{% endif %}
-      <dt>Tool</dt><dd>{{ tool_label(req.tool) }} <span class="muted">({{ req.tool }})</span></dd>
-      {% if req.granted_id %}<dt>Allowed item id</dt><dd><code>{{ req.granted_id }}</code></dd>{% endif %}
-    </dl>
-  </div>
 </div>
 
 {% if req.status == "pending" %}
@@ -58,14 +47,14 @@
     {% endif %}
   {% elif req.file_id %}
     {% if options %}
-    {% if open_through %}<div class="warn" role="status" id="request-open">Assistants can already open this, because you allowed “{{ open_through }}” since. Approve to settle the request. To close the item instead, deny it here and choose Remove on it in <a href="/files">Files</a>.</div>{% endif %}
+    {% if open_through %}<div class="warn" role="status" id="request-open">The assistant can already open this, because you allowed “{{ open_through }}” since. Approve to settle the request. To close the item instead, deny it here and choose Remove on it in <a href="/files">Files</a>.</div>{% endif %}
     <form method="post" action="/requests/{{ req.id }}/approve" id="approve-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {% if kept_out %}
-      <div id="request-kept-out" class="warn" role="status">You removed this item from an allowed folder. Allowing its folder won’t open it. Choose “{{ options[0].label }}” if you want your assistants to use it again.</div>
+      <div id="request-kept-out" class="warn" role="status">You removed this item from an allowed folder. Allowing its folder won’t open it. Choose “{{ options[0].label }}” if you want it used again.</div>
       {% endif %}
       <fieldset class="choices">
-        <legend>What should your assistants be allowed to use?</legend>
+        <legend>What do you want to allow?</legend>
         {% for o in options %}
         <label class="choice"><input type="radio" name="target_id" value="{{ o.id }}" {{ "checked" if loop.first }}>
           <span>{{ o.label }}: <b>{{ o.name }}</b> <span class="muted">({{ describe_mime(o.mime_type) }})</span>
@@ -73,12 +62,26 @@
           {%- if (denied_inside or {}).get(o.id) %}<br><span class="small warn-line" id="denied-inside">This includes {{ denied_inside[o.id] | join(", ") }}, which you denied before.</span>{% endif %}</span></label>
         {% endfor %}
       </fieldset>
-      <dl class="outcome" id="approve-outcome">
-        <dt>If you approve</dt>
-        <dd>It goes on your Allowed list. <b>Every assistant you connected</b> can use it, each at its own access level. One limited to a file list sees it only once you add it to that list. Want only one assistant to have it? Deny this, and give that assistant a <a href="/connections#roles">file list</a>.</dd>
-        <dt>To undo</dt>
-        <dd>Remove it on <a href="/files?tab=allowed">Allowed files</a>. Assistants lose it within seconds.</dd>
-      </dl>
+      {% if req.asker %}
+      <fieldset class="choices" id="approve-who">
+        <legend>Who gets it?</legend>
+        <label class="choice"><input type="radio" name="who" value="asker" checked>
+          <span>Only <b>{{ requester_label(req, apps) }}</b>{% if asker_listed %}<br><span class="muted small" id="asker-listed">It is limited to a file list, so add the item <a href="/connections#roles">there</a> too.</span>{% endif %}</span></label>
+        <label class="choice"><input type="radio" name="who" value="all">
+          <span>All your assistants{% if reaches %}<br><span class="muted small">{% for name, level in reaches[:5] %}{{ name }} ({{ level }}){% if not loop.last %}, {% endif %}{% endfor %}{% if reaches | length > 5 %} and {{ reaches | length - 5 }} more{% endif %}</span>{% endif %}</span></label>
+      </fieldset>
+      {% else %}
+      <p id="approve-who">All your assistants get it. This older request does not say which one asked.</p>
+      {% endif %}
+      <fieldset class="choices" id="approve-until">
+        <legend>How long?</legend>
+        <label class="choice"><input type="radio" name="for" value="" checked>
+          <span>Until you remove it on <a href="/files?tab=allowed">Allowed files</a></span></label>
+        {% for value, (_days, words) in approve_for.items() %}
+        <label class="choice"><input type="radio" name="for" value="{{ value }}">
+          <span>{{ words }}</span></label>
+        {% endfor %}
+      </fieldset>
     </form>
     {% elif owner_meta %}
     <p>Your whole My Drive can’t be allowed from this request. Deny it, or <a href="/files?request={{ req.id }}">pick a different item</a>.</p>
@@ -117,5 +120,19 @@
   </div>
 </div>
 {% endif %}
+{#- After the decision: on a phone these pushed Approve and Deny two screens down. -#}
+<div class="card">
+  <div class="tech-facts">
+    <h2>Technical details</h2>
+    <dl>
+      {% if req.is_onedrive %}<dt>Service</dt><dd>OneDrive</dd>{% endif %}
+      {% if req.file_id %}<dt>{{ "OneDrive item id" if req.is_onedrive else "File id" }}</dt><dd><code>{{ req.file_id }}</code></dd>{% endif %}
+      {% if req.reason and req.tool != "request_access" %}<dt>Reason recorded</dt><dd>{{ req.reason }}</dd>{% endif %}
+      {% if req.token_name %}<dt>Connection name</dt><dd>{{ req.token_name }}</dd>{% endif %}
+      <dt>Tool</dt><dd>{{ tool_label(req.tool) }} <span class="muted">({{ req.tool }})</span></dd>
+      {% if req.granted_id %}<dt>Allowed item id</dt><dd><code>{{ req.granted_id }}</code></dd>{% endif %}
+    </dl>
+  </div>
+</div>
 <p><a class="lone-link" href="/requests">All requests</a></p>
 {% endblock %}

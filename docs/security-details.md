@@ -73,8 +73,9 @@ How the allowlist is applied to folders, parents and shortcuts, and what no tool
   allowed on its own inside a kept-out folder is in scope. It holds for every assistant and under every
   [file list](#named-roles), and for every paired person on the Sharing list; the two lists are
   separate, so keeping an item from your assistants does not stop sharing it, or the reverse. Allowing
-  the item again (on its row, by picking it, or by approving a request with the item itself as the
-  choice) ends it. Approving a request through the item's folder does not: the request page says so,
+  the item again (on its row, by picking it, or by approving a request for all your assistants with the
+  item itself as the choice) ends it. Approving the item for the assistant that asked opens it to that
+  one and keeps it out for the rest. Approving a request through the item's folder does not: the request page says so,
   and the item stays kept out. Removing the
   folder does not: if the folder is allowed again later, the item is still kept out, and **Files →
   Allowed** lists it. The records sit in the list's own record, are read with it in one step and are
@@ -140,14 +141,15 @@ How an assistant proves who it is and what its role lets it call.
   through a consent page. Access tokens last about an hour and refresh tokens about 30 days; only their
   SHA-256 hashes are stored. The connection acts on `/mcp` with the access level you choose on the consent page
   (Read only unless you pick more) and still cannot pass the allowlist. Under **May it also use anything else?**, the consent page has a box
-  each for **Mailbox** (messages to your other assistants) and **Shared with me**. Unticked, that part's tools are
+  each for **Mailbox** (messages to your other assistants) and **Shared with me**. A box shows only when it would do
+  something today (Mailbox once another assistant is connected); one that is not shown stays off. Unticked, that part's tools are
   neither listed nor callable for the app (`policy.FEATURE_TOOLS`); with Shared with me off, a refused
   `read_file` also does not say which paired person shares that file. Messaging starts unticked (least
   access by default; tick it here or later in Connections), and two assistants exchange no messages until
   both have it and you approve their pairing (a checkout's note and holder's name still reach your other
   apps on plain `/mcp`, as [sharing.md](sharing.md) describes; never a file list without its mailbox, and
   never one that cannot see the held item); Shared with me starts ticked only when someone already
-  shares with you. Where X is set up there are two more: **X (Twitter)**
+  shares with you. Where X is connected there are two more: **X (Twitter)**
   (every `twitter_` tool; starts unticked, even when X is connected) and **Act on X for you** (posting,
   replying, liking and reposting; always starts unticked). All can be changed per app in Connections, where
   each change (or **Save changes** without JavaScript) sends the app's level and its boxes together to
@@ -204,6 +206,22 @@ What an assistant's request for access can and cannot carry.
   shortcut opens on the Requests page, which shows the choices. A request filed before the type was
   recorded still gets the one click, and its confirmation says that a folder would allow everything
   in it.
+- **An approval is for the assistant that asked.** The entry on the Allowed list names its connection, and every read
+  of the list goes by who is calling: reading, listing, search, writing, default folders and OneDrive. What one
+  assistant may open is cached apart from what another may. **All your assistants** on the request's page, **Allow for
+  all** on Files and **Allow** on Files open it to every one of them. Another approval adds an assistant and never takes
+  the item from one that has it. An app that is connected again, as it must be every 30 days, is a new connection and
+  asks again. An assistant limited to a file list also needs the item on that list, and a list never opens an item that
+  is allowed for another assistant only. An assistant cannot pass such an item on: handing it to another of your
+  assistants is refused, and a message that names it opens nothing. Handing it to another person still works, because
+  you send that yourself. An entry whose names cannot be read opens the item to nobody. The choice is about assistants,
+  not secrecy between them: one that may read a file can repeat what it says in a message or a document others can read.
+- **An approval can end by itself.** **How long?** on the request's page is **Until you remove it** unless you choose
+  **1 day** or **7 days**. The end is kept with the item and checked on every read of the Allowed list, so nothing has to
+  run for it to take effect. It is for the assistants that approval named: one that already had the item for longer, or
+  for good, keeps it, and **Allow for all** ends the limit. Afterwards the item is refused like any item that is not
+  allowed, and the assistant can ask again. **Files → Allowed** says until when, and then **Ended**, until you remove
+  the item. What the assistant read before the end is not recalled. An end that cannot be read opens the item to nobody.
 - **Emails about access requests hold a link and nothing an assistant wrote.** With `SMTP_HOST` and
   `NOTIFY_FROM` set, a new request is emailed to the person it belongs to. The email is a place people trust
   a link, and a request's description, reason and file name can be written by whoever steers the assistant
@@ -481,7 +499,8 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   warnings have their URLs cut to the host. A connection the server ends on its own (a reused refresh
   token or code, expiry, making room) is written to that person's Activity with the reason, and so are
   pairing, wake-up and held-file changes made on the dashboard. **Disconnect all assistants**
-  (Connections → Assistants) ends every app and terminal at once. See [incident-response.md](incident-response.md). The store is different: it keeps the names of the
+  (Connections → Assistants) ends every app and terminal at once. An Allow page opened before that, or before its
+  file list was deleted, allows nothing any more. See [incident-response.md](incident-response.md). The store is different: it keeps the names of the
   items on your Access and Sharing lists, and the addresses of the people you are paired with, unencrypted,
   so the dashboard can show them. Drive sign-ins and mailbox text are encrypted. Every logged field is
   capped in length, including the path of a rejected request. A request to `/mcp` refused before anyone
@@ -820,7 +839,7 @@ calendar the person has, so the person's list of allowed calendars (signed, like
 limit on assistants. A call that names a calendar is checked against the list before Google is asked, and a list
 without one asks only about allowed calendars. Not allowed and not found give the same
 `google_calendar_not_allowed` answer. An event marked private gives its times alone, and is left out of a search,
-so a query cannot be used to guess its title. All text in an event goes inside untrusted-content markers:
+so a query cannot be used to guess its title; the answer does not say that one matched. All text in an event goes inside untrusted-content markers:
 invitations from strangers can land in a calendar unasked.
 
 It has a Google OAuth client of its own (`GOOGLE_CALENDAR_OAUTH_CLIENT_ID`) and connects the way Gmail does: a
