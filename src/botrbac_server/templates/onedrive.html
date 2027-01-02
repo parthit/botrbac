@@ -145,7 +145,7 @@
       </form>
       {% else %}
       {% if only_label(v) %}
-      <form class="inline" method="post" action="/onedrive/allow"{% if v.allowed %} data-access-when="on"{% endif %}>
+      <form class="inline for-all" method="post" action="/onedrive/allow"{% if v.allowed %} data-access-when="on"{% endif %}>
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="file_id" value="{{ v.id }}">
         {% if listing.folder %}<input type="hidden" name="folder" value="{{ listing.folder.id }}">{% endif %}

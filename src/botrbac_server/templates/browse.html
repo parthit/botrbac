@@ -199,7 +199,7 @@
       {% else %}
         <div class="act-line"><span class="act-who">Your assistant</span>
         {% if r.only %}
-        <form class="inline" method="post" action="/grant"{% if r.granted %} data-access-when="on"{% endif %}>
+        <form class="inline for-all" method="post" action="/grant"{% if r.granted %} data-access-when="on"{% endif %}>
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="file_id" value="{{ r.acts_on }}">
           <input type="hidden" name="next" value="{{ here }}">
