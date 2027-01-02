@@ -118,26 +118,37 @@ class AccessRequest:
         return self.source == SOURCE_ONEDRIVE
 
     @property
+    def asker(self) -> str | None:
+        """The assistant that asked, as its calls are known (auth.assistant_tag). None for a
+        connected app's request from before the connection was kept: nobody can say which."""
+        from .audit import token_tag
+
+        if self.app:
+            return self.app
+        name = self.token_name or ""
+        return token_tag(name) if name and not name.startswith("oauth:") else None
+
+    @property
     def one_click(self) -> bool:
         """Whether a list may offer Approve in one click (the Inbox and the Requests page).
 
         Only for a pending request whose file was found in this person's own Drive, so the row
         names exactly what Approve allows. A folder allows everything in it, now and later, and
         a shortcut is approved through what it points to: those go to the request's own page,
-        which offers the choices."""
+        which offers the choices. So does one that cannot be given to its asker alone."""
         # Imported here: drive_client pulls in Google's client, which this module avoids.
         from .drive_client import FOLDER_MIME, SHORTCUT_MIME
 
         return bool(
             self.status == PENDING
+            and self.asker
             and self.file_id
             and self.file_name
             and not self.is_onedrive
             and self.mime_type not in (FOLDER_MIME, SHORTCUT_MIME)
         )
 
-    @property
-    def one_click_confirm(self) -> str:
+    def one_click_confirm(self, who: str) -> str:
         """What one-click Approve says it allows (the type may not have been recorded)."""
         allowed = (
             "This allows only this one item, not the folder it is in."
@@ -145,11 +156,7 @@ class AccessRequest:
             # Filed before the type was kept: say what a folder would mean.
             else "If it is a folder, everything in it is allowed too, now and later."
         )
-        return (
-            f"Allow “{self.file_name}”? {allowed} It goes on your Allowed list, which every "
-            "assistant you connected can use (one limited to a file list sees it only once "
-            "you add it to that list)."
-        )
+        return f"Allow “{self.file_name}” for {who}? {allowed} Your other assistants don’t get it."
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), separators=(",", ":"))

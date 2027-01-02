@@ -66,7 +66,7 @@
 <div id="onedrive-results" data-live-region>
 {% if listing.folder and listing.folder.allowed %}
 <div class="actions covered">
-  <p class="pill ok" id="onedrive-folder-allowed"><span aria-hidden="true">✓</span> This folder is allowed, with everything inside it.</p>
+  <p class="pill ok" id="onedrive-folder-allowed"><span aria-hidden="true">✓</span> This folder is allowed, with everything inside it.</p>{% if only_label(listing.folder) %} <span class="pill pending">{{ only_label(listing.folder) }}</span>{% endif %}
   {% if not picking %}
   <form class="inline" method="post" action="/onedrive/remove" id="onedrive-folder-remove" data-confirm="Remove “{{ listing.folder.name }}” and everything in it from the assistant?" data-confirm-action="Remove">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -78,7 +78,7 @@
 </div>
 {% elif listing.folder and listing.folder.covered_by %}
 <div class="actions covered">
-  <p class="muted">Everything in this folder is available to the assistant because “{{ listing.folder.covered_by }}” is allowed.</p>
+  <p class="muted">Everything in this folder is available to the assistant because “{{ listing.folder.covered_by }}” is allowed.{% if only_label(listing.folder) %} <b>{{ only_label(listing.folder) }}</b>.{% endif %}</p>
   {% if listing.folder.covered_id and not picking %}
   <form class="inline" method="post" action="/onedrive/remove" id="onedrive-cover-remove" data-confirm="Remove “{{ listing.folder.covered_by }}” and everything in it from the assistant?" data-confirm-action="Remove">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -134,6 +134,7 @@
       {% if v.covered_by %}<span class="pill ok"><span aria-hidden="true">✓</span> Allowed via folder “{{ v.covered_by }}”</span>
       {% else %}<span class="pill ok" data-access-when="on"{% if not v.allowed %} hidden{% endif %}><span aria-hidden="true">✓</span> Allowed</span>
       <span class="sr-only" data-access-when="off"{% if v.allowed %} hidden{% endif %}>Not allowed</span>{% endif %}
+      {% if only_label(v) %}<span class="pill pending"{% if v.allowed %} data-access-when="on"{% endif %}>{{ only_label(v) }}</span>{% endif %}
     </div>
     <div class="file-actions">
       {% if picking %}
@@ -142,7 +143,16 @@
         <input type="hidden" name="target_id" value="{{ v.id }}">
         <button class="{{ 'soft' if v.allowed or v.covered_by else 'primary' }}" type="submit">{{ "Approve with this" if v.allowed or v.covered_by else "Allow for this request" }}<span class="sr-only"> {{ v.name }}</span></button>
       </form>
-      {% elif not v.covered_by %}
+      {% else %}
+      {% if only_label(v) %}
+      <form class="inline for-all" method="post" action="/onedrive/allow"{% if v.allowed %} data-access-when="on"{% endif %}>
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="file_id" value="{{ v.id }}">
+        {% if listing.folder %}<input type="hidden" name="folder" value="{{ listing.folder.id }}">{% endif %}
+        <button class="soft" type="submit">Allow for all<span class="sr-only"> assistants: {{ v.name }}</span></button>
+      </form>
+      {% endif %}
+      {% if not v.covered_by %}
       <form class="inline" method="post" action="/onedrive/remove"{% if in_place %} data-async{% endif %} data-flip="access" data-access-when="on" data-confirm="Remove “{{ v.name }}”{% if is_folder %} and everything inside it{% endif %}? None of your assistants can open {{ "them" if is_folder else "it" }} from their next request. Anything already read is not recalled." data-confirm-action="Remove"{% if not v.allowed %} hidden{% endif %}>
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="file_id" value="{{ v.id }}">
@@ -155,6 +165,7 @@
         {% if listing.folder %}<input type="hidden" name="folder" value="{{ listing.folder.id }}">{% endif %}
         <button class="soft" type="submit">Allow<span class="sr-only"> {{ v.name }}</span></button>
       </form>
+      {% endif %}
       {% endif %}
     </div>
   </li>

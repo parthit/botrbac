@@ -18,6 +18,7 @@ from ..access import PENDING, SOURCE_ONEDRIVE
 from ..audit import audit_owner
 from ..auth import current_actor
 from ..connections import get_connection
+from ..humanize import only_label
 from ..mcp_oauth import AuthorizeError, QueryMapping
 from ..notion.client import NotionApiError, NotionOAuthError
 from ..onedrive.client import READ_SCOPES as ONEDRIVE_READ_SCOPES
@@ -662,6 +663,11 @@ def connection_pages(
             return out
 
         data = await blocking(gather)
+        names = await blocking(ctx.assistant_names)
+
+        def who_has(item: dict[str, Any]) -> str:
+            return only_label(item.get("only"), names)
+
         here = "/files?" + urlencode(
             {
                 "tab": "onedrive",
@@ -670,7 +676,7 @@ def connection_pages(
                 **({"request": data["picking"].id} if data["picking"] else {}),
             }
         )
-        return render(request, "onedrive.html", query=query, next=here, **data)
+        return render(request, "onedrive.html", query=query, next=here, only_label=who_has, **data)
 
     def onedrive_back(form: dict[str, str]) -> str:
         """Where an Allow or Remove returns to: the Allowed tab, or the same OneDrive folder."""
@@ -747,7 +753,7 @@ def connection_pages(
             for item_id in ids:
                 if action == "remove":
                     entry = ctx.onedrive.remove(item_id)
-                elif ctx.onedrive.allowlist.get(item_id) is not None:
+                elif (own := ctx.onedrive.allowlist.get(item_id)) and own.covers(None):
                     continue
                 else:
                     try:

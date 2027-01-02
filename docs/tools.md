@@ -284,7 +284,7 @@ When a tool is refused because the item isn't shared (not because of the access 
  "retryable": false, "action": "show_url"}
 ```
 
-The assistant shows you the link; after you approve, it retries (or calls `check_access_request`). A refused
+The assistant shows you the link; after you approve it (for that assistant, or for all of yours), it retries (or calls `check_access_request`). A refused
 OneDrive item answers the same way, with `"service": "onedrive"` ([onedrive.md](onedrive.md#access-requests)), and
 `request_access` takes `service="onedrive"` to ask for one. An app with 50
 requests already waiting gets `too_many_requests` instead, with no link, until you answer some.

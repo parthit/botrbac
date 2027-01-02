@@ -80,8 +80,8 @@
     <div class="actions inbox-actions">
       {% set r = chosen.request %}
       {% if r %}
-      <p class="small inbox-scope">Approve opens this one item to every assistant you connected, not only {{ chosen.who }}. One limited to a file list needs it added there.</p>
-      {{ quick_decide(r, chosen.who, "/inbox", chosen.approve_confirm) }}
+      <p class="small inbox-scope">Approve opens this one item to {{ chosen.who }} only.</p>
+      {{ quick_decide(r, chosen.who, "/inbox") }}
       {% elif chosen.limit %}
       {% for path, label, look in [("more", chosen.limit.more, "primary"), ("stop", "Stop here", "")] %}
       <form class="inline" method="post" action="/limits/{{ path }}">

@@ -5,14 +5,14 @@ lists and requests) and passes them in, so the audit log itself still holds only
 """
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from markupsafe import Markup
 
-from .audit import app_tag, caller_agent, caller_country
+from .audit import app_tag, caller_agent, caller_country, token_tag
 from .events.log import EVENTS
 from .mcp_oauth import principal_name
 from .untrusted import quoted
@@ -94,6 +94,27 @@ def app_names(grants: Any) -> dict[str, str]:
         if name:
             names.setdefault(principal_name(registered), name)
     return names
+
+
+def assistant_names(grants: Any, tokens: Iterable[str] = ()) -> dict[str, str]:
+    """The same names by tag alone (auth.assistant_tag), API tokens included."""
+    named = {token_tag(name): assistant_label(name) for name in tokens}
+    for key, name in app_names(grants).items():
+        if key.startswith("app:"):
+            named[key.removeprefix("app:")] = name
+    return named
+
+
+def only_label(only: Iterable[str] | None, names: Mapping[str, str]) -> str:
+    """Who an item on the Allowed list is open to (AllowEntry.only). "" when it is all."""
+    if only is None:
+        return ""
+    known = sorted({names[tag] for tag in only if tag in names})
+    if not known:
+        return "Only an assistant you disconnected"
+    if len(known) > 2:
+        return f"Only {known[0]} and {len(known) - 1} more"
+    return f"Only {' and '.join(known)}"
 
 
 def requester_label(req: Any, apps: Mapping[str, str] | None = None) -> str:
@@ -1033,7 +1054,11 @@ def _owner_row(
         "logout": ("You signed out.", _DONE),
         "connect": ("You connected Google Drive.", Badge("ok", "Connected", "✓")),
         "disconnect": ("You disconnected Google Drive.", Badge("", "Disconnected", "–")),
-        "grant": (f"You allowed {item} for your assistants.", _ALLOWED),
+        "grant": (
+            f"You allowed {item} for "
+            f"{'the assistant that asked' if record.get('only') else 'your assistants'}.",
+            _ALLOWED,
+        ),
         "revoke": (
             f"You removed {item} from your assistants’ list.",
             Badge("", "Removed", "–"),

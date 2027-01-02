@@ -24,6 +24,7 @@ from .gmail.client import can_draft
 from .gmail.client import normalize_scopes as normalize_gmail_scopes
 from .google_calendar.client import can_add_events
 from .grants import GrantError, GrantService
+from .humanize import assistant_names
 from .limits import ANY_KEY, Limit, Limits
 from .mcp_oauth import McpOAuth
 from .oauth import OAuthClient
@@ -332,6 +333,11 @@ class DashboardContext:
         if self.notion is not None:
             total += len(self.notion.allowlist.entries())
         return total
+
+    def assistant_names(self) -> dict[str, str]:
+        """This person's assistants by tag, to say who an allowed item is open to."""
+        grants = self.mcp_oauth.list_grants(current_actor.get()) if self.mcp_oauth else []
+        return assistant_names(grants, [token.name for token in self.settings.api_tokens])
 
     def allowed_names(self) -> tuple[int, list[str]]:
         """How many items an assistant would get, and the names of the newest two."""

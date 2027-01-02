@@ -1005,7 +1005,10 @@
     for (var start = 0; start < ids.length; start += 50) {
       (function (group) {
         chain = chain.then(function () {
-          return postForm("/files/batch", { action: "allow", file_id: group, next: next })
+          var fields = { action: "allow", file_id: group, next: next };
+          // Picked for a request: they go to the assistant that asked, not to all of them.
+          if (requestId) fields.request = requestId;
+          return postForm("/files/batch", fields)
             .then(function (response) {
               if (httpError(response)) {
                 return showServerPage(response).then(function () { throw new Error("shown"); });

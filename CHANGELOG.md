@@ -28,7 +28,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
   connected. The rest stay off and are under **Connections**. The first approval on a phone is much shorter.
 - After you pick one folder in Google's window, Files opens that folder. Google does not open the files that were already in
   it, and that page says so and lets you pick them. Before, the folder looked ready and the assistant found it empty.
-- An access request's page names every assistant an approval reaches, with its access level, and says how long it lasts.
+- Approving an access request opens the item to the assistant that asked, and no longer to every assistant you connected.
+  The request's page has **All your assistants** as the other choice. Files you pick for a request follow the same rule.
+  Items already on your Allowed list stay open to all of them. On **Files → Allowed**, an item that is open to one assistant
+  says which, with **Allow for all**. Disconnecting that assistant, or connecting it again, ends its access to the item.
+- An access request's page names the assistants an approval can reach, with their access levels, and says how long it lasts.
   Approve and Deny come before the technical details, so they are closer on a phone.
 
 ### Fixed

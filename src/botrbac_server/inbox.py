@@ -75,7 +75,6 @@ class InboxItem:
     # A handoff whose limit ran out: its id, and what the button that goes on says.
     handoff: Mapping[str, str] | None = None
     # What the one-click Approve asks before it allows `request`'s item.
-    approve_confirm: str = ""
     unread: bool = False
 
 
@@ -164,7 +163,6 @@ def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[Inbo
         # Same rule as the Requests page (AccessRequest.one_click).
         if pending and r.one_click:
             item.request = r
-            item.approve_confirm = r.one_click_confirm
         out.append(item)
     return out
 

@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import Future
 from concurrent.futures import wait as wait_for
 from dataclasses import dataclass
+from functools import cache, partial
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -24,6 +25,7 @@ from ..drive_client import (
 )
 from ..errors import report_exception
 from ..grants import OWNER_FIELDS, GrantError, GrantService, NotCoveredError
+from ..humanize import only_label
 from ..oauth import OAuthError
 from ..scope import InvalidInputError, clean_search_text, parents_clause, validate_drive_id
 from .common import (
@@ -36,10 +38,12 @@ from .common import (
     LIST_FIELDS,
     MAX_BREADCRUMBS,
     NAMED_KINDS,
+    REQUEST_OVER,
     SEARCH_PAGE,
     OwnerNotConnectedError,
     _drive_pool,
     _dupes,
+    approved_text,
     beside,
     browse_pager,
     describe_mime,
@@ -181,7 +185,13 @@ def file_pages(kit: Kit) -> FilePages:
                 logger.exception("shared with me summary failed")
         return {"mailbox_summary": mailbox, "shared_summary": shared}
 
-    def browse_data(folder: str, q: str | None, page_token: str | None) -> dict[str, Any]:
+    def browse_data(
+        folder: str,
+        q: str | None,
+        page_token: str | None,
+        picking: bool = False,
+        only: tuple[str, ...] | None = None,
+    ) -> dict[str, Any]:
         drive, token = ctx.owner_drive_and_token()
         # Folders this person's Files pages looked up a moment ago (names and parents).
         memo = ctx.folder_memo(token)
@@ -253,7 +263,13 @@ def file_pages(kit: Kit) -> FilePages:
             # One read per list. An id on a list and kept out gives no access (the
             # guard's rule), so it is not shown as allowed either.
             listed, kept = ctx.allowlist.read()
-            entries = {fid: e for fid, e in listed.items() if fid not in kept}
+            # Except when its entry names the assistants that have it all the same.
+            entries = {fid: e for fid, e in listed.items() if fid not in kept or e.only is not None}
+            # Open to everyone this page is about: all assistants, or while an item is
+            # picked for a request, the one that asked. The rest shows who has it.
+            for_all = {fid: e for fid, e in entries.items() if e.covers(only)}
+            if picking:
+                entries = for_all
             share_kept: frozenset[str] = frozenset()
             shared: set[str] = set()
             if ctx.ext_allowlist is not None:
@@ -288,6 +304,9 @@ def file_pages(kit: Kit) -> FilePages:
                 # Why the folders between the top of Files and the walk's last crumb
                 # are not shown, if some are: the "…" crumb says so.
                 gap: str | None = None
+                # The nearest folder open to some assistants, if none is open to all.
+                partly: tuple[str, str] | None = None
+                walked = False
                 while node is not None:
                     if len(crumbs) >= MAX_BREADCRUMBS:
                         gap = "More folders above"
@@ -301,11 +320,17 @@ def file_pages(kit: Kit) -> FilePages:
                         "My Drive" if nid == root_id or nid == "root" else str(node.get("name", ""))
                     )
                     crumbs.insert(0, {"id": "root" if nid == root_id else nid, "name": name})
-                    if covered_by is None and not own_cut:
+                    if covered_by is None and not walked:
                         if nid in kept:
-                            own_cut = True
-                        elif nid in entries:
+                            # Nothing above it reaches this folder.
+                            walked = True
+                            if nid in entries and partly is None:
+                                partly = (nid, name)
+                            own_cut = partly is None
+                        elif nid in for_all:
                             covered_by, covered_id = name, nid
+                        elif nid in entries and partly is None:
+                            partly = (nid, name)
                     if shared_by is None and not share_cut:
                         if nid in share_kept:
                             share_cut = True
@@ -321,6 +346,8 @@ def file_pages(kit: Kit) -> FilePages:
                         # Google opens only picked items to this app (drive.file), so
                         # the folder above a picked one usually can't be read.
                         gap = "Folders Bot RBAC can’t open"
+                if covered_by is None and partly is not None:
+                    covered_id, covered_by = partly
                 if crumbs and crumbs[0]["id"] != "root":
                     # The walk stopped short of My Drive. The breadcrumb still starts at
                     # the top of Files, so there is always a way back. It is not called
@@ -455,6 +482,24 @@ def file_pages(kit: Kit) -> FilePages:
                     return fid, name
             return fallback
 
+        def allowed_above(
+            chain: list[tuple[str, str]], fallback: tuple[str, str] | None
+        ) -> tuple[str, str] | None:
+            """A folder open to all of them first, else one that is open to some."""
+            wide = nearest(chain, for_all, kept, None)
+            return wide or nearest(chain, entries, kept - set(entries), fallback)
+
+        @cache
+        def names_by_tag() -> dict[str, str]:
+            return ctx.assistant_names()
+
+        def who_has(fid: str, above: str | None) -> str:
+            """ "" when all assistants have the item, by its own entry or its folder's."""
+            if fid in for_all or (above in for_all and fid not in kept):
+                return ""
+            entry = entries.get(fid) or (entries.get(above or "") if fid not in kept else None)
+            return only_label(entry.only, names_by_tag()) if entry is not None else ""
+
         # In a folder view every row sits under the same folders, so the folder-level
         # answer applies. Search results come from anywhere, so each works out its own.
         folder_cover = (covered_id, covered_by) if covered_by and covered_id else None
@@ -482,7 +527,7 @@ def file_pages(kit: Kit) -> FilePages:
                     # Too many folders to look up on one page: don't guess the status.
                     unsure, cover, share, parent_id = True, None, None, None
                 else:
-                    cover = nearest(chain, entries, kept, folder_cover)
+                    cover = allowed_above(chain, folder_cover)
                     share = nearest(chain, shared, share_kept, folder_share)
                     if q:
                         path = " / ".join(["My Drive", *(name for _, name in reversed(chain))])
@@ -512,7 +557,7 @@ def file_pages(kit: Kit) -> FilePages:
                 if target_meta is not None and tchain is not None:
                     # The row's state is the target's, and that is known.
                     acts_on, unsure = target_id, False
-                    cover = nearest(tchain, entries, kept, None)
+                    cover = allowed_above(tchain, None)
                     share = nearest(tchain, shared, share_kept, None)
                     item_parents = [str(p) for p in item.get("parents") or []]
                     target_parents = [str(p) for p in target_meta.get("parents") or []]
@@ -542,6 +587,7 @@ def file_pages(kit: Kit) -> FilePages:
                     # row says which folder. With no such folder the record changes nothing.
                     "kept_from": cover[1] if cover and acts_on in kept else None,
                     "covered_by": cover[1] if cover and acts_on not in kept else None,
+                    "only": who_has(acts_on, cover[0] if cover else None),
                     "ext_shared": acts_on in shared,
                     "share_kept_from": share[1] if share and acts_on in share_kept else None,
                     "shared_by": share[1] if share and acts_on not in share_kept else None,
@@ -554,6 +600,7 @@ def file_pages(kit: Kit) -> FilePages:
             "crumbs": crumbs,
             "covered_by": covered_by,
             "covered_id": covered_id,
+            "covered_only": who_has("", covered_id),
             "shared_by": shared_by,
             "own_cut": own_cut,
             "share_cut": share_cut,
@@ -622,7 +669,8 @@ def file_pages(kit: Kit) -> FilePages:
         pairing: "Future[bool] | None",
     ) -> Response:
         try:
-            data = await blocking(browse_data, folder, q, page_token)
+            only = GrantService.only_for(picking) if picking else None
+            data = await blocking(browse_data, folder, q, page_token, bool(picking), only)
         except (InvalidInputError, OwnerNotConnectedError):
             raise
         except Exception as exc:
@@ -845,6 +893,11 @@ def file_pages(kit: Kit) -> FilePages:
             for fid in set(file_ids):
                 await blocking(ctx.hidden.unhide, fid)
 
+    def given_to(only: tuple[str, ...] | None) -> str:
+        if only is None:
+            return "your assistants"
+        return only_label(only, ctx.assistant_names()).removeprefix("Only ")
+
     async def picked(request: Request, picked_ids: str, next_url: str, request_id: str) -> Response:
         """Allow what came back from Google's full-page picker (pages/signin.py), the same
         way ui.js does after the in-page picker: each item through GrantService.grant,
@@ -869,6 +922,14 @@ def file_pages(kit: Kit) -> FilePages:
             )
             return RedirectResponse(next_url, status_code=303)
         skipped = len(ids) - PICK_LIMIT
+        req = await blocking(ctx.requests.get, request_id) if request_id else None
+        if request_id and (req is None or req.status != PENDING):
+            flash(request, "error", REQUEST_OVER)
+            # Its own page says what was decided.
+            back_to = f"/requests/{quote(req.id)}" if req is not None else next_url
+            return RedirectResponse(back_to, status_code=303)
+        only = GrantService.only_for(req) if req is not None else None
+        who = await blocking(given_to, only)
         names: list[str] = []
         granted: list[str] = []
         folders: list[str] = []
@@ -878,7 +939,7 @@ def file_pages(kit: Kit) -> FilePages:
         await blocking(grants.preload, ids[:PICK_LIMIT])
         for file_id in ids[:PICK_LIMIT]:
             try:
-                entry = await blocking(grants.grant, file_id)
+                entry = await blocking(partial(grants.grant, only=only), file_id)
             except GrantError as exc:
                 errors.append(str(exc))
                 continue
@@ -893,28 +954,21 @@ def file_pages(kit: Kit) -> FilePages:
             # its page says so and offers to pick them. ui.js does the same.
             next_url = f"/files?folder={quote(folders[0])}#folder"
         if len(names) == 1:
-            flash(request, "ok", f"Allowed \u201c{names[0]}\u201d for your assistants.")
+            flash(request, "ok", f"Allowed \u201c{names[0]}\u201d for {who}.")
         elif names:
-            flash(request, "ok", f"Allowed {len(names)} items for your assistants.")
+            flash(request, "ok", f"Allowed {len(names)} items for {who}.")
         if errors:
             flash(request, "error", errors[0])
         if skipped > 0:
             flash(request, "error", f"Only the first {PICK_LIMIT} items were added. Pick the rest.")
-        if request_id and granted:
-            req = await blocking(ctx.requests.get, request_id)
-            if req is not None:
-                try:
-                    # The first item that was actually allowed, as ui.js approves docs[0].
-                    entry = await blocking(ctx.grants().approve, req, granted[0])
-                    flash(
-                        request,
-                        "ok",
-                        f"Approved: \u201c{entry.name}\u201d is on your Allowed list. Ask the "
-                        "assistant to try again. To take it back: Files, Allowed.",
-                    )
-                except GrantError as exc:
-                    flash(request, "error", str(exc))
-                return RedirectResponse(f"/requests/{quote(req.id)}", status_code=303)
+        if req is not None and granted:
+            try:
+                # The first item that was actually allowed, as ui.js approves docs[0].
+                entry = await blocking(ctx.grants().approve, req, granted[0])
+                flash(request, "ok", approved_text(entry.name, who))
+            except GrantError as exc:
+                flash(request, "error", str(exc))
+            return RedirectResponse(f"/requests/{quote(req.id)}", status_code=303)
         return RedirectResponse(next_url, status_code=303)
 
     def plural(n: int, one: str = "item", many: str = "items") -> str:
@@ -990,6 +1044,14 @@ def file_pages(kit: Kit) -> FilePages:
             return await set_audience(request, AUDIENCE_ACTIONS[action], ids, slugs, next_url)
         if action in ("share", "unshare") and ctx.ext_allowlist is None:
             return action_done(request, "error", "Sharing is not set up on this server.", next_url)
+        # Items picked for a request (ui.js) are for the assistant that asked.
+        only: tuple[str, ...] | None = None
+        if action == "allow" and form.get("request"):
+            req = await blocking(ctx.requests.get, str(form["request"]))
+            if req is None or req.status != PENDING:
+                return action_done(request, "error", REQUEST_OVER, next_url)
+            only = GrantService.only_for(req)
+        who = await blocking(given_to, only)
         own = ctx.grants()
         ext = ctx.ext_grants() if ctx.ext_allowlist is not None else None
         # Files sends this; the Allowed and Sharing lists do not. With it, Remove (or Stop
@@ -1002,9 +1064,10 @@ def file_pages(kit: Kit) -> FilePages:
             name it goes by when a folder on the list then includes it again, else None
             and it gets an entry of its own like any other item."""
             kept = grants.allowlist.kept_out.get(fid)
-            if kept is None or not grants.put_back(fid):
+            # For one assistant only it gets an entry of its own, and stays kept out for the rest.
+            if kept is None or only is not None or not grants.put_back(fid):
                 return None
-            return (kept.name or fid) if grants.covering_entry(fid, extra) else None
+            return (kept.name or fid) if grants.covering_entry(fid, extra, only) else None
 
         def run() -> tuple[int, list[str], list[str], list[str]]:
             done = 0
@@ -1032,7 +1095,7 @@ def file_pages(kit: Kit) -> FilePages:
                         if back is not None:
                             names.append(back)
                         else:
-                            entry = own.grant(fid)
+                            entry = own.grant(fid, only=only)
                             names.append(entry.name)
                             unhide(fid, entry.id)
                     elif action == "share":
@@ -1111,7 +1174,7 @@ def file_pages(kit: Kit) -> FilePages:
                     unknown += 1
         what = f"\u201c{names[0]}\u201d" if done == 1 and names else plural(done)
         message = {
-            "allow": f"Allowed {what} for your assistants.",
+            "allow": f"Allowed {what} for {who}.",
             "remove": f"Removed {what}. Your assistants can no longer use "
             f"{'it' if done == 1 else 'them'}.",
             "share": f"Shared {what} with the assistants of people you are paired with.",
@@ -1179,6 +1242,8 @@ def file_pages(kit: Kit) -> FilePages:
         turned into an error, and the message does not claim the item is unreachable.
         """
         try:
+            if await blocking(grants.allowlist.kept_out.get, file_id) is not None:
+                return None
             found = await blocking(grants.covering_entry, file_id, extra)
         except Exception as exc:
             report_exception(exc, where="covering_entry")
@@ -1212,12 +1277,16 @@ def file_pages(kit: Kit) -> FilePages:
                 }
                 rows = sorted(entries.values(), key=lambda e: e.granted_at, reverse=True)
                 data["rows"] = rows
+                side["names"] = beside(ctx.assistant_names)
                 data["status"] = entry_status(rows, entries, data["drive_connected"])
-                data["kept_out"] = by_name(ctx.allowlist.kept_out.entries())
+                # One that an entry opens to some assistants is shown with that entry.
+                kept_out = ctx.allowlist.kept_out.entries()
+                data["kept_out"] = by_name({i: k for i, k in kept_out.items() if i not in entries})
             finally:
                 wait_for(side.values())
             data["roles"] = side["roles"].result() if "roles" in side else []
             data["shared"] = side["shared"].result() if "shared" in side else set()
+            data["names"] = side["names"].result()
             for key in ("onedrive_allowed", "notion_allowed"):
                 data[key] = side[key].result() if key in side else None
             return data
@@ -1316,6 +1385,7 @@ def file_pages(kit: Kit) -> FilePages:
             request,
             "access.html",
             covered=covered,
+            only_label=lambda entry: only_label(entry.only, data["names"]),
             kept_out=data["kept_out"],
             needs_pick=needs_pick,
             picker_ready=settings.picker_configured,

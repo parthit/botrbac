@@ -32,7 +32,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
 
-from ..audit import audit_owner
+from ..audit import app_tag, audit_owner
 from ..bridge.common import _id, _iso, counted_as, one_line, person_only
 from ..config import Role
 from ..drive_client import FOLDER_MIME, DriveNotFoundError
@@ -913,6 +913,7 @@ class Handoffs:
     ) -> dict[str, Any]:
         """An assistant hands work over. To another of its person's assistants it goes now;
         to another person it is a draft that only its own person can send."""
+        other: Agent | None = None
         if "@" in to:
             address = _address(to)
             if address == agent.email:
@@ -938,7 +939,8 @@ class Handoffs:
         record["lasts"], record["ends_at"] = self.time(hours)
         record["items"] = self._items(agent.email, files or [], person=False, level=agent.level)
         self._count_written(agent.email)
-        if own(record):
+        if other is not None:
+            self._open_to(other, record["items"])
             self._start_own(record)
             return self._for_agent(record, "from")
         record["found"] = self._secrets_of(record)
@@ -949,6 +951,16 @@ class Handoffs:
             "approve_url": self.link_to(record),
             "message": "Your human has to read this and send it. Show them approve_url.",
         }
+
+    def _open_to(self, other: Agent, items: list[dict[str, Any]]) -> None:
+        """An item can be open to one assistant only. It may not open it to another."""
+        for item in items:
+            one = Opening(other.email, None, {item["id"]: ""}, receiver=app_tag(other.id))
+            if not self.files.reaches(one, item["id"]):
+                raise invalid(
+                    f"“{one_line(item['name'], 100)}” is open to you, but not to that assistant. "
+                    "Your human can open it to all of them under Files, Allowed."
+                )
 
     def _start_own(self, record: Record) -> None:
         """Between one person's own assistants there is nobody to ask."""

@@ -26,7 +26,7 @@ import anyio
 import anyio.to_thread
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .audit import audit_auth_failure
+from .audit import app_tag, audit_auth_failure, token_tag
 from .config import Role, TokenEntry
 from .hours import ANY_TIME, Hours
 
@@ -83,6 +83,20 @@ current_principal: ContextVar[Principal | None] = ContextVar("current_principal"
 # the dashboard. In a running app, a store read or Drive call with nobody set raises
 # NoActorError: code that forgot to say whose data it wants gets nobody's, not the admin's.
 current_actor: ContextVar[str | None] = ContextVar("current_actor", default=None)
+
+
+def assistant_tag(principal: Principal) -> str:
+    """One assistant, as requests, Activity and the Allowed list name it: its connection, or
+    for an API token its name. An app that is connected again is another connection."""
+    if principal.grant_id:
+        return app_tag(principal.grant_id)
+    return token_tag(principal.token_name)
+
+
+def caller_tag() -> str | None:
+    """The assistant making this call. None on the dashboard, and where nobody is calling."""
+    principal = current_principal.get()
+    return assistant_tag(principal) if principal is not None else None
 
 
 class NoActorError(RuntimeError):
