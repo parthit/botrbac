@@ -126,7 +126,7 @@ event, and the same test guards it.
 
 ## Which assistants
 
-Each connected app has four switches under **Connections → Assistants** (also on its consent page): **Outlook**,
+Each connected app has four switches under **Connections → Assistants** (also on its consent page, once connected): **Outlook**,
 **Outlook drafts**, **Outlook Calendar** and **Add Outlook events**. All **start off for every app**, including apps
 connected before Outlook existed. File lists (`/mcp/role/<role>`) carry Drive tools only. Pre-shared `API_TOKENS` have no
 switches: only their role and the lists apply.

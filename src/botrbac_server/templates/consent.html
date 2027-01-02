@@ -71,28 +71,29 @@
     {% if mailbox_on or shared_on or x_on or gmail_on or google_calendar_on or outlook_on or vault_on or keys_on or tasks_on or alarms_on or handoffs_on %}
     <fieldset class="features" id="consent-features">
       <legend>May it also use anything else?</legend>
+      {#- Every extra this server offers, listed here or not: one without a ticked box is off. -#}
       <input type="hidden" name="features_shown" value="{{ features_shown }}">
-      {% if mailbox_on %}
+      {% if mailbox_on and "mailbox" in ready %}
       <label class="role"><input type="checkbox" name="feature_mailbox" value="on"{% if mailbox_default %} checked{% endif %}>
         <span><b>Mailbox</b>
           <span class="muted">Message your other assistants: short text, once you approve the pair.</span></span></label>
       {% endif %}
-      {% if shared_on %}
+      {% if shared_on and "shared" in ready %}
       <label class="role"><input type="checkbox" name="feature_shared" value="on"{% if shared_default %} checked{% endif %}>
         <span><b>Shared with me</b>
           <span class="muted">Read what paired people share with you, and files they send you. With Read and edit, also send them files (which can’t be taken back) and change items they let you edit.</span></span></label>
       {% endif %}
-      {% if x_on %}
+      {% if x_on and "x" in ready %}
       <label class="role"><input type="checkbox" name="feature_x" value="on">
         <span><b>X (Twitter)</b>
           <span class="muted">Read the X accounts and lists you allow.</span></span></label>
       {% endif %}
-      {% if x_write_on %}
+      {% if x_write_on and "x" in ready %}
       <label class="role"><input type="checkbox" name="feature_x_write" value="on">
         <span><b>Act on X for you</b>
           <span class="muted">Post, reply, like or repost, in public and in your name. Needs Read and edit.</span></span></label>
       {% endif %}
-      {% if gmail_on %}
+      {% if gmail_on and "gmail" in ready %}
       <label class="role"><input type="checkbox" name="feature_gmail" value="on">
         <span><b>Gmail</b>
           <span class="muted">Read mail under the labels you allow. Never sends or deletes.</span></span></label>
@@ -100,7 +101,7 @@
         <span><b>Gmail drafts</b>
           <span class="muted">Save drafts for you to send yourself. Needs Read and edit.</span></span></label>
       {% endif %}
-      {% if google_calendar_on %}
+      {% if google_calendar_on and "google_calendar" in ready %}
       <label class="role"><input type="checkbox" name="feature_google_calendar" value="on">
         <span><b>Google Calendar</b>
           <span class="muted">Read events in the calendars you allow. Never changes or deletes one.</span></span></label>
@@ -108,13 +109,15 @@
         <span><b>Add calendar events</b>
           <span class="muted">Add new events, without inviting anyone. Needs Read and edit.</span></span></label>
       {% endif %}
-      {% if outlook_on %}
+      {% if outlook_on and "outlook" in ready %}
       <label class="role"><input type="checkbox" name="feature_outlook" value="on">
         <span><b>Outlook</b>
           <span class="muted">Read mail in the folders you allow. Never sends or deletes.</span></span></label>
       <label class="role"><input type="checkbox" name="feature_outlook_drafts" value="on">
         <span><b>Outlook drafts</b>
           <span class="muted">Save drafts for you to send yourself. Needs Read and edit.</span></span></label>
+      {% endif %}
+      {% if outlook_on and "outlook_calendar" in ready %}
       <label class="role"><input type="checkbox" name="feature_outlook_calendar" value="on">
         <span><b>Outlook Calendar</b>
           <span class="muted">Read events in the calendars you allow. Private events show only their times.</span></span></label>
@@ -122,12 +125,12 @@
         <span><b>Add Outlook events</b>
           <span class="muted">Add events without guests. Never changes or deletes one. Needs Read and edit.</span></span></label>
       {% endif %}
-      {% if keys_on %}
+      {% if keys_on and "keys" in ready %}
       <label class="role"><input type="checkbox" name="feature_keys" value="on">
         <span><b>Keys</b>
           <span class="muted">Call APIs with your keys, inside your limits. It never sees a key.</span></span></label>
       {% endif %}
-      {% if vault_on %}
+      {% if vault_on and "vault" in ready %}
       <label class="role"><input type="checkbox" name="feature_vault" value="on">
         <span><b>Vault</b>
           <span class="muted">Read values you stored. Each read is logged.</span></span></label>
@@ -135,7 +138,7 @@
         <span><b>Save to Vault</b>
           <span class="muted">Add items and read back what it saved. Needs Read and edit.</span></span></label>
       {% endif %}
-      {% if tasks_on %}
+      {% if tasks_on and "tasks" in ready %}
       <label class="role"><input type="checkbox" name="feature_tasks" value="on">
         <span><b>Shared tasks</b>
           <span class="muted">See the task list your assistants share.</span></span></label>
@@ -151,7 +154,7 @@
         <span><b>Alarms and watches</b>
           <span class="muted">Be told at a time, or when an item it may read changes.</span></span></label>
       {% endif %}
-      {% if handoffs_on %}
+      {% if handoffs_on and "handoffs" in ready %}
       <label class="role"><input type="checkbox" name="feature_handoffs" value="on">
         <span><b>Handoffs</b>
           <span class="muted">Work you accept for it, with the files that come with it.</span></span></label>
@@ -159,6 +162,7 @@
         <span><b>Hand work over</b>
           <span class="muted">To your other assistants at once, to another person when you send it. Needs Handoffs.</span></span></label>
       {% endif %}
+      <p class="muted small" id="consent-more">Anything not listed is off. Turn more on later in Connections.</p>
     </fieldset>
     {% endif %}
     <div class="actions">

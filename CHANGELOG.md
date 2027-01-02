@@ -24,6 +24,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Changed
 
+- The consent page lists only the extras that can do something today: Mailbox once you have another assistant, Gmail once Gmail is
+  connected. The rest stay off and are under **Connections**. The first approval on a phone is much shorter.
 - After you pick one folder in Google's window, Files opens that folder. Google does not open the files that were already in
   it, and that page says so and lets you pick them. Before, the folder looked ready and the assistant found it empty.
 
