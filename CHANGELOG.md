@@ -11,6 +11,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Upgrading
+
+- Nothing to do. If you go back to 0.6.0 later, first remove the items that say **Only** and an assistant's name on
+  **Files → Allowed**: 0.6.0 does not know that limit and opens them to all your assistants.
+
 ### Security
 
 - An Allow page that was open when you deleted its file list, or when you pressed **Disconnect all assistants**, no longer
