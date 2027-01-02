@@ -65,6 +65,9 @@ def project(tmp_path) -> Path:
     top = tmp_path / "ann" / "project"
     top.mkdir(parents=True)
     run(top, "init", "-q", "-b", "main")
+    # Git tidies up in the background after a commit, and its lock would be in a snapshot.
+    run(top, "config", "maintenance.auto", "false")
+    run(top, "config", "gc.auto", "0")
     (top / "src").mkdir()
     (top / "src" / "add.py").write_text("def add(a, b):\n    return a - b\n")
     (top / "src" / "old.py").write_text("gone = 1\n")
