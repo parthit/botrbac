@@ -4,12 +4,14 @@ The in-page picker cannot load where the browser blocks Google's cookies inside 
 every iPhone and iPad browser, and Safari by default. The full page needs none.
 """
 
+import html
 import re
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 from botrbac_server.oauth import GoogleOAuthClient
+from botrbac_server.pages.common import REQUEST_OVER
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, mcp_call, start_oauth
 from tests.test_ui_and_limits import with_picker
@@ -96,16 +98,19 @@ def test_one_picked_file_returns_to_the_page(owner_c) -> None:
     assert back.headers["location"] == "/files?tab=allowed"
 
 
-def test_one_folder_picked_for_a_request_returns_to_the_request(owner_c) -> None:
+@pytest.mark.parametrize("page", ["/requests/{}", "/files"])
+def test_one_folder_picked_for_a_request_returns_to_the_request(owner_c, page) -> None:
     denied = mcp_call(owner_c, "get_metadata", file_id="proj")
     request_id = denied["structuredContent"]["request_id"]
-    for page in (f"/requests/{request_id}", "/files"):
-        state = start_pick(owner_c, next=page, request=request_id)
+    # Again, once it is approved: nothing is added, and it lands on the same page.
+    for said in ("Approved: ", REQUEST_OVER):
+        state = start_pick(owner_c, next=page.format(request_id), request=request_id)
         back = owner_c.get(
             "/auth/callback",
             params={"code": "owner-code", "state": state, "picked_file_ids": "proj"},
         )
         assert back.headers["location"] == f"/requests/{request_id}"
+        assert said in html.unescape(owner_c.get(back.headers["location"]).text)
 
 
 def test_one_folder_picked_inside_another_opens_the_picked_one(owner_c) -> None:

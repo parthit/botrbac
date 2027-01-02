@@ -929,7 +929,9 @@ def file_pages(kit: Kit) -> FilePages:
         req = await blocking(ctx.requests.get, request_id) if request_id else None
         if request_id and (req is None or req.status != PENDING):
             flash(request, "error", REQUEST_OVER)
-            return RedirectResponse(next_url, status_code=303)
+            # Its own page says what was decided.
+            back_to = f"/requests/{quote(req.id)}" if req is not None else next_url
+            return RedirectResponse(back_to, status_code=303)
         only = GrantService.only_for(req) if req is not None else None
         who = await blocking(given_to, only)
         names: list[str] = []
