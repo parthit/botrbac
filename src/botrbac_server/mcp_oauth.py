@@ -63,6 +63,7 @@ from .oauth_keys import (
     _chosen_key,
     _code_key,
     _code_used_key,
+    _ended_all_key,
     _features_from,
     _features_json,
     _features_key,
@@ -382,6 +383,17 @@ def _shown(grant: OAuthGrant) -> bool:
     return bool(grant.refresh_hash or grant.access_hashes or grant.wag_issuer)
 
 
+def _outdated(slug: str | None) -> AuthorizeError:
+    what = "You disconnected your assistants"
+    if slug:
+        what = f"The file list “{slug}” was deleted, or you disconnected your assistants,"
+    return AuthorizeError(
+        "access_denied",
+        f"{what} after this page opened, so nothing was allowed. Start the connection again "
+        "from the assistant.",
+    )
+
+
 class McpOAuth:
     def __init__(
         self,
@@ -438,6 +450,8 @@ class McpOAuth:
         self.limits.marks["app"] = self._mark_limited
         # Called with (email, grant_id) after any grant is removed, whatever the reason.
         self.on_revoke: Callable[[str, str], object] | None = None
+        # When the acting person's file list of this name was made, or None without one.
+        self.file_list_made: Callable[[str], str | None] | None = None
         # Workload Authorization Grants are accepted only with keys to check them by, and
         # only from issuers on hosts that `wag_keys.hosts` names. None turns WAG off.
         self.wag_keys = wag_keys if wag_keys is not None and wag_keys.hosts else None
@@ -933,15 +947,33 @@ class McpOAuth:
             params["state"] = exc.state
         return _with_query(exc.redirect_uri, params)
 
+    def before_allow(self, email: str, slug: str | None) -> str:
+        """What an approval rests on besides the request: the last Disconnect all, and the
+        file list it is for. Empty when that list does not exist. The consent page keeps
+        this, and a new connection is ended again if it changed by the time it was saved."""
+        made = ""
+        if slug and self.file_list_made is not None:
+            found = self.file_list_made(slug)
+            if found is None:
+                return ""
+            made = found
+        return json.dumps([self.store.get(_ended_all_key(email)) or "", slug or "", made])
+
     def approve(
         self,
         email: str,
         pending: AuthorizeRequest,
         role: str = DEFAULT_APP_ROLE,
         features: dict[str, bool] | None = None,
+        seen: str | None = None,
     ) -> str:
+        """`seen`: before_allow as it was when the person was shown the request."""
         if not self._may_act(email):
             raise AuthorizeError("access_denied", "This account cannot approve connections.")
+        slug = self.bound_role(pending.resource) or None
+        before = self.before_allow(email, slug)
+        if not before or (seen is not None and seen != before):
+            raise _outdated(slug)
         if role not in APP_ROLES:
             raise AuthorizeError("invalid_request", "Choose what this app may do.")
         # Re-check the client and redirect before sending the browser anywhere.
@@ -954,7 +986,7 @@ class McpOAuth:
             created_at=utc_now(),
             roles=True,
             # Signing in through a role's address binds the connection to that role.
-            agent_role=self.bound_role(pending.resource) or None,
+            agent_role=slug,
             features_saved=True,
         )
         code = secrets.token_urlsafe(32)
@@ -979,6 +1011,11 @@ class McpOAuth:
         self.store.set(_features_key(grant.id), _features_json(features or {}))
         self._save_grant(grant)
         self.store.set(_code_key(digest), payload, ex=CODE_TTL)
+        if self.before_allow(email, slug) != before:
+            # Disconnect all, or the deletion of this file list, ran meanwhile and may have
+            # looked before the grant was there.
+            self.revoke(grant.id)
+            raise _outdated(slug)
         # Approvals whose app never came back for its code are cleared here.
         self.prune(limit=PRUNE_PER_APPROVAL)
         return _with_query(
@@ -1022,6 +1059,9 @@ class McpOAuth:
             raise WagError("Choose what these agents may do.")
         if agent_role is not None and ROLE_SLUG.fullmatch(agent_role) is None:
             raise WagError("That file list was not found.")
+        before = self.before_allow(email, agent_role)
+        if not before:
+            raise WagError("That file list was not found.")
         checked = check_issuer(issuer, self.wag_keys.hosts)
         host = urlsplit(checked).hostname or checked
         grant = OAuthGrant(
@@ -1050,6 +1090,9 @@ class McpOAuth:
         assert grant.wag_tenant is not None
         self.store.set(_wag_tenant_key(grant.wag_tenant), grant.id)
         self._save_grant(grant)
+        if self.before_allow(email, agent_role) != before:
+            self.revoke(grant.id)  # as in `approve`
+            raise WagError("Something changed meanwhile, so nothing was trusted. Try again.")
         return grant
 
     def _exchange_wag(self, form: Mapping[str, str]) -> dict[str, Any]:
@@ -1542,8 +1585,10 @@ class McpOAuth:
         A full scan of the grants hash, like `_make_room` and `prune`: an account's own
         list (`_listed`) could be missing one. It runs only when a person presses
         Disconnect all. A second pass catches a connection approved while the first one
-        ran (an approval in another tab); one approved after both passes is a new choice
-        the person made."""
+        ran (an approval in another tab). One still being saved then, or on a consent page
+        opened before, sees the mark left here and is refused (before_allow)."""
+        if agent_role is None:
+            self.store.set(_ended_all_key(email), secrets.token_urlsafe(12), ex=REFRESH_TTL)
         ended = failed = 0
         for _ in range(2):
             found = 0

@@ -266,6 +266,7 @@ def shared(email: str, n: str) -> Rows:
         "upload:starts:*": [(f"upload:starts:{email}", s, "1")],
         "oauth:grants": [("oauth:grants", "hash", f"{grant}={row}")],
         "oauth:of:*": [(f"oauth:of:{email}", "hash", f"{grant}=1")],
+        "oauth:endedall:*": [(f"oauth:endedall:{email}", s, "x")],
         "oauth:at:*": [(f"oauth:at:{at}", s, json.dumps({"grant_id": grant}))],
         "oauth:rt:*": [(f"oauth:rt:{rt}", s, json.dumps({"grant_id": grant}))],
         "oauth:rtused:*": [(f"oauth:rtused:{rt_old}", s, grant)],

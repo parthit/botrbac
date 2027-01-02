@@ -2131,6 +2131,7 @@ def build_app(
                     logger.exception("clean-up after an ended connection failed")
 
         mcp_oauth.on_revoke = assistant_gone
+        mcp_oauth.file_list_made = agent_roles.made_at
         if events is not None and enc_key:
             webhooks = events.use_webhooks(
                 enc_key, mailbox.wake, _principal_lookup(mcp_oauth, agent_roles), base_url or ""

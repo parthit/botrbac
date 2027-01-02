@@ -11,6 +11,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Security
+
+- An Allow page that was open when you deleted its file list, or when you pressed **Disconnect all assistants**, no longer
+  connects anything. Start the connection again from the assistant.
+
 ### Added
 
 - An access request can be approved for **1 day** or **7 days**. It then ends by itself, and **Files → Allowed** says
@@ -21,6 +26,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Changed
 
+- After you pick one folder in Google's window, Files opens that folder. Google does not open the files that were already in
+  it, and that page says so and lets you pick them. Before, the folder looked ready and the assistant found it empty.
 - Approving an access request opens the item to the assistant that asked, and no longer to every assistant you connected.
   The request's page has **All your assistants** as the other choice. Files you pick for a request follow the same rule.
   Items already on your Allowed list stay open to all of them. On **Files → Allowed**, an item that is open to one assistant

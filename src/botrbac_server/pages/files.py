@@ -934,6 +934,7 @@ def file_pages(kit: Kit) -> FilePages:
         who = await blocking(given_to, only)
         names: list[str] = []
         granted: list[str] = []
+        folders: list[str] = []
         errors: list[str] = []
         # Every picked item in one Drive round trip, then each through grant() in turn.
         grants = ctx.grants()
@@ -947,6 +948,13 @@ def file_pages(kit: Kit) -> FilePages:
             await unhide(file_id, entry.id)
             granted.append(file_id)
             names.append(entry.name or entry.id)
+            if entry.mime_type == FOLDER_MIME:
+                folders.append(entry.id)
+        on_files = next_url.partition("?")[0] == "/files" and "request=" not in next_url
+        if len(ids) == 1 and folders and on_files and not request_id:
+            # Google opens a picked folder but not the files already in it, so show the folder:
+            # its page says so and offers to pick them. ui.js does the same.
+            next_url = f"/files?folder={quote(folders[0])}#folder"
         if len(names) == 1:
             flash(request, "ok", f"Allowed \u201c{names[0]}\u201d for {who}.")
         elif names:
