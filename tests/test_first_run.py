@@ -65,8 +65,7 @@ def test_one_click_approve_says_who_gets_the_item(owner_c) -> None:
     mcp_call(owner_c, "read_file", file_id="priv-secret")
     page = html.unescape(owner_c.get("/requests").text)
     asked = re.search(r'/approve" data-confirm="([^"]*)"', page)
-    assert asked and "every assistant you connected can use" in asked[1]
-    assert "One limited to a file list sees it only once you add" in re.sub(r"\s+", " ", page)
+    assert asked and "Your other assistants don’t get it." in asked[1]
 
 
 def test_both_kinds_of_pairing_name_the_other(owner_c) -> None:

@@ -1042,6 +1042,10 @@ class OneDriveService:
                         listed = folder_id
                         covered_id = access.covering(folder_id, folder)
                         out["folder"] = row(folder, covered_id)
+                        # For the page's Remove of the folder that allows this one.
+                        out["folder"]["covered_id"] = (
+                            covered_id if out["folder"]["covered_by"] else None
+                        )
                         ref = folder.get("parentReference") or {}
                         parent = parent_id_of(folder)
                         at_top = str(ref.get("path") or "").endswith("root:") or not parent

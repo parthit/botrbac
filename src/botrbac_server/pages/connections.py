@@ -31,7 +31,8 @@ from ..onedrive.client import scopes_acceptable as onedrive_scopes_acceptable
 from ..onedrive.client import scopes_can_write as onedrive_scopes_can_write
 from ..onedrive.service import can_write as onedrive_can_write
 from ..policy import PayloadToolError
-from .common import STATE_MAX_AGE, beside, for_owner
+from ..store import NEVER_ENDS
+from .common import BATCH_LIMIT, STATE_MAX_AGE, beside, for_owner
 from .kit import FormHandler, Handler, Kit
 
 
@@ -51,6 +52,7 @@ class ConnectionPages:
     onedrive_files: Handler
     onedrive_allow: FormHandler
     onedrive_remove: FormHandler
+    onedrive_batch: FormHandler
     drive_row_connected: Callable[[list[dict[str, Any]]], bool]
 
 
@@ -720,6 +722,81 @@ def connection_pages(
             request, "ok", f"Removed “{entry.name}”. Assistants can no longer read it.", back
         )
 
+    async def onedrive_batch(request: Request, form: dict[str, str]) -> Response:
+        """Allow or Remove on several ticked OneDrive items: the action bar on Files,
+        OneDrive and on Allowed. Each item goes through the same call as its own row
+        button; one the action does not apply to is skipped."""
+        if ctx.onedrive is None:
+            return refused(request, 404, "OneDrive is not set up on this server.")
+        back = safe_next(form.get("next"))
+        if back != ALLOWED_TAB and not back.startswith("/files?tab=onedrive"):
+            back = "/files?tab=onedrive"
+        action = form.get("action") or ""
+        if action not in ("allow", "remove"):
+            return action_done(request, "error", "Choose what to do with the items.", back)
+        raw = [normalize_onedrive_id(str(v)) for v in (await request.form()).getlist("file_id")]
+        if None in raw:
+            # Only a hand-made request carries one. Refuse the whole batch.
+            return action_done(
+                request, "error", "One of the ticked items is not a OneDrive item.", back
+            )
+        ids = list(dict.fromkeys(i for i in raw if i))
+        if not ids:
+            return action_done(request, "error", "Tick at least one item first.", back)
+        if len(ids) > BATCH_LIMIT:
+            return action_done(
+                request, "error", f"Choose at most {BATCH_LIMIT} items at a time.", back
+            )
+
+        def run() -> tuple[list[Any], int, str]:
+            done: list[Any] = []
+            failed = 0
+            for item_id in ids:
+                if action == "remove":
+                    entry = ctx.onedrive.remove(item_id)
+                elif (own := ctx.onedrive.allowlist.get(item_id)) and own.covers(None, NEVER_ENDS):
+                    continue
+                else:
+                    try:
+                        entry = ctx.onedrive.allow(item_id)
+                    except PayloadToolError as exc:
+                        # Not connected any more: the rest would fail the same way.
+                        return done, failed, for_owner(exc, "The service refused.")
+                    except OneDriveApiError:
+                        return done, failed, "OneDrive didn’t answer. Try again."
+                    if entry is None:
+                        failed += 1
+                        continue
+                if entry is None:
+                    continue
+                ctx.requests.clear_denials(entry.id, SOURCE_ONEDRIVE)
+                done.append(entry)
+            return done, failed, ""
+
+        done, failed, stopped = await blocking(run)
+        for entry in done:
+            audit_owner(f"onedrive_{action}", file_id=entry.id, name=entry.name)
+        n = len(done)
+        what = f"“{done[0].name}”" if n == 1 else f"{n} items"
+        if action == "allow":
+            said = f"Allowed {what} for your assistants." if n else ""
+        else:
+            them = "it" if n == 1 else "them"
+            said = f"Removed {what}. Assistants can no longer read {them}." if n else ""
+        if failed:
+            said = f"{said} {failed} can’t be allowed: deleted, or a shortcut.".strip()
+        if stopped:
+            return action_done(request, "error", f"{said} {stopped}".strip(), back, changed=n > 0)
+        if not n:
+            return action_done(
+                request,
+                "error" if failed else "ok",
+                said or "Nothing to change.",
+                back,
+                changed=False,
+            )
+        return action_done(request, "ok", said, back)
+
     return ConnectionPages(
         connect_page=connect_page,
         connect_start=connect_start,
@@ -732,5 +809,6 @@ def connection_pages(
         onedrive_files=onedrive_files,
         onedrive_allow=onedrive_allow,
         onedrive_remove=onedrive_remove,
+        onedrive_batch=onedrive_batch,
         drive_row_connected=drive_row_connected,
     )

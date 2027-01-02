@@ -61,12 +61,17 @@ def test_an_approval_ends_when_the_person_said(two, later, quick, chosen, days) 
     assert two.entry().until == ()
 
 
-@pytest.mark.parametrize("chosen", ["", "0", "-1", "99", "1 day", "forever"])
-def test_without_a_known_choice_it_lasts_until_removed(two, later, quick, chosen) -> None:
-    two.approve(two.ask(two.ada), **{"for": chosen})
+def test_without_a_choice_it_lasts_until_removed(two, later, quick) -> None:
+    two.approve(two.ask(two.ada), **{"for": ""})
     assert two.entry().until == ()
     later(days=3650)
     assert two.read(two.ada)
+
+
+@pytest.mark.parametrize("chosen", ["0", "-1", "99", "1 day", "forever"])
+def test_a_time_the_page_did_not_offer_approves_nothing(two, chosen) -> None:
+    two.approve(two.ask(two.ada), **{"for": chosen})
+    assert two.entry() is None and not two.read(two.ada)
 
 
 def test_all_assistants_for_a_day(two, later, quick) -> None:
@@ -182,3 +187,13 @@ def test_onedrive_goes_by_it_too(onedrive_app, later) -> None:  # noqa: F811
     assert "Only Ada until " in two.page.get("/files?tab=allowed").text
     later(days=2)
     assert not two.read(two.ada, ESSAY, service="onedrive")
+
+
+def test_allow_on_a_onedrive_item_that_all_have_for_a_day_is_for_good(onedrive_app, later) -> None:  # noqa: F811
+    two = Two(onedrive_app)
+    onedrive_connect(two.page)
+    two.approve(two.ask(two.ada, ESSAY, service="onedrive"), who="all", **{"for": "1"})
+    assert two.read(two.bob, ESSAY, service="onedrive")
+    post(two.page, "/onedrive/batch", action="allow", file_id=ESSAY)
+    later(days=4)
+    assert two.read(two.bob, ESSAY, service="onedrive")

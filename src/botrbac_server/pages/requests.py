@@ -371,7 +371,14 @@ def request_pages(kit: Kit) -> RequestPages:
             return await missing_request(request, rid)
         target = form.get("target_id") or req.file_id
         # Only the assistant that asked, unless the page's other choice was made.
-        everyone = form.get("who") == "all"
+        who_gets = form.get("who") or "asker"
+        if who_gets not in ("asker", "all"):
+            flash(request, "error", "Choose who gets it.")
+            return after_decision(form, req, ok=False)
+        everyone = who_gets == "all"
+        if form.get("for") and form["for"] not in APPROVE_FOR:
+            flash(request, "error", "Choose how long.")
+            return after_decision(form, req, ok=False)
         end, how_long = approval_end(form)
         if req.is_onedrive:
             if not target:
