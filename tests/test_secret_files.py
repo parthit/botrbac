@@ -9,6 +9,7 @@ import shutil
 import string
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -36,8 +37,21 @@ def rand(n: int, chars: str = LETTERS) -> str:
             return out
 
 
+def not_made_up(make: Callable[[], str]) -> str:
+    """A random value that does not by chance read as a made-up one (a run of one
+    character, "fake"), which the scan leaves alone on purpose."""
+    while True:
+        out = make()
+        if not secretfiles._MADE_UP.search(out.encode()):
+            return out
+
+
 def digits(n: int) -> str:
-    return "".join(secrets.choice("13579") for _ in range(n))
+    return not_made_up(lambda: "".join(secrets.choice("13579") for _ in range(n)))
+
+
+def urlsafe(n: int) -> str:
+    return not_made_up(lambda: secrets.token_urlsafe(n))
 
 
 # ---- names ---------------------------------------------------------------------------
@@ -112,14 +126,14 @@ SHAPES = {
         "https://hooks." + "slack.com/services/T0" + "ABCDEFG/B0" + "HIJKLMN/" + rand(24)
     ),
     "Stripe key": lambda: "sk" + "_live_" + rand(24),
-    "webhook secret": lambda: "wh" + "sec_" + secrets.token_urlsafe(32),
+    "webhook secret": lambda: "wh" + "sec_" + urlsafe(32),
     "Anthropic key": lambda: "sk-" + "ant-api03-" + rand(90) + "AA",
     "OpenAI key": lambda: "sk-" + "proj-" + rand(60),
     "OpenAI key ": lambda: "sk" + "-" + rand(20) + "T3Blbk" + "FJ" + rand(20),
     "OpenAI key  ": lambda: "sk" + "-" + rand(48),
     "npm token": lambda: "np" + "m_" + rand(36),
     "PyPI token": lambda: "py" + "pi-AgE" + "IcHlwaS5vcmc" + rand(80),
-    "Bot RBAC token": lambda: "brt" + "_rt_" + secrets.token_urlsafe(32),
+    "Bot RBAC token": lambda: "brt" + "_rt_" + urlsafe(32),
     "JWT": lambda: "ey" + "J" + rand(30) + ".ey" + "J" + rand(60) + "." + rand(43),
 }
 

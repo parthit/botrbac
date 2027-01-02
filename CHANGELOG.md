@@ -17,6 +17,12 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - Blocking `GET` on a saved API key's endpoint also refuses `HEAD`.
 - A manager no longer sees the name of a file that someone uploads in pieces into another person's shared folder.
 
+### Added
+
+- **Files → OneDrive** looks and works like the Google Drive tab: **Remove** next to each item you allowed and
+  on an allowed folder's page, and ticking several items allows or removes them together. **Files → Allowed**
+  removes several OneDrive items at once too. Before, Remove was only there, one at a time.
+
 ### Fixed
 
 - **Send** and **Change** in the example on the home page work. They change only the example: nothing is sent.

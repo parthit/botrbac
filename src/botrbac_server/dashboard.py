@@ -396,7 +396,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             limits["dash-picker"] = PICKER_LIMIT
         elif path == "/files" and request.query_params.get("q"):
             limits["dash-search"] = SEARCH_LIMIT
-        elif path == "/files/batch":
+        elif path in ("/files/batch", "/onedrive/batch"):
             limits["dash-batch"] = BATCH_LIMIT
         elif path == "/settings/data.json":
             limits["dash-data"] = DATA_LIMIT
@@ -677,6 +677,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/connect/onedrive/callback", owner_only(conn.onedrive_callback), methods=["GET"]),
         Route("/onedrive/allow", csrf_protected(conn.onedrive_allow), methods=["POST"]),
         Route("/onedrive/remove", csrf_protected(conn.onedrive_remove), methods=["POST"]),
+        Route("/onedrive/batch", csrf_protected(conn.onedrive_batch), methods=["POST"]),
         Route("/connect/twitter/callback", owner_only(x_pages.twitter_callback), methods=["GET"]),
         Route("/twitter/allow", csrf_protected(x_pages.twitter_allow), methods=["POST"]),
         Route("/twitter/remove", csrf_protected(x_pages.twitter_remove), methods=["POST"]),
