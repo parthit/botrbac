@@ -175,7 +175,7 @@
       {% if r.kept_from %}<span class="pill" data-access-when="off"{% if r.granted %} hidden{% endif %}><span aria-hidden="true">–</span> Kept out of “{{ r.kept_from }}”</span>{% endif %}
       {% endif %}
       {% endif %}
-      {% if r.only %}<span class="pill pending"{% if r.granted %} data-access-when="on"{% endif %}>{{ r.only }}</span>{% endif %}
+      {% if r.only %}<span class="pill pending"{% if r.granted %} data-access-when="on"{% endif %}><span>{{ r.only }}</span></span>{% endif %}
       <span class="pill ok" data-share-when="on"{% if not r.ext_shared %} hidden{% endif %}><span aria-hidden="true">✓</span> Shared</span>
       {% if r.shared_by %}<span class="pill ok" data-share-when="off"{% if r.ext_shared %} hidden{% endif %}><span aria-hidden="true">✓</span> Shared via folder “{{ r.shared_by }}”</span>{% endif %}
       {% if r.share_kept_from %}<span class="pill" data-share-when="off"{% if r.ext_shared %} hidden{% endif %}><span aria-hidden="true">–</span> Not shared: kept out of “{{ r.share_kept_from }}”</span>{% endif %}

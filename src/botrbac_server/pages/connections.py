@@ -18,7 +18,7 @@ from ..access import PENDING, SOURCE_ONEDRIVE
 from ..audit import audit_owner
 from ..auth import current_actor
 from ..connections import get_connection
-from ..humanize import only_label
+from ..humanize import who_has as who_has_it
 from ..mcp_oauth import AuthorizeError, QueryMapping
 from ..notion.client import NotionApiError, NotionOAuthError
 from ..onedrive.client import READ_SCOPES as ONEDRIVE_READ_SCOPES
@@ -31,6 +31,7 @@ from ..onedrive.client import scopes_acceptable as onedrive_scopes_acceptable
 from ..onedrive.client import scopes_can_write as onedrive_scopes_can_write
 from ..onedrive.service import can_write as onedrive_can_write
 from ..policy import PayloadToolError
+from ..store import NEVER_ENDS
 from .common import BATCH_LIMIT, STATE_MAX_AGE, beside, for_owner
 from .kit import FormHandler, Handler, Kit
 
@@ -666,7 +667,7 @@ def connection_pages(
         names = await blocking(ctx.assistant_names)
 
         def who_has(item: dict[str, Any]) -> str:
-            return only_label(item.get("only"), names)
+            return who_has_it(item.get("entry"), names)
 
         here = "/files?" + urlencode(
             {
@@ -753,7 +754,7 @@ def connection_pages(
             for item_id in ids:
                 if action == "remove":
                     entry = ctx.onedrive.remove(item_id)
-                elif (own := ctx.onedrive.allowlist.get(item_id)) and own.covers(None):
+                elif (own := ctx.onedrive.allowlist.get(item_id)) and own.covers(None, NEVER_ENDS):
                     continue
                 else:
                     try:

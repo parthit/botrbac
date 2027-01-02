@@ -971,14 +971,11 @@ class OneDriveService:
         `entries` and `record` are this person's allowlist and stored connection when the
         caller has just read them, so they are not read twice for one page. Display only:
         nothing here decides what an assistant may reach."""
-        allowed_entries = self.allowlist.entries() if entries is None else entries
+        listed = self.allowlist.entries() if entries is None else entries
+        allowed_entries = {i: e for i, e in listed.items() if e.in_use()}
         allowed = set(allowed_entries)
         folder_id = normalize_item_id(folder_id) if folder_id else None
         query = (query or "").strip()[:200]
-
-        def only_of(item_id: str | None) -> tuple[str, ...] | None:
-            entry = allowed_entries.get(item_id or "")
-            return entry.only if entry else None
 
         def row(item: dict[str, Any], covered_id: str | None) -> dict[str, Any]:
             item_id = str(item.get("id"))
@@ -987,7 +984,7 @@ class OneDriveService:
                 **public_item(item),
                 "allowed": item_id in allowed,
                 "covered_by": None if item_id in allowed else covered_by,
-                "only": only_of(item_id if item_id in allowed else covered_id),
+                "entry": allowed_entries.get(item_id if item_id in allowed else covered_id or ""),
             }
 
         def name_of(item_id: str | None) -> str | None:
@@ -1075,10 +1072,12 @@ class OneDriveService:
 
         return self._run(run, record)
 
-    def allow(self, item_id: str, only: tuple[str, ...] | None = None) -> AllowEntry | None:
+    def allow(
+        self, item_id: str, only: tuple[str, ...] | None = None, expires_at: str | None = None
+    ) -> AllowEntry | None:
         """Add a file or folder from this person's drive, for every assistant or `only`
-        these. None if it cannot be allowed. One that is on the list already is opened to
-        them too, and to nobody less."""
+        these, until `expires_at` or for good. None if it cannot be allowed. One that is on
+        the list already is opened to them too, and to nobody less."""
         clean = normalize_item_id(item_id)
         if clean is None:
             return None
@@ -1091,9 +1090,9 @@ class OneDriveService:
             name=str(item.get("name") or "Untitled")[:300],
             mime_type=mime_of(item),
             permission_id=None,
-            only=only,
-        )
-        listed = self.allowlist.open_more(entry.id, only)
+            only=(),
+        ).opened_to(only, expires_at)
+        listed = self.allowlist.open_more(entry.id, only, expires_at)
         if listed is not None:
             return listed
         self.allowlist.add(entry)
@@ -1102,16 +1101,16 @@ class OneDriveService:
     # ---- access requests ----------------------------------------------------------
 
     def covered_item(
-        self, item_id: str, only: tuple[str, ...] | None = None
+        self, item_id: str, only: tuple[str, ...] | None = None, end: str | None = None
     ) -> dict[str, str] | None:
         """{"id", "name"} when every assistant, or those `only` names, may already use this
-        item: it is on the list, or
-        inside an allowed folder (the same parent-chain check as the tools). None when it
-        isn't, is missing, OneDrive isn't connected, or the lookup failed."""
+        item (with `end`: for at least as long as that): it is on the list, or inside an
+        allowed folder (the same parent-chain check as the tools). None when it isn't, is
+        missing, OneDrive isn't connected, or the lookup failed."""
         clean = normalize_item_id(item_id)
         if clean is None or not self._vault().onedrive():
             return None
-        entries = {i: e for i, e in self.allowlist.entries().items() if e.covers(only)}
+        entries = {i: e for i, e in self.allowlist.entries().items() if e.covers(only, end)}
         if not entries:
             return None
         listed = entries.get(clean)

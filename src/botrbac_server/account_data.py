@@ -44,7 +44,17 @@ def _day(seconds: float) -> str | None:
     return datetime.fromtimestamp(seconds, UTC).isoformat(timespec="seconds")
 
 
-_ITEM = ("id", "name", "mime_type", "granted_at", "audience", "expires_at", "access", "only")
+_ITEM = (
+    "id",
+    "name",
+    "mime_type",
+    "granted_at",
+    "audience",
+    "expires_at",
+    "access",
+    "only",
+    "until",
+)
 
 
 def account_data(ctx: "DashboardContext", email: str) -> dict[str, Any]:

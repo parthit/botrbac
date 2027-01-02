@@ -216,6 +216,12 @@ What an assistant's request for access can and cannot carry.
   assistants is refused, and a message that names it opens nothing. Handing it to another person still works, because
   you send that yourself. An entry whose names cannot be read opens the item to nobody. The choice is about assistants,
   not secrecy between them: one that may read a file can repeat what it says in a message or a document others can read.
+- **An approval can end by itself.** **How long?** on the request's page is **Until you remove it** unless you choose
+  **1 day** or **7 days**. The end is kept with the item and checked on every read of the Allowed list, so nothing has to
+  run for it to take effect. It is for the assistants that approval named: one that already had the item for longer, or
+  for good, keeps it, and **Allow for all** ends the limit. Afterwards the item is refused like any item that is not
+  allowed, and the assistant can ask again. **Files → Allowed** says until when, and then **Ended**, until you remove
+  the item. What the assistant read before the end is not recalled. An end that cannot be read opens the item to nobody.
 - **Emails about access requests hold a link and nothing an assistant wrote.** With `SMTP_HOST` and
   `NOTIFY_FROM` set, a new request is emailed to the person it belongs to. The email is a place people trust
   a link, and a request's description, reason and file name can be written by whoever steers the assistant

@@ -11,6 +11,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Upgrading
+
+- Nothing to do. If you go back to 0.6.0 later, first remove the items that **Files → Allowed** marks **Only**, **until** or
+  **Ended**: 0.6.0 does not know those limits and opens the items to all your assistants, for good.
+
 ### Security
 
 - An Allow page that was open when you deleted its file list, or when you pressed **Disconnect all assistants**, no longer
@@ -18,6 +23,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- An access request can be approved for **1 day** or **7 days**. It then ends by itself, and **Files → Allowed** says
+  when. Approvals still last until you remove the item unless you choose otherwise.
 - **Files → OneDrive** looks and works like the Google Drive tab: **Remove** next to each item you allowed and
   on an allowed folder's page, and ticking several items allows or removes them together. **Files → Allowed**
   removes several OneDrive items at once too. Before, Remove was only there, one at a time.

@@ -26,8 +26,10 @@ from ..drive_client import (
 from ..errors import report_exception
 from ..grants import OWNER_FIELDS, GrantError, GrantService, NotCoveredError
 from ..humanize import only_label
+from ..humanize import who_has as who_has_it
 from ..oauth import OAuthError
 from ..scope import InvalidInputError, clean_search_text, parents_clause, validate_drive_id
+from ..store import NEVER_ENDS
 from .common import (
     ALLOWED_KINDS,
     AUDIENCE_ACTIONS,
@@ -265,11 +267,13 @@ def file_pages(kit: Kit) -> FilePages:
             listed, kept = ctx.allowlist.read()
             # Except when its entry names the assistants that have it all the same.
             entries = {fid: e for fid, e in listed.items() if fid not in kept or e.only is not None}
+            # Every end passed: nobody has it any more.
+            entries = {fid: e for fid, e in entries.items() if e.in_use()}
             # Open to everyone this page is about: all assistants, or while an item is
             # picked for a request, the one that asked. The rest shows who has it.
-            for_all = {fid: e for fid, e in entries.items() if e.covers(only)}
+            for_all = {fid: e for fid, e in entries.items() if e.covers(only, NEVER_ENDS)}
             if picking:
-                entries = for_all
+                entries = for_all = {fid: e for fid, e in entries.items() if e.covers(only)}
             share_kept: frozenset[str] = frozenset()
             shared: set[str] = set()
             if ctx.ext_allowlist is not None:
@@ -498,7 +502,7 @@ def file_pages(kit: Kit) -> FilePages:
             if fid in for_all or (above in for_all and fid not in kept):
                 return ""
             entry = entries.get(fid) or (entries.get(above or "") if fid not in kept else None)
-            return only_label(entry.only, names_by_tag()) if entry is not None else ""
+            return who_has_it(entry, names_by_tag()) if entry is not None else ""
 
         # In a folder view every row sits under the same folders, so the folder-level
         # answer applies. Search results come from anywhere, so each works out its own.
@@ -1385,7 +1389,11 @@ def file_pages(kit: Kit) -> FilePages:
             request,
             "access.html",
             covered=covered,
-            only_label=lambda entry: only_label(entry.only, data["names"]),
+            only_label=lambda entry: who_has_it(entry, data["names"]),
+            only_note=any(
+                who_has_it(entry, data["names"]).startswith("Only")
+                for entry in (*data["rows"], *(data["onedrive_allowed"] or []))
+            ),
             kept_out=data["kept_out"],
             needs_pick=needs_pick,
             picker_ready=settings.picker_configured,

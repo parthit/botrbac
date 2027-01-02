@@ -13,7 +13,14 @@ from .access import APPROVED, DENIED, AccessRequest, AccessRequests
 from .audit import audit_owner
 from .drive_client import FOLDER_MIME, SHORTCUT_MIME, DriveNotFoundError, OwnerDriveClient
 from .scope import validate_drive_id
-from .store import ACCESS_EDIT, ACCESS_READ, AllowEntry, Allowlist, KeptOutEntry
+from .store import (
+    ACCESS_EDIT,
+    ACCESS_READ,
+    NEVER_ENDS,
+    AllowEntry,
+    Allowlist,
+    KeptOutEntry,
+)
 
 OWNER_FIELDS = "id,name,mimeType,parents,trashed,webViewLink,shortcutDetails"
 # Bounds for covering_entry's walk up the folder tree (levels, and folders looked at).
@@ -39,7 +46,7 @@ class ApprovalOption:
 
 def _live(entry: AllowEntry) -> bool:
     """Whether an entry still lets someone in: not ended, and not naming nobody."""
-    if entry.expired():
+    if entry.expired() or not entry.in_use():
         return False
     return entry.for_everyone or bool(entry.audience)
 
@@ -150,7 +157,8 @@ class GrantService:
     ) -> AllowEntry:
         """Add an item. On the person's own list, `only` names the assistants that get it
         (AllowEntry.only), and the default is all of them. An item that is already on the
-        list is opened to them too, and stays open to whoever had it.
+        list is opened to them too, and stays open to whoever had it. `expires_at` ends it
+        for the ones named here (AllowEntry.until); everyone else keeps what they have.
         On the Sharing list, `audience` (default: everyone paired) and `expires_at` say who
         may read it and until when. For an item already on the list, a given audience or
         expiry is applied with set_audience; without them it keeps what it has. An
@@ -206,8 +214,10 @@ class GrantService:
                 and existing.only is None
                 and item_id in self.allowlist.kept_out.ids()
             )
-            if self.audience is None and (shut or not existing.covers(only)):
-                updated = self.allowlist.open_more(item_id, only, shut=shut)
+            if self.audience is None and (
+                shut or not existing.covers(only, expires_at or NEVER_ENDS)
+            ):
+                updated = self.allowlist.open_more(item_id, only, expires_at, shut=shut)
                 if updated is not None:
                     self._on_change()
                     self._access_changed(item_id, only)
@@ -216,6 +226,7 @@ class GrantService:
                         file_id=item_id,
                         request_id=request_id,
                         only=",".join(only) if only is not None else None,
+                        until=expires_at,
                     )
             if updated is not None and request_id and not updated.request_id:
                 updated = self.allowlist.change(
@@ -243,16 +254,18 @@ class GrantService:
             request_id=request_id,
             audience=chosen,
             expires_at=expires_at if self.audience is not None else None,
-            only=only if self.audience is None else None,
         )
+        if self.audience is None:
+            entry = replace(entry, only=()).opened_to(only, expires_at)
         self.allowlist.add(entry)
         self._on_change()
-        self._access_changed(item_id, entry.only)
+        self._access_changed(item_id, only)
         audit_owner(
             self._grant_action,
             file_id=item_id,
             request_id=request_id,
-            only=",".join(entry.only) if entry.only is not None else None,
+            only=",".join(only) if only is not None and self.audience is None else None,
+            until=expires_at if self.audience is None else None,
         )
         return entry
 
@@ -510,12 +523,12 @@ class GrantService:
                             pid in entries
                             and entries[pid].only is not None
                             and fid in entries
-                            and entries[pid].covers(entries[fid].only)
+                            and entries[pid].covers_all_of(entries[fid])
                         ):
                             continue
                         # A folder for fewer assistants does not make the entry redundant.
                         if pid in entries and (
-                            fid not in entries or entries[pid].covers(entries[fid].only)
+                            fid not in entries or entries[pid].covers_all_of(entries[fid])
                         ):
                             found = (pid, entries[pid].name or pid)
                             break
@@ -590,8 +603,16 @@ class GrantService:
         except DriveNotFoundError:
             return None
 
-    def approve(self, req: AccessRequest, target_id: str, *, everyone: bool = False) -> AllowEntry:
-        """Allow `target_id` for the assistant that asked, or for `everyone` connected."""
+    def approve(
+        self,
+        req: AccessRequest,
+        target_id: str,
+        *,
+        everyone: bool = False,
+        expires_at: str | None = None,
+    ) -> AllowEntry:
+        """Allow `target_id` for the assistant that asked, or for `everyone` connected: until
+        `expires_at`, or until the person removes it."""
         if req.status != "pending":
             raise GrantError(f"This request was already {req.status}.")
         validate_drive_id(target_id)
@@ -605,7 +626,8 @@ class GrantService:
         # Approving the item itself stops keeping it out (grant does that). Approving its
         # folder does not: what the owner removed from a folder stays out of that folder
         # until they allow the item itself.
-        entry = self.grant(target_id, request_id=req.id, only=self.only_for(req, everyone))
+        only = self.only_for(req, everyone)
+        entry = self.grant(target_id, request_id=req.id, only=only, expires_at=expires_at)
         self.requests.decide(req, APPROVED, granted_id=entry.id, granted_name=entry.name)
         audit_owner("approve_request", request_id=req.id, file_id=entry.id)
         return entry
