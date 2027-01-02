@@ -26,6 +26,7 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- A [multi-agent demo](examples/multi-agent-demo/README.md): a reviewer, a fixer and a deployer share one sample project, each under its own Terminal role. Over-permission attempts are refused by `botrbac check`, a subagent can only narrow its parent's role, and Drive is connected once. `uv run python examples/multi-agent-demo/run.py`.
 - An access request can be approved for **1 day** or **7 days**. It then ends by itself, and **Files → Allowed** says
   when. Approvals still last until you remove the item unless you choose otherwise.
 - **Files → OneDrive** looks and works like the Google Drive tab: **Remove** next to each item you allowed and

@@ -39,6 +39,8 @@ your MCP servers (GitHub, filesystem, …)
 
 The goal: every computer on a role that fits the work done there, and no unguarded servers.
 
+To watch three agents share one task under different roles, with each refused call named, run the [multi-agent demo](../examples/multi-agent-demo/README.md).
+
 ```mermaid
 flowchart TB
     subgraph computer["This computer"]

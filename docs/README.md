@@ -7,6 +7,7 @@ New here? The [README](../README.md) says what it is, and these get you going:
 | Use the hosted site | [Get started](../README.md#get-started-hosted) |
 | Run my own copy | [self-hosting.md](self-hosting.md), or let a coding agent do it: [agent-setup.md](agent-setup.md) |
 | Limit coding agents on my computer | [terminal.md](terminal.md#set-up) |
+| See reviewer, fixer and deployer agents under different roles | [multi-agent demo](../examples/multi-agent-demo/README.md) |
 | Fix a problem | [faq.md](faq.md), or [self-hosting troubleshooting](self-hosting.md#troubleshooting) for your own copy |
 
 ## If you are an AI agent

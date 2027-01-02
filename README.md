@@ -69,6 +69,7 @@ account.
 | I want to… | Go to |
 | --- | --- |
 | Try it in five minutes | [Get started (hosted)](#get-started-hosted) |
+| See three agents share one task under different roles | [Multi-agent demo](examples/multi-agent-demo/README.md) |
 | Connect Claude, ChatGPT, Grok or Cursor | [Step 4 of Get started](#get-started-hosted) (the same on your own copy, with its address) |
 | Give an assistant one more file, or take one away | [Files and approvals](docs/faq.md#everyday-use) |
 | Cut off an assistant right now | [Disconnect it](docs/faq.md#how-do-i-cut-off-an-assistant) |
