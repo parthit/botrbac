@@ -44,6 +44,11 @@ def app_tag(grant_id: str) -> str:
     return hashlib.sha256(f"app\x00{grant_id}".encode()).hexdigest()[:12]
 
 
+def token_tag(token_name: str) -> str:
+    """The same for an API token, which has no connection of its own. Never an app's tag."""
+    return "t" + hashlib.sha256(f"token\x00{token_name}".encode()).hexdigest()[:12]
+
+
 def actor_tag(email: str) -> str:
     """Whose account a server-log line belongs to, without writing the address."""
     return hashlib.sha256(f"actor\x00{email.strip().lower()}".encode()).hexdigest()[:12]

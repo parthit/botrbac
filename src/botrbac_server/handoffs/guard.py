@@ -52,19 +52,21 @@ class Opening:
     picked: frozenset[str] = frozenset()
     # For a shared list: the folder the file has to be under.
     folder: str | None = None
+    # The person's own assistant it is being handed to (its tag). None: whoever is calling.
+    receiver: str | None = None
     # Called with the file's mark before a write, when every check of it has passed. It may
     # raise to stop the write.
     before_write: Callable[[dict[str, str]], None] | None = None
     seen: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
-_opening: ContextVar[Opening | None] = ContextVar("handoff_opening", default=None)
+current_opening: ContextVar[Opening | None] = ContextVar("handoff_opening", default=None)
 
 
 @contextmanager
 def opening(one: Opening) -> Iterator[None]:
     """Run a Drive call as the sender, with this opening and nothing of the caller's."""
-    token, role = _opening.set(one), current_agent_role.set(None)
+    token, role = current_opening.set(one), current_agent_role.set(None)
     try:
         if one.guest is not None:
             with guest_of(one.owner, one.guest):
@@ -78,7 +80,7 @@ def opening(one: Opening) -> Iterator[None]:
                 current_guest.reset(guest)
     finally:
         current_agent_role.reset(role)
-        _opening.reset(token)
+        current_opening.reset(token)
 
 
 class HandoffGuard(ScopeGuard):
@@ -108,11 +110,11 @@ class HandoffGuard(ScopeGuard):
         )
 
     def _handed(self) -> tuple[Mapping[str, str], Any]:
-        one = _opening.get()
+        one = current_opening.get()
         return (one.items, self._sender_lists()[1]) if one is not None else ({}, frozenset())
 
     def _only_folder(self) -> tuple[Mapping[str, str], Any]:
-        one = _opening.get()
+        one = current_opening.get()
         if one is None or one.folder is None:
             return {}, frozenset()
         return {one.folder: FOLDER_MIME}, self._sender_lists()[1]
@@ -122,7 +124,7 @@ class HandoffGuard(ScopeGuard):
     ) -> FileRef:
         # `allow_root` is about protecting an item from being renamed or trashed. Neither is
         # offered through a handoff.
-        one = _opening.get()
+        one = current_opening.get()
         if one is None or file_id not in one.items:
             raise OutOfScopeError(file_id)
         found = super().assert_in_scope(file_id, ref=ref)
@@ -151,7 +153,7 @@ class _Marked:
 
     @staticmethod
     def _see(data: dict[str, Any]) -> dict[str, Any]:
-        one = _opening.get()
+        one = current_opening.get()
         if one is not None and "modifiedTime" in data:
             one.seen[str(data.get("id"))] = mark(data)
         return data
@@ -167,7 +169,7 @@ class _Marked:
         content_mime: str | None,
         fields: str,
     ) -> dict[str, Any]:
-        one = _opening.get()
+        one = current_opening.get()
         if one is None:
             raise OutOfScopeError(file_id)
         if one.before_write is not None:
@@ -204,7 +206,7 @@ class HandedFiles:
         self.held_by_others: Gate | None = None
 
     def _gate(self, ids: Callable[[], tuple[list[str], bool]], inside: str | None) -> None:
-        one = _opening.get()
+        one = current_opening.get()
         # A checkout is between one person's own assistants, as for any other write.
         if self.held_by_others is not None and one is not None and one.guest is None:
             self.held_by_others(ids, inside)

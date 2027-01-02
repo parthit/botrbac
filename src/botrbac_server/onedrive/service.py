@@ -32,6 +32,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from contextvars import copy_context
 from typing import Any
 
+from ..auth import caller_tag
 from ..extract import Extracted, ExtractError, document_kind, extract
 from ..extract_worker import ExtractBusy, extract_isolated, in_process_slot
 from ..paging import MAX_OFFSET, READ_TO_THE_END_ONEDRIVE, read_reach, read_window, window
@@ -245,8 +246,13 @@ class OneDriveService:
         """Before any Graph call: not connected, or nothing allowed, are both refusals."""
         if not self._vault().onedrive():
             raise self._not_connected()
-        if not self.allowlist.entries():
+        if not self._open_entries():
             raise self._not_allowed(item_id)
+
+    def _open_entries(self) -> dict[str, AllowEntry]:
+        """What the calling assistant may use. Every tool goes by this."""
+        who = caller_tag()
+        return {i: e for i, e in self.allowlist.entries().items() if e.open_to(who)}
 
     def _not_allowed(self, item_id: str) -> PayloadToolError:
         where = f"{self.base_url}/files?tab=onedrive" if self.base_url else "Files, OneDrive"
@@ -380,7 +386,7 @@ class OneDriveService:
 
     def _allowed_item(self, api: OneDriveApi, item_id: str) -> dict[str, Any]:
         """The item, when it is allowed (or inside something allowed). Else not_allowed."""
-        allowed = set(self.allowlist.entries())
+        allowed = set(self._open_entries())
         access = OneDriveAccess(api, allowed)
         item = access.fetch(item_id)
         if item is None or access.covering(item_id, item) is None:
@@ -410,7 +416,7 @@ class OneDriveService:
                     "type": FOLDER if e.mime_type == FOLDER_MIME else "file",
                     "allowed_at": e.granted_at,
                 }
-                for e in sorted(self.allowlist.entries().values(), key=lambda e: e.name.lower())
+                for e in sorted(self._open_entries().values(), key=lambda e: e.name.lower())
             ]
             return {
                 "items": items,
@@ -598,7 +604,7 @@ class OneDriveService:
             raise invalid_input("page_token is past what can be searched.")
         # One more than the page, to learn whether a further page exists.
         limit = offset + asked + 1
-        allowed = set(self.allowlist.entries())
+        allowed = set(self._open_entries())
         if not allowed:
             if not self._vault().onedrive():
                 raise self._not_connected()
@@ -713,7 +719,7 @@ class OneDriveService:
             raise self._not_connected()
         if not can_write(record):
             raise self._read_only()
-        if not self.allowlist.entries():
+        if not self._open_entries():
             raise self._not_allowed(item_id)
 
     @staticmethod
@@ -750,7 +756,7 @@ class OneDriveService:
         """parent_id, or the one allowed folder when there is exactly one."""
         if raw:
             return self._id(raw, "parent_id")
-        folders = [e.id for e in self.allowlist.entries().values() if e.mime_type == FOLDER_MIME]
+        folders = [e.id for e in self._open_entries().values() if e.mime_type == FOLDER_MIME]
         if len(folders) == 1:
             return folders[0]
         raise invalid_input(
@@ -970,12 +976,18 @@ class OneDriveService:
         folder_id = normalize_item_id(folder_id) if folder_id else None
         query = (query or "").strip()[:200]
 
-        def row(item: dict[str, Any], covered_by: str | None) -> dict[str, Any]:
+        def only_of(item_id: str | None) -> tuple[str, ...] | None:
+            entry = allowed_entries.get(item_id or "")
+            return entry.only if entry else None
+
+        def row(item: dict[str, Any], covered_id: str | None) -> dict[str, Any]:
             item_id = str(item.get("id"))
+            covered_by = name_of(covered_id)
             return {
                 **public_item(item),
                 "allowed": item_id in allowed,
                 "covered_by": None if item_id in allowed else covered_by,
+                "only": only_of(item_id if item_id in allowed else covered_id),
             }
 
         def name_of(item_id: str | None) -> str | None:
@@ -995,9 +1007,9 @@ class OneDriveService:
                     if not isinstance(item.get("id"), str):
                         continue
                     covered = access.covering(item["id"], item) if allowed else None
-                    out["items"].append(row(item, name_of(covered)))
+                    out["items"].append(row(item, covered))
                 return out
-            covered_by: str | None = None
+            covered_id: str | None = None
             listed: str | None = None  # None lists the top of the drive
 
             def list_children(container: str | None) -> list[dict[str, Any]]:
@@ -1031,8 +1043,8 @@ class OneDriveService:
                     folder = access.fetch(folder_id)
                     if folder and kind_of(folder) == FOLDER and "root" not in folder:
                         listed = folder_id
-                        covered_by = name_of(access.covering(folder_id, folder))
-                        out["folder"] = row(folder, covered_by)
+                        covered_id = access.covering(folder_id, folder)
+                        out["folder"] = row(folder, covered_id)
                         ref = folder.get("parentReference") or {}
                         parent = parent_id_of(folder)
                         at_top = str(ref.get("path") or "").endswith("root:") or not parent
@@ -1053,14 +1065,16 @@ class OneDriveService:
                     )
             if children is None:
                 children = list_children(listed)
-            out["items"].extend(row(item, covered_by) for item in children)
+            out["items"].extend(row(item, covered_id) for item in children)
             out["items"].sort(key=lambda r: (r["type"] != FOLDER, str(r["name"] or "").lower()))
             return out
 
         return self._run(run, record)
 
-    def allow(self, item_id: str) -> AllowEntry | None:
-        """Add a file or folder from this person's drive. None if it cannot be allowed."""
+    def allow(self, item_id: str, only: tuple[str, ...] | None = None) -> AllowEntry | None:
+        """Add a file or folder from this person's drive, for every assistant or `only`
+        these. None if it cannot be allowed. One that is on the list already is opened to
+        them too, and to nobody less."""
         clean = normalize_item_id(item_id)
         if clean is None:
             return None
@@ -1073,20 +1087,27 @@ class OneDriveService:
             name=str(item.get("name") or "Untitled")[:300],
             mime_type=mime_of(item),
             permission_id=None,
+            only=only,
         )
+        listed = self.allowlist.open_more(entry.id, only)
+        if listed is not None:
+            return listed
         self.allowlist.add(entry)
         return entry
 
     # ---- access requests ----------------------------------------------------------
 
-    def covered_item(self, item_id: str) -> dict[str, str] | None:
-        """{"id", "name"} when assistants may already use this item: it is on the list, or
+    def covered_item(
+        self, item_id: str, only: tuple[str, ...] | None = None
+    ) -> dict[str, str] | None:
+        """{"id", "name"} when every assistant, or those `only` names, may already use this
+        item: it is on the list, or
         inside an allowed folder (the same parent-chain check as the tools). None when it
         isn't, is missing, OneDrive isn't connected, or the lookup failed."""
         clean = normalize_item_id(item_id)
         if clean is None or not self._vault().onedrive():
             return None
-        entries = self.allowlist.entries()
+        entries = {i: e for i, e in self.allowlist.entries().items() if e.covers(only)}
         if not entries:
             return None
         listed = entries.get(clean)
@@ -1107,9 +1128,10 @@ class OneDriveService:
             return None
 
     def is_covered(self, item_id: str) -> bool:
-        """Whether assistants may already use this item (see covered_item). False on a
-        failed lookup, so the caller files a request rather than claiming access."""
-        return self.covered_item(item_id) is not None
+        """Whether the calling assistant may already use this item (see covered_item). False
+        on a failed lookup, so the caller files a request rather than claiming access."""
+        who = caller_tag()
+        return self.covered_item(item_id, (who,) if who is not None else None) is not None
 
     def _allowable(self, api: OneDriveApi, item_id: str) -> dict[str, Any] | None:
         """The item, when it exists and could be allowed (not the top, not a shortcut)."""

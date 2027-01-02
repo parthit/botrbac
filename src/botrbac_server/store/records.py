@@ -75,6 +75,9 @@ class AllowEntry:
     # Only on X accounts: SOURCE_FOLLOWS when syncing who the person follows added it, so a
     # later sync may take it off again. None is one the person chose, which a sync keeps.
     source: str | None = None
+    # Only on the person's own lists: the assistants that may use it, by tag
+    # (auth.assistant_tag). None, as in every row from before this was kept, is all of them.
+    only: tuple[str, ...] | None = None
 
     def to_json(self) -> str:
         data = asdict(self)
@@ -99,6 +102,15 @@ class AllowEntry:
             return False
         return self.for_everyone or guest.strip().lower() in self.audience  # type: ignore[operator]
 
+    def open_to(self, assistant: str | None) -> bool:
+        """Whether this assistant may use this entry. No assistant named means only what is
+        open to all of them: a caller that forgot to say who is asking gets no more."""
+        return self.only is None or (assistant is not None and assistant in self.only)
+
+    def covers(self, only: tuple[str, ...] | None) -> bool:
+        """Whether everyone `only` names may use this entry (None: every assistant)."""
+        return self.only is None or (only is not None and set(only) <= set(self.only))
+
     @classmethod
     def from_json(cls, raw: str) -> "AllowEntry":
         data = json_object(raw)
@@ -114,7 +126,17 @@ class AllowEntry:
             expires_at=data.get("expires_at") or None,
             access=ACCESS_EDIT if data.get("access") == ACCESS_EDIT else ACCESS_READ,
             source=SOURCE_FOLLOWS if data.get("source") == SOURCE_FOLLOWS else None,
+            only=_only(data.get("only")),
         )
+
+
+def _only(value: Any) -> tuple[str, ...] | None:
+    """Unreadable names nobody, never everybody."""
+    if value is None:
+        return None
+    if not isinstance(value, list | tuple):
+        return ()
+    return tuple(sorted({v for v in value if isinstance(v, str) and v}))
 
 
 def _audience(value: Any) -> str | tuple[str, ...] | None:
@@ -227,6 +249,12 @@ class Allowlist:
         entries, kept = self.read()
         return {fid: e.mime_type for fid, e in entries.items()}, kept
 
+    def lists_open_to(self, assistant: str | None) -> tuple[dict[str, str], frozenset[str]]:
+        """`lists`, with only the entries this assistant (auth.assistant_tag) may use. What is
+        kept out is kept out for all of them."""
+        entries, kept = self.read()
+        return {fid: e.mime_type for fid, e in entries.items() if e.open_to(assistant)}, kept
+
     def lists_for(
         self, guest: str | None, *, edit: bool = False
     ) -> tuple[dict[str, str], frozenset[str]]:
@@ -262,6 +290,18 @@ class Allowlist:
 
         change_field(self.store, self.key, file_id, edited)
         return saved
+
+    def open_more(self, file_id: str, only: tuple[str, ...] | None) -> AllowEntry | None:
+        """Let the assistants in `only` (None: all of them) use an entry too. It never takes
+        it from one that has it. None when the item is not on the list."""
+
+        def wider(entry: AllowEntry) -> AllowEntry:
+            if entry.covers(only):
+                return entry
+            both = None if only is None else tuple(sorted({*(entry.only or ()), *only}))
+            return replace(entry, only=both)
+
+        return self.change(file_id, wider)
 
     def remove(self, file_id: str) -> None:
         self.store.hdel(self.key, file_id)

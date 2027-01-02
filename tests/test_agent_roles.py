@@ -595,5 +595,5 @@ def test_an_access_request_does_not_name_an_assistant_on_a_file_list(owner_c) ->
     role_connect(owner_c, "notes")
     rid = mcp_call(owner_c, "read_file", file_id="priv-secret")["structuredContent"]["request_id"]
     page = owner_c.get(f"/requests/{rid}").text
-    outcome = page.split('id="approve-outcome"', 1)[1].split("</dl>", 1)[0]
-    assert "Every assistant you connected" in outcome and "Grok Bot" not in outcome
+    outcome = page.split('id="approve-who"', 1)[1].split("</fieldset>", 1)[0]
+    assert "All your assistants" in outcome and "Grok Bot" not in outcome

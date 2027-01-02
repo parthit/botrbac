@@ -24,7 +24,7 @@ from typing import Any
 from cryptography.fernet import InvalidToken
 
 from ..audit import app_tag
-from ..auth import Principal
+from ..auth import Principal, assistant_tag
 from ..errors import report_exception
 from ..policy import may_call
 from ..store import KeyValueStore, purpose_fernet
@@ -180,16 +180,9 @@ EVENTS: dict[str, Kind] = {
 }
 
 
-def token_tag(token_name: str) -> str:
-    """The name of an API token's own rows. A connected app's are under `app_tag`."""
-    return "t" + hashlib.sha256(f"token\x00{token_name}".encode()).hexdigest()[:12]
-
-
 def listener_tag(principal: Principal) -> str:
     """Whose rows this caller may see, besides those for everyone."""
-    if principal.grant_id:
-        return app_tag(principal.grant_id)
-    return token_tag(principal.token_name)
+    return assistant_tag(principal)
 
 
 def _with_person(tag: str) -> str:

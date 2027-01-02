@@ -96,13 +96,13 @@ def test_sign_in_mentions_terminal_only_on_the_way_there(p2_app) -> None:
     assert said in c.get("/login?next=/device").text
 
 
-def test_approving_says_it_is_for_every_assistant_before_the_button() -> None:
+def test_approving_says_who_gets_it_before_the_button() -> None:
     env = _env.loader
     assert env is not None
     inbox = env.get_source(_env, "inbox.html")[0]
-    assert inbox.index("every assistant you connected") < inbox.index("quick_decide(r, chosen.who")
+    assert inbox.index("to {{ chosen.who }} only") < inbox.index("quick_decide(r, chosen.who")
     decide = env.get_source(_env, "_request.html")[0]
-    assert "for all your assistants, asked for by" in decide
+    assert "for {{ who }} only" in decide
 
 
 def test_refusals_have_a_heading_of_their_own(p2_app, owner_c) -> None:

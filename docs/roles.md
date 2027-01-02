@@ -32,7 +32,7 @@ tools work the same way.
 | Tools | All tools for that level | Only the tools for your own Drive files (reading, exporting, writing and chunked uploads into the list's folders), plus the mailbox if you turn it on for the list, and `read_question` and `draft_answer` for a question you approve for it ([Ask](sharing.md#ask)) |
 | Out-of-scope file | `access_required` with an approval link | Refused. You add the file to the list in Connections |
 
-A list only narrows. It holds items from your Allowed list, so it can never reach a file you have not allowed,
+A list only narrows. It holds items from your Allowed list, so it can never reach a file you have not allowed (or allowed for another assistant only),
 and taking an item off the allowed list takes it out of every list. A read-only connection through a Read and edit
 list is still read only.
 

@@ -80,7 +80,7 @@ As with Google Drive, an assistant that is refused an item gets `access_required
 (`"service": "onedrive"`), and `request_access(..., service="onedrive")` asks for an item by id or by
 description. A request that names an item is answered on its approval page: the person allows the item or
 the folder it is in (not the top of the drive, and nothing else), checked against OneDrive again when they
-approve, and the assistant retries. A request without an id is answered on **Files → OneDrive**, which
+approve, and the assistant retries. It is for the assistant that asked, unless the person chooses **All your assistants**. A request without an id is answered on **Files → OneDrive**, which
 then shows **Allow** buttons that approve that request, and **Approve with this** on items already allowed
 (or inside an allowed folder), which approves it without changing the list. `request_access` for an item
 that is allowed or inside an allowed folder answers `already_allowed` and files nothing; that check asks

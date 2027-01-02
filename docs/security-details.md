@@ -204,6 +204,16 @@ What an assistant's request for access can and cannot carry.
   shortcut opens on the Requests page, which shows the choices. A request filed before the type was
   recorded still gets the one click, and its confirmation says that a folder would allow everything
   in it.
+- **An approval is for the assistant that asked.** The entry on the Allowed list names its connection, and every read
+  of the list goes by who is calling: reading, listing, search, writing, default folders and OneDrive. What one
+  assistant may open is cached apart from what another may. **All your assistants** on the request's page, **Allow for
+  all** on Files and **Allow** on Files open it to every one of them. Another approval adds an assistant and never takes
+  the item from one that has it. An app that is connected again, as it must be every 30 days, is a new connection and
+  asks again. An assistant limited to a file list also needs the item on that list, and a list never opens an item that
+  is allowed for another assistant only. An assistant cannot pass such an item on: handing it to another of your
+  assistants is refused, and a message that names it opens nothing. Handing it to another person still works, because
+  you send that yourself. An entry whose names cannot be read opens the item to nobody. The choice is about assistants,
+  not secrecy between them: one that may read a file can repeat what it says in a message or a document others can read.
 - **Emails about access requests hold a link and nothing an assistant wrote.** With `SMTP_HOST` and
   `NOTIFY_FROM` set, a new request is emailed to the person it belongs to. The email is a place people trust
   a link, and a request's description, reason and file name can be written by whoever steers the assistant

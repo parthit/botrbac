@@ -63,7 +63,7 @@
 {% if current and not is_root and rows %}<p class="muted" id="folder-partial-note">Only files you picked, or that Bot RBAC created, are listed. Google keeps the folder’s other files closed until you pick them.{% if picker_ready and not picking and not peer_picking %} <button type="button" data-pick data-parent="{{ current.id }}" data-next="{{ here }}">Pick files in this folder</button>{% endif %}</p>{% endif %}
 {% if covered_by %}
 <div class="actions covered">
-  <p class="muted">Everything in this folder is available to the assistant because “{{ covered_by }}” is allowed.{% if rows | selectattr("kept_from") | list %} <span id="kept-out-exception">Items marked <b>Kept out</b> are the exception: you removed them from it.</span>{% endif %}</p>
+  <p class="muted">Everything in this folder is available to the assistant because “{{ covered_by }}” is allowed.{% if covered_only %} <b>{{ covered_only }}</b>.{% endif %}{% if rows | selectattr("kept_from") | list %} <span id="kept-out-exception">Items marked <b>Kept out</b> are the exception: you removed them from it.</span>{% endif %}</p>
   {% if covered_id and not picking and not peer_picking %}
   <form class="inline" method="post" action="/revoke" data-confirm="Remove “{{ covered_by }}” and everything in it from the assistant?">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -175,6 +175,7 @@
       {% if r.kept_from %}<span class="pill" data-access-when="off"{% if r.granted %} hidden{% endif %}><span aria-hidden="true">–</span> Kept out of “{{ r.kept_from }}”</span>{% endif %}
       {% endif %}
       {% endif %}
+      {% if r.only %}<span class="pill pending"{% if r.granted %} data-access-when="on"{% endif %}>{{ r.only }}</span>{% endif %}
       <span class="pill ok" data-share-when="on"{% if not r.ext_shared %} hidden{% endif %}><span aria-hidden="true">✓</span> Shared</span>
       {% if r.shared_by %}<span class="pill ok" data-share-when="off"{% if r.ext_shared %} hidden{% endif %}><span aria-hidden="true">✓</span> Shared via folder “{{ r.shared_by }}”</span>{% endif %}
       {% if r.share_kept_from %}<span class="pill" data-share-when="off"{% if r.ext_shared %} hidden{% endif %}><span aria-hidden="true">–</span> Not shared: kept out of “{{ r.share_kept_from }}”</span>{% endif %}
@@ -197,6 +198,14 @@
         </form>
       {% else %}
         <div class="act-line"><span class="act-who">Your assistant</span>
+        {% if r.only %}
+        <form class="inline" method="post" action="/grant"{% if r.granted %} data-access-when="on"{% endif %}>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="file_id" value="{{ r.acts_on }}">
+          <input type="hidden" name="next" value="{{ here }}">
+          <button class="soft" type="submit">Allow for all<span class="sr-only"> assistants: {{ r.name }}</span></button>
+        </form>
+        {% endif %}
         {#- Under an allowed folder the item stays available after its own entry is
             removed, so the confirm says so; and Allow is not offered, because it is
             already available. A second Remove then keeps it out of that folder. -#}

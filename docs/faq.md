@@ -43,7 +43,8 @@ compromised account): [incident-response.md](incident-response.md).
 
 Each assistant connection ends 30 days after you approved it, however often it is used. The date is on
 its card under **Connections → Assistants**. When it ends, the assistant opens the sign-in page again
-and you choose **Allow** once more.
+and you choose **Allow** once more. Files you approved for that assistant only are asked for again; everything
+else on your Allowed list stays as it is.
 
 ## When something doesn't work
 
@@ -57,6 +58,7 @@ and you choose **Allow** once more.
 | Google's picker opens but shows "Can't access your Google Account" | Your browser blocks Google's cookies in the picker's frame. Use **Open Google's picker as a full page** under the button |
 | "This account can't sign in here" | The server only lets listed addresses in. Ask whoever runs it to add yours ([teams.md](teams.md#add-a-person)) |
 | You approved a request but the assistant still says no | Ask it to try the same file again. If you approved only one file, a different file in the same folder still needs its own approval |
+| Another assistant can't open a file I approved | An approval is for the assistant that asked. Choose **Allow for all** on the file under **Files → Allowed**, or approve the other one's request too |
 | The assistant was removed from **Connections** but its chat still shows the connector | The connector stays in the assistant's own settings, but every call is refused. Remove it there too |
 
 ### The Terminal and Tab Guard

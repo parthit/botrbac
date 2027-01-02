@@ -198,7 +198,8 @@ def test_request_page_names_each_assistant_an_approval_reaches(world, memstore, 
     _grok(owner, "Helper")
     rid = _mcp(owner, token, "read_file", file_id="priv-secret")["structuredContent"]["request_id"]
     page = owner.get(f"/requests/{rid}").text
-    outcome = page.split('id="approve-outcome"', 1)[1].split("</dl>", 1)[0]
+    outcome = page.split('id="approve-who"', 1)[1].split("</form>", 1)[0]
+    assert 'value="asker" checked' in outcome and "Only <b>Grok Ada</b>" in outcome
     assert "Grok Ada (Read only)" in outcome and "Helper (Read only)" in outcome
     assert "Until you remove it" in outcome
     # What to decide comes before the ids nobody needs to decide.

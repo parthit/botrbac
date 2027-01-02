@@ -406,6 +406,17 @@ def attachment_disposition(filename: str) -> str:
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(cleaned, safe='')}"
 
 
+# A pick for a request that somebody answered, or that ended, meanwhile.
+REQUEST_OVER = "That request was already decided, or has expired. Nothing was allowed."
+
+
+def approved_text(name: str, who: str) -> str:
+    return (
+        f"Approved: “{name}” is on your Allowed list for {who}. Ask the assistant to try "
+        "again. To take it back: Files, Allowed."
+    )
+
+
 def describe_mime(mime: str) -> str:
     known = {
         FOLDER_MIME: "Folder",

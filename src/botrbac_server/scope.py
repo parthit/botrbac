@@ -198,6 +198,7 @@ class ScopeGuard:
         self.max_folders = max_folders
         self.parents_chunk_size = parents_chunk_size
         self._protected: ProtectedSource | None = None
+        self._with_root: Callable[[], bool] | None = None
         self._lock = threading.Lock()
         # Caches are partitioned by the actor email. An unset actor shares one cache so
         # single-tenant tests keep their current behavior. User A's allowlist must not
@@ -216,17 +217,25 @@ class ScopeGuard:
         self.max_partitions = MAX_PARTITIONS
 
     def partition_by(
-        self, partition: Callable[[], str], *, protected: ProtectedSource | None = None
+        self,
+        partition: Callable[[], str],
+        *,
+        protected: ProtectedSource | None = None,
+        with_root: Callable[[], bool] | None = None,
     ) -> None:
         """Cache per `partition()` instead of per actor, for a guard whose allowlist
-        source returns less for some calls (a named role sees part of the list).
+        source returns less for some calls (a named role sees part of the list, and an item
+        can be open to one assistant only).
 
         `partition()` must return the actor itself when the call sees the whole list,
         and `actor|...` otherwise, so the actor's own changes clear every part.
         `protected` names ids that stay un-renamable and un-trashable for a call that
         reaches them through a folder: under a role, a file the owner allowed on its own
-        is still protected when the role only lists the folder around it."""
+        is still protected when the role only lists the folder around it.
+        `with_root()` says whether the admin's call reaches the deployment root although its
+        partition is not the actor itself."""
         self._partition = partition
+        self._with_root = with_root
         self._protected = protected
 
     def _who(self) -> str:
@@ -257,12 +266,13 @@ class ScopeGuard:
             return None
         if self.admin_email is None:
             return self.root_id
-        who = self._who()
+        full = self._with_root is not None and self._with_root()
+        who = (current_actor.get() or "") if full else self._who()
         if not who or who == self.admin_email:
             return self.root_id
         return None
 
-    def _root_to_protect(self) -> str | None:
+    def root_to_protect(self) -> str | None:
         """The deployment root when the caller is the admin, whatever partition the call
         runs in. Under a named role the root is not added to what the role reaches
         (`_root_for_actor` goes by the partition), but a role only narrows: the admin's
@@ -555,7 +565,7 @@ class ScopeGuard:
             raise OutOfScopeError(file_id)
         if not allow_root and self._protected is not None and ref.id in self._protected():
             raise ForbiddenError(PROTECTED)
-        if not allow_root and ref.id == self._root_to_protect():
+        if not allow_root and ref.id == self.root_to_protect():
             raise ForbiddenError(PROTECTED)
         return ref
 
@@ -569,12 +579,13 @@ class ScopeGuard:
         cap refuses (fails closed). A parent the signed-in account cannot see ends that
         chain, as it does in the scope walk: nothing above it can be known."""
         validate_drive_id(folder_id)
-        # Under a named role allowed() is only the role's items, but a role only narrows:
+        # Under a named role allowed() is only the role's items, and it never holds what is
+        # open to another assistant only. But that only narrows:
         # an item the owner allowed on its own (or the admin's root) is protected too.
         items = set(self.allowed())
         if self._protected is not None:
             items |= set(self._protected())
-        root = self._root_to_protect()
+        root = self.root_to_protect()
         if root:
             items.add(root)
         if folder_id in items:

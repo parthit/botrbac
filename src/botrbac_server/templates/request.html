@@ -47,14 +47,14 @@
     {% endif %}
   {% elif req.file_id %}
     {% if options %}
-    {% if open_through %}<div class="warn" role="status" id="request-open">Assistants can already open this, because you allowed “{{ open_through }}” since. Approve to settle the request. To close the item instead, deny it here and choose Remove on it in <a href="/files">Files</a>.</div>{% endif %}
+    {% if open_through %}<div class="warn" role="status" id="request-open">The assistant can already open this, because you allowed “{{ open_through }}” since. Approve to settle the request. To close the item instead, deny it here and choose Remove on it in <a href="/files">Files</a>.</div>{% endif %}
     <form method="post" action="/requests/{{ req.id }}/approve" id="approve-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {% if kept_out %}
-      <div id="request-kept-out" class="warn" role="status">You removed this item from an allowed folder. Allowing its folder won’t open it. Choose “{{ options[0].label }}” if you want your assistants to use it again.</div>
+      <div id="request-kept-out" class="warn" role="status">You removed this item from an allowed folder. Allowing its folder won’t open it. Choose “{{ options[0].label }}” if you want it used again.</div>
       {% endif %}
       <fieldset class="choices">
-        <legend>What should your assistants be allowed to use?</legend>
+        <legend>What do you want to allow?</legend>
         {% for o in options %}
         <label class="choice"><input type="radio" name="target_id" value="{{ o.id }}" {{ "checked" if loop.first }}>
           <span>{{ o.label }}: <b>{{ o.name }}</b> <span class="muted">({{ describe_mime(o.mime_type) }})</span>
@@ -62,14 +62,18 @@
           {%- if (denied_inside or {}).get(o.id) %}<br><span class="small warn-line" id="denied-inside">This includes {{ denied_inside[o.id] | join(", ") }}, which you denied before.</span>{% endif %}</span></label>
         {% endfor %}
       </fieldset>
-      <dl class="outcome" id="approve-outcome">
-        <dt>Who gets it</dt>
-        <dd><b>Every assistant you connected</b>{% if reaches %}{% if reaches | length > 1 %}, not only the one that asked{% endif %}: {% for name, level in reaches[:5] %}{{ name }} ({{ level }}){% if not loop.last %}, {% endif %}{% endfor %}{% if reaches | length > 5 %} and {{ reaches | length - 5 }} more{% endif %}{% endif %}. One limited to a file list sees it only once you add it there.</dd>
-        <dt>For how long</dt>
-        <dd>Until you remove it on <a href="/files?tab=allowed">Allowed files</a>. Assistants then lose it within seconds.</dd>
-        <dt>Only one assistant?</dt>
-        <dd>Deny this, and give that assistant a <a href="/connections#roles">file list</a>.</dd>
-      </dl>
+      {% if req.asker %}
+      <fieldset class="choices" id="approve-who">
+        <legend>Who gets it?</legend>
+        <label class="choice"><input type="radio" name="who" value="asker" checked>
+          <span>Only <b>{{ requester_label(req, apps) }}</b>{% if asker_listed %}<br><span class="muted small" id="asker-listed">It is limited to a file list, so add the item <a href="/connections#roles">there</a> too.</span>{% endif %}</span></label>
+        <label class="choice"><input type="radio" name="who" value="all">
+          <span>All your assistants{% if reaches %}<br><span class="muted small">{% for name, level in reaches[:5] %}{{ name }} ({{ level }}){% if not loop.last %}, {% endif %}{% endfor %}{% if reaches | length > 5 %} and {{ reaches | length - 5 }} more{% endif %}</span>{% endif %}</span></label>
+      </fieldset>
+      {% else %}
+      <p id="approve-who">All your assistants get it. This older request does not say which one asked.</p>
+      {% endif %}
+      <p class="muted" id="approve-until">Until you remove it on <a href="/files?tab=allowed">Allowed files</a>.</p>
     </form>
     {% elif owner_meta %}
     <p>Your whole My Drive can’t be allowed from this request. Deny it, or <a href="/files?request={{ req.id }}">pick a different item</a>.</p>
