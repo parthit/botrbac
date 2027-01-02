@@ -294,11 +294,16 @@ class Allowlist:
         change_field(self.store, self.key, file_id, edited)
         return saved
 
-    def open_more(self, file_id: str, only: tuple[str, ...] | None) -> AllowEntry | None:
+    def open_more(
+        self, file_id: str, only: tuple[str, ...] | None, *, shut: bool = False
+    ) -> AllowEntry | None:
         """Let the assistants in `only` (None: all of them) use an entry too. It never takes
-        it from one that has it. None when the item is not on the list."""
+        it from one that has it. `shut`: nobody can use it now, so only these get it. None
+        when the item is not on the list."""
 
         def wider(entry: AllowEntry) -> AllowEntry:
+            if shut:
+                return replace(entry, only=only)
             if entry.covers(only):
                 return entry
             both = None if only is None else tuple(sorted({*(entry.only or ()), *only}))
