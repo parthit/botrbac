@@ -11,6 +11,12 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Added
+
+- **Files → OneDrive** looks and works like the Google Drive tab: **Remove** next to each item you allowed and
+  on an allowed folder's page, and ticking several items allows or removes them together. **Files → Allowed**
+  removes several OneDrive items at once too. Before, Remove was only there, one at a time.
+
 ### Changed
 
 - After you pick one folder in Google's window, Files opens that folder. Google does not open the files that were already in
