@@ -95,7 +95,7 @@ Two more checks are not settings:
 - An assistant set to **Read only** under Connections never makes a call that changes data, whatever the
   key takes.
 - **Block** on an endpoint refuses it from then on, whichever way an assistant writes the path
-  (`/customers/{id}`, `/customers/cus_1` and `/Customers/{x}` are the same endpoint to a block).
+  (`/customers/{id}`, `/customers/cus_1` and `/Customers/{x}` are the same endpoint to a block). A block on `GET` also refuses `HEAD`.
 
 Changing a key from **Every method** back to **Read calls** puts the write endpoints found meanwhile
 under **Waiting for you**: each then needs your approval like any other.

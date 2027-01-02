@@ -150,6 +150,8 @@ def note_result(tool: str, result: Any) -> None:
     about = call_about.get()
     if about is None or not isinstance(result, dict) or not _NAMED.fullmatch(tool):
         return
+    if result.get("owner"):
+        return  # an upload into a folder another person shares
     messages = result.get("messages")
     first = messages[0] if isinstance(messages, list) and messages else None
     for source in (result, first, result.get("file")):

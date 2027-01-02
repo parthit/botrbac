@@ -48,7 +48,7 @@ service is down while a token needs refreshing, tools answer `notion_unavailable
 |---|---|
 | `notion_list_pages` | The allowed pages and databases |
 | `notion_read_page` | Text of an allowed page (or rows of a database). Takes an id or a Notion URL |
-| `notion_search` | Notion's search (titles only), filtered to what is allowed. It says when there was more than it read |
+| `notion_search` | Notion's search (titles only), filtered to what is allowed. A broad search may miss a page: each answer says so, in the same words whatever else matches |
 
 Those three are read-only and available to every app role. All Notion tools are registered only when
 Notion is configured on the server.

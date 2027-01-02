@@ -674,10 +674,13 @@ class KeysService:
             )
 
     def _blocked_by(self, key: ApiKey, method: str, rendered: str) -> Endpoint | None:
+        """The block a call falls under. One on GET is also one on HEAD, which asks for the
+        same answer without its body."""
+        methods = ("HEAD", "GET") if method == "HEAD" else (method,)
         for endpoint in self.endpoints(key.id):
             if (
                 endpoint.status == BLOCKED
-                and endpoint.method == method
+                and endpoint.method in methods
                 and shape.matches(endpoint.path, rendered)
             ):
                 return endpoint
