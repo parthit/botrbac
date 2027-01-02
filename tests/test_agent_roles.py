@@ -587,3 +587,13 @@ def test_the_recipe_follows_the_setting() -> None:
         settings = make_settings(oauth_loopback_callback=on)
         build_app(settings, FakeDrive(), store=MemoryStore())
         assert _env.globals["site"]["claude_code"] is on
+
+
+def test_an_access_request_does_not_name_an_assistant_on_a_file_list(owner_c) -> None:
+    """An approval reaches it only when the item is added to its list too."""
+    save_role(owner_c, "Notes", "viewer", "proj")
+    role_connect(owner_c, "notes")
+    rid = mcp_call(owner_c, "read_file", file_id="priv-secret")["structuredContent"]["request_id"]
+    page = owner_c.get(f"/requests/{rid}").text
+    outcome = page.split('id="approve-outcome"', 1)[1].split("</dl>", 1)[0]
+    assert "Every assistant you connected" in outcome and "Grok Bot" not in outcome

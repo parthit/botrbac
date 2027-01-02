@@ -38,7 +38,13 @@ from ..onedrive.client import OneDriveApiError, normalize_item_id
 from ..policy import PayloadToolError
 from ..scope import InvalidInputError, validate_drive_id
 from ..store import EXTERNAL_ALLOWLIST_KEY, Allowlist
-from .common import ACTIVITY_LOOKUPS, ACTIVITY_PAGE, OwnerNotConnectedError, describe_mime
+from .common import (
+    ACTIVITY_LOOKUPS,
+    ACTIVITY_PAGE,
+    ROLE_LABELS,
+    OwnerNotConnectedError,
+    describe_mime,
+)
 from .kit import FormHandler, Handler, Kit
 
 # A connection tag on an Activity row (audit.app_tag).
@@ -75,6 +81,17 @@ def request_pages(kit: Kit) -> RequestPages:
         if ctx.mcp_oauth is None:
             return {}
         return app_names(ctx.mcp_oauth.list_grants(current_actor.get()))
+
+    def reaches() -> list[tuple[str, str]]:
+        """Each assistant an approval reaches at once, with its access level. One limited to
+        a file list is left out: it gets an item only when the owner adds it there."""
+        if ctx.mcp_oauth is None:
+            return []
+        return [
+            (grant.client_name, ROLE_LABELS.get(grant.role, grant.role))
+            for grant in ctx.mcp_oauth.list_grants(current_actor.get())
+            if not grant.agent_role
+        ]
 
     async def requests_page(request: Request) -> Response:
         reqs = await blocking(ctx.requests.recent, 100)
@@ -188,6 +205,7 @@ def request_pages(kit: Kit) -> RequestPages:
             onedrive_connected=connected,
             onedrive_error=error,
             open_through=await blocking(already_open, req) if options else None,
+            reaches=await blocking(reaches) if options else [],
             apps=await blocking(my_app_names),
             describe_mime=describe_mime,
         )
@@ -304,6 +322,7 @@ def request_pages(kit: Kit) -> RequestPages:
             kept_out=kept_out,
             denied_inside=inside,
             open_through=await blocking(already_open, req) if options else None,
+            reaches=await blocking(reaches) if options else [],
             apps=await blocking(my_app_names),
             picker_ready=settings.picker_configured,
             describe_mime=describe_mime,
