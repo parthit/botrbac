@@ -161,6 +161,11 @@
 <article class="card" id="app-{{ a.id }}" aria-labelledby="app-name-{{ a.id }}">
   <div class="card-head">
     <h3 id="app-name-{{ a.id }}">{{ assistant_name(a) }}</h3>
+    <form class="inline" method="post" action="/oauth/grants/revoke" data-async data-refresh data-confirm="Disconnect {{ a.name }} (id …{{ a.short_id }})? It loses access immediately{% if a.paired_with %}, its pairing with {{ a.paired_with }} ends{% endif %}{% if a.hook and a.hook.configured %}, and its wake-up is deleted{% endif %}." data-confirm-action="Disconnect">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="grant_id" value="{{ a.id }}">
+      <button class="danger" type="submit">Disconnect<span class="sr-only"> {{ a.name }}</span></button>
+    </form>
   </div>
   <p class="muted">{% if a.renamed %}registered as {{ a.app_name }} · {% endif %}added {{ a.created_at | when(date_only=True) }} · last used {{ a.last_used | when("never") }}{% if a.ends_at %} · <span class="conn-ends">ends on {{ a.ends_at | epoch | when(date_only=True) }}</span>{% endif %}</p>
   {% if a.wag_issuer %}
@@ -287,11 +292,6 @@
   {% endfor %}
   {% endif %}
   <div class="actions card-foot">
-    <form class="inline" method="post" action="/oauth/grants/revoke" data-async data-refresh data-confirm="Disconnect {{ a.name }} (id …{{ a.short_id }})? It loses access immediately{% if a.paired_with %}, its pairing with {{ a.paired_with }} ends{% endif %}{% if a.hook and a.hook.configured %}, and its wake-up is deleted{% endif %}." data-confirm-action="Disconnect">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="grant_id" value="{{ a.id }}">
-      <button class="danger" type="submit">Disconnect<span class="sr-only"> {{ a.name }}</span></button>
-    </form>
     <details class="disclosure-form card-rename" id="rename-{{ a.id }}"><summary class="btn">Rename<span class="sr-only"> {{ a.name }}</span></summary>
       <form class="stack" method="post" action="/oauth/grants/rename">
         <input type="hidden" name="csrf" value="{{ csrf }}">
