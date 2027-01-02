@@ -20,6 +20,8 @@ from ..inbox import (
     handoff_items,
     limit_items,
     mail_items,
+    nudge_items,
+    offline_items,
     org_items,
     pairing_items,
     peer_items,
@@ -80,8 +82,22 @@ def inbox_pages(kit: Kit) -> InboxPages:
                 wake_items(ctx.mailbox.webhook_asks(email), ctx.mailbox.webhook_notes(email))
             )
             groups.append(mail_items(group_conversations(ctx.mailbox.owner_messages(email))))
+            plans = [
+                plan for pair in ctx.mailbox.pair_details(email).values() for plan in pair["plans"]
+            ]
+            # The mailbox's own clock: the one its requests and plans were stamped with.
+            now = float(ctx.mailbox.clock())
+            groups.append(nudge_items(ctx.mailbox.owner_tasks(email).values(), plans, now))
         if ctx.events is not None:
             groups.append(event_items(ctx.events.host_asks(email), ctx.events.host_notes(email)))
+        called = {g.id: g.client_name for g in grants}
+        groups.append(
+            offline_items(
+                ctx.mailbox.wake_failures(email, list(called)) if ctx.mailbox is not None else [],
+                ctx.events.subscriptions(email) if ctx.events is not None else [],
+                called,
+            )
+        )
         if ctx.drops is not None:
             groups.append(drop_items(ctx.drops.received(DROPS_LISTED), human_size))
         return gather(*groups)

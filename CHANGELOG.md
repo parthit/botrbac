@@ -26,6 +26,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- The Inbox tells you when work between your assistants went quiet: a request or a plan that has not moved for 3 days,
+  or a plan that is stuck. Reading it puts it off for 3 more days ([docs/mailbox.md](docs/mailbox.md#nudges)).
+- The Inbox tells you when an assistant could not be woken, or when its events stopped after every retry failed.
+- One page lists every error code a tool can answer an assistant with, what it means and what to do
+  ([docs/refusals.md](docs/refusals.md)). A test keeps it in step with the code.
 - An access request can be approved for **1 day** or **7 days**. It then ends by itself, and **Files → Allowed** says
   when. Approvals still last until you remove the item unless you choose otherwise.
 - **Files → OneDrive** looks and works like the Google Drive tab: **Remove** next to each item you allowed and
