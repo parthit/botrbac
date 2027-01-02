@@ -9,7 +9,7 @@
 {% block content %}
 <h1>Files</h1>
 {{ files_tabs('all', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used, google_calendar_tab, outlook_tab) }}
-<p class="muted lead">Pick which Google Drive files your assistants can use. <b>Allow</b> lets them use an item, and a folder includes everything in it. Items you add are allowed right away.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% endif %}</p>
+<p class="muted lead">Pick which Google Drive files your assistants can use. <b>Allow</b> lets them use an item, or a folder and what is in it. Google opens only what you pick, so pick a folder’s files too. Items you add are allowed right away.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% endif %}</p>
 {% if unfinished %}
 {{ waiting_banner(unfinished, allow_count) }}
 {% elif needs_assistant and not picking and not peer_picking %}
@@ -46,7 +46,7 @@
 <div id="files-results" data-live-region>
 {% if not q %}
 {% if is_root and hidden_count %}<p class="muted" id="hidden-note">{{ hidden_count }} {{ "item" if hidden_count == 1 else "items" }} you told Bot RBAC to forget {{ "is" if hidden_count == 1 else "are" }} not listed. Google still lists Bot RBAC as able to open {{ "it" if hidden_count == 1 else "them" }} until you remove the app in your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account</a>. Pick an item again with <b>Add from Google Drive</b> to bring it back.</p>{% endif %}
-{% if current and not is_root %}<h2 class="folder-title">{{ file_icon("folder") }} {{ crumbs[-1].name }}</h2>{% endif %}
+{% if current and not is_root %}<h2 class="folder-title" id="folder">{{ file_icon("folder") }} {{ crumbs[-1].name }}</h2>{% endif %}
 <p class="crumbs">
   {% for c in crumbs %}
     {% if not c.id %}<span class="crumb-gap" title="{{ c.gap }}"><span aria-hidden="true">{{ c.name }}</span><span class="sr-only">{{ c.gap }}</span></span><span class="sep">/</span>

@@ -51,7 +51,7 @@ else on your Allowed list stays as it is.
 | What you see | Why, and what to do |
 | --- | --- |
 | The assistant can read your whole Drive, or files you never allowed | Its own built-in Google Drive connector is still connected, and it went around Bot RBAC. Disconnect that connector in the assistant's settings |
-| The assistant can't find a file inside an allowed folder | Google opens a file to Bot RBAC only once it is picked, and picking a folder may not open the files already in it. Pick that file too (**Add from Google Drive**) |
+| The assistant can't find a file inside an allowed folder | Google opens a file to Bot RBAC only once it is picked, and picking a folder may not open the files already in it. Open the folder on **Files** and choose **Pick files in this folder** |
 | **Reconnect Google Drive** on Files, or every request fails with `not_connected` | Google ended the connection. Reconnect under **Connections → Services**. If it happens every 7 days, the server's Google app is in Testing: the admin publishes it ([self-hosting step 1.7](self-hosting.md#1-google-cloud-oauth-client-and-file-picker)) |
 | An approval link says the request expired or is not found | Requests last 7 days, and only the person they belong to can open them. Sign in with the right account, or ask the assistant to try again for a new link |
 | **Add from Google Drive** is missing | The server has no file picker settings. The admin sets `GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER` |

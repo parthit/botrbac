@@ -1029,8 +1029,13 @@
       });
     }
     return chain.then(function () {
-      // `next` is this page's own address, so showing the result is a reload.
+      // `next` is this page's own address, so showing the result is a reload. One picked
+      // folder shows itself: Google opened it without the files already in it, and its page
+      // says so and offers to pick them (pages/files.py picked() does the same).
+      var folder = docs.length === 1 && next.split("?")[0] === "/files" && next.indexOf("request=") === -1 &&
+        docs[0].mimeType === "application/vnd.google-apps.folder";
       if (requestId) window.location.assign("/requests/" + encodeURIComponent(requestId));
+      else if (folder) window.location.assign("/files?folder=" + encodeURIComponent(docs[0].id) + "#folder");
       else window.location.reload();
     }).catch(function (err) {
       if (err && err.message === "shown") return;
