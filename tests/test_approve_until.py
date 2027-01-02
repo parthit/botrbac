@@ -6,7 +6,14 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from botrbac_server.store import ALL_ASSISTANTS, NEVER_ENDS, AllowEntry, Allowlist, MemoryStore
+from botrbac_server.store import (
+    ALL_ASSISTANTS,
+    NEVER_ENDS,
+    AllowEntry,
+    Allowlist,
+    KeptOutEntry,
+    MemoryStore,
+)
 from tests.dash import BASE_URL, post
 from tests.test_approve_one_assistant import SECRET, Two
 from tests.test_multi_user import _app
@@ -115,6 +122,24 @@ def test_an_item_kept_out_of_a_folder_is_kept_out_again_after(two, later, quick)
     later(days=2)
     assert not two.read(two.ada) and not two.read(two.bob)
     assert two.read(two.ada, "priv-other")
+
+
+def test_an_item_on_the_list_and_kept_out_opens_for_the_day_only(two, later, quick) -> None:
+    two.approve(two.ask(two.ada), target_id=SECRET, who="all")
+    allowlist = two.app.state.dashboard.allowlist
+    allowlist.kept_out.add(KeptOutEntry(id=SECRET, name="Secret", mime_type="text/plain"))
+    two.approve(two.ask(two.ada), **{"target_id": SECRET, "who": "all", "for": "1"})
+    assert two.read(two.ada) and two.read(two.bob)
+    later(days=1, minutes=1)
+    assert not two.read(two.ada) and not two.read(two.bob)
+
+
+def test_a_day_for_an_item_they_have_for_good_is_not_said(two) -> None:
+    first, second = two.ask(two.ada), two.ask(two.bob)
+    two.approve(first, target_id=SECRET, who="all")
+    two.approve(second, **{"target_id": SECRET, "for": "1"})
+    said = two.page.get(second.removeprefix(BASE_URL)).text
+    assert "is on your Allowed list for" in said and "for 1 day" not in said
 
 
 def test_the_page_offers_it_and_keeps_the_old_default(two) -> None:

@@ -39,7 +39,7 @@ from ..humanize import (
 from ..onedrive.client import OneDriveApiError, normalize_item_id
 from ..policy import PayloadToolError
 from ..scope import InvalidInputError, validate_drive_id
-from ..store import EXTERNAL_ALLOWLIST_KEY, NEVER_ENDS, Allowlist
+from ..store import ALL_ASSISTANTS, EXTERNAL_ALLOWLIST_KEY, NEVER_ENDS, Allowlist
 from .common import (
     ACTIVITY_LOOKUPS,
     ACTIVITY_PAGE,
@@ -402,6 +402,9 @@ def request_pages(kit: Kit) -> RequestPages:
             approve = partial(grants.approve, everyone=everyone, expires_at=end)
             entry = await blocking(approve, req, validate_drive_id(target))
             who = await blocking(who_gets_it, req, everyone)
+            tags = grants.only_for(req, everyone) or (ALL_ASSISTANTS,)
+            if end and any(entry.end_for(tag) != end for tag in tags):
+                how_long = ""  # they already had it for longer, and keep that
             said = approved_text(entry.name, who, how_long)
             still_out = await blocking(grants.kept_out_item, req)
             if still_out is not None:

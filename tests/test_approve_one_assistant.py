@@ -8,7 +8,7 @@ import pytest
 from botrbac_server.audit import app_tag
 from botrbac_server.auth import Principal, assistant_tag
 from botrbac_server.drive_client import FOLDER_MIME
-from botrbac_server.store import AllowEntry, MemoryStore
+from botrbac_server.store import AllowEntry, KeptOutEntry, MemoryStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import BASE_URL, client, login, mcp_call, post
 from tests.handoff_world import NOTES, World
@@ -268,6 +268,16 @@ def test_an_item_kept_out_of_an_open_folder_opens_to_the_one_that_asked_only(two
     post(two.page, "/revoke", file_id=SECRET, next="/files?tab=allowed")
     assert "still" not in two.page.get("/files?tab=allowed").text.split('class="flash', 1)[1][:300]
     assert not two.read(two.ada) and not two.read(two.bob)
+
+
+def test_an_item_on_the_list_and_kept_out_opens_to_the_one_that_asked_only(two) -> None:
+    # Allowed in one tab while it was being kept out in another: closed to all of them.
+    two.approve(two.ask(two.ada), target_id=SECRET, who="all")
+    allowlist = two.app.state.dashboard.allowlist
+    allowlist.kept_out.add(KeptOutEntry(id=SECRET, name="Secret", mime_type="text/plain"))
+    assert not two.read(two.bob)
+    two.approve(two.ask(two.ada), target_id=SECRET)
+    assert two.read(two.ada) and not two.read(two.bob)
 
 
 def test_allow_for_all_opens_a_kept_out_item_to_all(two) -> None:

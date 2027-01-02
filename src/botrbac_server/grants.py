@@ -207,8 +207,17 @@ class GrantService:
                     expires_at if expires_at is not None else KEEP,
                 )
             updated: AllowEntry | None = existing
-            if self.audience is None and not existing.covers(only, expires_at or NEVER_ENDS):
-                updated = self.allowlist.open_more(item_id, only, expires_at)
+            # On the list and kept out at once (two tabs): closed to all of them now, so it
+            # opens to the ones chosen here and not to everyone the entry was for.
+            shut = (
+                self.audience is None
+                and existing.only is None
+                and item_id in self.allowlist.kept_out.ids()
+            )
+            if self.audience is None and (
+                shut or not existing.covers(only, expires_at or NEVER_ENDS)
+            ):
+                updated = self.allowlist.open_more(item_id, only, expires_at, shut=shut)
                 if updated is not None:
                     self._on_change()
                     self._access_changed(item_id, only)

@@ -363,10 +363,21 @@ class Allowlist:
         return saved
 
     def open_more(
-        self, file_id: str, only: tuple[str, ...] | None, end: str | None = None
+        self,
+        file_id: str,
+        only: tuple[str, ...] | None,
+        end: str | None = None,
+        *,
+        shut: bool = False,
     ) -> AllowEntry | None:
-        """AllowEntry.opened_to, on the list. None when the item is not on it."""
-        return self.change(file_id, lambda entry: entry.opened_to(only, end))
+        """AllowEntry.opened_to, on the list. `shut`: nobody can use the item now, so only
+        these get it. None when the item is not on it."""
+        return self.change(
+            file_id,
+            lambda entry: (replace(entry, only=(), until=()) if shut else entry).opened_to(
+                only, end
+            ),
+        )
 
     def remove(self, file_id: str) -> None:
         self.store.hdel(self.key, file_id)
