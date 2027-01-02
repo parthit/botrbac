@@ -138,13 +138,21 @@ SHAPES = {
 }
 
 
+def made(kind: str) -> str:
+    """A random one that does not look made up by chance: `find_secrets` skips those."""
+    while True:
+        token = SHAPES[kind]()
+        if not secretfiles._MADE_UP.search(token.encode()):
+            return token
+
+
 @pytest.mark.parametrize("kind", SHAPES)
 @pytest.mark.parametrize(
     "around",
     ["{}", "x = '{}'", '{{"a": "{}"}}', "see {}.", "a\\n{}\\n", "?next=1&k={}", "%3D{}", "\t{}\r"],
 )
 def test_known_shapes_are_found_wherever_they_stand(kind, around):
-    text = "first line\n" + around.format(SHAPES[kind]()) + "\nlast"
+    text = "first line\n" + around.format(made(kind)) + "\nlast"
     assert find_secrets(text, "a.txt") == [Finding("a.txt", 2, kind.strip())]
 
 
@@ -250,7 +258,7 @@ def test_this_repository_and_its_lock_files_stay_quiet():
 
 
 def test_a_finding_never_holds_the_value():
-    token = SHAPES["GitHub token"]()
+    token = made("GitHub token")
     (found,) = find_secrets(f"a = {token}", "a\x1b[2J.txt")
     for text in (repr(found), str(found), json.dumps(vars(found))):
         assert token[4:] not in text and token[:12] not in text
@@ -269,7 +277,7 @@ def _git(folder: Path, *args: str) -> str:
 
 
 def test_a_diff_names_the_file_and_line_in_the_new_file(tmp_path):
-    kept, gone, new, other = (SHAPES["GitHub token"]() for _ in range(4))
+    kept, gone, new, other = (made("GitHub token") for _ in range(4))
     _git(tmp_path, "init", "-q")
     odd = 'dir/na"me é.py'
     (tmp_path / "dir").mkdir()

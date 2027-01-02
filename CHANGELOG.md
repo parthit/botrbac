@@ -17,6 +17,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
   on an allowed folder's page, and ticking several items allows or removes them together. **Files → Allowed**
   removes several OneDrive items at once too. Before, Remove was only there, one at a time.
 
+### Changed
+
+- After you pick one folder in Google's window, Files opens that folder. Google does not open the files that were already in
+  it, and that page says so and lets you pick them. Before, the folder looked ready and the assistant found it empty.
+
 ### Fixed
 
 - **Send** and **Change** in the example on the home page work. They change only the example: nothing is sent.
