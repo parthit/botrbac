@@ -197,7 +197,7 @@ that handles one person's data cannot name another's.
 |---|---|---|
 | Allowlist, Sharing list, Notion, OneDrive and X lists | `allowlist`, `ext_allowlist`, … (hashes) | **Signed.** Field is the file id |
 | Stored sign-ins | `vault:*` | Fernet-encrypted with `ENCRYPTION_KEY`; the record names its account |
-| Connected apps | `oauth:grants`, `oauth:at:<hash>`, `oauth:rt:<hash>`, `oauth:code:<hash>`, `oauth:of:<email>` (which connections to show a person; what revokes, erases or counts reads `oauth:grants` itself) | **Signed.** Tokens stored as SHA-256 only, each with a TTL |
+| Connected apps | `oauth:grants`, `oauth:at:<hash>`, `oauth:rt:<hash>`, `oauth:code:<hash>`, `oauth:of:<email>` (which connections to show a person; what revokes, erases or counts reads `oauth:grants` itself), `oauth:endedall:<email>` (the last Disconnect all, for 30 days) | **Signed.** Tokens stored as SHA-256 only, each with a TTL |
 | Access requests | `req:<id>`, pending index | TTL; deduplicated per app and file |
 | Questions between people | `bridge:ask:*` and `bridge:asks:<email>` lists | **Signed**, words **encrypted**; at most 16 days ([Ask](sharing.md#ask)) |
 | Pairings and mail | `bridge:link:*`, `bridge:msg:*`, inbox lists | **Signed** links; mail expires after 14 days |

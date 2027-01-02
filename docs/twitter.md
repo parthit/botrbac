@@ -35,7 +35,7 @@ assistants may take. Only actions this deployment offers are shown.
 - **It adds to the access level, never replaces it.** Writes still need an editing connection (**Read and edit** or
   **Full**). A ticked write does nothing for a read-only assistant.
 - **Then per assistant.** Under **Connections → Assistants**, each connected app has two switches (also on
-  its consent page): **X (Twitter)**, whether it reaches X at all, and **Act on X for you**, whether it may
+  its consent page, once X is connected): **X (Twitter)**, whether it reaches X at all, and **Act on X for you**, whether it may
   use the write actions ticked here. So Claude can post while Cursor only reads and Grok can't see X.
   An app without **X (Twitter)** has no `twitter_` tools; one without **Act on X for you** has no
   write tools. Both start unticked when you approve a new assistant. Assistants approved before the switches existed keep

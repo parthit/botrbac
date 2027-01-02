@@ -983,9 +983,14 @@ def _gmail_tools(c, token: str) -> set[str]:
     return {n for n in tool_names(c, token) if n.startswith("gmail_")}
 
 
-def test_consent_offers_gmail_unticked(c) -> None:
+def test_consent_offers_gmail_unticked_once_it_is_connected(c) -> None:
     from tests.test_mcp_oauth import GROK, auth_params, register
 
+    before = c.get(
+        "/oauth/authorize", params=auth_params(register(c, GROK).json()["client_id"], GROK)[1]
+    ).text
+    assert 'name="feature_gmail"' not in before
+    connect(c)
     client_id = register(c, GROK).json()["client_id"]
     page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
     shown = 'name="features_shown" value="mailbox,shared,gmail,gmail_drafts,vault,vault_save,'

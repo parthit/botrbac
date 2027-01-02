@@ -57,7 +57,7 @@ covers changing and deleting them. Bot RBAC's client has exactly one write, `eve
 ## Which assistants
 
 Each connected app has a **Google Calendar** switch and an **Add calendar events** switch under
-**Connections → Assistants** (also on its consent page). Both start off for every app.
+**Connections → Assistants** (also on its consent page, once Google Calendar is connected). Both start off for every app.
 
 ## Set it up (operator)
 

@@ -140,14 +140,15 @@ How an assistant proves who it is and what its role lets it call.
   through a consent page. Access tokens last about an hour and refresh tokens about 30 days; only their
   SHA-256 hashes are stored. The connection acts on `/mcp` with the access level you choose on the consent page
   (Read only unless you pick more) and still cannot pass the allowlist. Under **May it also use anything else?**, the consent page has a box
-  each for **Mailbox** (messages to your other assistants) and **Shared with me**. Unticked, that part's tools are
+  each for **Mailbox** (messages to your other assistants) and **Shared with me**. A box shows only when it would do
+  something today (Mailbox once another assistant is connected); one that is not shown stays off. Unticked, that part's tools are
   neither listed nor callable for the app (`policy.FEATURE_TOOLS`); with Shared with me off, a refused
   `read_file` also does not say which paired person shares that file. Messaging starts unticked (least
   access by default; tick it here or later in Connections), and two assistants exchange no messages until
   both have it and you approve their pairing (a checkout's note and holder's name still reach your other
   apps on plain `/mcp`, as [sharing.md](sharing.md) describes; never a file list without its mailbox, and
   never one that cannot see the held item); Shared with me starts ticked only when someone already
-  shares with you. Where X is set up there are two more: **X (Twitter)**
+  shares with you. Where X is connected there are two more: **X (Twitter)**
   (every `twitter_` tool; starts unticked, even when X is connected) and **Act on X for you** (posting,
   replying, liking and reposting; always starts unticked). All can be changed per app in Connections, where
   each change (or **Save changes** without JavaScript) sends the app's level and its boxes together to
@@ -481,7 +482,8 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   warnings have their URLs cut to the host. A connection the server ends on its own (a reused refresh
   token or code, expiry, making room) is written to that person's Activity with the reason, and so are
   pairing, wake-up and held-file changes made on the dashboard. **Disconnect all assistants**
-  (Connections → Assistants) ends every app and terminal at once. See [incident-response.md](incident-response.md). The store is different: it keeps the names of the
+  (Connections → Assistants) ends every app and terminal at once. An Allow page opened before that, or before its
+  file list was deleted, allows nothing any more. See [incident-response.md](incident-response.md). The store is different: it keeps the names of the
   items on your Access and Sharing lists, and the addresses of the people you are paired with, unencrypted,
   so the dashboard can show them. Drive sign-ins and mailbox text are encrypted. Every logged field is
   capped in length, including the path of a rejected request. A request to `/mcp` refused before anyone

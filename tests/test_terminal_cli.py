@@ -74,8 +74,13 @@ def logged_in(world, memstore, oauth, monkeypatch, capsys):
     client = http_client(app, online)
     monkeypatch.setattr(cli, "Api", lambda server=None: Api(server, client=client))
     sleeps = []
+    me, real_sleep = threading.get_ident(), time.sleep
 
     def approve_on_second_wait(_seconds):
+        # cli.time is time itself, so a thread another test left behind sleeps here too.
+        if threading.get_ident() != me:
+            real_sleep(_seconds)
+            return
         sleeps.append(_seconds)
         if len(sleeps) == 2:  # the first poll saw "pending"; now the person approves
             code = capsys.readouterr().out.split("Code: ", 1)[1].split()[0]

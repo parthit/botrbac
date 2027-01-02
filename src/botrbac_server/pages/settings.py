@@ -1123,8 +1123,8 @@ def settings_pages(
         # approving that. If one cannot be ended the role stays, so nothing is left bound
         # to a name that is free again.
         ended = 0
+        email = str(request.session.get("owner") or "")
         if ctx.mcp_oauth is not None:
-            email = str(request.session.get("owner") or "")
             try:
                 # revoke_all, not list_grants: an approval whose app has not exchanged its
                 # code yet is not listed, and must end too.
@@ -1142,6 +1142,13 @@ def settings_pages(
                 )
         if not await blocking(ctx.agent_roles.delete, slug):
             return action_done(request, "error", "That file list was not found.", back)
+        if ctx.mcp_oauth is not None:
+            # One allowed between the two steps above. Any later Allow finds no list.
+            try:
+                more, _failed = await blocking(ctx.mcp_oauth.revoke_all, email, agent_role=slug)
+                ended += more
+            except Exception:
+                logger.warning("could not end a deleted role's connections", exc_info=True)
         ctx.on_allowlist_change()
         audit_owner("role_delete", name=role.name)
         if ended:

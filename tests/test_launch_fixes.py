@@ -36,6 +36,7 @@ def _grant_id(app) -> str:
 def test_messaging_and_shared_start_unticked(owner_c) -> None:
     from tests.test_mcp_oauth import auth_params, register
 
+    connect(owner_c)  # messaging is offered once there is another assistant to message
     client_id = register(owner_c, GROK).json()["client_id"]
     _verifier, params = auth_params(client_id, GROK)
     page = owner_c.get("/oauth/authorize", params=params).text
