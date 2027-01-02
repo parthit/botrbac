@@ -78,10 +78,19 @@ def test_the_other_choice_opens_it_to_all(two) -> None:
     assert "data-only" not in two.page.get("/files?tab=allowed").text
 
 
-@pytest.mark.parametrize("who", ["", "asker", "everyone", "ALL"])
-def test_anything_but_all_is_the_one_that_asked(two, who) -> None:
+@pytest.mark.parametrize("who", ["", "asker"])
+def test_the_one_that_asked_is_the_default(two, who) -> None:
     two.approve(two.ask(two.ada), target_id=SECRET, who=who)
     assert two.read(two.ada) and not two.read(two.bob)
+
+
+@pytest.mark.parametrize("who", ["everyone", "ALL", "bob"])
+def test_a_choice_the_page_did_not_offer_approves_nothing(two, who) -> None:
+    url = two.ask(two.ada)
+    two.approve(url, target_id=SECRET, who=who)
+    assert two.entry() is None and not two.read(two.ada) and not two.read(two.bob)
+    two.approve(url, target_id=SECRET)
+    assert two.read(two.ada)
 
 
 def test_a_second_approval_adds_and_never_takes_away(two) -> None:
@@ -277,3 +286,13 @@ def test_a_kept_out_folder_opens_to_the_one_that_asked_with_what_is_in_it(two, w
     two.approve(two.ask(two.ada, "inner-doc"), target_id="inner")
     assert two.read(two.ada, "inner-doc") and not two.read(two.bob, "inner-doc")
     assert "Only Ada" in two.page.get("/files?folder=inner").text
+
+
+def test_ticking_a_onedrive_item_and_allow_opens_it_to_all(onedrive_app) -> None:  # noqa: F811
+    two = Two(onedrive_app)
+    onedrive_connect(two.page)
+    two.approve(two.ask(two.ada, ESSAY, service="onedrive"), target_id=ESSAY)
+    assert not two.read(two.bob, ESSAY, service="onedrive")
+    post(two.page, "/onedrive/batch", action="allow", file_id=ESSAY)
+    assert two.read(two.ada, ESSAY, service="onedrive")
+    assert two.read(two.bob, ESSAY, service="onedrive")

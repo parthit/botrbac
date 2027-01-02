@@ -13,7 +13,12 @@ lets the server read and change the person's whole OneDrive. What assistants may
 RBAC's OneDrive allowlist**: on **Files → OneDrive**, the person browses their drive and chooses
 **Allow** on files and folders. Everything inside an allowed folder is included, like a file in an allowed
 Drive folder. Reads and writes pass the same check. Everything allowed, from Google Drive, OneDrive and
-Notion, is listed on **Files → Allowed**, where it can be removed.
+Notion, is listed on **Files → Allowed**.
+
+**Files → OneDrive** works like the Google Drive tab: each row has **Allow** or **Remove**, and ticking
+several rows allows or removes them together (up to 50). **Files → Allowed** removes several too. One thing
+differs from Google Drive: a file that is only allowed through its folder can't be kept out of it. Remove
+the folder, from its own page or from inside it, and allow what should stay.
 
 - The top of the drive can't be allowed, so the whole drive is never shared by one click.
 - Shortcuts to other people's items ("Add to my files") are not listed, followed or written to.
