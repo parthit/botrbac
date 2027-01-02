@@ -1100,6 +1100,11 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 html:not(.js) .mock-actions { visibility: hidden; }
 .mock-request select { width: auto; margin: 2px 0; }
 .hero .mock :focus-visible { outline-color: var(--accent); }
+.mock .came { border-radius: 4px; animation: came 2s ease-out; }
+.mock-request .came { margin: 0 -6px; padding: 0 6px; }
+.mock-request select, .mock-request [data-example="note"] { animation: appear 0.25s ease-out; }
+@keyframes came { 0%, 40% { background-color: color-mix(in srgb, var(--accent) 20%, transparent); } }
+@keyframes appear { from { opacity: 0; } }
 
 .band { padding: 88px 0; }
 .band.ruled { border-top: 1px solid var(--line); }

@@ -11,6 +11,10 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Changed
+
+- In the example on the home page, what follows from **Send** comes in line by line.
+
 ### Fixed
 
 - **Send** and **Change** in the example on the home page work. They change only the example: nothing is sent.

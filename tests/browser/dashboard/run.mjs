@@ -390,6 +390,18 @@ try {
       await press("Continue");
       assert.match(await box.innerText(), /Invoice June, Edit[^]*After 7 days/);
       await press("Send");
+      // It comes in line by line, and Start again stops it halfway.
+      await guest.waitForFunction(() => /In progress/.test(document.querySelector("#example-handoff").innerText));
+      assert.equal(await rows.count(), 6, "the lines did not come one at a time");
+      await press("Start again");
+      await guest.waitForTimeout(1500);
+      assert.equal(await rows.count(), 4, "a line came after Start again");
+      await press("Change");
+      await box.getByLabel("Ends").selectOption("7 days");
+      await press("Continue");
+      await press("Send");
+      await rows.nth(7).waitFor();
+      await guest.waitForFunction(() => document.querySelector(".mock").getAnimations({ subtree: true }).length === 0);
       await fits();
       assert.match(await box.innerText(), /In progress[^]*After 7 days[^]*Nothing was sent/);
       assert.equal(await rows.count(), 8);

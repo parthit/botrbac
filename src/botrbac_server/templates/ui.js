@@ -2469,7 +2469,11 @@
   var part = function (name) { return document.querySelector('[data-example="' + name + '"]'); };
   var main = part("main"), other = part("other"), state = part("state"), note = part("note");
   var values = Array.prototype.slice.call(box.querySelectorAll('[data-example="value"]'));
-  var later = document.querySelectorAll('[data-example="later"]'); // what happens once it is sent
+  // What happens once it is sent, in the order it happens (the page lists the newest first).
+  var later = Array.prototype.slice.call(document.querySelectorAll('[data-example="later"]')).reverse();
+  var list = document.querySelector(".mock-log ul");
+  var timer = 0;
+  function calm() { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
   var first = values.map(function (value) { return value.textContent; });
   var editing = false;
 
@@ -2486,10 +2490,40 @@
     other.textContent = on ? "Cancel" : "Change";
   }
 
+  // Marks what just changed, for a moment (app.css).
+  function flash(el) {
+    el.classList.remove("came");
+    void el.offsetWidth; // so that it starts again
+    el.classList.add("came");
+  }
+
+  function status(words) {
+    if (state.textContent === words) return;
+    state.textContent = words;
+    flash(state);
+  }
+
+  // One line of Activity comes in and pushes the others down.
+  function arrive(i) {
+    var row = later[i];
+    row.hidden = false;
+    if (i === 1) status("In progress"); // Maya accepted it
+    if (!calm()) {
+      flash(row);
+      var none = { height: 0, paddingTop: 0, paddingBottom: 0, opacity: 0, overflow: "hidden" };
+      var full = { height: getComputedStyle(row).height, overflow: "hidden" };
+      row.animate([none, full], { duration: 350, easing: "ease-out" });
+    }
+    if (i + 1 === later.length) return;
+    if (calm()) arrive(i + 1);
+    else timer = window.setTimeout(arrive, 1100, i + 1);
+  }
+
   function show(sent) {
-    state.textContent = sent ? "In progress" : "Not sent yet";
+    window.clearTimeout(timer);
+    status(sent ? "Not accepted yet" : "Not sent yet");
     part("unsent").hidden = sent;
-    later.forEach(function (row) { row.hidden = !sent; });
+    later.forEach(function (row) { row.hidden = true; });
     note.hidden = !sent;
     main.hidden = sent;
     other.textContent = sent ? "Start again" : "Change";
@@ -2504,12 +2538,21 @@
   main.addEventListener("click", function () {
     if (!editing) {
       show(true);
-      other.focus(); // Send is gone
+      other.focus({ preventScroll: true }); // Send is gone
+      // On a phone Activity is under the task: make room to see it come in.
+      if (list.getBoundingClientRect().top > window.innerHeight / 2) {
+        box.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" });
+      }
+      arrive(0);
       if (window.__announce) window.__announce("ok", note.textContent);
       return;
     }
-    values.forEach(function (value) { value.textContent = choice(value).value; });
     edit(false);
+    values.forEach(function (value) {
+      if (value.textContent === choice(value).value) return;
+      value.textContent = choice(value).value;
+      flash(value);
+    });
   });
   other.addEventListener("click", function () {
     if (main.hidden) return reset();
