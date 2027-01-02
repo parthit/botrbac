@@ -77,7 +77,7 @@
       {% if v.allowed %}<span class="pill ok"><span aria-hidden="true">✓</span> Allowed</span>
       {% elif v.covered_by %}<span class="pill ok"><span aria-hidden="true">✓</span> Allowed through “{{ v.covered_by }}”</span>
       {% endif %}
-      {% if only_label(v) %}<span class="pill pending">{{ only_label(v) }}</span>{% endif %}
+      {% if only_label(v) %}<span class="pill pending"><span>{{ only_label(v) }}</span></span>{% endif %}
       {% if picking and (v.allowed or v.covered_by) %}
       <form class="inline" method="post" action="/requests/{{ picking.id }}/approve">
         <input type="hidden" name="csrf" value="{{ csrf }}">

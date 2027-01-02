@@ -11,6 +11,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Added
+
+- An access request can be approved for **1 day** or **7 days**. It then ends by itself, and **Files → Allowed** says
+  when. Approvals still last until you remove the item unless you choose otherwise.
+
 ### Changed
 
 - Approving an access request opens the item to the assistant that asked, and no longer to every assistant you connected.

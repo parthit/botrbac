@@ -5,7 +5,7 @@
 {#- An item open to some assistants only says which, with the one way to change that. -#}
 {% macro who_has(e, action) %}
 {% set label = only_label(e) %}
-{% if label %}<div class="only-one" data-only><span class="pill pending">{{ label }}</span>
+{% if label %}<div class="only-one" data-only><span class="pill pending"><span>{{ label }}</span></span>
   <form class="inline" method="post" action="{{ action }}" data-confirm="Let all your assistants use “{{ e.name or 'this item' }}”?" data-confirm-action="Allow for all">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="file_id" value="{{ e.id }}">
