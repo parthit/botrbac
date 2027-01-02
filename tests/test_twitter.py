@@ -1649,14 +1649,14 @@ def test_consent_offers_x_unticked_even_when_connected(c, x, x_oauth) -> None:
     assert "Act on X for you" in page
 
 
-def test_consent_leaves_x_unticked_before_x_is_connected(c) -> None:
+def test_consent_leaves_x_out_before_x_is_connected(c) -> None:
     from tests.test_mcp_oauth import GROK, auth_params, register
 
     client_id = register(c, GROK).json()["client_id"]
     page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
     shown = 'name="features_shown" value="mailbox,shared,x,vault,vault_save,'
     assert shown + 'tasks,tasks_create,tasks_claim,alarms,handoffs,handoffs_send"' in page
-    assert 'name="feature_x" value="on">' in page
+    assert 'name="feature_x"' not in page  # off: named in features_shown, with no box
     assert "feature_x_write" not in page  # this deployment offers no X writes
 
 

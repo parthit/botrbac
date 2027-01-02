@@ -266,6 +266,11 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 tasks_on=tasks_on,
                 alarms_on=alarms_on,
                 handoffs_on=handoffs_on,
+                ready=(
+                    await blocking(ctx.ready_extras, signed_in)
+                    if agent_role is None
+                    else frozenset()
+                ),
                 features_shown=",".join(
                     name
                     for name, shown in (
