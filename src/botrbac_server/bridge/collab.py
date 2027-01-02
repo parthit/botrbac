@@ -645,7 +645,10 @@ class CollabMixin:
             if link is None or not link.get("same_account") or link.get("email_a") != you:
                 continue
             for task in self._link_tasks(link_id):
-                out[(link_id, str(task["task_id"]))] = self._public_task(task, set())
+                try:
+                    out[(link_id, str(task["task_id"]))] = self._public_task(task, set())
+                except (KeyError, TypeError, ValueError):
+                    continue  # a damaged record: the page shows the rest
         return out
 
     # --- who is around ---------------------------------------------------------------------
