@@ -33,28 +33,37 @@
       </div>
     </div>
     <figure class="mock" aria-labelledby="mock-caption">
-      <figcaption id="mock-caption" class="sr-only">An example of the Bot RBAC dashboard: the activity log of a task handed to Maya’s Claude, with a blocked file, and a second handoff waiting to be sent.</figcaption>
+      <figcaption id="mock-caption" class="sr-only">An example of the Bot RBAC dashboard: a task for Maya’s Claude with two files, and the activity log. Its buttons change only this example.</figcaption>
+      {#- An example that works in the page (ui.js): nothing is sent or saved. Without JavaScript
+          the buttons are hidden. -#}
+      <div class="mock-request" id="example-handoff">
+        <p class="mock-meta"><span class="mock-title">Task for Maya’s Claude</span> <span class="mock-state asked" data-example="state">Not sent yet</span></p>
+        <p class="mock-head">Compare the two invoices</p>
+        <dl>
+          <dt>Files</dt><dd>
+            <div>Invoice May, <span data-example="value">Read</span><select aria-label="Invoice May" hidden><option>Read</option><option>Edit</option></select></div>
+            <div>Invoice June, <span data-example="value">Read</span><select aria-label="Invoice June" hidden><option>Read</option><option>Edit</option></select></div></dd>
+          <dt>Limit</dt><dd><span data-example="value">20 reads</span><select aria-label="Limit" hidden><option>20 reads</option><option>50 reads</option><option>No limit</option></select></dd>
+          <dt>Ends</dt><dd>After <span data-example="value">3 days</span><select aria-label="Ends after" hidden><option>1 day</option><option selected>3 days</option><option>7 days</option></select></dd>
+        </dl>
+        <p class="small muted" data-example="note" hidden>This is an example. Nothing was sent.</p>
+        <div class="mock-actions">
+          <button type="button" class="primary" data-example="main">Send</button>
+          <button type="button" data-example="other">Change</button>
+        </div>
+      </div>
       <div class="mock-log">
         <p class="mock-title">Activity</p>
         <ul>
-        <li><span class="mock-time">9:56</span><span class="mock-who">Claude</span><span class="mock-what">wrote a handoff to Maya. You have not sent it</span><span class="mock-state asked">Asked</span></li>
-        <li><span class="mock-time">9:48</span><span class="mock-who">Maya’s Claude</span><span class="mock-what">changed “Vendor list”</span><span class="mock-state allowed">Allowed</span></li>
-        <li><span class="mock-time">9:41</span><span class="mock-who">Maya’s Claude</span><span class="mock-what">asked for “Payroll 2026”. It isn’t in the handoff</span><span class="mock-state blocked">Blocked</span></li>
-        <li><span class="mock-time">9:40</span><span class="mock-who">Maya’s Claude</span><span class="mock-what">read “Vendor contracts”</span><span class="mock-state allowed">Allowed</span></li>
-        <li><span class="mock-time">9:38</span><span class="mock-who">Maya</span><span class="mock-what">accepted your handoff for her Claude</span><span class="mock-state approved">Approved</span></li>
-        <li><span class="mock-time">9:36</span><span class="mock-who">You</span><span class="mock-what">sent Maya the handoff “Check the vendor list”</span><span class="mock-state approved">Approved</span></li>
+        <li data-example="later" hidden><span class="mock-time">9:52</span><span class="mock-who">Maya’s Claude</span><span class="mock-what">tried to open “Payroll 2026”. It isn’t in the task</span><span class="mock-state blocked">Blocked</span></li>
+        <li data-example="later" hidden><span class="mock-time">9:51</span><span class="mock-who">Maya’s Claude</span><span class="mock-what">read “Invoice May” and “Invoice June”</span><span class="mock-state allowed">Allowed</span></li>
+        <li data-example="later" hidden><span class="mock-time">9:50</span><span class="mock-who">Maya</span><span class="mock-what">accepted the task</span><span class="mock-state approved">Approved</span></li>
+        <li data-example="later" hidden><span class="mock-time">9:40</span><span class="mock-who">You</span><span class="mock-what">sent the task to Maya</span><span class="mock-state approved">Approved</span></li>
+        <li><span class="mock-time">9:36</span><span class="mock-who">Claude</span><span class="mock-what">wrote a task for Maya’s Claude<span data-example="unsent">. You have not sent it</span></span><span class="mock-state asked">Asked</span></li>
+        <li><span class="mock-time">9:35</span><span class="mock-who">Claude</span><span class="mock-what">tried to open “Payroll 2026”. You didn’t allow it</span><span class="mock-state blocked">Blocked</span></li>
+        <li><span class="mock-time">9:34</span><span class="mock-who">Claude</span><span class="mock-what">read “Invoice May”</span><span class="mock-state allowed">Allowed</span></li>
+        <li><span class="mock-time">9:30</span><span class="mock-who">You</span><span class="mock-what">let Claude read the folder “Invoices”</span><span class="mock-state approved">Approved</span></li>
         </ul>
-      </div>
-      <div class="mock-request">
-        <p class="mock-meta"><span class="mock-title">Handoff</span> <span class="mock-state asked">Not sent yet</span></p>
-        <p class="mock-head">Compare the two invoices</p>
-        <dl>
-          <dt>To</dt><dd>maya@example.com</dd>
-          <dt>Files</dt><dd>Invoice May, Read<br>Invoice June, Read</dd>
-          <dt>Limits</dt><dd>20 reads, then ask me</dd>
-          <dt>Ends</dt><dd>3 days after you send it</dd>
-        </dl>
-        <p class="mock-actions" aria-hidden="true"><span class="mock-btn primary">Send</span><span class="mock-btn">Change</span></p>
       </div>
     </figure>
   </div>
