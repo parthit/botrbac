@@ -13,8 +13,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Upgrading
 
-- Nothing to do. If you go back to 0.6.0 later, first remove the items that say **Only** and an assistant's name on
-  **Files → Allowed**: 0.6.0 does not know that limit and opens them to all your assistants.
+- Nothing to do. If you go back to 0.6.0 later, first remove the items that **Files → Allowed** marks **Only**, **until** or
+  **Ended**: 0.6.0 does not know those limits and opens the items to all your assistants, for good.
 
 ### Security
 
