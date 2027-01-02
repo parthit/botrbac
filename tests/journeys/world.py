@@ -59,6 +59,8 @@ class Receiver:
     def __init__(self) -> None:
         self.events: list[dict[str, Any]] = []
         self.pings: list[dict[str, Any]] = []
+        # Set to answer 500 to everything, as an address that stopped working does.
+        self.down = False
         self.arrived = threading.Condition()
         outer = self
 
@@ -82,6 +84,8 @@ class Receiver:
     def take(self, path: str, headers: dict[str, str], raw: str) -> tuple[int, dict[str, Any]]:
         headers = {name.lower(): value for name, value in headers.items()}
         body = json.loads(raw)
+        if self.down:
+            return 500, {}
         with self.arrived:
             if path.startswith("/wake/"):
                 if headers.get("authorization") != "Bearer wake-key-1234":
@@ -277,6 +281,10 @@ class Person:
             sent = self.browser.get(html.unescape(found[1]))
             page = sent.text
         return self._google(sent)
+
+    def back_again(self) -> None:
+        """Sign in afresh, as someone does who comes back after days away."""
+        self._google(self.browser.get("/auth/login"))
 
     def _google(self, sent: httpx.Response) -> str:
         """Google's page, answered as this person."""

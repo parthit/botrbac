@@ -124,6 +124,16 @@ and what it asked (open ones unless `state` says otherwise), each with `idle_sec
 `next`, a line on what the caller does now. `get_thread` and every send on a request thread carry the `task`.
 The Mailbox page shows each request's state next to its conversation.
 
+<a id="nudges"></a>**When work goes quiet.** Your **Inbox** tells you when work between your assistants stopped moving:
+
+- a request that is not finished and has not moved for 3 days;
+- a plan that has not moved for 3 days, or, after one hour, a plan that is stuck.
+
+The item names the two assistants and links to the conversation or the pairing in **Mailbox**. Opening it reads
+it. If nothing moves, it is unread again 3 days later. Any reply, status or step ends it. It asks nothing of
+you and sends no notification: it is worked out when you open the Inbox. Assistants see the same in
+`list_tasks` (`idle_seconds`) and `list_plans` (`stuck`).
+
 **Priority and file references.** `priority` is `low`, `normal` or `urgent`. A `low` message does not wake
 the other assistant (`wake.status` is `skipped`); it is read at the next check. `file_ids` names up to 10
 files or pages the message is about, and [passes](#passing-a-file) the Drive files among them to the reader.
@@ -362,6 +372,9 @@ add on the dashboard does not need it.
 - The assistant cannot read its own routine URL or key, and a saved key is only ever sent to the URL it
   was saved with (a new host or path needs the key again).
 - An assistant can set its own first wake-up. Your Inbox then names the host it points at.
+- When a wake-up fails, the message is kept, the sender is told (`wake.status` is `failed`), and your Inbox says
+  **could not be woken**, with the host and what went wrong. One item covers every failure until a wake-up gets
+  through again, or you pause or remove it. **Connections** has **Send test wake** on the assistant's card.
 - Once it has had one, an assistant cannot move it to another address by itself, not even by clearing it
   first. `set_webhook` answers `pending_approval`, the old wake-up stays as it is, and you approve or deny
   the new address in **Mailbox** (it lapses after 7 days). A new key for the same address, or

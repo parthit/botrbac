@@ -70,7 +70,8 @@ Such an app asks Bot RBAC to post them to it, signed as
   Inbox says so. Any other host waits for you in **Mailbox**. After a no it cannot ask for that host again for a day.
 - Each address must answer a check before anything is sent, and the app must ask again at least once a day.
 - **Connections** shows on the assistant's card what is sent where, with **End**. Disconnecting it ends all of them.
-- A post that fails is tried again after 1, 5, 15 and 60 minutes; then it rests until the app asks again. On a server
+- A post that fails is tried again after 1, 5, 15 and 60 minutes; then it rests until the app asks again. Your Inbox then says
+  that events for that assistant stopped. On a server
   that is not called every minute ([settings.md](settings.md)), a later try waits for the next event or the daily clean-up.
 - An API token can ask for events (poll), but not have them sent.
 

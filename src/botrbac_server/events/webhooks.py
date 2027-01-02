@@ -458,6 +458,7 @@ class Webhooks:
                     "suspended": not state["active"],
                     "last_sent": state["lastDeliveryAt"],
                     "last_error": state["lastError"],
+                    "failing_since": state["failedSince"],
                 }
             )
         return sorted(out, key=lambda row: str(row["since"]), reverse=True)

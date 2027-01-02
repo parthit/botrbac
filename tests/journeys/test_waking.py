@@ -1,4 +1,5 @@
-"""Runs 1, 2, 11 and 12: an agent is woken, one goes quiet, clocks ring, older clients work."""
+"""Runs 1, 2, 11, 12 and 15: an agent is woken, one goes quiet, clocks ring, older clients work,
+and the person hears of work and wake-ups that stopped."""
 
 import json
 import os
@@ -227,6 +228,47 @@ def test_run_12_old_clients_the_sdk_before_2(w: World, saw: Saw) -> None:
     assert not said["read"][0] and "forty-two" in said["read"][1]
     assert said["refused"][0] and "access_required" in said["refused"][1]
     saw(f"mcp {said['sdk']} on {said['protocol']}: lists, reads, and is refused the file beside it")
+
+
+async def test_run_15_the_person_hears_of_quiet_work_and_a_dead_wake_up(saw: Saw) -> None:
+    with world(listed="hooks.example.com") as w:
+        ann = w.person("ann")
+        sender, reader = ann.connect("Sender", "mailbox"), ann.connect("Reader", "mailbox")
+        this = {"app": reader.grant}
+        ann.press("/connections", "/bridge/webhook", having={**this, "action": "save"},
+                  url=f"{HOOK}/wake/reader", sender_key="wake-key-1234")  # fmt: skip
+        async with sender.session() as one, reader.session() as two:
+            await _pair(ann, one, two)
+            asked = await one.do("send_message", to="Reader", body="Count the boxes.",
+                                 kind="request", subject="Boxes")  # fmt: skip
+            w.receiver.wait(1, "pings")
+            w.advance(hours=71)
+            ann.back_again()
+            assert ann.inbox("nudge") == [] and ann.inbox("wake-failed") == []
+            w.advance(hours=2)
+            ann.back_again()
+            [nudge] = ann.inbox("nudge")
+            shown = ann.words(f"/inbox?item={nudge}")
+            assert "Quiet for 3 days: what Sender asked Reader" in shown and "Boxes" in shown
+            assert ann.inbox("nudge") == []  # opening it read it
+            w.advance(hours=73)
+            ann.back_again()
+            assert ann.inbox("nudge") == [nudge]  # still quiet three days on
+            await two.do("reply", thread_id=asked["thread_id"], body="There are 80.", status="done")
+            assert "Quiet for" not in ann.words("/inbox?show=all")
+            saw("a request nobody answered was in the Inbox after 3 days, again after 6, then done")
+
+            w.receiver.down = True
+            sent = await one.do("send_message", to="Reader", body="Are you there?")
+            assert sent["wake"]["status"] == "failed", sent
+            assert ann.inbox("wake-failed") == [f"wake-failed:{reader.grant}"]
+            shown = ann.words(f"/inbox?item=wake-failed:{reader.grant}")
+            assert "Reader could not be woken" in shown and "hooks.example.com" in shown
+            assert "/wake/reader" not in shown and "wake-key" not in shown
+            w.receiver.down = False
+            ann.press("/connections", "/bridge/webhook", having={**this, "action": "test"})
+            assert "could not be woken" not in ann.words("/inbox?show=all")
+        saw("a wake-up that answered 500 was in the Inbox, by its host, until a test got through")
 
 
 async def _pair(ann: Person, one: Session, two: Session) -> None:

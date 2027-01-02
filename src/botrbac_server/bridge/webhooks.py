@@ -680,7 +680,40 @@ class WebhookMixin:
         else:
             self.store.set(key, error, ex=MESSAGE_TTL)
         last = {"at": self._iso(), "ok": error is None, "error": error, "http": http}
+        if error is not None:
+            # When it first failed, kept through the failures that follow, so the Inbox
+            # tells the person once and not again for each message.
+            before = self._last_wake(email) or {}
+            last["since"] = last["at"] if before.get("ok", True) else before.get("since")
         self.store.set(f"bridge:hooklast:{email}", json.dumps(last), ex=MESSAGE_TTL)
+
+    def wake_failures(self, email: str, apps: list[str]) -> list[dict[str, Any]]:
+        """Dashboard only: the wake-ups of these apps (grant ids) whose last try failed, so
+        mail for that assistant did not start it. The host only: the rest of the address
+        can be a secret. A paused wake-up is not listed: pausing is a choice."""
+        you = _email(email)
+        rows: list[dict[str, Any]] = []
+        if not self.wake.ready:
+            return rows
+        for app in apps:
+            owner = _self_addr(you, app)
+            record = self._hook(owner)
+            last = self._last_wake(owner)
+            if record is None or not record.get("enabled") or not record.get("url"):
+                continue
+            if last is None or last.get("ok"):
+                continue
+            rows.append(
+                {
+                    "app": app,
+                    "host": _host(str(record["url"])),
+                    "since": str(last.get("since") or last.get("at") or ""),
+                    "at": str(last.get("at") or ""),
+                    "error": str(last.get("error") or ""),
+                    "http": last.get("http"),
+                }
+            )
+        return rows
 
     def _last_wake(self, owner: str) -> dict[str, Any] | None:
         raw = self.store.get(f"bridge:hooklast:{owner}")
