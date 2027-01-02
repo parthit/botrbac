@@ -11,6 +11,11 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Security
+
+- An Allow page that was open when you deleted its file list, or when you pressed **Disconnect all assistants**, no longer
+  connects anything. Start the connection again from the assistant.
+
 ### Added
 
 - **Files → OneDrive** looks and works like the Google Drive tab: **Remove** next to each item you allowed and
@@ -19,6 +24,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Changed
 
+- After you pick one folder in Google's window, Files opens that folder. Google does not open the files that were already in
+  it, and that page says so and lets you pick them. Before, the folder looked ready and the assistant found it empty.
 - An access request's page names every assistant an approval reaches, with its access level, and says how long it lasts.
   Approve and Deny come before the technical details, so they are closer on a phone.
 

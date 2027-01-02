@@ -166,6 +166,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
             # Signing in through a named role's address: say so, and refuse a role this
             # person does not have instead of approving a connection that reaches nothing.
             role_slug = ctx.mcp_oauth.bound_role(pending.resource)
+            seen = await blocking(ctx.mcp_oauth.before_allow, signed_in, role_slug or None)
             agent_role = None
             if role_slug:
                 if ctx.agent_roles is not None:
@@ -211,7 +212,12 @@ def consent_pages(kit: Kit) -> ConsentPages:
             handoffs_on = agent_role is None and ctx.handoffs is not None
             consent_id = secrets.token_urlsafe(16)
             platform = ctx.mcp_oauth.platform(pending.redirect_uri)
-            request.session["mcp_auth"] = {**pending.to_dict(), "consent_id": consent_id}
+            # Read before the page is: Allow is refused if this changed meanwhile.
+            request.session["mcp_auth"] = {
+                **pending.to_dict(),
+                "consent_id": consent_id,
+                "seen": seen,
+            }
             # Nothing allowed yet: the page offers to pick a file first, and Files then
             # offers the way back here (unfinished_connection). Only for a while: the
             # assistant does not wait for ever.
@@ -337,18 +343,21 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 # Only a page that showed the boxes says so (features_shown); a page loaded
                 # before they existed leaves every part on, as it promised.
                 features = chosen_features(form, {n: feature_default(n) for n in FEATURES})
-                audit_owner(
-                    "oauth_approve",
-                    client=pending.client_name,
-                    role=role,
-                    off=switches_off(features),
-                )
+                seen = raw.get("seen")
                 target = await blocking(
                     ctx.mcp_oauth.approve,
                     str(request.session.get("owner")),
                     pending,
                     role,
                     features,
+                    seen if isinstance(seen, str) else None,
+                )
+                # Once it is so: a refused Allow is not in Activity as an allowed one.
+                audit_owner(
+                    "oauth_approve",
+                    client=pending.client_name,
+                    role=role,
+                    off=switches_off(features),
                 )
         except AuthorizeError as exc:
             return await _oauth_error(request, exc, from_form=True)
