@@ -2122,6 +2122,9 @@ button.chip { background: transparent; cursor: pointer; }
   .file-actions .act-line button, .file-actions button { min-width: 0; height: 40px; padding: 0 14px; font-size: 14px; }
   .file-actions:has(.act-line) { align-items: flex-end; }
   .file-actions .act-who { display: none; }
+  /* Allow for all is a third button: the row's buttons go under the name, which needs the width. */
+  .file:has(.for-all) { grid-template-columns: minmax(0, 1fr); }
+  .file:has(.for-all) .file-actions { grid-column: 1; grid-row: auto; align-self: start; align-items: flex-start; }
 }
 .safari-note summary { list-style: none; }
 .safari-note summary::-webkit-details-marker { display: none; }
