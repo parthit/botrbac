@@ -16,12 +16,19 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - Searching Google Calendar or Notion no longer hints that private events or pages you didn't allow match the words.
 - Blocking `GET` on a saved API key's endpoint also refuses `HEAD`.
 - A manager no longer sees the name of a file that someone uploads in pieces into another person's shared folder.
+- An Allow page that was open when you deleted its file list, or when you pressed **Disconnect all assistants**, no longer
+  connects anything. Start the connection again from the assistant.
 
 ### Added
 
 - **Files → OneDrive** looks and works like the Google Drive tab: **Remove** next to each item you allowed and
   on an allowed folder's page, and ticking several items allows or removes them together. **Files → Allowed**
   removes several OneDrive items at once too. Before, Remove was only there, one at a time.
+
+### Changed
+
+- After you pick one folder in Google's window, Files opens that folder. Google does not open the files that were already in
+  it, and that page says so and lets you pick them. Before, the folder looked ready and the assistant found it empty.
 
 ### Fixed
 

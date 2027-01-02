@@ -384,6 +384,11 @@ class AgentRoles:
         else:
             self.store.hdel(self.key, EVERYONE_FIELD)
 
+    def made_at(self, slug: str) -> str | None:
+        """When this file list was made: one made later under its name is another list."""
+        role = self.get(slug)
+        return None if role is None else role.created_at
+
     def delete(self, slug: str) -> bool:
         if self.get(slug) is None:
             return False
